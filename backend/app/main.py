@@ -13,6 +13,7 @@ from app.portfolio.router import router as portfolio_router
 from app.setting.router import router as setting_router
 from app.stock.router import router as stock_router
 from app.system.router import router as system_router
+from app.system.ws_router import router as ws_router
 from app.trade.router import router as trade_router
 
 
@@ -39,3 +40,4 @@ app.include_router(trade_router, prefix="/api/trades", tags=["trade"])
 app.include_router(portfolio_router, prefix="/api/portfolios", tags=["portfolio"])
 app.include_router(ai_log_router, prefix="/api/ai-logs", tags=["ai-log"])
 app.include_router(setting_router, prefix="/api/settings", tags=["setting"])
+app.include_router(ws_router, prefix="/api", tags=["websocket"])
