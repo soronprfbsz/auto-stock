@@ -1,0 +1,84 @@
+"""한국투자증권 API 상수 정의 (도메인, tr_id 매핑)"""
+
+# 도메인 URL
+REAL_DOMAIN = "https://openapi.koreainvestment.com:9443"
+MOCK_DOMAIN = "https://openapivts.koreainvestment.com:29443"
+
+# WebSocket URL
+REAL_WS_URL = "ws://ops.koreainvestment.com:21000"
+MOCK_WS_URL = "ws://ops.koreainvestment.com:31000"
+
+# API 호출 제한
+RATE_LIMIT_PER_SEC = 20
+
+# 토큰 유효 시간 (초)
+TOKEN_EXPIRE_SEC = 86400  # 24시간
+
+# WebSocket 최대 구독 종목 수
+MAX_WS_SUBSCRIPTIONS = 40
+
+# 장 운영시간 (KST)
+MARKET_OPEN_HOUR = 9
+MARKET_OPEN_MINUTE = 0
+MARKET_CLOSE_HOUR = 15
+MARKET_CLOSE_MINUTE = 30
+PRE_MARKET_HOUR = 8
+PRE_MARKET_MINUTE = 30
+
+# tr_id 매핑 (실전/모의)
+TR_ID_MAP: dict[str, dict[str, str]] = {
+    # 주문
+    "buy": {"real": "TTTC0802U", "mock": "VTTC0802U"},
+    "sell": {"real": "TTTC0801U", "mock": "VTTC0801U"},
+    "cancel": {"real": "TTTC0803U", "mock": "VTTC0803U"},
+    "modify": {"real": "TTTC0803U", "mock": "VTTC0803U"},
+    # 조회
+    "balance": {"real": "TTTC8434R", "mock": "VTTC8434R"},
+    "executions": {"real": "TTTC8001R", "mock": "VTTC8001R"},
+    "buyable": {"real": "TTTC8908R", "mock": "VTTC8908R"},
+    # 시세 (실전/모의 동일)
+    "price": {"real": "FHKST01010100", "mock": "FHKST01010100"},
+    "asking_price": {"real": "FHKST01010200", "mock": "FHKST01010200"},
+    "daily_price": {"real": "FHKST01010400", "mock": "FHKST01010400"},
+    "minute_chart": {"real": "FHKST03010200", "mock": "FHKST03010200"},
+}
+
+# WebSocket tr_id
+WS_TR_ID = {
+    "tick": "H0STCNT0",       # 실시간 체결가
+    "asking": "H0STASP0",     # 실시간 호가
+    "execution": "H0STCNI0",  # 체결 통보
+}
+
+# API 경로
+API_PATHS = {
+    "token": "/oauth2/tokenP",
+    "revoke_token": "/oauth2/revokeP",
+    "hashkey": "/uapi/hashkey",
+    "approval_key": "/oauth2/Approval",
+    "order_cash": "/uapi/domestic-stock/v1/trading/order-cash",
+    "order_cancel": "/uapi/domestic-stock/v1/trading/order-rvsecncl",
+    "balance": "/uapi/domestic-stock/v1/trading/inquire-balance",
+    "executions": "/uapi/domestic-stock/v1/trading/inquire-daily-ccld",
+    "buyable": "/uapi/domestic-stock/v1/trading/inquire-psbl-order",
+    "price": "/uapi/domestic-stock/v1/quotations/inquire-price",
+    "asking_price": "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn",
+    "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",
+    "minute_chart": "/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice",
+}
+
+
+def get_domain(is_real: bool) -> str:
+    """실전/모의 도메인 반환"""
+    return REAL_DOMAIN if is_real else MOCK_DOMAIN
+
+
+def get_ws_url(is_real: bool) -> str:
+    """실전/모의 WebSocket URL 반환"""
+    return REAL_WS_URL if is_real else MOCK_WS_URL
+
+
+def get_tr_id(name: str, is_real: bool) -> str:
+    """실전/모의 tr_id 반환"""
+    env = "real" if is_real else "mock"
+    return TR_ID_MAP[name][env]

@@ -1,0 +1,107 @@
+"""한국투자증권 API 요청/응답 Pydantic 모델"""
+
+from pydantic import BaseModel
+
+
+# 인증
+class TokenRequest(BaseModel):
+    grant_type: str = "client_credentials"
+    appkey: str
+    appsecret: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "Bearer"
+    expires_in: int = 86400
+
+
+class ApprovalKeyRequest(BaseModel):
+    grant_type: str = "client_credentials"
+    appkey: str
+    secretkey: str
+
+
+class ApprovalKeyResponse(BaseModel):
+    approval_key: str
+
+
+# 시세
+class StockPrice(BaseModel):
+    """현재가 시세"""
+    stock_code: str
+    stock_name: str = ""
+    current_price: int = 0
+    change_price: int = 0
+    change_rate: float = 0.0
+    volume: int = 0
+    open_price: int = 0
+    high_price: int = 0
+    low_price: int = 0
+
+
+class AskingPrice(BaseModel):
+    """호가 정보"""
+    stock_code: str
+    ask_prices: list[int] = []    # 매도 호가 (1~10)
+    bid_prices: list[int] = []    # 매수 호가 (1~10)
+    ask_volumes: list[int] = []   # 매도 잔량
+    bid_volumes: list[int] = []   # 매수 잔량
+
+
+class DailyPrice(BaseModel):
+    """일자별 시세"""
+    date: str
+    close_price: int = 0
+    open_price: int = 0
+    high_price: int = 0
+    low_price: int = 0
+    volume: int = 0
+
+
+class MinutePrice(BaseModel):
+    """분봉 데이터"""
+    time: str
+    close_price: int = 0
+    open_price: int = 0
+    high_price: int = 0
+    low_price: int = 0
+    volume: int = 0
+
+
+# 주문
+class OrderRequest(BaseModel):
+    """주문 요청"""
+    stock_code: str
+    quantity: int
+    price: int = 0
+    order_type: str = "00"  # 00: 지정가, 01: 시장가
+
+
+class OrderResponse(BaseModel):
+    """주문 응답"""
+    order_no: str = ""
+    order_time: str = ""
+    is_success: bool = False
+    message: str = ""
+
+
+# 잔고
+class BalanceItem(BaseModel):
+    """보유 종목"""
+    stock_code: str
+    stock_name: str = ""
+    quantity: int = 0
+    average_price: int = 0
+    current_price: int = 0
+    eval_amount: int = 0
+    profit_loss: int = 0
+    profit_rate: float = 0.0
+
+
+class BalanceSummary(BaseModel):
+    """계좌 잔고 요약"""
+    total_eval_amount: int = 0
+    total_profit_loss: int = 0
+    deposit: int = 0
+    items: list[BalanceItem] = []
