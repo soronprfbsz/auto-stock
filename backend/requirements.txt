@@ -1,0 +1,43 @@
+# Web Framework
+fastapi==0.115.*
+uvicorn[standard]==0.34.*
+
+# Database
+sqlalchemy[asyncio]==2.0.*
+asyncpg==0.30.*
+alembic==1.14.*
+
+# Redis
+redis[hiredis]==5.2.*
+
+# HTTP Client
+httpx==0.28.*
+
+# Validation & Serialization
+pydantic==2.10.*
+pydantic-settings==2.7.*
+
+# Logging
+structlog==24.4.*
+
+# AI Providers
+anthropic==0.43.*
+openai==1.59.*
+
+# Technical Indicators
+pandas==2.2.*
+numpy==2.1.*
+
+# Template
+jinja2==3.1.*
+
+# WebSocket
+websockets==14.1.*
+
+# Testing
+pytest==8.3.*
+pytest-asyncio==0.24.*
+pytest-cov==6.0.*
+
+# Lint
+ruff==0.8.*

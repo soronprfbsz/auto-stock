@@ -1,0 +1,30 @@
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    """애플리케이션 설정 (환경변수에서 로드)"""
+
+    # App
+    app_env: str = "development"
+
+    # Database
+    database_url: str = "postgresql+asyncpg://stock_auto:changeme@localhost:5432/stock_auto"
+
+    # Redis
+    redis_url: str = "redis://localhost:6379/0"
+
+    # KIS API
+    kis_app_key: str = ""
+    kis_app_secret: str = ""
+    kis_account_no: str = ""
+    kis_is_real: bool = False
+
+    # AI Provider
+    ai_provider: str = "claude"
+    ai_api_key: str = ""
+    ai_model: str = "claude-haiku-4-5-20251001"
+
+    model_config = {"env_file": ".env"}
+
+
+settings = Settings()
