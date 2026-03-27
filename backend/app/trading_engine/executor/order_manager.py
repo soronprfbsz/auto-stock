@@ -1,0 +1,83 @@
+"""주문 실행 관리"""
+
+from datetime import datetime, timezone
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.kis_client.domestic_stock import KisDomesticStock
+from app.kis_client.models import OrderResponse
+from app.trade.model import Trade
+from app.trading_engine.ai_advisor.base import AiDecisionResult
+
+logger = structlog.get_logger()
+
+
+class OrderManager:
+    """주문 실행 + DB 기록"""
+
+    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession) -> None:
+        self._kis = kis_stock
+        self._db = db
+
+    async def execute_buy(
+        self, stock_code: str, stock_name: str, quantity: int, price: int,
+        ai_decision_id: str | None = None,
+    ) -> Trade:
+        """매수 주문 실행 및 DB 기록"""
+        logger.info("매수 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
+
+        # KIS API 주문
+        result = await self._kis.buy_order(stock_code, quantity, price)
+
+        # DB 기록
+        trade = Trade(
+            stock_code=stock_code,
+            stock_name=stock_name,
+            side="buy",
+            order_type="market" if price == 0 else "limit",
+            quantity=quantity,
+            price=price,
+            total_amount=price * quantity,
+            status="filled" if result.is_success else "rejected",
+            ai_decision_id=ai_decision_id,
+            kis_order_no=result.order_no,
+            error_message=result.message if not result.is_success else None,
+            executed_at=datetime.now(timezone.utc) if result.is_success else None,
+        )
+        self._db.add(trade)
+        await self._db.commit()
+        await self._db.refresh(trade)
+
+        logger.info("매수 주문 완료", trade_id=trade.id, is_success=result.is_success)
+        return trade
+
+    async def execute_sell(
+        self, stock_code: str, stock_name: str, quantity: int, price: int,
+        ai_decision_id: str | None = None,
+    ) -> Trade:
+        """매도 주문 실행 및 DB 기록"""
+        logger.info("매도 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
+
+        result = await self._kis.sell_order(stock_code, quantity, price)
+
+        trade = Trade(
+            stock_code=stock_code,
+            stock_name=stock_name,
+            side="sell",
+            order_type="market" if price == 0 else "limit",
+            quantity=quantity,
+            price=price,
+            total_amount=price * quantity,
+            status="filled" if result.is_success else "rejected",
+            ai_decision_id=ai_decision_id,
+            kis_order_no=result.order_no,
+            error_message=result.message if not result.is_success else None,
+            executed_at=datetime.now(timezone.utc) if result.is_success else None,
+        )
+        self._db.add(trade)
+        await self._db.commit()
+        await self._db.refresh(trade)
+
+        logger.info("매도 주문 완료", trade_id=trade.id, is_success=result.is_success)
+        return trade
