@@ -1,0 +1,52 @@
+"""KIS WebSocket 메시지 핸들러 (파싱 + Redis Streams 발행)"""
+
+import json
+from datetime import datetime, timezone
+
+import redis.asyncio as aioredis
+import structlog
+
+logger = structlog.get_logger()
+
+STREAM_KEY = "stream:market:tick"
+STREAM_MAXLEN = 10000  # 스트림 최대 길이
+
+
+class MessageHandler:
+    """WebSocket 메시지 → Redis Streams 발행"""
+
+    def __init__(self, redis_client: aioredis.Redis) -> None:
+        self._redis = redis_client
+        self._buffer: list[dict] = []
+        self._last_flush_at = datetime.now(timezone.utc)
+
+    async def handle(self, parsed: dict) -> None:
+        """파싱된 메시지를 Redis Streams에 발행"""
+        msg_type = parsed.get("type")
+
+        if msg_type == "tick":
+            # Redis Streams에 발행
+            await self._redis.xadd(
+                STREAM_KEY,
+                {
+                    "stock_code": parsed["stock_code"],
+                    "current_price": str(parsed["current_price"]),
+                    "volume": str(parsed.get("volume", 0)),
+                    "time": parsed.get("time", ""),
+                },
+                maxlen=STREAM_MAXLEN,
+            )
+
+            # 벌크 저장 버퍼에 추가
+            self._buffer.append({
+                "stock_code": parsed["stock_code"],
+                "price": parsed["current_price"],
+                "volume": parsed.get("volume", 0),
+                "recorded_at": datetime.now(timezone.utc).isoformat(),
+            })
+
+    def get_and_clear_buffer(self) -> list[dict]:
+        """DB 벌크 저장용 버퍼 반환 후 초기화"""
+        buffer = self._buffer.copy()
+        self._buffer.clear()
+        return buffer
