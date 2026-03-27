@@ -3,7 +3,7 @@ import { WS_BASE_URL } from "@/shared/config/constants";
 
 export default function useWebSocket<T>(path: string, onMessage: (data: T) => void) {
     const wsRef = useRef<WebSocket | null>(null);
-    const reconnectTimer = useRef<ReturnType<typeof setTimeout>>();
+    const reconnectTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
     const connect = useCallback(() => {
         const url = WS_BASE_URL + "/" + path;
