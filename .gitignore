@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test/Build
+htmlcov/
+.coverage
+dist/
+build/
+node_modules/
+
+# Docker volumes
+postgres_data/
+redis_data/
