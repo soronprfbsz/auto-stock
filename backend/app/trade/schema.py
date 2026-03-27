@@ -1,0 +1,30 @@
+"""매매 이력 Pydantic 스키마"""
+
+from datetime import datetime
+
+from app.common.schema import CamelModel
+
+
+class TradeResponse(CamelModel):
+    id: str
+    stock_code: str
+    stock_name: str
+    side: str
+    order_type: str
+    quantity: int
+    price: int
+    total_amount: int
+    status: str
+    ai_decision_id: str | None = None
+    kis_order_no: str | None = None
+    executed_at: datetime | None = None
+    created_at: datetime
+
+
+class TradeStatsResponse(CamelModel):
+    total_trades: int = 0
+    win_count: int = 0
+    loss_count: int = 0
+    win_rate: float = 0.0
+    total_profit: int = 0
+    average_profit_rate: float = 0.0

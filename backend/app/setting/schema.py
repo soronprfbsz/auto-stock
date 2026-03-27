@@ -1,0 +1,26 @@
+from app.common.schema import CamelModel
+
+
+class SettingResponse(CamelModel):
+    id: str
+    category: str
+    key: str
+    value: dict
+    description: str | None = None
+
+
+class SettingUpdateRequest(CamelModel):
+    category: str
+    key: str
+    value: dict
+    description: str | None = None
+
+
+class TradingRuleResponse(CamelModel):
+    id: str
+    name: str
+    description: str | None = None
+    rule_type: str
+    rule_config: dict
+    priority: int
+    is_active: bool

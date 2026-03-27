@@ -1,0 +1,18 @@
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.ai_log.model import AiDecision
+from app.ai_log.repository import AiLogRepository
+from app.common.exception import NotFoundError
+
+
+class AiLogService:
+    def __init__(self, db: AsyncSession) -> None:
+        self._repo = AiLogRepository(db)
+
+    async def get_paginated(self, page: int = 1, per_page: int = 20) -> tuple[list[AiDecision], int]:
+        return await self._repo.find_paginated(page, per_page)
+
+    async def get_by_id(self, decision_id: str) -> AiDecision:
+        decision = await self._repo.find_by_id(decision_id)
+        if not decision:
+            raise NotFoundError("AI 판단 로그를 찾을 수 없습니다.")
+        return decision

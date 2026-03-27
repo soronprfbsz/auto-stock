@@ -1,0 +1,18 @@
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.ai_log.model import AiDecision
+
+
+class AiLogRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def find_paginated(self, page: int = 1, per_page: int = 20) -> tuple[list[AiDecision], int]:
+        total = (await self._db.execute(select(func.count()).select_from(AiDecision))).scalar() or 0
+        query = select(AiDecision).order_by(AiDecision.decided_at.desc()).offset((page - 1) * per_page).limit(per_page)
+        result = await self._db.execute(query)
+        return list(result.scalars().all()), total
+
+    async def find_by_id(self, decision_id: str) -> AiDecision | None:
+        result = await self._db.execute(select(AiDecision).where(AiDecision.id == decision_id))
+        return result.scalar_one_or_none()

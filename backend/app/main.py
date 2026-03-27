@@ -7,7 +7,13 @@ from app.config import settings
 from app.middleware.error_handler import generic_exception_handler, validation_exception_handler
 from app.middleware.logging import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
+from app.ai_log.router import router as ai_log_router
+from app.dashboard.router import router as dashboard_router
+from app.portfolio.router import router as portfolio_router
+from app.setting.router import router as setting_router
+from app.stock.router import router as stock_router
 from app.system.router import router as system_router
+from app.trade.router import router as trade_router
 
 
 @asynccontextmanager
@@ -27,3 +33,9 @@ app.add_exception_handler(Exception, generic_exception_handler)
 
 # Routers
 app.include_router(system_router, prefix="/api/systems", tags=["system"])
+app.include_router(dashboard_router, prefix="/api/dashboards", tags=["dashboard"])
+app.include_router(stock_router, prefix="/api/stocks", tags=["stock"])
+app.include_router(trade_router, prefix="/api/trades", tags=["trade"])
+app.include_router(portfolio_router, prefix="/api/portfolios", tags=["portfolio"])
+app.include_router(ai_log_router, prefix="/api/ai-logs", tags=["ai-log"])
+app.include_router(setting_router, prefix="/api/settings", tags=["setting"])
