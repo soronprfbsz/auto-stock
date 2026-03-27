@@ -5,8 +5,11 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.common.database import Base
+from app.common.database import Base, import_models
 from app.config import settings
+
+# 모든 모델 import (autogenerate가 테이블을 인식하도록)
+import_models()
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

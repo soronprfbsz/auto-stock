@@ -9,3 +9,13 @@ async_session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_o
 
 class Base(DeclarativeBase):
     pass
+
+
+# Alembic이 모든 모델을 인식하도록 import
+def import_models() -> None:
+    """모든 SQLAlchemy 모델 import (Alembic autogenerate용)"""
+    import app.stock.model  # noqa: F401
+    import app.trade.model  # noqa: F401
+    import app.portfolio.model  # noqa: F401
+    import app.ai_log.model  # noqa: F401
+    import app.setting.model  # noqa: F401
