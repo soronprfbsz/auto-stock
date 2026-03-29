@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
 from app.ai_log.router import router as ai_log_router
-from app.common.database import get_async_session
+from app.common.database import async_session_factory
 from app.config import settings
 from app.dashboard.router import router as dashboard_router
 from app.middleware.error_handler import generic_exception_handler, validation_exception_handler
@@ -23,9 +23,8 @@ from app.trade.router import router as trade_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging(settings.app_env)
-    async for db in get_async_session():
+    async with async_session_factory() as db:
         await seed_strategy_configs(db)
-        break
     yield
 
 

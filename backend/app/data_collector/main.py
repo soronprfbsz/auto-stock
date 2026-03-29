@@ -5,7 +5,7 @@ import asyncio
 import redis.asyncio as aioredis
 import structlog
 
-from app.common.database import get_async_session
+from app.common.database import async_session_factory
 from app.config import settings
 from app.data_collector.collector import DataCollector
 from app.kis_client.auth import KisAuth
@@ -19,7 +19,7 @@ logger = structlog.get_logger()
 
 async def run() -> None:
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
-    async for db in get_async_session():
+    async with async_session_factory() as db:
         collector = DataCollector(db, redis_client)
 
         if settings.screener_enabled:
