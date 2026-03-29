@@ -1,11 +1,19 @@
 interface SpinnerProps {
-    size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg";
 }
 
-const SIZES = { sm: "h-4 w-4", md: "h-8 w-8", lg: "h-12 w-12" };
+const sizes = {
+  sm: "w-4 h-4",
+  md: "w-6 h-6",
+  lg: "w-10 h-10",
+};
 
-export default function Spinner({ size = "md" }: SpinnerProps) {
-    return (
-        <div className={`${SIZES[size]} animate-spin rounded-full border-2 border-gray-300 border-t-blue-600`} />
-    );
+export function Spinner({ size = "md" }: SpinnerProps) {
+  return (
+    <div className="flex items-center justify-center p-8">
+      <div className={`${sizes[size]} border-2 border-elevated border-t-accent rounded-full animate-spin`} />
+    </div>
+  );
 }
+
+export default Spinner;
