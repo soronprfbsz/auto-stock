@@ -21,9 +21,21 @@ deploy:
     - shared
   before_script:
     - cp "$ENV_FILE_PATH" .env
+    - mkdir -p /data/stock-automation/postgres /data/stock-automation/redis
   script:
     - docker compose down
-    - docker compose up -d
+    # PG 메이저 버전 업그레이드 감지 — 구버전 데이터 제거
+    - |
+      if [ -f /data/stock-automation/postgres/PG_VERSION ]; then
+        CURRENT_PG=$(cat /data/stock-automation/postgres/PG_VERSION)
+        if [ "$CURRENT_PG" != "17" ]; then
+          echo "PG 버전 불일치 ($CURRENT_PG → 17). 기존 데이터 제거 후 재생성."
+          rm -rf /data/stock-automation/postgres/*
+        fi
+      fi
+    # 기존 named volume 정리 (bind mount로 전환)
+    - docker volume rm stock-automation_postgres_data stock-automation_redis_data 2>/dev/null || true
+    - docker compose up -d --build
   only:
     - main
   environment:
