@@ -125,17 +125,25 @@ SEED_RULES = [
 
 
 async def seed_strategy_configs(db: AsyncSession) -> None:
-    """기본 전략 설정이 없으면 시드 데이터 삽입"""
-    result = await db.execute(select(StrategyConfig).limit(1))
-    if result.scalar_one_or_none():
-        return
+    """전략 설정 시드 — 없으면 삽입, 있으면 config 업데이트 (upsert)"""
     for seed in SEED_CONFIGS:
-        db.add(StrategyConfig(**seed))
+        result = await db.execute(
+            select(StrategyConfig).where(StrategyConfig.name == seed["name"])
+        )
+        existing = result.scalar_one_or_none()
+        if existing:
+            existing.config = seed["config"]
+            existing.display_name = seed["display_name"]
+        else:
+            db.add(StrategyConfig(**seed))
     await db.commit()
 
-    # 매매 원칙(TradingRule)이 없으면 시드 데이터 삽입
-    rule_result = await db.execute(select(TradingRule).limit(1))
-    if not rule_result.scalar_one_or_none():
-        for seed in SEED_RULES:
+    # 매매 원칙도 upsert
+    for seed in SEED_RULES:
+        result = await db.execute(
+            select(TradingRule).where(TradingRule.name == seed["name"])
+        )
+        existing = result.scalar_one_or_none()
+        if not existing:
             db.add(TradingRule(**seed))
-        await db.commit()
+    await db.commit()
