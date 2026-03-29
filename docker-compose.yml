@@ -19,6 +19,7 @@ services:
     container_name: stock-automation-redis
     image: redis:8-alpine
     restart: unless-stopped
+    command: redis-server --appendonly yes
     volumes:
       - /data/stock-automation/redis:/data
     healthcheck:
