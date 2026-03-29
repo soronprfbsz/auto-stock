@@ -4,8 +4,6 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db, get_redis
-from app.common.schema import ListResponse
 from app.api.stock.schema import (
     ChartPeriod,
     ChartPointResponse,
@@ -15,6 +13,8 @@ from app.api.stock.schema import (
     StockSearchResult,
 )
 from app.api.stock.service import StockService
+from app.common.dependency import get_db, get_redis
+from app.common.schema import ListResponse
 
 router = APIRouter()
 

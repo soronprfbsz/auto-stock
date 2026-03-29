@@ -2,20 +2,23 @@
 
 from datetime import datetime, timedelta, timezone
 
-import httpx
 import redis.asyncio as aioredis
-import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.stock import master_loader
+from app.api.stock.model import WatchedStock
+from app.api.stock.repository import StockRepository
+from app.api.stock.schema import (
+    ChartPeriod,
+    ChartPointResponse,
+    StockCreateRequest,
+    StockPriceResponse,
+    StockSearchResult,
+)
 from app.common.exception import StockAlreadyExistsError, StockNotFoundError
 from app.external.kis.auth import KisAuth
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.api.stock.model import WatchedStock
-from app.api.stock.repository import StockRepository
-from app.api.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse, StockSearchResult
-
-logger = structlog.get_logger(__name__)
 
 # 기간별 일수 매핑
 _PERIOD_DAYS: dict[ChartPeriod, int] = {
@@ -25,70 +28,15 @@ _PERIOD_DAYS: dict[ChartPeriod, int] = {
 }
 
 
-import io
-import re
-import zipfile
-
-_KIS_MASTER_URLS = {
-    "kospi": "https://new.real.download.dws.co.kr/common/master/kospi_code.mst.zip",
-    "kosdaq": "https://new.real.download.dws.co.kr/common/master/kosdaq_code.mst.zip",
-}
-
-# 메모리 캐시: [{code, name, market}, ...]
-_stock_master_cache: list[dict[str, str]] = []
-
-
-async def _load_stock_master() -> list[dict[str, str]]:
-    """KIS 마스터 파일에서 전 종목 리스트 로드 (메모리 캐시)"""
-    global _stock_master_cache
-    if _stock_master_cache:
-        return _stock_master_cache
-
-    results: list[dict[str, str]] = []
-    async with httpx.AsyncClient(timeout=15) as client:
-        for market, url in _KIS_MASTER_URLS.items():
-            try:
-                r = await client.get(url)
-                r.raise_for_status()
-                z = zipfile.ZipFile(io.BytesIO(r.content))
-                data = z.read(z.namelist()[0]).decode("cp949", errors="replace")
-                for line in data.strip().split("\n"):
-                    short_code = line[:9].strip()
-                    code = short_code[-6:] if len(short_code) >= 6 else short_code
-                    if not (code.isdigit() and len(code) == 6):
-                        continue
-                    rest = line[21:]
-                    match = re.match(r"^(.+?)\s{2,}", rest)
-                    name = match.group(1).strip() if match else rest[:40].strip()
-                    if name:
-                        results.append({"code": code, "name": name, "market": market})
-            except Exception:
-                logger.warning("kis_master_download_failed", market=market)
-
-    seen: set[str] = set()
-    unique: list[dict[str, str]] = []
-    for item in results:
-        if item["code"] not in seen:
-            seen.add(item["code"])
-            unique.append(item)
-
-    _stock_master_cache = unique
-    logger.info("stock_master_loaded", count=len(unique))
-    return unique
-
-
 class StockService:
     @staticmethod
     async def search_stocks(query: str) -> list[StockSearchResult]:
         """종목명/코드로 검색 (KIS 마스터 파일 기반)"""
-        master = await _load_stock_master()
-        q = query.strip().upper()
-        results = [
+        results = await master_loader.search_stocks(query)
+        return [
             StockSearchResult(stock_code=s["code"], stock_name=s["name"], market=s["market"])
-            for s in master
-            if q in s["name"].upper() or q in s["code"]
+            for s in results
         ]
-        return results[:15]
 
     def __init__(self, db: AsyncSession) -> None:
         self._repo = StockRepository(db)

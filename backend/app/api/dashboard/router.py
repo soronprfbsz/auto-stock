@@ -4,10 +4,10 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db
-from app.config import settings
 from app.api.dashboard.schema import DashboardSummaryResponse, EngineStatusResponse
 from app.api.dashboard.service import DashboardService
+from app.common.dependency import get_db
+from app.config import settings
 
 router = APIRouter()
 

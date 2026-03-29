@@ -3,19 +3,13 @@
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 
-from app.common.schema import CamelModel
+from app.api.system.schema import TradingModeRequest
 from app.config import settings
 
 router = APIRouter()
 
 ENGINE_STATUS_KEY = "engine:status"
 TRADING_MODE_KEY = "system:trading_mode"
-
-
-class TradingModeRequest(CamelModel):
-    """거래 모드 변경 요청"""
-
-    mode: str  # "real" | "mock"
 
 
 async def get_redis() -> aioredis.Redis:
