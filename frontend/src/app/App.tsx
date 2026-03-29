@@ -24,6 +24,7 @@ const router = createBrowserRouter([
       { path: "/trades", lazy: () => import("@/pages/trade-history/TradeHistoryPage") },
       { path: "/stocks", lazy: () => import("@/pages/stock-management/StockManagementPage") },
       { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage").then((m) => ({ Component: m.default })) },
+      { path: "/holdings", lazy: () => import("@/pages/holdings/HoldingsPage") },
       { path: "/ai-logs", lazy: () => import("@/pages/ai-log/AiLogPage") },
       { path: "/settings", lazy: () => import("@/pages/setting/SettingPage") },
     ],

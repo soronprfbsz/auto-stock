@@ -2,6 +2,7 @@ import { PortfolioSummary } from "@/widgets/portfolio-summary/PortfolioSummary";
 import EngineStatus from "@/widgets/engine-status/EngineStatus";
 import { ScreenerStatus } from "@/widgets/screener-status/ScreenerStatus";
 import TradeTable from "@/widgets/trade-table/TradeTable";
+import { HoldingsSummary } from "@/widgets/holdings-summary/HoldingsSummary";
 
 export function Component() {
   return (
@@ -14,6 +15,9 @@ export function Component() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
         <div className="animate-in delay-2"><EngineStatus /></div>
         <div className="animate-in delay-3"><ScreenerStatus /></div>
+      </div>
+      <div className="animate-in delay-3">
+        <HoldingsSummary />
       </div>
       <div className="animate-in delay-4"><TradeTable /></div>
     </div>
