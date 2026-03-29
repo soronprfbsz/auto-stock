@@ -21,11 +21,11 @@ export function Component() {
         <p className="text-xs md:text-sm text-tx-3 mt-0.5">감시 종목 추가 및 관리</p>
       </div>
 
-      <div className="ui-card animate-in delay-1">
+      <div className="ui-card animate-in delay-1 overflow-visible relative z-20">
         <div className="px-4 md:px-5 py-3 border-b border-border">
           <span className="text-sm font-semibold text-tx-2">종목 추가</span>
         </div>
-        <div className="p-4 md:p-5">
+        <div className="p-4 md:p-5 overflow-visible">
           <AddStockForm />
         </div>
       </div>

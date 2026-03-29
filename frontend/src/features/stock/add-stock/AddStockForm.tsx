@@ -103,7 +103,7 @@ export default function AddStockForm() {
       </div>
 
       {showDropdown && (
-        <div className="absolute z-50 mt-1 w-full bg-card border border-border rounded-lg shadow-lg overflow-hidden">
+        <div className="absolute z-50 mt-1 w-full bg-card border border-border rounded-lg shadow-lg max-h-60 overflow-y-auto">
           {results.length === 0 ? (
             <div className="px-3 py-4 text-center text-xs text-tx-3">
               검색 결과가 없습니다
