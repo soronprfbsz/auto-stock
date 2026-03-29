@@ -12,7 +12,7 @@ import { Pencil, Check, Zap, TrendingUp, Shield, Crosshair } from "lucide-react"
 
 // ── 전략 타입별 아이콘 ──────────────────────────────────────────
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
-  const cls = active ? "text-blue" : "text-tx-3";
+  const cls = active ? "text-gold" : "text-tx-3";
   if (type.includes("scalp")) return <Zap size={15} className={cls} />;
   if (type.includes("trend")) return <TrendingUp size={15} className={cls} />;
   return <Crosshair size={15} className={cls} />;
@@ -120,10 +120,10 @@ function StrategyCard({
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
 
   return (
-    <div className={`ui-card overflow-hidden ${config.isActive ? "border-blue/30" : ""}`}>
+    <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
       {/* Active 상태 — 상단 강조선 */}
       {config.isActive && (
-        <div className="h-px bg-gradient-to-r from-transparent via-blue to-transparent opacity-60" />
+        <div className="h-px bg-gradient-to-r from-transparent via-gold to-transparent opacity-60" />
       )}
 
       <div className="p-5">
@@ -131,7 +131,7 @@ function StrategyCard({
         <div className="flex items-start gap-3 mb-4">
           {/* 타입 아이콘 */}
           <div className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-            config.isActive ? "bg-blue/10" : "bg-elevated"
+            config.isActive ? "bg-gold/10" : "bg-elevated"
           }`}>
             <StrategyTypeIcon type={strategyType} active={config.isActive} />
           </div>
@@ -164,7 +164,7 @@ function StrategyCard({
               <button
                 onClick={onActivate}
                 disabled={isActivating}
-                className="h-7 px-3 flex items-center gap-1.5 text-xs bg-blue/10 text-blue hover:bg-blue/20 rounded-lg transition-colors disabled:opacity-40 font-medium"
+                className="h-7 px-3 flex items-center gap-1.5 text-xs bg-gold/10 text-gold hover:bg-gold/20 rounded-lg transition-colors disabled:opacity-40 font-medium"
               >
                 <Check size={12} />
                 {isActivating ? "변경 중" : "선택"}
@@ -188,7 +188,7 @@ function StrategyCard({
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(indicators).map(([name, params]: [string, any]) => (
                 <span key={name} className="px-2 py-1 text-xs bg-bg rounded-md">
-                  <span className="text-blue">{name}</span>
+                  <span className="text-gold">{name}</span>
                   <span className="text-tx-3 ml-1">
                     {Object.entries(params).map(([k, v]) => `${k}:${v}`).join(" ")}
                   </span>

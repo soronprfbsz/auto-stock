@@ -27,7 +27,7 @@ export function Sidebar() {
               end={item.end}
               className={({ isActive }) =>
                 `block px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
-                  isActive ? "bg-blue/10 text-blue" : "text-tx-3 hover:text-tx hover:bg-elevated"
+                  isActive ? "bg-gold/10 text-gold" : "text-tx-3 hover:text-tx hover:bg-elevated"
                 }`
               }
             >
@@ -55,7 +55,7 @@ export function Sidebar() {
               title={item.label}
               className={({ isActive }) =>
                 `w-10 h-10 flex items-center justify-center rounded-lg text-base transition-colors ${
-                  isActive ? "bg-blue/10 text-blue" : "text-tx-3 hover:text-tx hover:bg-elevated"
+                  isActive ? "bg-gold/10 text-gold" : "text-tx-3 hover:text-tx hover:bg-elevated"
                 }`
               }
             >
@@ -74,7 +74,7 @@ export function Sidebar() {
             end={item.end}
             className={({ isActive }) =>
               `flex-1 flex flex-col items-center py-2 gap-0.5 text-[10px] font-medium transition-colors ${
-                isActive ? "text-blue" : "text-tx-3"
+                isActive ? "text-gold" : "text-tx-3"
               }`
             }
           >

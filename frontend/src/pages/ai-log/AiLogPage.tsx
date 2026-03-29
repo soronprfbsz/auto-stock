@@ -49,13 +49,13 @@ export function Component() {
                       <td className="num text-tx-3 text-xs whitespace-nowrap">
                         {formatDateTime(d.decidedAt)}
                       </td>
-                      <td className="num text-blue text-sm">{d.stockCode}</td>
+                      <td className="num text-gold text-sm">{d.stockCode}</td>
                       <td>
                         <DecisionBadge decision={d.decision} />
                       </td>
                       <td className="hidden md:table-cell">
                         {d.confidence ? (
-                          <span className="num text-blue text-sm">
+                          <span className="num text-gold text-sm">
                             {(d.confidence * 100).toFixed(0)}%
                           </span>
                         ) : (

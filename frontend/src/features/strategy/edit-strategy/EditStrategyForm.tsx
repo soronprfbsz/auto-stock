@@ -37,7 +37,7 @@ export function EditStrategyForm({ config, onClose }: EditStrategyFormProps) {
     <div className="space-y-4">
       <h3 className="text-lg font-semibold">{config.displayName} 설정 수정</h3>
       <textarea
-        className="w-full h-80 p-3 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+        className="w-full h-80 p-3 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-gold focus:border-gold"
         value={jsonText}
         onChange={(e) => setJsonText(e.target.value)}
       />

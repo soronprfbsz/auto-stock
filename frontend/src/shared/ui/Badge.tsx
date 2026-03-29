@@ -8,7 +8,7 @@ const v: Record<string, string> = {
   success: "bg-green/15 text-green",
   danger: "bg-red/15 text-red",
   warning: "bg-amber/15 text-amber",
-  info: "bg-blue/15 text-blue",
+  info: "bg-gold/15 text-gold",
   default: "bg-elevated text-tx-3",
   live: "bg-green/15 text-green",
 };

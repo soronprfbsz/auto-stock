@@ -7,7 +7,7 @@ import { settingApi } from "@/entities/setting/api";
 const RULE_TYPE: Record<string, { label: string; color: string }> = {
   risk:      { label: "리스크",  color: "text-red bg-red/10" },
   position:  { label: "포지션",  color: "text-amber bg-amber/10" },
-  indicator: { label: "지표",    color: "text-blue bg-blue/10" },
+  indicator: { label: "지표",    color: "text-gold bg-gold/10" },
   general:   { label: "일반",    color: "text-tx-3 bg-elevated" },
 };
 

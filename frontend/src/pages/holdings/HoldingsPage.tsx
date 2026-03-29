@@ -73,7 +73,7 @@ export function Component() {
               <tbody>
                 {balanceData.items.map((item) => (
                   <tr key={item.stockCode}>
-                    <td className="num text-blue text-sm">{item.stockCode}</td>
+                    <td className="num text-gold text-sm">{item.stockCode}</td>
                     <td className="font-medium">{item.stockName}</td>
                     <td className="text-right num">{formatQuantity(item.quantity)}</td>
                     <td className="text-right num">{formatKrw(item.averagePrice)}</td>
@@ -105,7 +105,7 @@ export function Component() {
               <tbody>
                 {holdingsData!.items.map((h) => (
                   <tr key={h.id}>
-                    <td className="num text-blue text-sm">{h.stockCode}</td>
+                    <td className="num text-gold text-sm">{h.stockCode}</td>
                     <td className="font-medium">{h.stockName}</td>
                     <td className="text-right num">{h.quantity.toLocaleString()}</td>
                     <td className="text-right num">{formatKrw(h.averageBuyPrice)}</td>

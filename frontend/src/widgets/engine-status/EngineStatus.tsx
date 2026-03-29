@@ -103,7 +103,7 @@ export function EngineStatus() {
         <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
           <button
             className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-              !isReal ? "bg-blue text-white" : "text-tx-3 hover:text-tx-2"
+              !isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"
             }`}
             onClick={() => handleModeSwitch("mock")}
             disabled={!isReal || modeMutation.isPending}

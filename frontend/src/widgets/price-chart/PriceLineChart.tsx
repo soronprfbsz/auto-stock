@@ -153,7 +153,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
               onClick={() => handlePeriodChange(p.key)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 period === p.key
-                  ? "bg-blue/15 text-blue"
+                  ? "bg-gold/15 text-gold"
                   : "text-tx-3 hover:text-tx-2 hover:bg-elevated"
               }`}
             >
@@ -180,8 +180,8 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
               <AreaChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3B82F6" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="#3B82F6" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#D4A843" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#D4A843" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="#2A2A2A" strokeDasharray="3 3" vertical={false} />
@@ -205,11 +205,11 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                 <Area
                   type="monotone"
                   dataKey="price"
-                  stroke="#3B82F6"
+                  stroke="#D4A843"
                   strokeWidth={2}
                   fill="url(#priceGradient)"
                   dot={false}
-                  activeDot={{ r: 4, fill: "#3B82F6", stroke: "#1A1A1A", strokeWidth: 2 }}
+                  activeDot={{ r: 4, fill: "#D4A843", stroke: "#1A1A1A", strokeWidth: 2 }}
                   isAnimationActive={false}
                 />
               </AreaChart>

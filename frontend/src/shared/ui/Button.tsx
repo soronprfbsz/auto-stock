@@ -5,7 +5,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const v: Record<string, string> = {
-  primary: "bg-blue text-white hover:bg-blue/90",
+  primary: "bg-gold text-white hover:bg-gold/90",
   danger: "bg-red text-white hover:bg-red/90",
   secondary: "bg-elevated text-tx-2 hover:text-tx border border-border",
   ghost: "text-tx-2 hover:text-tx hover:bg-elevated",

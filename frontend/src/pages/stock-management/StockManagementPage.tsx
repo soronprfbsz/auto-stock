@@ -54,11 +54,11 @@ export function Component() {
               <tbody>
                 {data.items.map((s) => (
                   <tr key={s.id}>
-                    <td className="num text-blue text-sm">
+                    <td className="num text-gold text-sm">
                       <Link to={`/stocks/${s.stockCode}`} className="hover:underline">{s.stockCode}</Link>
                     </td>
                     <td className="font-medium">
-                      <Link to={`/stocks/${s.stockCode}`} className="hover:text-blue transition-colors">{s.stockName}</Link>
+                      <Link to={`/stocks/${s.stockCode}`} className="hover:text-gold transition-colors">{s.stockName}</Link>
                     </td>
                     <td className="num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
                     <td>
