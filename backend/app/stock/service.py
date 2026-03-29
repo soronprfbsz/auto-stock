@@ -25,33 +25,70 @@ _PERIOD_DAYS: dict[ChartPeriod, int] = {
 }
 
 
-_NAVER_AC_URL = "https://ac.finance.naver.com/ac"
+import io
+import re
+import zipfile
+
+_KIS_MASTER_URLS = {
+    "kospi": "https://new.real.download.dws.co.kr/common/master/kospi_code.mst.zip",
+    "kosdaq": "https://new.real.download.dws.co.kr/common/master/kosdaq_code.mst.zip",
+}
+
+# 메모리 캐시: [{code, name, market}, ...]
+_stock_master_cache: list[dict[str, str]] = []
+
+
+async def _load_stock_master() -> list[dict[str, str]]:
+    """KIS 마스터 파일에서 전 종목 리스트 로드 (메모리 캐시)"""
+    global _stock_master_cache
+    if _stock_master_cache:
+        return _stock_master_cache
+
+    results: list[dict[str, str]] = []
+    async with httpx.AsyncClient(timeout=15) as client:
+        for market, url in _KIS_MASTER_URLS.items():
+            try:
+                r = await client.get(url)
+                r.raise_for_status()
+                z = zipfile.ZipFile(io.BytesIO(r.content))
+                data = z.read(z.namelist()[0]).decode("cp949", errors="replace")
+                for line in data.strip().split("\n"):
+                    short_code = line[:9].strip()
+                    code = short_code[-6:] if len(short_code) >= 6 else short_code
+                    if not (code.isdigit() and len(code) == 6):
+                        continue
+                    rest = line[21:]
+                    match = re.match(r"^(.+?)\s{2,}", rest)
+                    name = match.group(1).strip() if match else rest[:40].strip()
+                    if name:
+                        results.append({"code": code, "name": name, "market": market})
+            except Exception:
+                logger.warning("kis_master_download_failed", market=market)
+
+    seen: set[str] = set()
+    unique: list[dict[str, str]] = []
+    for item in results:
+        if item["code"] not in seen:
+            seen.add(item["code"])
+            unique.append(item)
+
+    _stock_master_cache = unique
+    logger.info("stock_master_loaded", count=len(unique))
+    return unique
 
 
 class StockService:
     @staticmethod
     async def search_stocks(query: str) -> list[StockSearchResult]:
-        """네이버 금융 자동완성 API로 종목 검색"""
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                r = await client.get(_NAVER_AC_URL, params={
-                    "q": query, "q_enc": "utf-8", "st": "111", "frm": "stock",
-                    "r_format": "json", "r_enc": "utf-8", "r_unicode": "0",
-                    "t_koreng": "1", "r_lt": "111",
-                })
-                r.raise_for_status()
-                data = r.json()
-                raw_items = data.get("items", [[]])[0]
-                results = []
-                for item in raw_items[:10]:
-                    name = item[0][0] if item[0] else ""
-                    code = item[1][0] if item[1] else ""
-                    if code and name:
-                        results.append(StockSearchResult(stock_code=code, stock_name=name))
-                return results
-        except Exception:
-            logger.warning("naver_stock_search_failed", query=query)
-            return []
+        """종목명/코드로 검색 (KIS 마스터 파일 기반)"""
+        master = await _load_stock_master()
+        q = query.strip().upper()
+        results = [
+            StockSearchResult(stock_code=s["code"], stock_name=s["name"], market=s["market"])
+            for s in master
+            if q in s["name"].upper() or q in s["code"]
+        ]
+        return results[:15]
 
     def __init__(self, db: AsyncSession) -> None:
         self._repo = StockRepository(db)
