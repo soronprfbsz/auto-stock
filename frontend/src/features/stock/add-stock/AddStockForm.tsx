@@ -29,13 +29,13 @@ export default function AddStockForm() {
         value={stockCode}
         onChange={(e) => setStockCode(e.target.value)}
         placeholder="종목코드 (예: 005930)"
-        className="ui-input num w-48"
+        className="ui-input num w-full sm:w-48"
       />
       <input
         value={stockName}
         onChange={(e) => setStockName(e.target.value)}
         placeholder="종목명 (예: 삼성전자)"
-        className="ui-input w-48"
+        className="ui-input w-full sm:w-48"
       />
       <Button type="submit" size="sm" disabled={mutation.isPending}>
         {mutation.isPending ? "등록 중..." : "종목 추가"}

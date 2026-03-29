@@ -31,10 +31,10 @@ export default function TradeTable() {
               <th>시간</th>
               <th>종목</th>
               <th>구분</th>
-              <th className="text-right">수량</th>
+              <th className="text-right hidden sm:table-cell">수량</th>
               <th className="text-right">가격</th>
-              <th className="text-right">금액</th>
-              <th>상태</th>
+              <th className="text-right hidden md:table-cell">금액</th>
+              <th className="hidden sm:table-cell">상태</th>
             </tr>
           </thead>
           <tbody>
@@ -49,16 +49,16 @@ export default function TradeTable() {
                     {t.side === "buy" ? "매수" : "매도"}
                   </span>
                 </td>
-                <td className="text-right num text-tx-2">
+                <td className="text-right num text-tx-2 hidden sm:table-cell">
                   {formatQuantity(t.quantity)}
                 </td>
                 <td className="text-right num text-tx-2">
                   {formatKrw(t.price)}
                 </td>
-                <td className="text-right num font-medium">
+                <td className="text-right num font-medium hidden md:table-cell">
                   {formatKrw(t.totalAmount)}
                 </td>
-                <td>
+                <td className="hidden sm:table-cell">
                   <TradeStatusBadge status={t.status} />
                 </td>
               </tr>
@@ -67,13 +67,13 @@ export default function TradeTable() {
         </table>
       </div>
       {data.pagination && (
-        <div className="px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
+        <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
           <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3">
             <button
               onClick={handlePrevPage}
               disabled={page <= 1}
-              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
             >
               이전
             </button>
@@ -83,7 +83,7 @@ export default function TradeTable() {
             <button
               onClick={handleNextPage}
               disabled={page >= data.pagination.totalPages}
-              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
             >
               다음
             </button>

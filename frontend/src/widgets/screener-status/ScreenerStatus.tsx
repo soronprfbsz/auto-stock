@@ -24,7 +24,7 @@ export function ScreenerStatus() {
       {data?.candidates?.length ? (
         <div className="space-y-1">
           {data.candidates.slice(0, 5).map((c) => (
-            <div key={c.stockCode} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px]">
+            <div key={c.stockCode} className="flex flex-col sm:flex-row sm:items-center sm:justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px] gap-0.5 sm:gap-0">
               <div>
                 <span className="font-medium">{c.stockName}</span>
                 <span className="text-tx-3 text-xs ml-1.5 num">{c.stockCode}</span>

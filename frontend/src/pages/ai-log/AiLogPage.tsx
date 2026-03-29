@@ -14,14 +14,14 @@ export function Component() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
-        <h1 className="text-xl font-bold">AI 판단 로그</h1>
-        <p className="text-sm text-tx-3 mt-1">AI 매매 판단 이력</p>
+        <h1 className="text-lg md:text-xl font-bold">AI 판단 로그</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">AI 매매 판단 이력</p>
       </div>
 
       <div className="ui-card animate-in delay-1">
-        <div className="px-5 py-3 border-b border-border">
+        <div className="px-4 md:px-5 py-3 border-b border-border">
           <span className="text-sm font-semibold text-tx-2">판단 이력</span>
         </div>
         {isLoading ? (
@@ -35,9 +35,9 @@ export function Component() {
                     <th>시간</th>
                     <th>종목</th>
                     <th>판단</th>
-                    <th>신뢰도</th>
-                    <th>모델</th>
-                    <th>근거</th>
+                    <th className="hidden md:table-cell">신뢰도</th>
+                    <th className="hidden md:table-cell">모델</th>
+                    <th className="hidden md:table-cell">근거</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -50,7 +50,7 @@ export function Component() {
                       <td>
                         <DecisionBadge decision={d.decision} />
                       </td>
-                      <td>
+                      <td className="hidden md:table-cell">
                         {d.confidence ? (
                           <span className="num text-blue text-sm">
                             {(d.confidence * 100).toFixed(0)}%
@@ -59,12 +59,12 @@ export function Component() {
                           <span className="text-tx-3">-</span>
                         )}
                       </td>
-                      <td>
+                      <td className="hidden md:table-cell">
                         <span className="text-xs text-tx-3 num">{d.provider}</span>
                         <span className="text-xs text-tx-3 mx-1">/</span>
                         <span className="text-xs text-tx-2 num">{d.model}</span>
                       </td>
-                      <td className="max-w-xs">
+                      <td className="max-w-xs hidden md:table-cell">
                         <span
                           className="text-xs text-tx-3 truncate block"
                           title={d.responseText ?? undefined}
@@ -78,15 +78,15 @@ export function Component() {
               </table>
             </div>
             {data?.pagination && (
-              <div className="px-5 py-3 flex items-center justify-between border-t border-border">
+              <div className="px-3 md:px-5 py-3 flex items-center justify-between border-t border-border">
                 <span className="text-xs text-tx-3">
                   총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건
                 </span>
-                <div className="flex items-center gap-3 text-xs">
+                <div className="flex items-center gap-2 md:gap-3 text-xs">
                   <button
                     onClick={handlePrevPage}
                     disabled={page <= 1}
-                    className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
                   >
                     이전
                   </button>
@@ -96,7 +96,7 @@ export function Component() {
                   <button
                     onClick={handleNextPage}
                     disabled={page >= data.pagination.totalPages}
-                    className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                    className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
                   >
                     다음
                   </button>

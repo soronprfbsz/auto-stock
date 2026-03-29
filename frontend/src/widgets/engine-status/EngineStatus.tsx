@@ -65,7 +65,7 @@ export function EngineStatus() {
         </div>
       }
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-1.5 md:gap-2">
         {rows.map((r) => (
           <div key={r.label} className="flex items-center justify-between py-2 px-3 rounded-lg bg-bg">
             <span className="text-xs text-tx-3">{r.label}</span>

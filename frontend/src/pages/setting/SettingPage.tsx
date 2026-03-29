@@ -10,14 +10,14 @@ export function Component() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
-        <h1 className="text-xl font-bold">시스템 설정</h1>
-        <p className="text-sm text-tx-3 mt-1">매매 원칙 및 시스템 설정</p>
+        <h1 className="text-lg md:text-xl font-bold">시스템 설정</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">매매 원칙 및 시스템 설정</p>
       </div>
 
       <div className="ui-card animate-in delay-1">
-        <div className="px-5 py-3 border-b border-border">
+        <div className="px-4 md:px-5 py-3 border-b border-border">
           <span className="text-sm font-semibold text-tx-2">매매 원칙</span>
         </div>
         {isLoading ? (
@@ -31,7 +31,7 @@ export function Component() {
                   <th>유형</th>
                   <th>우선순위</th>
                   <th>상태</th>
-                  <th>설명</th>
+                  <th className="hidden md:table-cell">설명</th>
                 </tr>
               </thead>
               <tbody>
@@ -45,7 +45,7 @@ export function Component() {
                         {r.isActive ? "활성" : "비활성"}
                       </Badge>
                     </td>
-                    <td className="text-xs text-tx-3 max-w-xs truncate">
+                    <td className="text-xs text-tx-3 max-w-xs truncate hidden md:table-cell">
                       {r.description || "-"}
                     </td>
                   </tr>

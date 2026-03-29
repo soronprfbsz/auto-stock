@@ -129,3 +129,12 @@ body {
 .c-up { color: var(--color-red); }
 .c-down { color: var(--color-blue); }
 .c-green { color: var(--color-green); }
+
+/* Responsive table */
+@media (max-width: 639px) {
+  .ui-table th,
+  .ui-table td {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+}

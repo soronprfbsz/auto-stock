@@ -32,10 +32,10 @@ export default function StrategyPage() {
   const risks = configs?.filter((c) => c.category === "risk") ?? [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 md:space-y-6">
       <div className="animate-in">
-        <h1 className="text-xl font-bold">전략 설정</h1>
-        <p className="text-sm text-tx-3 mt-1">매매 전략과 리스크 관리 설정</p>
+        <h1 className="text-lg md:text-xl font-bold">전략 설정</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">매매 전략과 리스크 관리 설정</p>
       </div>
 
       {/* 매매 전략 - 단일 선택 */}
@@ -104,7 +104,7 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: { config: St
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2 mb-4">
         <Stat label="전략 타입" value={cfg.strategyType || cfg.strategy_type || "-"} />
         <Stat label="최소 신호" value={cfg.minSignalCount ?? cfg.min_signal_count ?? "-"} />
         <Stat label="최소 데이터" value={cfg.minDataLength ?? cfg.min_data_length ?? "-"} />
@@ -128,7 +128,7 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: { config: St
       {Object.keys(exitRules).length > 0 && (
         <div>
           <p className="text-[11px] text-tx-3 uppercase tracking-wider mb-2">청산 규칙</p>
-          <div className="grid grid-cols-3 md:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
             <Stat label="손절 ATR" value={`\u00d7${exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"}`} />
             <Stat label="익절 ATR" value={`\u00d7${exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}`} />
             <Stat label="최대 손절" value={exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%` : "-"} />

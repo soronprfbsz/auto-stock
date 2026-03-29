@@ -13,23 +13,23 @@ export function Component() {
   });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
-        <h1 className="text-xl font-bold">종목 관리</h1>
-        <p className="text-sm text-tx-3 mt-1">감시 종목 추가 및 관리</p>
+        <h1 className="text-lg md:text-xl font-bold">종목 관리</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">감시 종목 추가 및 관리</p>
       </div>
 
       <div className="ui-card animate-in delay-1">
-        <div className="px-5 py-3 border-b border-border">
+        <div className="px-4 md:px-5 py-3 border-b border-border">
           <span className="text-sm font-semibold text-tx-2">종목 추가</span>
         </div>
-        <div className="p-5">
+        <div className="p-4 md:p-5">
           <AddStockForm />
         </div>
       </div>
 
       <div className="ui-card animate-in delay-2">
-        <div className="px-5 py-3 border-b border-border">
+        <div className="px-4 md:px-5 py-3 border-b border-border">
           <span className="text-sm font-semibold text-tx-2">감시 종목 목록</span>
         </div>
         {isLoading ? (
@@ -41,9 +41,9 @@ export function Component() {
                 <tr>
                   <th>종목코드</th>
                   <th>종목명</th>
-                  <th>시장</th>
+                  <th className="hidden md:table-cell">시장</th>
                   <th>상태</th>
-                  <th>등록일</th>
+                  <th className="hidden md:table-cell">등록일</th>
                   <th></th>
                 </tr>
               </thead>
@@ -52,13 +52,13 @@ export function Component() {
                   <tr key={s.id}>
                     <td className="num text-blue text-sm">{s.stockCode}</td>
                     <td className="font-medium">{s.stockName}</td>
-                    <td className="num text-tx-3 text-xs">{s.market.toUpperCase()}</td>
+                    <td className="num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
                     <td>
                       <Badge variant={s.isActive ? "success" : "default"}>
                         {s.isActive ? "활성" : "비활성"}
                       </Badge>
                     </td>
-                    <td className="num text-tx-3 text-xs">{formatDateTime(s.createdAt)}</td>
+                    <td className="num text-tx-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
                     <td>
                       <RemoveStockButton stockCode={s.stockCode} />
                     </td>
