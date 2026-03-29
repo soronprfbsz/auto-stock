@@ -1,11 +1,14 @@
 """Trading Engine 메인 루프"""
 
 import asyncio
+from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_log.model import AiDecision
+from app.config import settings
 from app.kis_client.auth import KisAuth
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
@@ -93,6 +96,7 @@ class TradingEngine:
         logger.info("Trading Engine 시작")
 
         await self._load_config()
+        await self._redis.set("engine:status", "running")
 
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
@@ -101,6 +105,12 @@ class TradingEngine:
 
         while self._is_running:
             try:
+                # Redis 플래그로 엔진 일시 정지 제어
+                engine_status = await self._redis.get("engine:status")
+                if engine_status == "stopped":
+                    await asyncio.sleep(1)
+                    continue
+
                 messages = await self._redis.xreadgroup(
                     CONSUMER_GROUP,
                     CONSUMER_NAME,
@@ -189,23 +199,54 @@ class TradingEngine:
         if not signal:
             return
 
-        # 3. 리스크 검증
+        # AI 판단 결과 DB 저장
+        ai_decision = AiDecision(
+            stock_code=stock_code,
+            decision=signal.action,
+            confidence=signal.confidence,
+            indicator_snapshot=signal.indicators if signal.indicators else {},
+            prompt_text="",
+            response_text=signal.reason if signal.reason else "",
+            provider=settings.ai_provider,
+            model=settings.ai_model,
+            token_usage_input=0,
+            token_usage_output=0,
+            cost_usd=0,
+            decided_at=datetime.now(timezone.utc),
+        )
+        self._db.add(ai_decision)
+        await self._db.commit()
+        await self._db.refresh(ai_decision)
+        logger.info("AI 판단 결과 저장", stock_code=stock_code, action=signal.action, confidence=signal.confidence)
+
+        # 3. 리스크 검증 및 수량 계산
         total_asset = await self._portfolio.get_total_asset()
-        order_amount = current_price * 1
+        if total_asset <= 0:
+            total_asset = 10_000_000  # 보유 자산 없을 시 기본 1000만원 가정
+
+        max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
+        quantity = max(1, max_invest_per_trade // current_price)
+        order_amount = current_price * quantity
+
         is_ok, reason = self._risk_manager.check_can_trade(stock_code, order_amount, total_asset)
         if not is_ok:
             logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
             return
 
-        # 4. 주문 실행
+        # 4. 주문 실행 (시장가 주문: price=0)
         stock_name = data.get("stock_name", stock_code)
         if signal.action == "buy":
-            trade = await self._order_manager.execute_buy(stock_code, stock_name, 1, current_price)
+            trade = await self._order_manager.execute_buy(
+                stock_code, stock_name, quantity, 0, ai_decision_id=ai_decision.id
+            )
             if trade.status == "filled":
-                await self._portfolio.update_after_buy(stock_code, stock_name, 1, current_price)
+                await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
                 self._risk_manager.record_trade(stock_code, order_amount)
         elif signal.action == "sell":
-            trade = await self._order_manager.execute_sell(stock_code, stock_name, 1, current_price)
+            sell_quantity = holding.quantity if holding else quantity
+            trade = await self._order_manager.execute_sell(
+                stock_code, stock_name, sell_quantity, 0, ai_decision_id=ai_decision.id
+            )
             if trade.status == "filled":
-                await self._portfolio.update_after_sell(stock_code, 1, current_price)
-                self._risk_manager.record_trade(stock_code, order_amount)
+                await self._portfolio.update_after_sell(stock_code, sell_quantity, current_price)
+                self._risk_manager.record_trade(stock_code, current_price * sell_quantity)
