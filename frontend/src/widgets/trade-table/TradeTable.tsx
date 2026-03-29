@@ -26,44 +26,44 @@ export default function TradeTable() {
   return (
     <div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="v-table">
           <thead>
-            <tr className="border-b border-border">
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium">시간</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium">종목</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium">구분</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium text-right">수량</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium text-right">가격</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium text-right">금액</th>
-              <th className="px-3 py-3 text-xs text-text-muted uppercase tracking-wider font-medium">상태</th>
+            <tr>
+              <th>시간</th>
+              <th>종목</th>
+              <th>구분</th>
+              <th className="text-right">수량</th>
+              <th className="text-right">가격</th>
+              <th className="text-right">금액</th>
+              <th>상태</th>
             </tr>
           </thead>
           <tbody>
             {data.items.map((t) => (
-              <tr key={t.id} className="border-b border-border hover:bg-elevated/30 transition-colors duration-150">
-                <td className="px-3 py-2.5 text-xs text-text-muted font-mono">
+              <tr key={t.id}>
+                <td className="num text-tx-3 text-xs whitespace-nowrap">
                   {formatDateTime(t.createdAt)}
                 </td>
-                <td className="px-3 py-2.5 font-medium text-text-primary">{t.stockName}</td>
-                <td className="px-3 py-2.5">
+                <td className="font-medium text-tx">{t.stockName}</td>
+                <td>
                   <span
-                    className={`text-xs font-semibold font-mono ${
-                      t.side === "buy" ? "text-profit" : "text-loss"
+                    className={`text-xs font-semibold num ${
+                      t.side === "buy" ? "text-lime" : "text-red"
                     }`}
                   >
                     {t.side === "buy" ? "매수" : "매도"}
                   </span>
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono text-text-secondary">
+                <td className="text-right num text-tx-2">
                   {formatQuantity(t.quantity)}
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono text-text-secondary">
+                <td className="text-right num text-tx-2">
                   {formatKrw(t.price)}
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono text-text-primary">
+                <td className="text-right num text-tx font-medium">
                   {formatKrw(t.totalAmount)}
                 </td>
-                <td className="px-3 py-2.5">
+                <td>
                   <TradeStatusBadge status={t.status} />
                 </td>
               </tr>
@@ -72,23 +72,23 @@ export default function TradeTable() {
         </table>
       </div>
       {data.pagination && (
-        <div className="mt-4 flex items-center justify-between text-xs text-text-muted px-1">
-          <span>총 {data.pagination.totalCount}건</span>
-          <div className="flex items-center gap-2">
+        <div className="mt-4 flex items-center justify-between text-xs text-tx-3 px-1">
+          <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
+          <div className="flex items-center gap-3">
             <button
               onClick={handlePrevPage}
               disabled={page <= 1}
-              className="px-3 py-1.5 rounded-lg border border-border text-text-secondary hover:bg-elevated/50 hover:text-text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-150"
+              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               이전
             </button>
-            <span className="font-mono px-2">
+            <span className="num text-tx-2 px-1">
               {page} / {data.pagination.totalPages}
             </span>
             <button
               onClick={handleNextPage}
               disabled={page >= data.pagination.totalPages}
-              className="px-3 py-1.5 rounded-lg border border-border text-text-secondary hover:bg-elevated/50 hover:text-text-primary disabled:opacity-30 disabled:cursor-not-allowed transition-all duration-150"
+              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
             >
               다음
             </button>

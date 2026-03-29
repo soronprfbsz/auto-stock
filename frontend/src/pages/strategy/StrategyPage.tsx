@@ -8,11 +8,19 @@ import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 
-function InfoCell({ label, value, highlight }: { label: string; value: string | number; highlight?: boolean }) {
+function InfoCell({
+  label,
+  value,
+  highlight,
+}: {
+  label: string;
+  value: string | number;
+  highlight?: boolean;
+}) {
   return (
-    <div className="py-2 px-3 rounded-lg bg-midnight/50">
-      <p className="text-[10px] text-text-muted uppercase tracking-wider mb-1">{label}</p>
-      <p className={`text-sm font-mono ${highlight ? "text-accent" : "text-text-primary"}`}>{value}</p>
+    <div className="py-2.5 px-3 rounded bg-white/[0.03] border border-white/[0.06]">
+      <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-1">{label}</p>
+      <p className={`text-sm num ${highlight ? "text-blue" : "text-tx"}`}>{value}</p>
     </div>
   );
 }
@@ -43,16 +51,18 @@ function StrategyEditForm({ config, onClose }: { config: StrategyConfig; onClose
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-text-muted">전략 설정을 JSON 형식으로 수정합니다. 저장 시 즉시 반영됩니다.</p>
+      <p className="text-xs text-tx-3">전략 설정을 JSON 형식으로 수정합니다. 저장 시 즉시 반영됩니다.</p>
       <textarea
-        className="w-full h-96 p-4 font-mono text-sm bg-midnight border border-border rounded-xl text-text-primary placeholder-text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/30 transition-colors resize-none"
+        className="v-input w-full h-96 font-mono text-sm resize-none"
         value={jsonText}
         onChange={(e) => setJsonText(e.target.value)}
         spellCheck={false}
       />
-      {error && <p className="text-sm text-loss">{error}</p>}
+      {error && <p className="text-sm text-red">{error}</p>}
       <div className="flex gap-2 justify-end">
-        <Button variant="secondary" onClick={onClose}>취소</Button>
+        <Button variant="secondary" onClick={onClose}>
+          취소
+        </Button>
         <Button onClick={handleSave} disabled={mutation.isPending}>
           {mutation.isPending ? "저장 중..." : "저장"}
         </Button>
@@ -77,93 +87,145 @@ function StrategyDetailCard({ config }: { config: StrategyConfig }) {
 
   return (
     <>
-      <div className="glass-card p-5">
+      <div className="v-card">
         {/* Header */}
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-3">
-            <h3 className="text-lg font-semibold">{config.displayName}</h3>
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.06]">
+          <div className="flex items-center gap-2.5">
+            <h3 className="text-sm font-semibold text-tx">{config.displayName}</h3>
             <Badge variant={config.isActive ? "live" : "default"}>
               {config.isActive ? "활성" : "비활성"}
             </Badge>
-            <Badge variant="info">{cfg.strategyType || cfg.strategy_type || config.category}</Badge>
+            <Badge variant="info">
+              {cfg.strategyType || cfg.strategy_type || config.category}
+            </Badge>
           </div>
           <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setIsEditing(true)}>수정</Button>
+            <Button variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
+              수정
+            </Button>
             <Button
               variant={config.isActive ? "danger" : "primary"}
               size="sm"
               onClick={() => toggleMutation.mutate()}
               disabled={toggleMutation.isPending}
             >
-              {toggleMutation.isPending ? "변경 중..." : config.isActive ? "비활성화" : "활성화"}
+              {toggleMutation.isPending
+                ? "변경 중..."
+                : config.isActive
+                  ? "비활성화"
+                  : "활성화"}
             </Button>
           </div>
         </div>
 
-        {/* Overview Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-          <InfoCell label="전략 타입" value={cfg.strategyType || cfg.strategy_type || "-"} />
-          <InfoCell label="최소 신호 수" value={cfg.minSignalCount ?? cfg.min_signal_count ?? "-"} />
-          <InfoCell label="최소 데이터 길이" value={cfg.minDataLength ?? cfg.min_data_length ?? "-"} />
-          <InfoCell label="활성 지표 수" value={`${Object.keys(indicators).length}개`} />
+        <div className="p-4 space-y-5">
+          {/* Overview Grid */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            <InfoCell label="전략 타입" value={cfg.strategyType || cfg.strategy_type || "-"} />
+            <InfoCell label="최소 신호 수" value={cfg.minSignalCount ?? cfg.min_signal_count ?? "-"} />
+            <InfoCell label="최소 데이터 길이" value={cfg.minDataLength ?? cfg.min_data_length ?? "-"} />
+            <InfoCell label="활성 지표 수" value={`${Object.keys(indicators).length}개`} />
+          </div>
+
+          {/* Indicators */}
+          {Object.keys(indicators).length > 0 && (
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
+                기술적 지표
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(indicators).map(([name, params]: [string, any]) => (
+                  <div
+                    key={name}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-white/[0.04] border border-white/[0.06]"
+                  >
+                    <span className="text-xs font-medium text-blue">{name}</span>
+                    <span className="text-[11px] text-tx-3 num">
+                      {Object.entries(params as Record<string, unknown>)
+                        .map(([k, v]) => `${k}=${v}`)
+                        .join(", ")}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Exit Rules */}
+          {Object.keys(exitRules).length > 0 && (
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
+                청산 규칙
+              </p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <InfoCell
+                  label="손절 ATR 배수"
+                  value={exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"}
+                />
+                <InfoCell
+                  label="익절 ATR 배수"
+                  value={exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}
+                />
+                <InfoCell
+                  label="최대 손절률"
+                  value={
+                    (exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct)
+                      ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%`
+                      : "-"
+                  }
+                />
+                <InfoCell
+                  label="트레일링 스탑"
+                  value={
+                    (exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled) ? "ON" : "OFF"
+                  }
+                  highlight={!!(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled)}
+                />
+                <InfoCell
+                  label="트레일링 ATR 배수"
+                  value={
+                    exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"
+                  }
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Screener */}
+          {Object.keys(screener).length > 0 && (
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
+                스크리너 설정
+              </p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                <InfoCell
+                  label="폴링 간격"
+                  value={`${screener.pollingIntervalSec ?? screener.polling_interval_sec ?? 300}초`}
+                />
+                <InfoCell
+                  label="최소 등락률"
+                  value={`${screener.minChangeRate ?? screener.min_change_rate ?? 2}%`}
+                />
+                <InfoCell
+                  label="최대 등락률"
+                  value={`${screener.maxChangeRate ?? screener.max_change_rate ?? 15}%`}
+                />
+                <InfoCell
+                  label="최대 가격"
+                  value={`${((screener.maxPrice ?? screener.max_price ?? 500000) / 10000).toFixed(0)}만원`}
+                />
+                <InfoCell
+                  label="최소 거래량 변화"
+                  value={`${screener.minVolumeChangeRate ?? screener.min_volume_change_rate ?? 100}%`}
+                />
+                <InfoCell
+                  label="최대 후보 수"
+                  value={`${screener.maxCandidates ?? screener.max_candidates ?? 40}종목`}
+                />
+              </div>
+            </div>
+          )}
         </div>
-
-        {/* Indicators */}
-        {Object.keys(indicators).length > 0 && (
-          <div className="mb-5">
-            <h4 className="text-xs text-text-muted uppercase tracking-wider mb-3">기술적 지표</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-              {Object.entries(indicators).map(([name, params]: [string, any]) => (
-                <div key={name} className="flex items-center justify-between py-2 px-3 rounded-lg bg-midnight/50">
-                  <span className="text-sm font-medium text-accent">{name}</span>
-                  <span className="text-xs text-text-muted font-mono">
-                    {Object.entries(params as Record<string, unknown>).map(([k, v]) => `${k}=${v}`).join(", ")}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Exit Rules */}
-        {Object.keys(exitRules).length > 0 && (
-          <div className="mb-5">
-            <h4 className="text-xs text-text-muted uppercase tracking-wider mb-3">청산 규칙</h4>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-              <InfoCell label="손절 ATR 배수" value={exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"} />
-              <InfoCell label="익절 ATR 배수" value={exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"} />
-              <InfoCell
-                label="최대 손절률"
-                value={
-                  (exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct)
-                    ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%`
-                    : "-"
-                }
-              />
-              <InfoCell
-                label="트레일링 스탑"
-                value={(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled) ? "ON" : "OFF"}
-                highlight={!!(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled)}
-              />
-              <InfoCell label="트레일링 ATR 배수" value={exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"} />
-            </div>
-          </div>
-        )}
-
-        {/* Screener */}
-        {Object.keys(screener).length > 0 && (
-          <div>
-            <h4 className="text-xs text-text-muted uppercase tracking-wider mb-3">스크리너 설정</h4>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-              <InfoCell label="폴링 간격" value={`${screener.pollingIntervalSec ?? screener.polling_interval_sec ?? 300}초`} />
-              <InfoCell label="최소 등락률" value={`${screener.minChangeRate ?? screener.min_change_rate ?? 2}%`} />
-              <InfoCell label="최대 등락률" value={`${screener.maxChangeRate ?? screener.max_change_rate ?? 15}%`} />
-              <InfoCell label="최대 가격" value={`${((screener.maxPrice ?? screener.max_price ?? 500000) / 10000).toFixed(0)}만원`} />
-              <InfoCell label="최소 거래량 변화" value={`${screener.minVolumeChangeRate ?? screener.min_volume_change_rate ?? 100}%`} />
-              <InfoCell label="최대 후보 수" value={`${screener.maxCandidates ?? screener.max_candidates ?? 40}종목`} />
-            </div>
-          </div>
-        )}
       </div>
 
       {isEditing && (
@@ -181,18 +243,22 @@ export default function StrategyPage() {
     queryFn: strategyApi.getList,
   });
 
-  if (isLoading) return <div className="flex justify-center p-12"><Spinner size="lg" /></div>;
+  if (isLoading)
+    return (
+      <div className="flex justify-center p-12">
+        <Spinner size="lg" />
+      </div>
+    );
 
   return (
-    <div className="space-y-6">
-      <div className="animate-fade-in-up">
-        <h1 className="text-2xl font-bold tracking-tight">전략 설정</h1>
-        <p className="text-sm text-text-muted mt-1">매매 전략, 지표, 청산 규칙, 스크리너 파라미터를 관리합니다</p>
+    <div className="space-y-5">
+      <div className="animate-enter">
+        <h1 className="text-lg font-semibold text-tx">전략 설정</h1>
       </div>
 
       <div className="space-y-4">
         {configs?.map((cfg, i) => (
-          <div key={cfg.id} className={`animate-fade-in-up stagger-${i + 1}`}>
+          <div key={cfg.id} className={`animate-enter delay-${Math.min(i + 1, 4)}`}>
             <StrategyDetailCard config={cfg} />
           </div>
         ))}

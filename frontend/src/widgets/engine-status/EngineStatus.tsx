@@ -17,21 +17,21 @@ export function EngineStatus() {
     refetchInterval: 10000,
   });
 
-  const statuses = [
+  const rows = [
     {
       label: "거래 모드",
       badge: data?.isRealMode ? "실전" : "모의",
-      variant: data?.isRealMode ? ("danger" as const) : ("info" as const),
+      variant: (data?.isRealMode ? "danger" : "info") as const,
     },
     {
       label: "데이터 수집기",
       badge: data?.isDataCollectorRunning ? "실행 중" : "중지",
-      variant: data?.isDataCollectorRunning ? ("live" as const) : ("default" as const),
+      variant: (data?.isDataCollectorRunning ? "live" : "default") as const,
     },
     {
       label: "매매 엔진",
       badge: data?.isTradingEngineRunning ? "실행 중" : "중지",
-      variant: data?.isTradingEngineRunning ? ("live" as const) : ("default" as const),
+      variant: (data?.isTradingEngineRunning ? "live" : "default") as const,
     },
     {
       label: "감시 종목",
@@ -42,14 +42,11 @@ export function EngineStatus() {
 
   return (
     <Card title="엔진 상태">
-      <div className="grid grid-cols-2 gap-3">
-        {statuses.map((s) => (
-          <div
-            key={s.label}
-            className="flex items-center justify-between py-2 px-3 rounded-lg bg-midnight/50"
-          >
-            <span className="text-xs text-text-muted">{s.label}</span>
-            <Badge variant={s.variant}>{s.badge}</Badge>
+      <div className="space-y-2.5">
+        {rows.map((r) => (
+          <div key={r.label} className="flex items-center justify-between">
+            <span className="text-[13px] text-tx-3">{r.label}</span>
+            <Badge variant={r.variant}>{r.badge}</Badge>
           </div>
         ))}
       </div>
