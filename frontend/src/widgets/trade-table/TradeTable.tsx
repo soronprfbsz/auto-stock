@@ -22,7 +22,7 @@ export default function TradeTable() {
       </div>
       {isLoading ? (
         <Spinner />
-      ) : !data?.items.length ? (
+      ) : !data?.items?.length ? (
         <EmptyState icon="📋" message="매매 이력이 없습니다" description="체결된 주문이 여기에 표시됩니다" />
       ) : (
         <>
@@ -68,7 +68,7 @@ export default function TradeTable() {
               </tbody>
             </table>
           </div>
-          {data.pagination && data.pagination.totalCount > 0 && (
+          {data?.pagination && data.pagination.totalCount > 0 && (
             <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
               <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
               <div className="flex items-center gap-2 md:gap-3">

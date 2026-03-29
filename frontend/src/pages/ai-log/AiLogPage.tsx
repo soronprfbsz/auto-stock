@@ -27,7 +27,7 @@ export function Component() {
         </div>
         {isLoading ? (
           <Spinner />
-        ) : !data?.items.length ? (
+        ) : !data?.items?.length ? (
           <EmptyState icon="🤖" message="AI 판단 이력이 없습니다" description="엔진이 실행되면 AI 판단 결과가 기록됩니다" />
         ) : (
           <div>

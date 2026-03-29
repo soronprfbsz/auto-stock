@@ -36,7 +36,7 @@ export function Component() {
         </div>
         {isLoading ? (
           <Spinner />
-        ) : !data?.items.length ? (
+        ) : !data?.items?.length ? (
           <EmptyState icon="🔍" message="감시 종목이 없습니다" description="위에서 종목코드를 입력하여 추가하세요" />
         ) : (
           <div className="overflow-x-auto">

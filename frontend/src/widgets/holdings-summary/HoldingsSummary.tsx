@@ -13,7 +13,7 @@ export function HoldingsSummary() {
 
   return (
     <Card title="보유 종목" className="h-full">
-      {!data?.items.length ? (
+      {!data?.items?.length ? (
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (
         <div className="space-y-1.5">
@@ -29,8 +29,8 @@ export function HoldingsSummary() {
               </div>
             </div>
           ))}
-          {data.items.length > 5 && (
-            <p className="text-xs text-tx-3 text-center pt-1">외 {data.items.length - 5}종목</p>
+          {(data?.items?.length ?? 0) > 5 && (
+            <p className="text-xs text-tx-3 text-center pt-1">외 {data!.items.length - 5}종목</p>
           )}
         </div>
       )}

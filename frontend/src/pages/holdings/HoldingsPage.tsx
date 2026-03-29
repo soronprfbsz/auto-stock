@@ -25,7 +25,7 @@ export function Component() {
       <div className="ui-card animate-in delay-1">
         {isLoading ? (
           <Spinner />
-        ) : !data?.items.length ? (
+        ) : !data?.items?.length ? (
           <EmptyState icon="💼" message="보유 종목이 없습니다" description="매수가 체결되면 여기에 표시됩니다" />
         ) : (
           <div className="overflow-x-auto">

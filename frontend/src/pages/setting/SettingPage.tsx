@@ -26,7 +26,7 @@ export function Component() {
   });
 
   const activeCount = rulesData?.items.filter((r) => r.isActive).length ?? 0;
-  const totalCount = rulesData?.items.length ?? 0;
+  const totalCount = rulesData?.items?.length ?? 0;
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -49,7 +49,7 @@ export function Component() {
 
         {isLoading ? (
           <Spinner />
-        ) : !rulesData?.items.length ? (
+        ) : !rulesData?.items?.length ? (
           <EmptyState icon="☰" message="매매 원칙이 없습니다" description="시드 데이터가 로드되지 않았습니다" />
         ) : (
           <div className="divide-y divide-border">
