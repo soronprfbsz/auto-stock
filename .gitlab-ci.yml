@@ -1,0 +1,25 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  COMPOSE_PROJECT_NAME: stock-automation
+
+build:
+  stage: build
+  tags:
+    - shell
+  script:
+    - docker compose build
+
+deploy:
+  stage: deploy
+  tags:
+    - shell
+  script:
+    - docker compose down
+    - docker compose up -d
+  only:
+    - main
+  environment:
+    name: production
