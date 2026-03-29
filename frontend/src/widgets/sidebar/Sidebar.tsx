@@ -6,6 +6,7 @@ const NAV_ITEMS = [
     { path: "/stocks", label: "종목 관리" },
     { path: "/ai-logs", label: "AI 로그" },
     { path: "/settings", label: "설정" },
+    { path: "/strategy", label: "전략 설정" },
 ];
 
 export default function Sidebar() {
