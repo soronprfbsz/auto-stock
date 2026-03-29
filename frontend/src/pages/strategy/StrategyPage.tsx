@@ -8,14 +8,14 @@ import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Toggle } from "@/shared/ui/Toggle";
 import { Button } from "@/shared/ui/Button";
-import { PencilIcon, CheckIcon, BoltIcon, TrendingUpIcon, ShieldIcon, TargetIcon } from "@/shared/ui/Icons";
+import { Pencil, Check, Zap, TrendingUp, Shield, Crosshair } from "lucide-react";
 
 // ── 전략 타입별 아이콘 ──────────────────────────────────────────
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   const cls = active ? "text-blue" : "text-tx-3";
-  if (type.includes("scalp")) return <BoltIcon size={15} className={cls} />;
-  if (type.includes("trend")) return <TrendingUpIcon size={15} className={cls} />;
-  return <TargetIcon size={15} className={cls} />;
+  if (type.includes("scalp")) return <Zap size={15} className={cls} />;
+  if (type.includes("trend")) return <TrendingUp size={15} className={cls} />;
+  return <Crosshair size={15} className={cls} />;
 }
 
 export function Component() {
@@ -157,7 +157,7 @@ function StrategyCard({
               onClick={onEdit}
               className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"
             >
-              <PencilIcon size={12} />
+              <Pencil size={12} />
               수정
             </button>
             {!config.isActive && (
@@ -166,7 +166,7 @@ function StrategyCard({
                 disabled={isActivating}
                 className="h-7 px-3 flex items-center gap-1.5 text-xs bg-blue/10 text-blue hover:bg-blue/20 rounded-lg transition-colors disabled:opacity-40 font-medium"
               >
-                <CheckIcon size={12} />
+                <Check size={12} />
                 {isActivating ? "변경 중" : "선택"}
               </button>
             )}
@@ -234,7 +234,7 @@ function RiskCard({
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
           config.isActive ? "bg-green/10" : "bg-elevated"
         }`}>
-          <ShieldIcon size={15} className={config.isActive ? "text-green" : "text-tx-3"} />
+          <Shield size={15} className={config.isActive ? "text-green" : "text-tx-3"} />
         </div>
 
         {/* 이름 */}
@@ -249,7 +249,7 @@ function RiskCard({
             onClick={onEdit}
             className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"
           >
-            <PencilIcon size={12} />
+            <Pencil size={12} />
             수정
           </button>
           <Toggle checked={config.isActive} onChange={onToggle} disabled={isToggling} />
