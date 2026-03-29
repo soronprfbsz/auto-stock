@@ -1,0 +1,299 @@
+"""국내주식 API 래퍼 (시세 조회, 주문, 잔고)"""
+
+import structlog
+
+from app.external.kis.constants import API_PATHS
+from app.external.kis.models import (
+    AskingPrice,
+    BalanceItem,
+    BalanceSummary,
+    DailyPrice,
+    MinutePrice,
+    OrderResponse,
+    RankItem,
+    StockPrice,
+)
+from app.external.kis.rest_client import KisRestClient
+
+logger = structlog.get_logger()
+
+
+class KisDomesticStock:
+    """국내주식 API"""
+
+    def __init__(self, client: KisRestClient) -> None:
+        self._client = client
+        self._account_no = client.auth.account_no
+        self._cano = self._account_no.split("-")[0] if "-" in self._account_no else self._account_no[:8]
+        self._acnt_prdt_cd = self._account_no.split("-")[1] if "-" in self._account_no else self._account_no[8:]
+
+    # --- 시세 조회 ---
+
+    async def get_price(self, stock_code: str) -> StockPrice:
+        """현재가 시세 조회"""
+        params = {"fid_cond_mrkt_div_code": "J", "fid_input_iscd": stock_code}
+        data = await self._client.get(API_PATHS["price"], "price", params=params)
+        output = data.get("output", {})
+        return StockPrice(
+            stock_code=stock_code,
+            stock_name=output.get("hts_kor_isnm", ""),
+            current_price=int(output.get("stck_prpr", 0)),
+            change_price=int(output.get("prdy_vrss", 0)),
+            change_rate=float(output.get("prdy_ctrt", 0)),
+            volume=int(output.get("acml_vol", 0)),
+            open_price=int(output.get("stck_oprc", 0)),
+            high_price=int(output.get("stck_hgpr", 0)),
+            low_price=int(output.get("stck_lwpr", 0)),
+        )
+
+    async def get_asking_price(self, stock_code: str) -> AskingPrice:
+        """호가/예상체결 조회"""
+        params = {"fid_cond_mrkt_div_code": "J", "fid_input_iscd": stock_code}
+        data = await self._client.get(API_PATHS["asking_price"], "asking_price", params=params)
+        output = data.get("output1", {})
+
+        ask_prices = [int(output.get(f"askp{i}", 0)) for i in range(1, 11)]
+        bid_prices = [int(output.get(f"bidp{i}", 0)) for i in range(1, 11)]
+        ask_volumes = [int(output.get(f"askp_rsqn{i}", 0)) for i in range(1, 11)]
+        bid_volumes = [int(output.get(f"bidp_rsqn{i}", 0)) for i in range(1, 11)]
+
+        return AskingPrice(
+            stock_code=stock_code,
+            ask_prices=ask_prices,
+            bid_prices=bid_prices,
+            ask_volumes=ask_volumes,
+            bid_volumes=bid_volumes,
+        )
+
+    async def get_daily_price(self, stock_code: str, period: str = "D") -> list[DailyPrice]:
+        """일자별 시세 조회"""
+        params = {
+            "fid_cond_mrkt_div_code": "J",
+            "fid_input_iscd": stock_code,
+            "fid_period_div_code": period,
+            "fid_org_adj_prc": "0",
+        }
+        data = await self._client.get(API_PATHS["daily_price"], "daily_price", params=params)
+        items = data.get("output", [])
+        return [
+            DailyPrice(
+                date=item.get("stck_bsop_date", ""),
+                close_price=int(item.get("stck_clpr", 0)),
+                open_price=int(item.get("stck_oprc", 0)),
+                high_price=int(item.get("stck_hgpr", 0)),
+                low_price=int(item.get("stck_lwpr", 0)),
+                volume=int(item.get("acml_vol", 0)),
+            )
+            for item in items
+            if item.get("stck_bsop_date")
+        ]
+
+    async def get_minute_chart(self, stock_code: str, time_unit: str = "1") -> list[MinutePrice]:
+        """분봉 조회"""
+        params = {
+            "fid_etc_cls_code": "",
+            "fid_cond_mrkt_div_code": "J",
+            "fid_input_iscd": stock_code,
+            "fid_input_hour_1": time_unit,
+            "fid_pw_data_incu_yn": "N",
+        }
+        data = await self._client.get(API_PATHS["minute_chart"], "minute_chart", params=params)
+        items = data.get("output2", [])
+        return [
+            MinutePrice(
+                time=item.get("stck_cntg_hour", ""),
+                close_price=int(item.get("stck_prpr", 0)),
+                open_price=int(item.get("stck_oprc", 0)),
+                high_price=int(item.get("stck_hgpr", 0)),
+                low_price=int(item.get("stck_lwpr", 0)),
+                volume=int(item.get("cntg_vol", 0)),
+            )
+            for item in items
+            if item.get("stck_cntg_hour")
+        ]
+
+    # --- 주문 ---
+
+    async def buy_order(self, stock_code: str, quantity: int, price: int = 0) -> OrderResponse:
+        """현금 매수 주문"""
+        order_type = "01" if price == 0 else "00"  # 01: 시장가, 00: 지정가
+        body = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "PDNO": stock_code,
+            "ORD_DVSN": order_type,
+            "ORD_QTY": str(quantity),
+            "ORD_UNPR": str(price),
+        }
+        data = await self._client.post(API_PATHS["order_cash"], "buy", body=body)
+        output = data.get("output", {})
+        return OrderResponse(
+            order_no=output.get("ODNO", ""),
+            order_time=output.get("ORD_TMD", ""),
+            is_success=data.get("rt_cd") == "0",
+            message=data.get("msg1", ""),
+        )
+
+    async def sell_order(self, stock_code: str, quantity: int, price: int = 0) -> OrderResponse:
+        """현금 매도 주문"""
+        order_type = "01" if price == 0 else "00"
+        body = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "PDNO": stock_code,
+            "ORD_DVSN": order_type,
+            "ORD_QTY": str(quantity),
+            "ORD_UNPR": str(price),
+        }
+        data = await self._client.post(API_PATHS["order_cash"], "sell", body=body)
+        output = data.get("output", {})
+        return OrderResponse(
+            order_no=output.get("ODNO", ""),
+            order_time=output.get("ORD_TMD", ""),
+            is_success=data.get("rt_cd") == "0",
+            message=data.get("msg1", ""),
+        )
+
+    async def cancel_order(self, order_no: str, stock_code: str, quantity: int) -> OrderResponse:
+        """주문 취소"""
+        body = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "KRX_FWDG_ORD_ORGNO": "",
+            "ORGN_ODNO": order_no,
+            "ORD_DVSN": "00",
+            "RVSE_CNCL_DVSN_CD": "02",  # 02: 취소
+            "ORD_QTY": str(quantity),
+            "ORD_UNPR": "0",
+            "QTY_ALL_ORD_YN": "Y",
+        }
+        data = await self._client.post(API_PATHS["order_cancel"], "cancel", body=body)
+        output = data.get("output", {})
+        return OrderResponse(
+            order_no=output.get("ODNO", ""),
+            order_time=output.get("ORD_TMD", ""),
+            is_success=data.get("rt_cd") == "0",
+            message=data.get("msg1", ""),
+        )
+
+    # --- 잔고 ---
+
+    async def get_balance(self) -> BalanceSummary:
+        """잔고 조회"""
+        params = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "AFHR_FLPR_YN": "N",
+            "OFL_YN": "",
+            "INQR_DVSN": "02",
+            "UNPR_DVSN": "01",
+            "FUND_STTL_ICLD_YN": "N",
+            "FNCG_AMT_AUTO_RDPT_YN": "N",
+            "PRCS_DVSN": "01",
+            "CTX_AREA_FK100": "",
+            "CTX_AREA_NK100": "",
+        }
+        data = await self._client.get(API_PATHS["balance"], "balance", params=params)
+        output1 = data.get("output1", [])
+        output2 = data.get("output2", [{}])
+
+        items = [
+            BalanceItem(
+                stock_code=item.get("pdno", ""),
+                stock_name=item.get("prdt_name", ""),
+                quantity=int(item.get("hldg_qty", 0)),
+                average_price=int(item.get("pchs_avg_pric", "0").split(".")[0]),
+                current_price=int(item.get("prpr", 0)),
+                eval_amount=int(item.get("evlu_amt", 0)),
+                profit_loss=int(item.get("evlu_pfls_amt", 0)),
+                profit_rate=float(item.get("evlu_pfls_rt", 0)),
+            )
+            for item in output1
+            if int(item.get("hldg_qty", 0)) > 0
+        ]
+
+        summary_data = output2[0] if output2 else {}
+        return BalanceSummary(
+            total_eval_amount=int(summary_data.get("tot_evlu_amt", 0)),
+            total_profit_loss=int(summary_data.get("evlu_pfls_smtl_amt", 0)),
+            deposit=int(summary_data.get("dnca_tot_amt", 0)),
+            items=items,
+        )
+
+    async def get_buyable_amount(self, stock_code: str, price: int) -> int:
+        """매수 가능 금액 조회"""
+        params = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "PDNO": stock_code,
+            "ORD_UNPR": str(price),
+            "ORD_DVSN": "00",
+        }
+        data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
+        output = data.get("output", {})
+        return int(output.get("nrcvb_buy_amt", 0))
+
+    # --- 순위분석 ---
+
+    async def get_volume_rank(self, market: str = "J") -> list[RankItem]:
+        """거래량 순위 조회 (상위 30종목)"""
+        params = {
+            "fid_cond_mrkt_div_code": market,
+            "fid_cond_scr_div_code": "20171",
+            "fid_input_iscd": "0000",
+            "fid_div_cls_code": "0",
+            "fid_blng_cls_code": "0",
+            "fid_trgt_cls_code": "111111111",
+            "fid_trgt_exls_cls_code": "0000000000",
+            "fid_input_price_1": "",
+            "fid_input_price_2": "",
+            "fid_vol_cnt": "",
+            "fid_input_date_1": "",
+        }
+        data = await self._client.get(API_PATHS["volume_rank"], "volume_rank", params=params)
+        items = data.get("output", [])
+        return [
+            RankItem(
+                stock_code=item.get("mksc_shrn_iscd", ""),
+                stock_name=item.get("hts_kor_isnm", ""),
+                current_price=int(item.get("stck_prpr", 0)),
+                change_rate=float(item.get("prdy_ctrt", 0)),
+                volume=int(item.get("acml_vol", 0)),
+                prev_volume=int(item.get("prdy_vol", 0)),
+                volume_change_rate=float(item.get("vol_inrt", 0)),
+            )
+            for item in items
+            if item.get("mksc_shrn_iscd")
+        ]
+
+    async def get_change_rank(self, market: str = "J", is_upper: bool = True) -> list[RankItem]:
+        """등락률 순위 조회 (상위 30종목)"""
+        params = {
+            "fid_cond_mrkt_div_code": market,
+            "fid_cond_scr_div_code": "20170",
+            "fid_input_iscd": "0000",
+            "fid_rank_sort_cls_code": "0" if is_upper else "1",
+            "fid_div_cls_code": "0",
+            "fid_blng_cls_code": "0",
+            "fid_trgt_cls_code": "111111111",
+            "fid_trgt_exls_cls_code": "0000000000",
+            "fid_input_price_1": "",
+            "fid_input_price_2": "",
+            "fid_vol_cnt": "",
+            "fid_input_date_1": "",
+        }
+        data = await self._client.get(API_PATHS["change_rank"], "change_rank", params=params)
+        items = data.get("output", [])
+        return [
+            RankItem(
+                stock_code=item.get("mksc_shrn_iscd", ""),
+                stock_name=item.get("hts_kor_isnm", ""),
+                current_price=int(item.get("stck_prpr", 0)),
+                change_rate=float(item.get("prdy_ctrt", 0)),
+                volume=int(item.get("acml_vol", 0)),
+                prev_volume=int(item.get("prdy_vol", 0)),
+                volume_change_rate=float(item.get("vol_inrt", 0)),
+            )
+            for item in items
+            if item.get("mksc_shrn_iscd")
+        ]

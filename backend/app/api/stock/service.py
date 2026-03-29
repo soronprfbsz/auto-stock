@@ -8,9 +8,9 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exception import StockAlreadyExistsError, StockNotFoundError
-from app.kis_client.auth import KisAuth
-from app.kis_client.domestic_stock import KisDomesticStock
-from app.kis_client.rest_client import KisRestClient
+from app.external.kis.auth import KisAuth
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.rest_client import KisRestClient
 from app.api.stock.model import WatchedStock
 from app.api.stock.repository import StockRepository
 from app.api.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse, StockSearchResult

@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 import structlog
 
-from app.kis_client.domestic_stock import KisDomesticStock
-from app.kis_client.models import RankItem
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.models import RankItem
 from app.api.screener.filters.base import ScreenerFilterBase
 from app.api.screener.filters.price_momentum import PriceMomentumFilter
 from app.api.screener.filters.volume_spike import VolumeSpikeFilter

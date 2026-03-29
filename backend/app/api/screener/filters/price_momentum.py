@@ -1,6 +1,6 @@
 """등락률/가격 필터"""
 
-from app.kis_client.models import RankItem
+from app.external.kis.models import RankItem
 from app.api.screener.filters.base import ScreenerFilterBase
 
 

@@ -1,6 +1,6 @@
 """거래량 급증 필터"""
 
-from app.kis_client.models import RankItem
+from app.external.kis.models import RankItem
 from app.api.screener.filters.base import ScreenerFilterBase
 
 

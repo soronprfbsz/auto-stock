@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from app.kis_client.models import RankItem
+from app.external.kis.models import RankItem
 
 
 class ScreenerFilterBase(ABC):

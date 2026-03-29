@@ -58,7 +58,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: python -m app.data_collector.main
+    command: python -m app.worker.collector.main
     env_file: .env
     environment:
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/stock_auto
@@ -75,7 +75,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
-    command: python -m app.trading_engine.main
+    command: python -m app.worker.engine.main
     env_file: .env
     environment:
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/stock_auto

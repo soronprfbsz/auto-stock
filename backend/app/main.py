@@ -13,7 +13,7 @@ from app.middleware.logging import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
 from app.api.portfolio.router import router as portfolio_router
 from app.api.screener.router import router as screener_router
-from app.seeds.strategy_seeds import seed_strategy_configs
+from app.common.seeds import seed_strategy_configs
 from app.api.setting.router import router as setting_router
 from app.api.stock.router import router as stock_router
 from app.api.system.router import router as system_router
