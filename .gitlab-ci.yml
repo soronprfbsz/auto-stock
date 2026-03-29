@@ -16,6 +16,20 @@ deploy:
   stage: deploy
   tags:
     - shared
+  before_script:
+    - |
+      cat > .env <<EOL
+      DB_USER=${DB_USER}
+      DB_PASSWORD=${DB_PASSWORD}
+      KIS_APP_KEY=${KIS_APP_KEY}
+      KIS_APP_SECRET=${KIS_APP_SECRET}
+      KIS_ACCOUNT_NO=${KIS_ACCOUNT_NO}
+      KIS_IS_REAL=${KIS_IS_REAL}
+      AI_PROVIDER=${AI_PROVIDER}
+      AI_API_KEY=${AI_API_KEY}
+      AI_MODEL=${AI_MODEL}
+      APP_ENV=${APP_ENV}
+      EOL
   script:
     - docker compose down
     - docker compose up -d
