@@ -1,26 +1,22 @@
-import React from "react";
-
 interface BadgeProps {
   variant?: "success" | "danger" | "warning" | "info" | "default" | "live";
-  children?: React.ReactNode;
-  /** @deprecated children을 사용하세요 */
+  children: React.ReactNode;
   label?: string;
-  className?: string;
 }
 
-const variants = {
-  success: "bg-profit/10 text-profit border-profit/20",
-  danger: "bg-loss/10 text-loss border-loss/20",
-  warning: "bg-warning/10 text-warning border-warning/20",
-  info: "bg-accent/10 text-accent border-accent/20",
-  default: "bg-elevated/50 text-text-secondary border-border",
-  live: "bg-profit/10 text-profit border-profit/20",
+const styles: Record<string, string> = {
+  success: "text-lime bg-lime/10",
+  danger: "text-red bg-red/10",
+  warning: "text-amber bg-amber/10",
+  info: "text-blue bg-blue/10",
+  default: "text-tx-3 bg-surface-2",
+  live: "text-lime bg-lime/10",
 };
 
-export function Badge({ variant = "default", children, label, className = "" }: BadgeProps) {
+export function Badge({ variant = "default", children, label }: BadgeProps) {
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-medium rounded-full border ${variants[variant]} ${className}`}>
-      {variant === "live" && <span className="w-1.5 h-1.5 rounded-full bg-profit animate-pulse-glow" />}
+    <span className={`inline-flex items-center gap-1.5 h-5 px-2 text-[11px] font-medium rounded-md ${styles[variant]}`}>
+      {variant === "live" && <span className="w-1.5 h-1.5 rounded-full bg-lime pulse-dot" />}
       {children ?? label}
     </span>
   );

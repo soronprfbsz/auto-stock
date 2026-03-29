@@ -1,91 +1,115 @@
 @import "tailwindcss";
 
 @theme {
-  --color-midnight: #0B1120;
-  --color-surface: #111827;
-  --color-elevated: #1E293B;
-  --color-border: rgba(148, 163, 184, 0.1);
-  --color-border-glow: rgba(6, 182, 212, 0.3);
+  --color-void: #09090B;
+  --color-surface: #18181B;
+  --color-surface-2: #27272A;
+  --color-border: #27272A;
+  --color-border-hover: #3F3F46;
 
-  --color-text-primary: #F1F5F9;
-  --color-text-secondary: #94A3B8;
-  --color-text-muted: #64748B;
+  --color-tx: #FAFAFA;
+  --color-tx-2: #A1A1AA;
+  --color-tx-3: #71717A;
 
-  --color-accent: #06B6D4;
-  --color-profit: #10B981;
-  --color-loss: #F43F5E;
-  --color-warning: #F59E0B;
+  --color-lime: #84CC16;
+  --color-red: #EF4444;
+  --color-blue: #3B82F6;
+  --color-amber: #F59E0B;
 
-  --color-glass: rgba(17, 24, 39, 0.8);
-  --color-glass-hover: rgba(30, 41, 59, 0.8);
-
-  --font-display: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Outfit", "Pretendard Variable", Pretendard, system-ui, sans-serif;
+  --font-mono: "DM Mono", "JetBrains Mono", monospace;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-elevated) transparent;
+  scrollbar-color: #27272A transparent;
 }
 
 body {
-  font-family: var(--font-display);
-  background-color: var(--color-midnight);
-  color: var(--color-text-primary);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-family: var(--font-sans);
+  background: var(--color-void);
+  color: var(--color-tx);
 }
 
-@keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(12px); }
+/* Animations */
+@keyframes enter {
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes pulse-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.5; }
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
 }
 
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+.animate-enter {
+  animation: enter 0.3s ease-out both;
 }
 
-.animate-fade-in-up {
-  animation: fade-in-up 0.4s ease-out both;
+.delay-1 { animation-delay: 50ms; }
+.delay-2 { animation-delay: 100ms; }
+.delay-3 { animation-delay: 150ms; }
+.delay-4 { animation-delay: 200ms; }
+
+.pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
 }
 
-.animate-pulse-glow {
-  animation: pulse-glow 2s ease-in-out infinite;
-}
-
-.stagger-1 { animation-delay: 0.05s; }
-.stagger-2 { animation-delay: 0.1s; }
-.stagger-3 { animation-delay: 0.15s; }
-.stagger-4 { animation-delay: 0.2s; }
-.stagger-5 { animation-delay: 0.25s; }
-
-.glass-card {
-  background: var(--color-glass);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+/* Card base */
+.v-card {
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 16px;
-  transition: all 0.3s ease;
+  border-radius: 12px;
+  transition: border-color 0.2s;
+}
+.v-card:hover {
+  border-color: var(--color-border-hover);
 }
 
-.glass-card:hover {
-  border-color: var(--color-border-glow);
-  box-shadow: 0 0 20px rgba(6, 182, 212, 0.05);
+/* Table */
+.v-table th {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-tx-3);
+  padding: 10px 16px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+}
+.v-table td {
+  padding: 12px 16px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-tx-2);
+}
+.v-table tr:hover td {
+  background: rgba(39, 39, 42, 0.5);
+}
+.v-table tr:last-child td {
+  border-bottom: none;
 }
 
-.font-mono {
+/* Input */
+.v-input {
+  background: var(--color-void);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--color-tx);
+  outline: none;
+  transition: border-color 0.2s;
+}
+.v-input::placeholder {
+  color: var(--color-tx-3);
+}
+.v-input:focus {
+  border-color: var(--color-blue);
+}
+
+/* Mono numbers */
+.num {
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
-
-.text-profit { color: var(--color-profit); }
-.text-loss { color: var(--color-loss); }
-
-.glow-cyan { box-shadow: 0 0 20px rgba(6, 182, 212, 0.15); }
-.glow-emerald { box-shadow: 0 0 20px rgba(16, 185, 129, 0.15); }
-.glow-rose { box-shadow: 0 0 20px rgba(244, 63, 94, 0.15); }

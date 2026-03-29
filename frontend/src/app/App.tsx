@@ -3,16 +3,16 @@ import Providers from "./providers";
 import { Sidebar } from "@/widgets/sidebar/Sidebar";
 
 function Layout() {
-    return (
-        <div className="min-h-screen bg-midnight">
-            <Sidebar />
-            <main className="ml-60 min-h-screen">
-                <div className="p-8 max-w-[1400px] mx-auto">
-                    <Outlet />
-                </div>
-            </main>
+  return (
+    <div className="min-h-screen bg-void">
+      <Sidebar />
+      <main className="ml-56 min-h-screen">
+        <div className="px-8 py-6 max-w-[1360px]">
+          <Outlet />
         </div>
-    );
+      </main>
+    </div>
+  );
 }
 
 const router = createBrowserRouter([

@@ -1,64 +1,45 @@
 import { NavLink } from "react-router-dom";
 
-const navItems = [
-    { path: "/", label: "대시보드", icon: "◆" },
-    { path: "/trades", label: "매매 이력", icon: "⇄" },
-    { path: "/stocks", label: "종목 관리", icon: "◎" },
-    { path: "/strategy", label: "전략 설정", icon: "⚙" },
-    { path: "/ai-logs", label: "AI 로그", icon: "◈" },
-    { path: "/settings", label: "시스템 설정", icon: "☰" },
+const nav = [
+  { to: "/", label: "대시보드", end: true },
+  { to: "/trades", label: "매매 이력" },
+  { to: "/stocks", label: "종목 관리" },
+  { to: "/strategy", label: "전략 설정" },
+  { to: "/ai-logs", label: "AI 로그" },
+  { to: "/settings", label: "시스템 설정" },
 ];
 
 export function Sidebar() {
-    return (
-        <aside className="fixed left-0 top-0 bottom-0 w-60 bg-surface/50 backdrop-blur-xl border-r border-border flex flex-col z-40">
-            {/* Logo */}
-            <div className="px-6 py-6 border-b border-border">
-                <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-accent/20 border border-accent/30 flex items-center justify-center text-accent font-mono text-sm font-bold">
-                        SA
-                    </div>
-                    <div>
-                        <h1 className="text-sm font-bold tracking-tight">Stock Auto</h1>
-                        <p className="text-[10px] text-text-muted font-mono tracking-widest uppercase">
-                            AI Trading
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Navigation */}
-            <nav className="flex-1 py-4 px-3 space-y-1">
-                {navItems.map((item) => (
-                    <NavLink
-                        key={item.path}
-                        to={item.path}
-                        end={item.path === "/"}
-                        className={({ isActive }) =>
-                            `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 group ${
-                                isActive
-                                    ? "bg-accent/10 text-accent border-l-2 border-accent shadow-[0_0_15px_rgba(6,182,212,0.08)]"
-                                    : "text-text-muted hover:text-text-secondary hover:bg-elevated/30 border-l-2 border-transparent"
-                            }`
-                        }
-                    >
-                        <span className="text-base opacity-60 group-hover:opacity-100 transition-opacity">
-                            {item.icon}
-                        </span>
-                        {item.label}
-                    </NavLink>
-                ))}
-            </nav>
-
-            {/* Footer */}
-            <div className="px-6 py-4 border-t border-border">
-                <div className="flex items-center gap-2 text-xs text-text-muted">
-                    <span className="w-1.5 h-1.5 rounded-full bg-profit animate-pulse" />
-                    <span className="font-mono">v1.0</span>
-                </div>
-            </div>
-        </aside>
-    );
+  return (
+    <aside className="fixed inset-y-0 left-0 w-56 bg-surface border-r border-border flex flex-col z-40">
+      <div className="h-14 flex items-center gap-2.5 px-5 border-b border-border">
+        <div className="w-6 h-6 rounded-md bg-blue flex items-center justify-center text-[10px] font-bold text-white">S</div>
+        <span className="text-sm font-semibold tracking-tight">StockAuto</span>
+        <span className="ml-auto text-[10px] text-tx-3 num">v1.0</span>
+      </div>
+      <nav className="flex-1 py-2 px-2">
+        {nav.map((n) => (
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.end}
+            className={({ isActive }) =>
+              `flex items-center h-8 px-3 rounded-lg text-[13px] font-medium transition-colors ${
+                isActive ? "bg-surface-2 text-tx" : "text-tx-3 hover:text-tx-2 hover:bg-surface-2/50"
+              }`
+            }
+          >
+            {n.label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="px-4 py-3 border-t border-border">
+        <div className="flex items-center gap-2 text-[11px] text-tx-3">
+          <span className="w-1.5 h-1.5 rounded-full bg-lime pulse-dot" />
+          실전 모드
+        </div>
+      </div>
+    </aside>
+  );
 }
-
 export default Sidebar;

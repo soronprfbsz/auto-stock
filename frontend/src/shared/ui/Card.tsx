@@ -1,24 +1,20 @@
-import React from "react";
-
 interface CardProps {
   title?: string;
-  subtitle?: string;
+  action?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
-  glow?: "cyan" | "emerald" | "rose";
 }
 
-export function Card({ title, subtitle, className = "", children, glow }: CardProps) {
-  const glowClass = glow ? `glow-${glow}` : "";
+export function Card({ title, action, className = "", children }: CardProps) {
   return (
-    <div className={`glass-card p-5 ${glowClass} ${className}`}>
-      {(title || subtitle) && (
-        <div className="mb-4">
-          {title && <h3 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">{title}</h3>}
-          {subtitle && <p className="text-xs text-text-muted mt-0.5">{subtitle}</p>}
+    <div className={`v-card ${className}`}>
+      {(title || action) && (
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          {title && <h3 className="text-xs font-medium uppercase tracking-[0.08em] text-tx-3">{title}</h3>}
+          {action}
         </div>
       )}
-      {children}
+      <div className="p-5">{children}</div>
     </div>
   );
 }
