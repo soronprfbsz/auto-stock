@@ -6,7 +6,7 @@ const router = createBrowserRouter([
     { path: "/stocks", lazy: () => import("@/pages/stock-management/StockManagementPage") },
     { path: "/ai-logs", lazy: () => import("@/pages/ai-log/AiLogPage") },
     { path: "/settings", lazy: () => import("@/pages/setting/SettingPage") },
-    { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage").then((m) => ({ Component: m.default })) },
+    { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage") },
 ]);
 
 export default router;

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import Spinner from "@/shared/ui/Spinner";
-import Badge from "@/shared/ui/Badge";
+import { Spinner } from "@/shared/ui/Spinner";
+import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { settingApi } from "@/entities/setting/api";
 

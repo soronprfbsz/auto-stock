@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import Spinner from "@/shared/ui/Spinner";
+import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
@@ -80,7 +80,7 @@ export function Component() {
                 </tbody>
               </table>
             </div>
-            {data.pagination && (
+            {data.pagination && data.pagination.totalCount > 0 && (
               <div className="px-3 md:px-5 py-3 flex items-center justify-between border-t border-border">
                 <span className="text-xs text-tx-3">
                   총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건

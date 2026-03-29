@@ -8,7 +8,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 
-export default function StrategyPage() {
+export function Component() {
   const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
   const queryClient = useQueryClient();
 

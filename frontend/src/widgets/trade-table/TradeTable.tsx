@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import Spinner from "@/shared/ui/Spinner";
+import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import TradeStatusBadge from "@/entities/trade/ui/TradeStatusBadge";
 import { tradeApi } from "@/entities/trade/api";
@@ -15,16 +15,14 @@ export default function TradeTable() {
     queryFn: () => tradeApi.getList({ page, perPage }).then((r) => r.data),
   });
 
-  if (isLoading) {
-    return <Spinner />;
-  }
-
   return (
     <div className="ui-card">
       <div className="flex items-center px-5 py-3 border-b border-border">
         <span className="text-sm font-semibold text-tx-2">최근 매매</span>
       </div>
-      {!data?.items.length ? (
+      {isLoading ? (
+        <Spinner />
+      ) : !data?.items.length ? (
         <EmptyState icon="📋" message="매매 이력이 없습니다" description="체결된 주문이 여기에 표시됩니다" />
       ) : (
         <>
@@ -70,7 +68,7 @@ export default function TradeTable() {
               </tbody>
             </table>
           </div>
-          {data.pagination && (
+          {data.pagination && data.pagination.totalCount > 0 && (
             <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
               <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
               <div className="flex items-center gap-2 md:gap-3">

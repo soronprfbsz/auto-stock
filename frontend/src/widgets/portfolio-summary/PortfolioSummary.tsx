@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw } from "@/shared/lib/format-number";
 
 interface SummaryData {
   totalAsset: number;
@@ -20,27 +20,34 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
-  const pl = data?.totalProfitLoss ?? 0;
-
   return (
     <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-2 md:gap-3">
-      <StatCard label="총 자산" value={formatKrw(data?.totalAsset ?? 0)} mono />
-      <StatCard label="수익/손실" value={formatKrw(pl)} sub={formatPercent(data?.profitRate ?? 0)} color={pl >= 0 ? "up" : "down"} mono />
+      <StatCard label="총 투자금" value={formatKrw(data?.totalAsset ?? 0)} mono />
+      <StatCard label="평가손익" value="미지원" note="실시간 시세 연동 후 제공" dim />
       <StatCard label="보유 종목" value={`${data?.holdingCount ?? 0}`} unit="종목" />
       <StatCard label="오늘 거래" value={`${data?.todayTradeCount ?? 0}`} unit="건" />
     </div>
   );
 }
 
-function StatCard({ label, value, sub, unit, color, mono }: { label: string; value: string; sub?: string; unit?: string; color?: "up" | "down"; mono?: boolean }) {
+function StatCard({
+  label, value, note, unit, dim, mono,
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  unit?: string;
+  dim?: boolean;
+  mono?: boolean;
+}) {
   return (
     <div className="ui-card p-3 md:p-4">
       <p className="text-xs text-tx-3 font-medium mb-2">{label}</p>
-      <p className={`text-lg font-bold ${mono ? "num" : ""} ${color === "up" ? "c-up" : color === "down" ? "c-down" : ""}`}>
+      <p className={`text-lg font-bold ${mono ? "num" : ""} ${dim ? "text-tx-3" : ""}`}>
         {value}
         {unit && <span className="text-sm font-normal text-tx-3 ml-1">{unit}</span>}
       </p>
-      {sub && <p className={`text-xs num mt-0.5 ${color === "up" ? "c-up" : "c-down"}`}>{sub}</p>}
+      {note && <p className="text-[11px] text-tx-3 mt-0.5 opacity-60">{note}</p>}
     </div>
   );
 }
