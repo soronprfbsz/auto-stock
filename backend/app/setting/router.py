@@ -1,8 +1,15 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.common.dependency import get_db
 from app.common.schema import ListResponse
-from app.setting.schema import SettingResponse, TradingRuleResponse
+from app.setting.schema import (
+    SettingResponse,
+    StrategyConfigCreateRequest,
+    StrategyConfigResponse,
+    StrategyConfigUpdateRequest,
+    TradingRuleResponse,
+)
 from app.setting.service import SettingService
 
 router = APIRouter()
@@ -25,10 +32,69 @@ async def get_trading_rules(db: AsyncSession = Depends(get_db)):
     rules = await service.get_all_rules()
     items = [
         TradingRuleResponse(
-            id=r.id, name=r.name, description=r.description,
-            rule_type=r.rule_type, rule_config=r.rule_config,
-            priority=r.priority, is_active=r.is_active,
+            id=r.id,
+            name=r.name,
+            description=r.description,
+            rule_type=r.rule_type,
+            rule_config=r.rule_config,
+            priority=r.priority,
+            is_active=r.is_active,
         )
         for r in rules
     ]
     return ListResponse(items=items)
+
+
+@router.get("/strategy-configs", response_model=ListResponse[StrategyConfigResponse])
+async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
+    service = SettingService(db)
+    configs = await service.get_all_strategy_configs()
+    items = [
+        StrategyConfigResponse(
+            id=c.id,
+            name=c.name,
+            display_name=c.display_name,
+            category=c.category,
+            config=c.config,
+            is_active=c.is_active,
+        )
+        for c in configs
+    ]
+    return ListResponse(items=items)
+
+
+@router.post("/strategy-configs", response_model=StrategyConfigResponse, status_code=201)
+async def create_strategy_config(body: StrategyConfigCreateRequest, db: AsyncSession = Depends(get_db)):
+    service = SettingService(db)
+    config = await service.create_strategy_config(
+        name=body.name,
+        display_name=body.display_name,
+        category=body.category,
+        config=body.config,
+        is_active=body.is_active,
+    )
+    return StrategyConfigResponse(
+        id=config.id,
+        name=config.name,
+        display_name=config.display_name,
+        category=config.category,
+        config=config.config,
+        is_active=config.is_active,
+    )
+
+
+@router.patch("/strategy-configs/{config_id}", response_model=StrategyConfigResponse)
+async def update_strategy_config(config_id: str, body: StrategyConfigUpdateRequest, db: AsyncSession = Depends(get_db)):
+    service = SettingService(db)
+    updates = body.model_dump(exclude_none=True)
+    config = await service.update_strategy_config(config_id, **updates)
+    if not config:
+        raise HTTPException(status_code=404, detail="Strategy config not found")
+    return StrategyConfigResponse(
+        id=config.id,
+        name=config.name,
+        display_name=config.display_name,
+        category=config.category,
+        config=config.config,
+        is_active=config.is_active,
+    )

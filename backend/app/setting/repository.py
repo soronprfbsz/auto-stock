@@ -1,6 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.setting.model import Setting, TradingRule
+
+from app.setting.model import Setting, StrategyConfig, TradingRule
 
 
 class SettingRepository:
@@ -16,7 +17,40 @@ class SettingRepository:
         return list(result.scalars().all())
 
     async def find_active_rules(self) -> list[TradingRule]:
-        result = await self._db.execute(
-            select(TradingRule).where(TradingRule.is_active == True).order_by(TradingRule.priority)
-        )
+        result = await self._db.execute(select(TradingRule).where(TradingRule.is_active).order_by(TradingRule.priority))
         return list(result.scalars().all())
+
+    async def find_all_strategy_configs(self) -> list[StrategyConfig]:
+        result = await self._db.execute(select(StrategyConfig).order_by(StrategyConfig.category, StrategyConfig.name))
+        return list(result.scalars().all())
+
+    async def find_active_strategy_config(self, category: str) -> StrategyConfig | None:
+        result = await self._db.execute(
+            select(StrategyConfig)
+            .where(StrategyConfig.category == category, StrategyConfig.is_active)
+            .order_by(StrategyConfig.updated_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def find_strategy_config_by_id(self, config_id: str) -> StrategyConfig | None:
+        result = await self._db.execute(select(StrategyConfig).where(StrategyConfig.id == config_id))
+        return result.scalar_one_or_none()
+
+    async def create_strategy_config(self, **kwargs) -> StrategyConfig:
+        config = StrategyConfig(**kwargs)
+        self._db.add(config)
+        await self._db.commit()
+        await self._db.refresh(config)
+        return config
+
+    async def update_strategy_config(self, config_id: str, **kwargs) -> StrategyConfig | None:
+        config = await self.find_strategy_config_by_id(config_id)
+        if not config:
+            return None
+        for key, value in kwargs.items():
+            if value is not None:
+                setattr(config, key, value)
+        await self._db.commit()
+        await self._db.refresh(config)
+        return config

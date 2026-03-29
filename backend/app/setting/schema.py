@@ -24,3 +24,26 @@ class TradingRuleResponse(CamelModel):
     rule_config: dict
     priority: int
     is_active: bool
+
+
+class StrategyConfigResponse(CamelModel):
+    id: str
+    name: str
+    display_name: str
+    category: str
+    config: dict
+    is_active: bool
+
+
+class StrategyConfigCreateRequest(CamelModel):
+    name: str
+    display_name: str
+    category: str
+    config: dict
+    is_active: bool = False
+
+
+class StrategyConfigUpdateRequest(CamelModel):
+    display_name: str | None = None
+    config: dict | None = None
+    is_active: bool | None = None
