@@ -3,6 +3,14 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Toggle } from "@/shared/ui/Toggle";
 import { settingApi } from "@/entities/setting/api";
+import { Lock, Info } from "lucide-react";
+
+const TRADING_ENV = [
+  { label: "AI 호출 쿨다운", value: "60초", description: "동일 종목에 대한 AI 판단 최소 간격" },
+  { label: "시초가 대기 시간", value: "30분", description: "장 시작 후 신규 진입 대기 (09:00~09:30)" },
+  { label: "매매 수수료", value: "0.015%", description: "매수·매도 양방향 증권사 수수료" },
+  { label: "매도 세금", value: "0.18%", description: "매도 시 증권거래세" },
+];
 
 const RULE_TYPE: Record<string, { label: string; color: string }> = {
   risk:      { label: "리스크",  color: "text-red bg-red/10" },
@@ -93,6 +101,39 @@ export function Component() {
             })}
           </div>
         )}
+      </div>
+
+      {/* 거래 환경 (readonly) */}
+      <div className="ui-card animate-in delay-2">
+        <div className="px-4 md:px-5 py-3 border-b border-border flex items-center justify-between">
+          <span className="text-sm font-semibold text-tx-2">거래 환경</span>
+          <span className="flex items-center gap-1 text-[11px] text-tx-3">
+            <Lock size={11} />
+            읽기 전용
+          </span>
+        </div>
+
+        <div className="divide-y divide-border">
+          {TRADING_ENV.map((item) => (
+            <div
+              key={item.label}
+              className="flex items-center gap-4 px-4 md:px-5 py-4 opacity-80"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className="text-sm text-tx-2">{item.label}</span>
+                  <div className="group relative">
+                    <Info size={12} className="text-tx-3 cursor-help" />
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1.5 text-[11px] text-tx-2 bg-elevated border border-border rounded-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-10">
+                      {item.description}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span className="num text-sm font-medium text-tx-2">{item.value}</span>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

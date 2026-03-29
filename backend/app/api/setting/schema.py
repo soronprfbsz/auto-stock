@@ -51,3 +51,12 @@ class StrategyConfigUpdateRequest(CamelModel):
     display_name: str | None = None
     config: dict | None = None
     is_active: bool | None = None
+
+
+class EngineParamsResponse(CamelModel):
+    """엔진 전략 파라미터 (거래 비용, 쿨다운, 시초가 대기시간 등)"""
+
+    commission_rate: float
+    tax_rate: float
+    ai_call_cooldown_sec: int
+    market_open_buffer_min: int

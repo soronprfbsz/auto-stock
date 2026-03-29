@@ -1,9 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db
-from app.common.schema import ListResponse
 from app.api.setting.schema import (
+    EngineParamsResponse,
     SettingResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
@@ -12,6 +11,13 @@ from app.api.setting.schema import (
     TradingRuleUpdateRequest,
 )
 from app.api.setting.service import SettingService
+from app.common.dependency import get_db
+from app.common.schema import ListResponse
+from app.worker.engine.engine import AI_CALL_COOLDOWN_SEC, MARKET_OPEN_BUFFER_MIN
+from app.worker.engine.executor.risk_manager import (
+    COMMISSION_RATE,
+    TAX_RATE,
+)
 
 router = APIRouter()
 
@@ -62,6 +68,17 @@ async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
         for c in configs
     ]
     return ListResponse(items=items)
+
+
+@router.get("/engine-params", response_model=EngineParamsResponse)
+async def get_engine_params():
+    """엔진 전략 파라미터 (거래 비용, 쿨다운, 시초가 대기시간) 조회"""
+    return EngineParamsResponse(
+        commission_rate=COMMISSION_RATE,
+        tax_rate=TAX_RATE,
+        ai_call_cooldown_sec=AI_CALL_COOLDOWN_SEC,
+        market_open_buffer_min=MARKET_OPEN_BUFFER_MIN,
+    )
 
 
 @router.post("/strategy-configs", response_model=StrategyConfigResponse, status_code=201)

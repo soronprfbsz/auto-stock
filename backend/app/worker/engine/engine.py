@@ -2,7 +2,8 @@
 
 import asyncio
 import json
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
@@ -10,16 +11,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.model import AiDecision
+from app.api.setting.repository import SettingRepository
+from app.api.trade.model import Trade as TradeModel
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.api.setting.repository import SettingRepository
-from app.api.trade.model import Trade as TradeModel
 from app.worker.engine.ai_advisor.config import create_ai_advisor
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
-from app.worker.engine.executor.risk_manager import RiskManager
+from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
 from app.worker.engine.strategies.registry import create_strategy
@@ -29,6 +30,14 @@ logger = structlog.get_logger()
 STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
+
+# 종목당 AI 호출 쿨다운 (초)
+AI_CALL_COOLDOWN_SEC = 60
+
+# 시초가 후 신규 진입 대기 시간 (분) — KST 09:00~09:30 거래 금지
+MARKET_OPEN_BUFFER_MIN = 30
+
+KST = timezone(timedelta(hours=9))
 
 
 class TradingEngine:
@@ -54,6 +63,9 @@ class TradingEngine:
 
         # 캐시: 종목코드 → {prices, volumes, highs, lows}
         self._tick_cache: dict[str, dict[str, list]] = {}
+
+        # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
+        self._last_ai_call: dict[str, float] = {}
 
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드"""
@@ -193,7 +205,9 @@ class TradingEngine:
                 )
                 if trade.status == "filled":
                     await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
-                    profit = (current_price - holding.average_buy_price) * holding.quantity
+                    profit = calculate_net_profit(
+                        float(holding.average_buy_price), float(current_price), holding.quantity
+                    )
                     exit_total_asset = await self._portfolio.get_total_asset()
                     self._risk_manager.record_trade(
                         stock_code, current_price * holding.quantity, profit, exit_total_asset
@@ -201,7 +215,25 @@ class TradingEngine:
                     self._exit_manager.clear(stock_code)
                 return
 
-        # 2. 신규 진입 전략 평가
+        # 2. 시초가 30분 거래 금지 (KST 09:00~09:30)
+        now_kst = datetime.now(KST)
+        market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)
+        market_open_buffer = market_open + timedelta(minutes=MARKET_OPEN_BUFFER_MIN)
+        if market_open <= now_kst < market_open_buffer:
+            logger.debug(
+                "시초가 대기 중 — 신규 진입 스킵",
+                stock_code=stock_code,
+                until=market_open_buffer.strftime("%H:%M"),
+            )
+            return
+
+        # 3. AI 호출 쿨다운 체크 (종목당 60초)
+        now_ts = time.monotonic()
+        last_call = self._last_ai_call.get(stock_code, 0.0)
+        if now_ts - last_call < AI_CALL_COOLDOWN_SEC:
+            return
+
+        # 4. 신규 진입 전략 평가
         recent_result = await self._db.execute(
             select(TradeModel)
             .where(TradeModel.stock_code == stock_code, TradeModel.status == "filled")
@@ -227,6 +259,7 @@ class TradingEngine:
             **data,
         }
         signal = await self._strategy.evaluate(stock_code, tick_data, cache["prices"])
+        self._last_ai_call[stock_code] = time.monotonic()
 
         if not signal:
             return
@@ -253,7 +286,7 @@ class TradingEngine:
         await self._db.refresh(ai_decision)
         logger.info("AI 판단 결과 저장", stock_code=stock_code, action=signal.action, confidence=signal.confidence)
 
-        # 3. 리스크 검증 및 수량 계산
+        # 5. 리스크 검증 및 수량 계산
         total_asset = await self._portfolio.get_total_asset()
         if total_asset <= 0:
             total_asset = 10_000_000  # 보유 자산 없을 시 기본 1000만원 가정
@@ -267,7 +300,7 @@ class TradingEngine:
             logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
             return
 
-        # 4. 주문 실행 (시장가 주문: price=0)
+        # 6. 주문 실행 (시장가 주문: price=0)
         try:
             stock_name = data.get("stock_name", stock_code)
             if signal.action == "buy":

@@ -6,6 +6,18 @@ import structlog
 
 logger = structlog.get_logger()
 
+# 거래 비용 상수
+COMMISSION_RATE = 0.00015  # 수수료 0.015% (매수·매도 양방향)
+TAX_RATE = 0.0018  # 증권거래세 0.18% (매도 시만)
+
+
+def calculate_net_profit(buy_price: float, sell_price: float, quantity: int) -> float:
+    """거래 비용(수수료 + 세금)을 반영한 순수익을 계산한다."""
+    buy_cost = buy_price * quantity * COMMISSION_RATE
+    sell_cost = sell_price * quantity * (COMMISSION_RATE + TAX_RATE)
+    gross_profit = (sell_price - buy_price) * quantity
+    return gross_profit - buy_cost - sell_cost
+
 
 class RiskManager:
     """매매 리스크 관리"""

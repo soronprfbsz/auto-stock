@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
+from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
 
 class TradeRepository:
@@ -79,10 +80,14 @@ class TradeRepository:
             avg_buy = buy_avg_map.get(sell.stock_code)
             if avg_buy is None:
                 continue
-            profit = (sell.price - avg_buy) * sell.quantity
+            # 거래 비용 반영: 매수·매도 수수료 + 매도 세금
+            gross_profit = (sell.price - avg_buy) * sell.quantity
+            buy_cost = avg_buy * sell.quantity * COMMISSION_RATE
+            sell_cost = sell.price * sell.quantity * (COMMISSION_RATE + TAX_RATE)
+            profit = gross_profit - buy_cost - sell_cost
             total_profit += int(profit)
 
-            rate = (sell.price - avg_buy) / avg_buy if avg_buy > 0 else 0.0
+            rate = profit / (avg_buy * sell.quantity) if avg_buy > 0 else 0.0
             profit_rates.append(rate)
 
             if profit > 0:
@@ -121,7 +126,11 @@ class TradeRepository:
         for sell in today_sell_result.scalars().all():
             avg_buy = buy_avg_map.get(sell.stock_code)
             if avg_buy is not None:
-                today_profit += int((sell.price - avg_buy) * sell.quantity)
+                gross = (sell.price - avg_buy) * sell.quantity
+                buy_c = avg_buy * sell.quantity * COMMISSION_RATE
+                sell_c = sell.price * sell.quantity * (COMMISSION_RATE + TAX_RATE)
+                cost = buy_c + sell_c
+                today_profit += int(gross - cost)
 
         # AI 정확도: buy 판단 -> 매수 -> 해당 종목 매도 시 수익인 비율
         ai_accuracy = await self._calc_ai_accuracy()

@@ -149,6 +149,11 @@ function StrategyCard({
             <p className="text-[11px] text-tx-3 mt-0.5 num">
               {strategyType} · 지표 {Object.keys(indicators).length}개
             </p>
+            <p className="text-[10px] text-tx-3 mt-0.5">
+              {strategyType.includes("scalp")
+                ? "단기매매 · 시초가 30분 후 진입 · AI 60초 쿨다운"
+                : "중장기 · 시초가 30분 후 진입 · AI 60초 쿨다운"}
+            </p>
           </div>
 
           {/* 액션 버튼 */}
