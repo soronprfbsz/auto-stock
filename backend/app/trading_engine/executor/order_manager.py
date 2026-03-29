@@ -5,7 +5,11 @@ from datetime import datetime, timezone
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import select
+
+from app.common.telegram import notify_buy, notify_sell
 from app.kis_client.domestic_stock import KisDomesticStock
+from app.portfolio.model import Holding
 from app.trade.model import Trade
 
 logger = structlog.get_logger()
@@ -56,6 +60,10 @@ class OrderManager:
         await self._db.refresh(trade)
 
         logger.info("매수 주문 완료", trade_id=trade.id, is_success=result.is_success)
+
+        if result.is_success:
+            await notify_buy(stock_name, stock_code, quantity, record_price, trade.total_amount)
+
         return trade
 
     async def execute_sell(
@@ -94,4 +102,14 @@ class OrderManager:
         await self._db.refresh(trade)
 
         logger.info("매도 주문 완료", trade_id=trade.id, is_success=result.is_success)
+
+        if result.is_success:
+            # Holding에서 매수 평균가 조회
+            holding = (await self._db.execute(
+                select(Holding).where(Holding.stock_code == stock_code)
+            )).scalar_one_or_none()
+            buy_avg = holding.average_buy_price if holding else record_price
+
+            await notify_sell(stock_name, stock_code, quantity, record_price, buy_avg, trade.total_amount)
+
         return trade

@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = "claude-haiku-4-5-20251001"
 
+    # Telegram
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+
     # Screener
     screener_enabled: bool = True
     screener_polling_interval_sec: int = 300
