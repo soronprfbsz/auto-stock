@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { WatchedStock } from "./model";
+import type { WatchedStock, StockPrice, ChartPoint } from "./model";
 
 export const stockApi = {
     getList: () =>
@@ -10,4 +10,10 @@ export const stockApi = {
 
     remove: (stockCode: string) =>
         apiClient.delete("/stocks/" + stockCode),
+
+    getPrice: (stockCode: string) =>
+        apiClient.get<StockPrice>(`/stocks/${stockCode}/price`),
+
+    getChart: (stockCode: string, period: string) =>
+        apiClient.get<ListResponse<ChartPoint>>(`/stocks/${stockCode}/chart`, { params: { period } }),
 };

@@ -16,7 +16,7 @@ export function ScreenerStatus() {
   });
 
   return (
-    <Card title="스크리너 현황">
+    <Card title="스크리너 현황" className="h-full">
       <div className="flex items-center gap-2 mb-3">
         <Badge variant={data?.isRunning ? "live" : "default"}>{data?.isRunning ? "실행 중" : "대기"}</Badge>
         <span className="text-xs text-tx-3 num">후보 {data?.candidateCount ?? 0}종목</span>

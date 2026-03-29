@@ -1,8 +1,17 @@
 """감시 종목 Pydantic 스키마"""
 
 from datetime import datetime
+from enum import Enum
 
 from app.common.schema import CamelModel
+
+
+class ChartPeriod(str, Enum):
+    """차트 기간"""
+    ONE_DAY = "1d"
+    ONE_WEEK = "1w"
+    ONE_MONTH = "1m"
+    THREE_MONTHS = "3m"
 
 
 class StockCreateRequest(CamelModel):
@@ -34,3 +43,10 @@ class StockPriceResponse(CamelModel):
     open_price: int
     high_price: int
     low_price: int
+
+
+class ChartPointResponse(CamelModel):
+    """차트 데이터 포인트 응답"""
+    datetime: str
+    price: int
+    volume: int

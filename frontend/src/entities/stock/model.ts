@@ -19,3 +19,9 @@ export interface StockPrice {
     highPrice: number;
     lowPrice: number;
 }
+
+export interface ChartPoint {
+    datetime: string;
+    price: number;
+    volume: number;
+}

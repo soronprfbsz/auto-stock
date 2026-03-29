@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -53,8 +54,12 @@ export function Component() {
               <tbody>
                 {data.items.map((s) => (
                   <tr key={s.id}>
-                    <td className="num text-blue text-sm">{s.stockCode}</td>
-                    <td className="font-medium">{s.stockName}</td>
+                    <td className="num text-blue text-sm">
+                      <Link to={`/stocks/${s.stockCode}`} className="hover:underline">{s.stockCode}</Link>
+                    </td>
+                    <td className="font-medium">
+                      <Link to={`/stocks/${s.stockCode}`} className="hover:text-blue transition-colors">{s.stockName}</Link>
+                    </td>
                     <td className="num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
                     <td>
                       <Badge variant={s.isActive ? "success" : "default"}>

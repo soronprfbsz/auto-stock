@@ -11,15 +11,20 @@ export function Component() {
         <h1 className="text-lg md:text-xl font-bold">대시보드</h1>
         <p className="text-xs md:text-sm text-tx-3 mt-0.5">AI 자동매매 현황</p>
       </div>
-      <div className="animate-in delay-1"><PortfolioSummary /></div>
 
-      {/* 엔진 상태 / 스크리너 / 보유 종목 — 3컬럼 (같은 높이 유지) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-        <div className="animate-in delay-2"><EngineStatus /></div>
-        <div className="animate-in delay-2"><ScreenerStatus /></div>
-        <div className="animate-in delay-3"><HoldingsSummary /></div>
+      {/* 엔진 컨트롤 바 — 최상단 전체 너비 */}
+      <div className="animate-in delay-1"><EngineStatus /></div>
+
+      {/* 포트폴리오 요약 — 4 metric cards */}
+      <div className="animate-in delay-2"><PortfolioSummary /></div>
+
+      {/* 스크리너 / 보유 종목 — 2-col 동일 높이 */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 items-stretch">
+        <div className="animate-in delay-3 flex flex-col"><ScreenerStatus /></div>
+        <div className="animate-in delay-3 flex flex-col"><HoldingsSummary /></div>
       </div>
 
+      {/* 최근 매매 */}
       <div className="animate-in delay-4"><TradeTable /></div>
     </div>
   );

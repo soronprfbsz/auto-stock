@@ -23,6 +23,7 @@ const router = createBrowserRouter([
       { path: "/", lazy: () => import("@/pages/dashboard/DashboardPage") },
       { path: "/trades", lazy: () => import("@/pages/trade-history/TradeHistoryPage") },
       { path: "/stocks", lazy: () => import("@/pages/stock-management/StockManagementPage") },
+      { path: "/stocks/:stockCode", lazy: () => import("@/pages/stock-detail/StockDetailPage") },
       { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage") },
       { path: "/holdings", lazy: () => import("@/pages/holdings/HoldingsPage") },
       { path: "/ai-logs", lazy: () => import("@/pages/ai-log/AiLogPage") },

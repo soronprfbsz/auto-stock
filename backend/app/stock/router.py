@@ -1,11 +1,18 @@
 """감시 종목 API 엔드포인트"""
 
-from fastapi import APIRouter, Depends, Response, status
+import redis.asyncio as aioredis
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
-from app.stock.schema import StockCreateRequest, StockResponse
+from app.stock.schema import (
+    ChartPeriod,
+    ChartPointResponse,
+    StockCreateRequest,
+    StockPriceResponse,
+    StockResponse,
+)
 from app.stock.service import StockService
 
 router = APIRouter()
@@ -37,6 +44,26 @@ async def create_stock(request: StockCreateRequest, db: AsyncSession = Depends(g
         market=stock.market, is_active=stock.is_active,
         created_at=stock.created_at, updated_at=stock.updated_at,
     )
+
+
+@router.get("/{stock_code}/price", response_model=StockPriceResponse)
+async def get_stock_price(
+    stock_code: str,
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """종목 현재가 조회"""
+    return await StockService.get_price(stock_code, redis_client)
+
+
+@router.get("/{stock_code}/chart", response_model=ListResponse[ChartPointResponse])
+async def get_stock_chart(
+    stock_code: str,
+    period: ChartPeriod = Query(default=ChartPeriod.ONE_DAY),
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """종목 차트 데이터 조회"""
+    items = await StockService.get_chart_data(stock_code, period, redis_client)
+    return ListResponse(items=items)
 
 
 @router.delete("/{stock_code}", status_code=status.HTTP_204_NO_CONTENT)

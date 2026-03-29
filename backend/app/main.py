@@ -7,7 +7,8 @@ from app.ai_log.router import router as ai_log_router
 from app.common.database import async_session_factory
 from app.config import settings
 from app.dashboard.router import router as dashboard_router
-from app.middleware.error_handler import generic_exception_handler, validation_exception_handler
+from app.common.exception import AppException
+from app.middleware.error_handler import app_exception_handler, generic_exception_handler, validation_exception_handler
 from app.middleware.logging import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
 from app.portfolio.router import router as portfolio_router
@@ -35,6 +36,7 @@ app.add_middleware(RequestIdMiddleware)
 
 # Exception Handlers
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 
 # Routers

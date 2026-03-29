@@ -12,7 +12,7 @@ export function HoldingsSummary() {
   });
 
   return (
-    <Card title="보유 종목">
+    <Card title="보유 종목" className="h-full">
       {!data?.items.length ? (
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (
