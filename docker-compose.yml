@@ -8,8 +8,6 @@ services:
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       TZ: UTC
-    ports:
-      - "5432:5432"
     volumes:
       - /data/stock-automation/postgres:/var/lib/postgresql/data
     healthcheck:
@@ -21,8 +19,6 @@ services:
     container_name: stock-automation-redis
     image: redis:8-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     volumes:
       - /data/stock-automation/redis:/data
     healthcheck:
@@ -49,7 +45,7 @@ services:
       redis:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/systems/health"]
       interval: 10s
@@ -95,15 +91,5 @@ services:
     restart: unless-stopped
     depends_on:
       - api-server
-
-  nginx:
-    container_name: stock-automation-nginx
-    build:
-      context: ./nginx
-      dockerfile: Dockerfile
-    restart: unless-stopped
     ports:
-      - "80:80"
-    depends_on:
-      - api-server
-      - frontend
+      - "127.0.0.1:8081:80"
