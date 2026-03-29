@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Stock Automation API", lifespan=lifespan)
+app = FastAPI(title="Auto Stock API", lifespan=lifespan)
 
 # Middleware
 app.add_middleware(RequestIdMiddleware)

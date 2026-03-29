@@ -16,7 +16,7 @@ export function Sidebar() {
       {/* Desktop sidebar (xl+) */}
       <aside className="hidden xl:flex fixed inset-y-0 left-0 w-52 bg-card border-r border-border flex-col z-40">
         <div className="px-5 py-5 border-b border-border">
-          <h1 className="text-sm font-bold tracking-tight">Stock Auto</h1>
+          <h1 className="text-sm font-bold tracking-tight">Auto Stock</h1>
           <p className="text-[11px] text-tx-3 mt-0.5">AI 자동매매 시스템</p>
         </div>
         <nav className="flex-1 py-3 px-2.5 space-y-0.5">
