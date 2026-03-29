@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_log.model import AiDecision
 from app.config import settings
-from app.kis_client.auth import KisAuth
+from app.kis_client.auth import KisAuth, get_trading_mode
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
 from app.setting.repository import SettingRepository
@@ -39,11 +39,9 @@ class TradingEngine:
         self._redis = redis_client
         self._is_running = False
 
-        # KIS 클라이언트
-        auth = KisAuth(redis_client=redis_client)
-        rest_client = KisRestClient(auth)
-        self._kis_stock = KisDomesticStock(rest_client)
-        self._order_manager = OrderManager(self._kis_stock, db)
+        # KIS 클라이언트 (start에서 모드 기반으로 초기화)
+        self._kis_stock: KisDomesticStock | None = None
+        self._order_manager: OrderManager | None = None
         self._portfolio = PortfolioManager(db)
 
         # AI
@@ -93,11 +91,21 @@ class TradingEngine:
         rules = await repo.find_active_rules()
         return [{"name": r.name, "type": r.rule_type, "config": r.rule_config} for r in rules]
 
+    async def _init_kis_client(self) -> None:
+        """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        rest_client = KisRestClient(auth)
+        self._kis_stock = KisDomesticStock(rest_client)
+        self._order_manager = OrderManager(self._kis_stock, self._db)
+        logger.info("KIS 클라이언트 초기화", mode=mode)
+
     async def start(self) -> None:
         """엔진 시작"""
         self._is_running = True
         logger.info("Trading Engine 시작")
 
+        await self._init_kis_client()
         await self._load_config()
         await self._redis.set("engine:status", "running")
 

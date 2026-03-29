@@ -11,6 +11,11 @@ interface StatusData {
   watchedStockCount: number;
 }
 
+interface TradingModeData {
+  mode: string;
+  isReal: boolean;
+}
+
 export function EngineStatus() {
   const queryClient = useQueryClient();
 
@@ -32,6 +37,12 @@ export function EngineStatus() {
     refetchInterval: 5_000,
   });
 
+  const { data: modeData } = useQuery({
+    queryKey: ["trading-mode"],
+    queryFn: () => apiClient.get<TradingModeData>("/systems/trading-mode").then((r) => r.data),
+    refetchInterval: 5_000,
+  });
+
   const startMutation = useMutation({
     mutationFn: () => apiClient.post("/systems/engine/start"),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["engine", "status"] }),
@@ -42,22 +53,74 @@ export function EngineStatus() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["engine", "status"] }),
   });
 
+  const modeMutation = useMutation({
+    mutationFn: (mode: string) => apiClient.post("/systems/trading-mode", { mode }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["trading-mode"] });
+      queryClient.invalidateQueries({ queryKey: ["engine", "status"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", "status"] });
+    },
+  });
+
   const isRunning = engineStatus?.status === "running";
+  const isReal = modeData?.isReal ?? data?.isRealMode ?? false;
+
+  const handleModeSwitch = (targetMode: string) => {
+    if (targetMode === "real") {
+      const confirmed = window.confirm(
+        "⚠️ 실전 모드로 전환하시겠습니까?\n\n" +
+        "실제 자금으로 거래가 실행됩니다.\n" +
+        "매매 엔진이 자동으로 중지됩니다."
+      );
+      if (confirmed) modeMutation.mutate("real");
+    } else {
+      const confirmed = window.confirm(
+        "모의투자 모드로 전환하시겠습니까?\n\n" +
+        "가상 자금으로 거래가 실행됩니다.\n" +
+        "매매 엔진이 자동으로 중지됩니다."
+      );
+      if (confirmed) modeMutation.mutate("mock");
+    }
+  };
 
   const pills = [
-    { label: "거래 모드", value: data?.isRealMode ? "실전" : "모의", variant: data?.isRealMode ? "danger" as const : "info" as const },
     { label: "데이터 수집", value: data?.isDataCollectorRunning ? "실행 중" : "중지", variant: data?.isDataCollectorRunning ? "live" as const : "default" as const },
     { label: "매매 엔진", value: isRunning ? "실행 중" : "중지", variant: isRunning ? "live" as const : "default" as const },
     { label: "감시 종목", value: `${data?.watchedStockCount ?? 0}개`, variant: "info" as const },
   ];
 
   return (
-    <div className="ui-card">
+    <div className={`ui-card ${isReal ? "!border-red/40" : ""}`}>
       <div className="flex items-center gap-3 px-4 md:px-5 py-3 flex-wrap md:flex-nowrap">
         {/* 타이틀 */}
         <div className="flex items-center gap-2 shrink-0">
-          <Activity size={14} className="text-tx-3" />
+          <Activity size={14} className={isReal ? "text-red" : "text-tx-3"} />
           <span className="text-sm font-semibold text-tx-2">엔진 상태</span>
+        </div>
+
+        {/* 구분선 */}
+        <div className="hidden md:block w-px h-4 bg-border shrink-0" />
+
+        {/* 모드 전환 세그먼트 버튼 */}
+        <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
+          <button
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              !isReal ? "bg-blue text-white" : "text-tx-3 hover:text-tx-2"
+            }`}
+            onClick={() => handleModeSwitch("mock")}
+            disabled={!isReal || modeMutation.isPending}
+          >
+            모의투자
+          </button>
+          <button
+            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+              isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"
+            }`}
+            onClick={() => handleModeSwitch("real")}
+            disabled={isReal || modeMutation.isPending}
+          >
+            실전투자
+          </button>
         </div>
 
         {/* 구분선 */}

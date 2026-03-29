@@ -23,7 +23,7 @@ async def run() -> None:
         collector = DataCollector(db, redis_client)
 
         if settings.screener_enabled:
-            auth = KisAuth(redis_client=redis_client)
+            auth = KisAuth(redis_client=redis_client, mode="real")
             rest_client = KisRestClient(auth)
             kis_stock = KisDomesticStock(rest_client)
 

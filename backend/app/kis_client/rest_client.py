@@ -26,6 +26,10 @@ class KisRestClient:
         # Rate Limiting: 초당 20건
         self._semaphore = asyncio.Semaphore(RATE_LIMIT_PER_SEC)
 
+    @property
+    def auth(self) -> KisAuth:
+        return self._auth
+
     async def get(self, path: str, tr_id_name: str, params: dict[str, Any] | None = None) -> dict:
         """GET 요청"""
         return await self._request("GET", path, tr_id_name, params=params)

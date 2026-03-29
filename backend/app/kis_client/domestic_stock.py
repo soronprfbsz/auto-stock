@@ -2,7 +2,6 @@
 
 import structlog
 
-from app.config import settings
 from app.kis_client.constants import API_PATHS
 from app.kis_client.models import (
     AskingPrice,
@@ -24,7 +23,7 @@ class KisDomesticStock:
 
     def __init__(self, client: KisRestClient) -> None:
         self._client = client
-        self._account_no = settings.kis_account_no
+        self._account_no = client.auth.account_no
         self._cano = self._account_no.split("-")[0] if "-" in self._account_no else self._account_no[:8]
         self._acnt_prdt_cd = self._account_no.split("-")[1] if "-" in self._account_no else self._account_no[8:]
 

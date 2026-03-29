@@ -50,8 +50,8 @@ class StockService:
     async def get_price(
         stock_code: str, redis_client: aioredis.Redis,
     ) -> StockPriceResponse:
-        """KIS API를 통해 현재가 조회"""
-        auth = KisAuth(redis_client=redis_client)
+        """KIS API를 통해 현재가 조회 (항상 실전 데이터)"""
+        auth = KisAuth(redis_client=redis_client, mode="real")
         rest_client = KisRestClient(auth)
         kis_stock = KisDomesticStock(rest_client)
 
@@ -72,8 +72,8 @@ class StockService:
     async def get_chart_data(
         stock_code: str, period: ChartPeriod, redis_client: aioredis.Redis,
     ) -> list[ChartPointResponse]:
-        """KIS API를 통해 차트 데이터 조회"""
-        auth = KisAuth(redis_client=redis_client)
+        """KIS API를 통해 차트 데이터 조회 (항상 실전 데이터)"""
+        auth = KisAuth(redis_client=redis_client, mode="real")
         rest_client = KisRestClient(auth)
         kis_stock = KisDomesticStock(rest_client)
 

@@ -13,11 +13,19 @@ class Settings(BaseSettings):
     # Redis
     redis_url: str = "redis://localhost:6379/0"
 
-    # KIS API
+    # KIS API (실전)
     kis_app_key: str = ""
     kis_app_secret: str = ""
     kis_account_no: str = ""
-    kis_is_real: bool = False
+    kis_is_real: bool = False  # deprecated: Redis 기반 동적 모드로 대체
+
+    # KIS API (모의투자)
+    kis_mock_app_key: str = ""
+    kis_mock_app_secret: str = ""
+    kis_mock_account_no: str = ""
+
+    # 거래 모드 기본값 ("real" | "mock")
+    kis_default_mode: str = "mock"
 
     # AI Provider
     ai_provider: str = "claude"

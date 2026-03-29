@@ -57,9 +57,18 @@ class DashboardService:
             except Exception:
                 pass
 
+        # Redis에서 거래 모드 조회
+        trading_mode = settings.kis_default_mode
+        if self._redis:
+            try:
+                trading_mode = await self._redis.get("system:trading_mode") or settings.kis_default_mode
+            except Exception:
+                pass
+
         return {
             "is_data_collector_running": True,  # data-collector는 별도 컨테이너로 항상 실행
             "is_trading_engine_running": engine_status == "running",
-            "is_real_mode": settings.kis_is_real,
+            "is_real_mode": trading_mode == "real",
+            "trading_mode": trading_mode,
             "watched_stock_count": watched_count,
         }

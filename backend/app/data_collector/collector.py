@@ -36,7 +36,7 @@ class DataCollector:
         self._redis = redis_client
         self._is_running = False
 
-        auth = KisAuth(redis_client=redis_client)
+        auth = KisAuth(redis_client=redis_client, mode="real")
         self._ws_client = KisWebSocketClient(auth)
         self._handler = MessageHandler(redis_client)
         self._sub_manager = SubscriptionManager(self._ws_client, db)

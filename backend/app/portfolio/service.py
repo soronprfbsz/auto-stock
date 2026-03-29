@@ -1,7 +1,7 @@
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.kis_client.auth import KisAuth
+from app.kis_client.auth import KisAuth, get_trading_mode
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
 from app.portfolio.model import Holding
@@ -18,8 +18,9 @@ class PortfolioService:
 
     @staticmethod
     async def get_balance(redis_client: aioredis.Redis) -> BalanceResponse:
-        """KIS API를 통해 계좌 잔고 조회"""
-        auth = KisAuth(redis_client=redis_client)
+        """KIS API를 통해 계좌 잔고 조회 (현재 거래 모드 기반)"""
+        mode = await get_trading_mode(redis_client)
+        auth = KisAuth(redis_client=redis_client, mode=mode)
         rest_client = KisRestClient(auth)
         kis_stock = KisDomesticStock(rest_client)
 
