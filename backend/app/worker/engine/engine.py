@@ -215,6 +215,10 @@ class TradingEngine:
                     self._exit_manager.clear(stock_code)
                 return
 
+        # 이미 보유 중인 종목은 신규 진입 평가 스킵 (청산만 위에서 처리)
+        if holding:
+            return
+
         # 2. 시초가 30분 거래 금지 (KST 09:00~09:30)
         now_kst = datetime.now(KST)
         market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)

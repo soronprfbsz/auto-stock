@@ -47,7 +47,7 @@ SEED_CONFIGS = [
             },
             "exit_rules": {
                 "stop_loss_atr_multiplier": 1.0,
-                "take_profit_pct": 0.005,
+                "take_profit_pct": 0.008,
                 "max_stop_loss_pct": -0.01,
                 "trailing_stop_enabled": True,
                 "trailing_stop_atr_multiplier": 1.5,
