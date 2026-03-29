@@ -4,29 +4,57 @@ import Card from "@/shared/ui/Card";
 import { apiClient } from "@/shared/api/client";
 
 interface StatusData {
-    isDataCollectorRunning: boolean;
-    isTradingEngineRunning: boolean;
-    isRealMode: boolean;
-    watchedStockCount: number;
+  isDataCollectorRunning: boolean;
+  isTradingEngineRunning: boolean;
+  isRealMode: boolean;
+  watchedStockCount: number;
 }
 
-export default function EngineStatus() {
-    const { data } = useQuery({
-        queryKey: ["dashboard", "status"],
-        queryFn: () => apiClient.get<StatusData>("/dashboards/status").then((r) => r.data),
-        refetchInterval: 10000,
-    });
+export function EngineStatus() {
+  const { data } = useQuery({
+    queryKey: ["dashboard", "status"],
+    queryFn: () => apiClient.get<StatusData>("/dashboards/status").then((r) => r.data),
+    refetchInterval: 10000,
+  });
 
-    if (!data) return null;
+  const statuses = [
+    {
+      label: "거래 모드",
+      badge: data?.isRealMode ? "실전" : "모의",
+      variant: data?.isRealMode ? ("danger" as const) : ("info" as const),
+    },
+    {
+      label: "데이터 수집기",
+      badge: data?.isDataCollectorRunning ? "실행 중" : "중지",
+      variant: data?.isDataCollectorRunning ? ("live" as const) : ("default" as const),
+    },
+    {
+      label: "매매 엔진",
+      badge: data?.isTradingEngineRunning ? "실행 중" : "중지",
+      variant: data?.isTradingEngineRunning ? ("live" as const) : ("default" as const),
+    },
+    {
+      label: "감시 종목",
+      badge: `${data?.watchedStockCount ?? 0}개`,
+      variant: "info" as const,
+    },
+  ];
 
-    return (
-        <Card title="시스템 상태">
-            <div className="flex flex-wrap gap-2">
-                <Badge label={data.isRealMode ? "실전" : "모의"} variant={data.isRealMode ? "danger" : "info"} />
-                <Badge label={data.isDataCollectorRunning ? "수집기 실행중" : "수집기 중지"} variant={data.isDataCollectorRunning ? "success" : "default"} />
-                <Badge label={data.isTradingEngineRunning ? "엔진 실행중" : "엔진 중지"} variant={data.isTradingEngineRunning ? "success" : "default"} />
-                <Badge label={data.watchedStockCount + "종목 감시중"} variant="info" />
-            </div>
-        </Card>
-    );
+  return (
+    <Card title="엔진 상태">
+      <div className="grid grid-cols-2 gap-3">
+        {statuses.map((s) => (
+          <div
+            key={s.label}
+            className="flex items-center justify-between py-2 px-3 rounded-lg bg-midnight/50"
+          >
+            <span className="text-xs text-text-muted">{s.label}</span>
+            <Badge variant={s.variant}>{s.badge}</Badge>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
 }
+
+export default EngineStatus;
