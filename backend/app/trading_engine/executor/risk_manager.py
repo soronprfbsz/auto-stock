@@ -1,6 +1,6 @@
 """리스크 관리 (손실률, 거래 횟수, 중복 주문 방지)"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import structlog
 

@@ -6,7 +6,6 @@ from typing import Any
 import httpx
 import structlog
 
-from app.config import settings
 from app.kis_client.auth import KisAuth
 from app.kis_client.constants import API_PATHS, RATE_LIMIT_PER_SEC, get_domain, get_tr_id
 from app.kis_client.exceptions import KisApiError, KisRateLimitedError

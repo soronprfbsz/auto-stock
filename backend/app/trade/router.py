@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db
-from app.common.schema import Pagination, PaginatedResponse
+from app.common.schema import PaginatedResponse, Pagination
 from app.trade.schema import TradeResponse, TradeStatsResponse
 from app.trade.service import TradeService
 

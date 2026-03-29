@@ -6,9 +6,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.kis_client.domestic_stock import KisDomesticStock
-from app.kis_client.models import OrderResponse
 from app.trade.model import Trade
-from app.trading_engine.ai_advisor.base import AiDecisionResult
 
 logger = structlog.get_logger()
 

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.common.dependency import get_db
 from app.common.schema import ListResponse
 from app.portfolio.schema import HoldingResponse

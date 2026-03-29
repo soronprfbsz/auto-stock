@@ -1,6 +1,6 @@
 interface BadgeProps {
   variant?: "success" | "danger" | "warning" | "info" | "default" | "live";
-  children: React.ReactNode;
+  children?: React.ReactNode;
   label?: string;
 }
 

@@ -1,7 +1,6 @@
 """WebSocket 엔드포인트 (실시간 데이터 → 프론트엔드)"""
 
 import asyncio
-import json
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect

@@ -22,6 +22,7 @@ structlog==24.4.*
 
 # AI Providers
 anthropic==0.43.*
+google-genai==1.14.*
 openai==1.59.*
 
 # Technical Indicators

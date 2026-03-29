@@ -17,27 +17,12 @@ export function EngineStatus() {
     refetchInterval: 10000,
   });
 
-  const rows = [
-    {
-      label: "거래 모드",
-      badge: data?.isRealMode ? "실전" : "모의",
-      variant: (data?.isRealMode ? "danger" : "info") as const,
-    },
-    {
-      label: "데이터 수집기",
-      badge: data?.isDataCollectorRunning ? "실행 중" : "중지",
-      variant: (data?.isDataCollectorRunning ? "live" : "default") as const,
-    },
-    {
-      label: "매매 엔진",
-      badge: data?.isTradingEngineRunning ? "실행 중" : "중지",
-      variant: (data?.isTradingEngineRunning ? "live" : "default") as const,
-    },
-    {
-      label: "감시 종목",
-      badge: `${data?.watchedStockCount ?? 0}개`,
-      variant: "info" as const,
-    },
+  type V = "success" | "danger" | "warning" | "info" | "default" | "live";
+  const rows: { label: string; badge: string; variant: V }[] = [
+    { label: "거래 모드", badge: data?.isRealMode ? "실전" : "모의", variant: data?.isRealMode ? "danger" : "info" },
+    { label: "데이터 수집기", badge: data?.isDataCollectorRunning ? "실행 중" : "중지", variant: data?.isDataCollectorRunning ? "live" : "default" },
+    { label: "매매 엔진", badge: data?.isTradingEngineRunning ? "실행 중" : "중지", variant: data?.isTradingEngineRunning ? "live" : "default" },
+    { label: "감시 종목", badge: `${data?.watchedStockCount ?? 0}개`, variant: "info" },
   ];
 
   return (

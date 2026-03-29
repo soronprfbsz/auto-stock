@@ -1,4 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.ai_log.model import AiDecision
 from app.ai_log.repository import AiLogRepository
 from app.common.exception import NotFoundError

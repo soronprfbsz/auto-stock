@@ -1,4 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.portfolio.model import Holding
 from app.portfolio.repository import PortfolioRepository
 

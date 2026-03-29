@@ -1,9 +1,9 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.portfolio.model import Holding
-from app.trade.model import Trade
-from app.stock.model import WatchedStock
+
 from app.config import settings
+from app.portfolio.model import Holding
+from app.stock.model import WatchedStock
 
 
 class DashboardService:
