@@ -67,7 +67,7 @@ class RiskManager:
 
         return True, "OK"
 
-    def record_trade(self, stock_code: str, order_amount: int, profit_loss: int = 0) -> None:
+    def record_trade(self, stock_code: str, order_amount: int, profit_loss: int = 0, total_asset: int = 0) -> None:
         """거래 기록 (리스크 상태 업데이트)"""
         self._daily_trade_count += 1
         self._daily_order_amount += order_amount
@@ -80,8 +80,19 @@ class RiskManager:
         else:
             self._consecutive_losses = 0
 
-        # 일일 손실률 체크
-        if self._daily_profit_loss < 0:
+        # 일일 손실률 체크 및 한도 초과 시 거래 중단
+        if self._daily_profit_loss < 0 and total_asset > 0:
+            daily_loss_rate = self._daily_profit_loss / total_asset
+            if daily_loss_rate <= self.daily_max_loss_rate:
+                self._is_daily_stopped = True
+                logger.warning(
+                    "일일 손실 한도 도달, 거래 중단",
+                    daily_loss=self._daily_profit_loss,
+                    rate=daily_loss_rate,
+                )
+            else:
+                logger.warning("일일 손실 누적", daily_loss=self._daily_profit_loss, rate=daily_loss_rate)
+        elif self._daily_profit_loss < 0:
             logger.warning("일일 손실 누적", daily_loss=self._daily_profit_loss)
 
     def check_stop_loss(self, profit_rate: float) -> bool:
@@ -93,8 +104,11 @@ class RiskManager:
         return profit_rate >= self.take_profit_rate
 
     def _maybe_reset_daily(self) -> None:
-        """날짜 변경 시 일일 카운터 초기화"""
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        """날짜 변경 시 일일 카운터 초기화 (KST 기준)"""
+        from datetime import timedelta
+
+        now_kst = datetime.now(timezone.utc) + timedelta(hours=9)
+        today = now_kst.strftime("%Y-%m-%d")
         if today != self._last_reset_date:
             self._daily_trade_count = 0
             self._daily_order_amount = 0

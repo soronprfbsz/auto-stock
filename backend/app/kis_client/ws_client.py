@@ -103,19 +103,23 @@ class KisWebSocketClient:
 
     async def _send_subscribe(self, ws, tr_id: str, stock_code: str, approval_key: str) -> None:
         """구독 요청 전송"""
-        msg = json.dumps({
-            "header": {"approval_key": approval_key, "custtype": "P", "tr_type": "1", "content-type": "utf-8"},
-            "body": {"input": {"tr_id": tr_id, "tr_key": stock_code}},
-        })
+        msg = json.dumps(
+            {
+                "header": {"approval_key": approval_key, "custtype": "P", "tr_type": "1", "content-type": "utf-8"},
+                "body": {"input": {"tr_id": tr_id, "tr_key": stock_code}},
+            }
+        )
         await ws.send(msg)
         logger.info("WebSocket 구독", tr_id=tr_id, stock_code=stock_code)
 
     async def _send_unsubscribe(self, ws, tr_id: str, stock_code: str, approval_key: str) -> None:
         """구독 해제 요청 전송"""
-        msg = json.dumps({
-            "header": {"approval_key": approval_key, "custtype": "P", "tr_type": "2", "content-type": "utf-8"},
-            "body": {"input": {"tr_id": tr_id, "tr_key": stock_code}},
-        })
+        msg = json.dumps(
+            {
+                "header": {"approval_key": approval_key, "custtype": "P", "tr_type": "2", "content-type": "utf-8"},
+                "body": {"input": {"tr_id": tr_id, "tr_key": stock_code}},
+            }
+        )
         await ws.send(msg)
         logger.info("WebSocket 구독 해제", tr_id=tr_id, stock_code=stock_code)
 
@@ -139,7 +143,6 @@ class KisWebSocketClient:
             return
 
         tr_id = parts[1]
-        count = int(parts[2])
         body = parts[3]
 
         parsed = self._parse_tick_data(tr_id, body)
@@ -151,14 +154,17 @@ class KisWebSocketClient:
         fields = body.split("^")
 
         if tr_id == WS_TR_ID["tick"] and len(fields) >= 20:
+            current_price = int(fields[2])
             return {
                 "type": "tick",
                 "stock_code": fields[0],
                 "time": fields[1],
-                "current_price": int(fields[2]),
+                "current_price": current_price,
                 "change_sign": fields[3],
                 "change_price": int(fields[4]),
                 "change_rate": float(fields[5]),
+                "high_price": int(fields[8]) if fields[8] else current_price,
+                "low_price": int(fields[9]) if fields[9] else current_price,
                 "volume": int(fields[12]),
                 "accumulated_volume": int(fields[13]),
             }

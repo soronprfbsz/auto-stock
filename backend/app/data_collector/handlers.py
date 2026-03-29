@@ -24,14 +24,17 @@ class MessageHandler:
         msg_type = parsed.get("type")
 
         if msg_type == "tick":
+            current_price = parsed["current_price"]
             # Redis Streams에 발행
             await self._redis.xadd(
                 STREAM_KEY,
                 {
                     "stock_code": parsed["stock_code"],
-                    "current_price": str(parsed["current_price"]),
+                    "current_price": str(current_price),
                     "volume": str(parsed.get("volume", 0)),
                     "time": parsed.get("time", ""),
+                    "high_price": str(parsed.get("high_price", current_price)),
+                    "low_price": str(parsed.get("low_price", current_price)),
                 },
                 maxlen=STREAM_MAXLEN,
             )
@@ -40,8 +43,10 @@ class MessageHandler:
             self._buffer.append(
                 {
                     "stock_code": parsed["stock_code"],
-                    "price": parsed["current_price"],
+                    "price": current_price,
                     "volume": parsed.get("volume", 0),
+                    "high_price": parsed.get("high_price", current_price),
+                    "low_price": parsed.get("low_price", current_price),
                     "recorded_at": datetime.now(timezone.utc).isoformat(),
                 }
             )

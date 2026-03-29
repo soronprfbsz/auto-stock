@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_log.model import AiDecision
@@ -13,6 +14,7 @@ from app.kis_client.auth import KisAuth
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
 from app.setting.repository import SettingRepository
+from app.trade.model import Trade as TradeModel
 from app.trading_engine.ai_advisor.config import create_ai_advisor
 from app.trading_engine.executor.order_manager import OrderManager
 from app.trading_engine.executor.portfolio import PortfolioManager
@@ -183,15 +185,36 @@ class TradingEngine:
                 if trade.status == "filled":
                     await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
                     profit = (current_price - holding.average_buy_price) * holding.quantity
-                    self._risk_manager.record_trade(stock_code, current_price * holding.quantity, profit)
+                    exit_total_asset = await self._portfolio.get_total_asset()
+                    self._risk_manager.record_trade(
+                        stock_code, current_price * holding.quantity, profit, exit_total_asset
+                    )
                     self._exit_manager.clear(stock_code)
                 return
 
         # 2. 신규 진입 전략 평가
+        recent_result = await self._db.execute(
+            select(TradeModel)
+            .where(TradeModel.stock_code == stock_code, TradeModel.status == "filled")
+            .order_by(TradeModel.created_at.desc())
+            .limit(5)
+        )
+        recent_trades_db = recent_result.scalars().all()
+        recent_trades_list = [
+            {
+                "side": t.side,
+                "price": t.price,
+                "quantity": t.quantity,
+                "time": t.created_at.isoformat() if t.created_at else "",
+            }
+            for t in recent_trades_db
+        ]
+
         tick_data = {
             "volumes": cache["volumes"],
             "highs": cache["highs"],
             "lows": cache["lows"],
+            "recent_trades": recent_trades_list,
             **data,
         }
         signal = await self._strategy.evaluate(stock_code, tick_data, cache["prices"])
@@ -237,16 +260,26 @@ class TradingEngine:
         stock_name = data.get("stock_name", stock_code)
         if signal.action == "buy":
             trade = await self._order_manager.execute_buy(
-                stock_code, stock_name, quantity, 0, ai_decision_id=ai_decision.id
+                stock_code,
+                stock_name,
+                quantity,
+                0,
+                ai_decision_id=ai_decision.id,
+                estimated_price=current_price,
             )
             if trade.status == "filled":
                 await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
-                self._risk_manager.record_trade(stock_code, order_amount)
+                self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
         elif signal.action == "sell":
             sell_quantity = holding.quantity if holding else quantity
             trade = await self._order_manager.execute_sell(
-                stock_code, stock_name, sell_quantity, 0, ai_decision_id=ai_decision.id
+                stock_code,
+                stock_name,
+                sell_quantity,
+                0,
+                ai_decision_id=ai_decision.id,
+                estimated_price=current_price,
             )
             if trade.status == "filled":
                 await self._portfolio.update_after_sell(stock_code, sell_quantity, current_price)
-                self._risk_manager.record_trade(stock_code, current_price * sell_quantity)
+                self._risk_manager.record_trade(stock_code, current_price * sell_quantity, total_asset=total_asset)

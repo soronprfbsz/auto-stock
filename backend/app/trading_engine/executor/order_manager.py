@@ -19,14 +19,22 @@ class OrderManager:
         self._db = db
 
     async def execute_buy(
-        self, stock_code: str, stock_name: str, quantity: int, price: int,
+        self,
+        stock_code: str,
+        stock_name: str,
+        quantity: int,
+        price: int,
         ai_decision_id: str | None = None,
+        estimated_price: int = 0,
     ) -> Trade:
         """매수 주문 실행 및 DB 기록"""
         logger.info("매수 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
 
         # KIS API 주문
         result = await self._kis.buy_order(stock_code, quantity, price)
+
+        # 시장가 주문(price=0)의 경우 추정가로 금액 기록
+        record_price = estimated_price if estimated_price > 0 else price
 
         # DB 기록
         trade = Trade(
@@ -35,8 +43,8 @@ class OrderManager:
             side="buy",
             order_type="market" if price == 0 else "limit",
             quantity=quantity,
-            price=price,
-            total_amount=price * quantity,
+            price=record_price,
+            total_amount=record_price * quantity,
             status="filled" if result.is_success else "rejected",
             ai_decision_id=ai_decision_id,
             kis_order_no=result.order_no,
@@ -51,13 +59,21 @@ class OrderManager:
         return trade
 
     async def execute_sell(
-        self, stock_code: str, stock_name: str, quantity: int, price: int,
+        self,
+        stock_code: str,
+        stock_name: str,
+        quantity: int,
+        price: int,
         ai_decision_id: str | None = None,
+        estimated_price: int = 0,
     ) -> Trade:
         """매도 주문 실행 및 DB 기록"""
         logger.info("매도 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
 
         result = await self._kis.sell_order(stock_code, quantity, price)
+
+        # 시장가 주문(price=0)의 경우 추정가로 금액 기록
+        record_price = estimated_price if estimated_price > 0 else price
 
         trade = Trade(
             stock_code=stock_code,
@@ -65,8 +81,8 @@ class OrderManager:
             side="sell",
             order_type="market" if price == 0 else "limit",
             quantity=quantity,
-            price=price,
-            total_amount=price * quantity,
+            price=record_price,
+            total_amount=record_price * quantity,
             status="filled" if result.is_success else "rejected",
             ai_decision_id=ai_decision_id,
             kis_order_no=result.order_no,
