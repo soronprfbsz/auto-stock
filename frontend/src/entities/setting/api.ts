@@ -7,4 +7,7 @@ export const settingApi = {
 
     getTradingRules: () =>
         apiClient.get<ListResponse<TradingRule>>("/settings/trading-rules"),
+
+    updateTradingRule: (id: string, body: { isActive: boolean }) =>
+        apiClient.patch<TradingRule>(`/settings/trading-rules/${id}`, body),
 };

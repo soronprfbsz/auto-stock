@@ -43,6 +43,10 @@ class StrategyConfigCreateRequest(CamelModel):
     is_active: bool = False
 
 
+class TradingRuleUpdateRequest(CamelModel):
+    is_active: bool | None = None
+
+
 class StrategyConfigUpdateRequest(CamelModel):
     display_name: str | None = None
     config: dict | None = None

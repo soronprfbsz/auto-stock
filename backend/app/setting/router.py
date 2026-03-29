@@ -9,6 +9,7 @@ from app.setting.schema import (
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
     TradingRuleResponse,
+    TradingRuleUpdateRequest,
 )
 from app.setting.service import SettingService
 
@@ -80,6 +81,20 @@ async def create_strategy_config(body: StrategyConfigCreateRequest, db: AsyncSes
         category=config.category,
         config=config.config,
         is_active=config.is_active,
+    )
+
+
+@router.patch("/trading-rules/{rule_id}", response_model=TradingRuleResponse)
+async def update_trading_rule(rule_id: str, body: TradingRuleUpdateRequest, db: AsyncSession = Depends(get_db)):
+    service = SettingService(db)
+    updates = body.model_dump(exclude_none=True)
+    rule = await service.update_trading_rule(rule_id, **updates)
+    if not rule:
+        raise HTTPException(status_code=404, detail="Trading rule not found")
+    return TradingRuleResponse(
+        id=rule.id, name=rule.name, description=rule.description,
+        rule_type=rule.rule_type, rule_config=rule.rule_config,
+        priority=rule.priority, is_active=rule.is_active,
     )
 
 

@@ -12,13 +12,14 @@ export function Component() {
         <p className="text-xs md:text-sm text-tx-3 mt-0.5">AI 자동매매 현황</p>
       </div>
       <div className="animate-in delay-1"><PortfolioSummary /></div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
+
+      {/* 엔진 상태 / 스크리너 / 보유 종목 — 3컬럼 (같은 높이 유지) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
         <div className="animate-in delay-2"><EngineStatus /></div>
-        <div className="animate-in delay-3"><ScreenerStatus /></div>
+        <div className="animate-in delay-2"><ScreenerStatus /></div>
+        <div className="animate-in delay-3"><HoldingsSummary /></div>
       </div>
-      <div className="animate-in delay-3">
-        <HoldingsSummary />
-      </div>
+
       <div className="animate-in delay-4"><TradeTable /></div>
     </div>
   );
