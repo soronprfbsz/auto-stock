@@ -315,6 +315,8 @@ class TradingEngine:
                 if trade.status == "filled":
                     await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
                     self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+                    if self._exit_manager:
+                        self._exit_manager.record_entry(stock_code)
             elif signal.action == "sell":
                 sell_quantity = holding.quantity if holding else quantity
                 trade = await self._order_manager.execute_sell(

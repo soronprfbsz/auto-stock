@@ -209,10 +209,18 @@ function StrategyCard({
             <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">청산 규칙</p>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-1.5">
               <Stat label="손절 ATR" value={`×${exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"}`} />
-              <Stat label="익절 ATR" value={`×${exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}`} />
+              {(exitRules.takeProfitPct ?? exitRules.take_profit_pct) ? (
+                <Stat label="익절" value={`${((exitRules.takeProfitPct ?? exitRules.take_profit_pct) * 100).toFixed(1)}%`} />
+              ) : (
+                <Stat label="익절 ATR" value={`×${exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}`} />
+              )}
               <Stat label="최대 손절" value={exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%` : "-"} />
               <Stat label="트레일링" value={(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled) ? "ON" : "OFF"} />
-              <Stat label="트레일링 ATR" value={`×${exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"}`} />
+              {(exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes) ? (
+                <Stat label="최대 보유" value={`${exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes}분`} />
+              ) : (
+                <Stat label="트레일링 ATR" value={`×${exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"}`} />
+              )}
             </div>
           </div>
         )}

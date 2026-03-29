@@ -46,11 +46,12 @@ SEED_CONFIGS = [
                 "atr": {"period": 14},
             },
             "exit_rules": {
-                "stop_loss_atr_multiplier": 1.5,
-                "take_profit_atr_multiplier": 2.0,
-                "max_stop_loss_pct": -0.03,
+                "stop_loss_atr_multiplier": 1.0,
+                "take_profit_pct": 0.005,
+                "max_stop_loss_pct": -0.01,
                 "trailing_stop_enabled": True,
-                "trailing_stop_atr_multiplier": 2.5,
+                "trailing_stop_atr_multiplier": 1.5,
+                "max_hold_minutes": 30,
             },
             "screener": {
                 "polling_interval_sec": 300,
