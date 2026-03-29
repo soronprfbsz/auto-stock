@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
+from typing import Any
 
-import redis.asyncio as aioredis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,8 +11,9 @@ from app.trade.model import Trade
 
 
 class DashboardService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, redis_client: Any = None) -> None:
         self._db = db
+        self._redis = redis_client
 
     async def get_summary(self) -> dict:
         # 보유 종목 수
@@ -49,12 +50,12 @@ class DashboardService:
         ).scalar() or 0
 
         # Redis에서 엔진 상태 조회
-        try:
-            redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
-            engine_status = await redis_client.get("engine:status") or "unknown"
-            await redis_client.aclose()
-        except Exception:
-            engine_status = "unknown"
+        engine_status = "unknown"
+        if self._redis:
+            try:
+                engine_status = await self._redis.get("engine:status") or "unknown"
+            except Exception:
+                pass
 
         return {
             "is_data_collector_running": True,  # data-collector는 별도 컨테이너로 항상 실행

@@ -66,6 +66,7 @@ class ScalpingStrategy(StrategyBase):
             stock_code=stock_code,
             indicators=indicator_values,
             trading_rules=self._rules,
+            recent_trades=tick_data.get("recent_trades"),
         )
 
         if ai_result.decision == "hold":

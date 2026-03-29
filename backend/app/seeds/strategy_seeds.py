@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.setting.model import StrategyConfig
+from app.setting.model import StrategyConfig, TradingRule
 
 SEED_CONFIGS = [
     {
@@ -79,6 +79,50 @@ SEED_CONFIGS = [
 ]
 
 
+SEED_RULES = [
+    {
+        "name": "기본 손절 규칙",
+        "description": "ATR 기반 동적 손절. 최대 손절률 -3% 제한.",
+        "rule_type": "risk",
+        "rule_config": {"stop_loss_atr_multiplier": 1.5, "max_stop_loss_pct": -0.03},
+        "priority": 1,
+        "is_active": True,
+    },
+    {
+        "name": "일일 거래 제한",
+        "description": "일일 최대 20건, 최대 주문금액 1000만원 제한.",
+        "rule_type": "risk",
+        "rule_config": {"daily_max_trades": 20, "daily_max_order_amount": 10000000},
+        "priority": 2,
+        "is_active": True,
+    },
+    {
+        "name": "포지션 크기 제한",
+        "description": "종목당 최대 총자산의 20% 투자. 연속 손실 3회 시 당일 거래 중단.",
+        "rule_type": "position",
+        "rule_config": {"max_position_ratio": 0.2, "max_consecutive_losses": 3},
+        "priority": 3,
+        "is_active": True,
+    },
+    {
+        "name": "RSI 과매수/과매도",
+        "description": "RSI 9기간, 과매도 20 이하 매수, 과매수 80 이상 매도 신호.",
+        "rule_type": "indicator",
+        "rule_config": {"indicator": "rsi", "period": 9, "oversold": 20, "overbought": 80},
+        "priority": 4,
+        "is_active": True,
+    },
+    {
+        "name": "거래량 급증 감지",
+        "description": "20일 평균 대비 3배 이상 거래량 급증 시 매수 신호 발생.",
+        "rule_type": "indicator",
+        "rule_config": {"indicator": "volume_ratio", "threshold": 3.0, "ma_period": 20},
+        "priority": 5,
+        "is_active": True,
+    },
+]
+
+
 async def seed_strategy_configs(db: AsyncSession) -> None:
     """기본 전략 설정이 없으면 시드 데이터 삽입"""
     result = await db.execute(select(StrategyConfig).limit(1))
@@ -87,3 +131,10 @@ async def seed_strategy_configs(db: AsyncSession) -> None:
     for seed in SEED_CONFIGS:
         db.add(StrategyConfig(**seed))
     await db.commit()
+
+    # 매매 원칙(TradingRule)이 없으면 시드 데이터 삽입
+    rule_result = await db.execute(select(TradingRule).limit(1))
+    if not rule_result.scalar_one_or_none():
+        for seed in SEED_RULES:
+            db.add(TradingRule(**seed))
+        await db.commit()
