@@ -90,6 +90,11 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
     config = await service.update_strategy_config(config_id, **updates)
     if not config:
         raise HTTPException(status_code=404, detail="Strategy config not found")
+    if updates.get("is_active") is True and config.category == "strategy":
+        from app.setting.repository import SettingRepository
+
+        repo = SettingRepository(db)
+        await repo.deactivate_other_strategy_configs(config_id, config.category)
     return StrategyConfigResponse(
         id=config.id,
         name=config.name,

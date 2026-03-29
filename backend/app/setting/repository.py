@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.setting.model import Setting, StrategyConfig, TradingRule
@@ -54,3 +54,12 @@ class SettingRepository:
         await self._db.commit()
         await self._db.refresh(config)
         return config
+
+    async def deactivate_other_strategy_configs(self, config_id: str, category: str) -> None:
+        """같은 카테고리의 다른 설정을 비활성화"""
+        await self._db.execute(
+            update(StrategyConfig)
+            .where(StrategyConfig.category == category, StrategyConfig.id != config_id)
+            .values(is_active=False)
+        )
+        await self._db.commit()
