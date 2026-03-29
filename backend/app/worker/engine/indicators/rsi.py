@@ -3,15 +3,22 @@
 from app.worker.engine.indicators.base import IndicatorBase
 
 DEFAULT_PERIOD = 14
-OVERSOLD_THRESHOLD = 30.0
-OVERBOUGHT_THRESHOLD = 70.0
+DEFAULT_OVERSOLD = 30.0
+DEFAULT_OVERBOUGHT = 70.0
 
 
 class RsiIndicator(IndicatorBase):
     """RSI 지표 계산 및 신호 판단"""
 
-    def __init__(self, period: int = DEFAULT_PERIOD) -> None:
+    def __init__(
+        self,
+        period: int = DEFAULT_PERIOD,
+        oversold: float = DEFAULT_OVERSOLD,
+        overbought: float = DEFAULT_OVERBOUGHT,
+    ) -> None:
         self._period = period
+        self._oversold = oversold
+        self._overbought = overbought
 
     @property
     def name(self) -> str:
@@ -22,7 +29,6 @@ class RsiIndicator(IndicatorBase):
         if len(prices) < self._period + 1:
             return {"rsi": None, "period": self._period}
 
-        # 가격 변동 계산 (최신→과거이므로 reverse)
         reversed_prices = list(reversed(prices))
         gains = []
         losses = []
@@ -34,11 +40,9 @@ class RsiIndicator(IndicatorBase):
         if len(gains) < self._period:
             return {"rsi": None, "period": self._period}
 
-        # 초기 평균
         avg_gain = sum(gains[:self._period]) / self._period
         avg_loss = sum(losses[:self._period]) / self._period
 
-        # EMA 방식으로 이후 값 계산
         for i in range(self._period, len(gains)):
             avg_gain = (avg_gain * (self._period - 1) + gains[i]) / self._period
             avg_loss = (avg_loss * (self._period - 1) + losses[i]) / self._period
@@ -55,8 +59,8 @@ class RsiIndicator(IndicatorBase):
         rsi = result.get("rsi")
         if rsi is None:
             return None
-        if rsi <= OVERSOLD_THRESHOLD:
+        if rsi <= self._oversold:
             return "buy"
-        if rsi >= OVERBOUGHT_THRESHOLD:
+        if rsi >= self._overbought:
             return "sell"
         return None
