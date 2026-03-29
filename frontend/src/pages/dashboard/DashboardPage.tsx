@@ -1,5 +1,6 @@
 import PortfolioSummary from "@/widgets/portfolio-summary/PortfolioSummary";
 import EngineStatus from "@/widgets/engine-status/EngineStatus";
+import { ScreenerStatus } from "@/widgets/screener-status/ScreenerStatus";
 import TradeTable from "@/widgets/trade-table/TradeTable";
 import Card from "@/shared/ui/Card";
 import StartEngineButton from "@/features/engine/start-engine/StartEngineButton";
@@ -17,6 +18,7 @@ export function Component() {
             </div>
             <PortfolioSummary />
             <EngineStatus />
+            <ScreenerStatus />
             <Card title="최근 매매">
                 <TradeTable />
             </Card>

@@ -3,13 +3,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
+from app.ai_log.router import router as ai_log_router
 from app.config import settings
+from app.dashboard.router import router as dashboard_router
 from app.middleware.error_handler import generic_exception_handler, validation_exception_handler
 from app.middleware.logging import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
-from app.ai_log.router import router as ai_log_router
-from app.dashboard.router import router as dashboard_router
 from app.portfolio.router import router as portfolio_router
+from app.screener.router import router as screener_router
 from app.setting.router import router as setting_router
 from app.stock.router import router as stock_router
 from app.system.router import router as system_router
@@ -39,5 +40,6 @@ app.include_router(stock_router, prefix="/api/stocks", tags=["stock"])
 app.include_router(trade_router, prefix="/api/trades", tags=["trade"])
 app.include_router(portfolio_router, prefix="/api/portfolios", tags=["portfolio"])
 app.include_router(ai_log_router, prefix="/api/ai-logs", tags=["ai-log"])
+app.include_router(screener_router, prefix="/api/screener", tags=["screener"])
 app.include_router(setting_router, prefix="/api/settings", tags=["setting"])
 app.include_router(ws_router, prefix="/api", tags=["websocket"])
