@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
+import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw } from "@/shared/lib/format-number";
 
 interface SummaryData {
@@ -11,7 +12,7 @@ interface SummaryData {
 }
 
 export function PortfolioSummary() {
-  const { data } = useQuery({
+  const { data: dashboardData } = useQuery({
     queryKey: ["dashboard", "summary"],
     queryFn: async () => {
       const { data } = await apiClient.get<SummaryData>("/dashboards/summary");
@@ -20,18 +21,45 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
+  const { data: balanceData } = useQuery({
+    queryKey: ["portfolio", "balance"],
+    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
+    refetchInterval: 30_000,
+  });
+
+  const deposit = balanceData?.deposit ?? 0;
+  const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
+  const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
+  const holdingCount = balanceData?.items?.length ?? dashboardData?.holdingCount ?? 0;
+  const todayTradeCount = dashboardData?.todayTradeCount ?? 0;
+
+  const profitColor =
+    totalProfitLoss > 0 ? "text-red" : totalProfitLoss < 0 ? "text-blue" : "";
+
   return (
-    <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-2 md:gap-3">
-      <StatCard label="총 투자금" value={formatKrw(data?.totalAsset ?? 0)} mono />
-      <StatCard label="평가손익" value="미지원" note="실시간 시세 연동 후 제공" dim />
-      <StatCard label="보유 종목" value={`${data?.holdingCount ?? 0}`} unit="종목" />
-      <StatCard label="오늘 거래" value={`${data?.todayTradeCount ?? 0}`} unit="건" />
+    <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-5 gap-2 md:gap-3">
+      <StatCard label="예수금" value={formatKrw(deposit)} mono />
+      <StatCard label="총 평가금액" value={formatKrw(totalEvalAmount)} mono />
+      <StatCard
+        label="평가손익"
+        value={formatKrw(totalProfitLoss)}
+        mono
+        colorClass={profitColor}
+      />
+      <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
+      <StatCard label="오늘 거래" value={`${todayTradeCount}`} unit="건" />
     </div>
   );
 }
 
 function StatCard({
-  label, value, note, unit, dim, mono,
+  label,
+  value,
+  note,
+  unit,
+  dim,
+  mono,
+  colorClass,
 }: {
   label: string;
   value: string;
@@ -39,15 +67,22 @@ function StatCard({
   unit?: string;
   dim?: boolean;
   mono?: boolean;
+  colorClass?: string;
 }) {
   return (
     <div className="ui-card p-3 md:p-4">
       <p className="text-xs text-tx-3 font-medium mb-2">{label}</p>
-      <p className={`text-lg font-bold ${mono ? "num" : ""} ${dim ? "text-tx-3" : ""}`}>
+      <p
+        className={`text-lg font-bold ${mono ? "num" : ""} ${dim ? "text-tx-3" : ""} ${colorClass ?? ""}`}
+      >
         {value}
-        {unit && <span className="text-sm font-normal text-tx-3 ml-1">{unit}</span>}
+        {unit && (
+          <span className="text-sm font-normal text-tx-3 ml-1">{unit}</span>
+        )}
       </p>
-      {note && <p className="text-[11px] text-tx-3 mt-0.5 opacity-60">{note}</p>}
+      {note && (
+        <p className="text-[11px] text-tx-3 mt-0.5 opacity-60">{note}</p>
+      )}
     </div>
   );
 }

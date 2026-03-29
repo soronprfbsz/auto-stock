@@ -1,7 +1,12 @@
+import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.kis_client.auth import KisAuth
+from app.kis_client.domestic_stock import KisDomesticStock
+from app.kis_client.rest_client import KisRestClient
 from app.portfolio.model import Holding
 from app.portfolio.repository import PortfolioRepository
+from app.portfolio.schema import BalanceItemResponse, BalanceResponse
 
 
 class PortfolioService:
@@ -10,3 +15,30 @@ class PortfolioService:
 
     async def get_all(self) -> list[Holding]:
         return await self._repo.find_all()
+
+    @staticmethod
+    async def get_balance(redis_client: aioredis.Redis) -> BalanceResponse:
+        """KIS API를 통해 계좌 잔고 조회"""
+        auth = KisAuth(redis_client=redis_client)
+        rest_client = KisRestClient(auth)
+        kis_stock = KisDomesticStock(rest_client)
+
+        balance = await kis_stock.get_balance()
+        return BalanceResponse(
+            deposit=balance.deposit,
+            total_eval_amount=balance.total_eval_amount,
+            total_profit_loss=balance.total_profit_loss,
+            items=[
+                BalanceItemResponse(
+                    stock_code=item.stock_code,
+                    stock_name=item.stock_name,
+                    quantity=item.quantity,
+                    average_price=item.average_price,
+                    current_price=item.current_price,
+                    eval_amount=item.eval_amount,
+                    profit_loss=item.profit_loss,
+                    profit_rate=item.profit_rate,
+                )
+                for item in balance.items
+            ],
+        )

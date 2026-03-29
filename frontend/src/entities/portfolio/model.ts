@@ -14,3 +14,21 @@ export interface Balance {
     totalProfitLoss: number;
     deposit: number;
 }
+
+export interface BalanceItem {
+    stockCode: string;
+    stockName: string;
+    quantity: number;
+    averagePrice: number;
+    currentPrice: number;
+    evalAmount: number;
+    profitLoss: number;
+    profitRate: number;
+}
+
+export interface AccountBalance {
+    deposit: number;
+    totalEvalAmount: number;
+    totalProfitLoss: number;
+    items: BalanceItem[];
+}

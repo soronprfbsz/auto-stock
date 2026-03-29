@@ -16,7 +16,19 @@ class HoldingResponse(CamelModel):
     updated_at: datetime
 
 
+class BalanceItemResponse(CamelModel):
+    stock_code: str
+    stock_name: str
+    quantity: int
+    average_price: int
+    current_price: int
+    eval_amount: int
+    profit_loss: int
+    profit_rate: float
+
+
 class BalanceResponse(CamelModel):
+    deposit: int = 0
     total_eval_amount: int = 0
     total_profit_loss: int = 0
-    deposit: int = 0
+    items: list[BalanceItemResponse] = []

@@ -1,9 +1,10 @@
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
-from app.portfolio.schema import HoldingResponse
+from app.portfolio.schema import BalanceResponse, HoldingResponse
 from app.portfolio.service import PortfolioService
 
 router = APIRouter()
@@ -24,3 +25,11 @@ async def get_portfolio(db: AsyncSession = Depends(get_db)):
         for h in holdings
     ]
     return ListResponse(items=items)
+
+
+@router.get("/balance", response_model=BalanceResponse)
+async def get_balance(
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """계좌 잔고 조회"""
+    return await PortfolioService.get_balance(redis_client)
