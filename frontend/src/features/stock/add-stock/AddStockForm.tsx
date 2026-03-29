@@ -85,11 +85,11 @@ export default function AddStockForm() {
   return (
     <div ref={wrapperRef} className="relative">
       <div className="relative">
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-tx-3">
+        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-tx-3 pointer-events-none">
           {isSearching || addMutation.isPending ? (
-            <Loader2 size={14} className="animate-spin text-gold" />
+            <Loader2 size={16} className="animate-spin text-gold" />
           ) : (
-            <Search size={14} />
+            <Search size={16} />
           )}
         </div>
         <input
@@ -97,7 +97,7 @@ export default function AddStockForm() {
           onChange={(e) => { setQuery(e.target.value); setErrorMsg(""); addMutation.reset(); }}
           onKeyDown={handleKeyDown}
           placeholder="종목명 검색 (예: 삼성전자, SK하이닉스)"
-          className="ui-input w-full pl-9"
+          className="ui-input w-full pl-11"
           disabled={addMutation.isPending}
         />
       </div>
