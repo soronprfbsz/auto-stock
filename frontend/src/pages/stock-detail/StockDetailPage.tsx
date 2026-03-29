@@ -20,6 +20,12 @@ function StatCard({ label, value }: { label: string; value: string }) {
 export function Component() {
   const { stockCode } = useParams<{ stockCode: string }>();
 
+  // 종목 목록에서 종목명 가져오기
+  const { data: stockList } = useQuery({
+    queryKey: ["stocks"],
+    queryFn: () => stockApi.getList().then((r) => r.data),
+  });
+
   const { data: priceData, isLoading } = useQuery({
     queryKey: ["stockPrice", stockCode],
     queryFn: () => stockApi.getPrice(stockCode!).then((r) => r.data),
@@ -30,6 +36,9 @@ export function Component() {
   if (!stockCode) {
     return <EmptyState message="종목코드가 없습니다" />;
   }
+
+  const stockInfo = stockList?.items?.find((s) => s.stockCode === stockCode);
+  const stockName = priceData?.stockName || stockInfo?.stockName || "";
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -42,10 +51,15 @@ export function Component() {
           <ArrowLeft size={18} />
         </Link>
         <div>
-          <h1 className="text-lg md:text-xl font-bold">
-            {priceData?.stockName ?? stockCode}
+          <h1 className="text-lg md:text-xl font-bold flex items-center gap-2">
+            {stockName || stockCode}
+            {stockName && (
+              <span className="text-sm font-normal text-tx-3 num">{stockCode}</span>
+            )}
           </h1>
-          <p className="text-xs md:text-sm text-tx-3 mt-0.5 num">{stockCode}</p>
+          {!stockName && (
+            <p className="text-xs md:text-sm text-tx-3 mt-0.5 num">{stockCode}</p>
+          )}
         </div>
       </div>
 
