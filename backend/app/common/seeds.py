@@ -5,6 +5,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.model import StrategyConfig, TradingRule
 
+
+def _build_rule_description(name: str, config: dict) -> str:
+    """rule_config 값을 기반으로 매매 원칙 설명을 동적 생성"""
+    if name == "기본 손절 규칙":
+        pct = abs(config.get("max_stop_loss_pct", 0)) * 100
+        atr = config.get("stop_loss_atr_multiplier", 0)
+        return f"ATR×{atr} 기반 동적 손절. 최대 손절률 -{pct:.1f}% 제한."
+    elif name == "일일 거래 제한":
+        trades = config.get("daily_max_trades", 0)
+        amount = config.get("daily_max_order_amount", 0) // 10000
+        return f"일일 최대 {trades}건, 최대 주문금액 {amount}만원 제한."
+    elif name == "포지션 크기 제한":
+        ratio = config.get("max_position_ratio", 0) * 100
+        losses = config.get("max_consecutive_losses", 0)
+        return f"종목당 최대 총자산의 {ratio:.0f}% 투자. 연속 손실 {losses}회 시 당일 거래 중단."
+    elif name == "RSI 과매수/과매도":
+        period = config.get("period", 0)
+        oversold = config.get("oversold", 0)
+        overbought = config.get("overbought", 0)
+        return f"RSI {period}기간, 과매도 {oversold} 이하 매수, 과매수 {overbought} 이상 매도 신호."
+    elif name == "거래량 급증 감지":
+        ma = config.get("ma_period", 0)
+        threshold = config.get("threshold", 0)
+        return f"{ma}일 평균 대비 {threshold:.0f}배 이상 거래량 급증 시 매수 신호 발생."
+    return ""
+
+
 SEED_CONFIGS = [
     {
         "name": "default_strategy",
@@ -84,7 +111,7 @@ SEED_CONFIGS = [
 SEED_RULES = [
     {
         "name": "기본 손절 규칙",
-        "description": "ATR 기반 동적 손절. 최대 손절률 -3% 제한.",
+        "description": "",
         "rule_type": "risk",
         "rule_config": {"stop_loss_atr_multiplier": 1.5, "max_stop_loss_pct": -0.03},
         "priority": 1,
@@ -92,7 +119,7 @@ SEED_RULES = [
     },
     {
         "name": "일일 거래 제한",
-        "description": "일일 최대 20건, 최대 주문금액 1000만원 제한.",
+        "description": "",
         "rule_type": "risk",
         "rule_config": {"daily_max_trades": 20, "daily_max_order_amount": 10000000},
         "priority": 2,
@@ -100,7 +127,7 @@ SEED_RULES = [
     },
     {
         "name": "포지션 크기 제한",
-        "description": "종목당 최대 총자산의 20% 투자. 연속 손실 3회 시 당일 거래 중단.",
+        "description": "",
         "rule_type": "position",
         "rule_config": {"max_position_ratio": 0.2, "max_consecutive_losses": 3},
         "priority": 3,
@@ -108,7 +135,7 @@ SEED_RULES = [
     },
     {
         "name": "RSI 과매수/과매도",
-        "description": "RSI 9기간, 과매도 20 이하 매수, 과매수 80 이상 매도 신호.",
+        "description": "",
         "rule_type": "indicator",
         "rule_config": {"indicator": "rsi", "period": 9, "oversold": 20, "overbought": 80},
         "priority": 4,
@@ -116,7 +143,7 @@ SEED_RULES = [
     },
     {
         "name": "거래량 급증 감지",
-        "description": "20일 평균 대비 3배 이상 거래량 급증 시 매수 신호 발생.",
+        "description": "",
         "rule_type": "indicator",
         "rule_config": {"indicator": "volume_ratio", "threshold": 3.0, "ma_period": 20},
         "priority": 5,
@@ -136,7 +163,11 @@ async def seed_strategy_configs(db: AsyncSession) -> None:
     rule_result = await db.execute(select(TradingRule).limit(1))
     if not rule_result.scalar_one_or_none():
         for seed in SEED_RULES:
-            db.add(TradingRule(**seed))
+            rule_data = {**seed}
+            rule_data["description"] = _build_rule_description(
+                rule_data["name"], rule_data["rule_config"]
+            )
+            db.add(TradingRule(**rule_data))
         await db.commit()
 
 
@@ -153,5 +184,9 @@ async def reset_to_defaults(db: AsyncSession) -> None:
     for seed in SEED_CONFIGS:
         db.add(StrategyConfig(**seed))
     for seed in SEED_RULES:
-        db.add(TradingRule(**seed))
+        rule_data = {**seed}
+        rule_data["description"] = _build_rule_description(
+            rule_data["name"], rule_data["rule_config"]
+        )
+        db.add(TradingRule(**rule_data))
     await db.commit()

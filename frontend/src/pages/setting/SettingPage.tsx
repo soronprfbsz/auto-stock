@@ -3,15 +3,10 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Toggle } from "@/shared/ui/Toggle";
 import { settingApi } from "@/entities/setting/api";
+import { strategyApi } from "@/entities/strategy/api";
+import type { TradingRule } from "@/entities/setting/model";
 import { Lock, Info, RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
-
-const TRADING_ENV = [
-  { label: "AI 호출 쿨다운", value: "60초", description: "동일 종목에 대한 AI 판단 최소 간격" },
-  { label: "시초가 대기 시간", value: "30분", description: "장 시작 후 신규 진입 대기 (09:00~09:30)" },
-  { label: "매매 수수료", value: "0.015%", description: "매수·매도 양방향 증권사 수수료" },
-  { label: "매도 세금", value: "0.18%", description: "매도 시 증권거래세" },
-];
 
 const RULE_TYPE: Record<string, { label: string; color: string }> = {
   risk:      { label: "리스크",  color: "text-red bg-red/10" },
@@ -19,6 +14,30 @@ const RULE_TYPE: Record<string, { label: string; color: string }> = {
   indicator: { label: "지표",    color: "text-gold bg-gold/10" },
   general:   { label: "일반",    color: "text-tx-3 bg-elevated" },
 };
+
+function buildRuleDescription(rule: TradingRule): string {
+  const cfg = rule.ruleConfig;
+  switch (rule.name) {
+    case "기본 손절 규칙":
+      return `ATR\u00D7${cfg.stop_loss_atr_multiplier ?? cfg.stopLossAtrMultiplier} 기반 동적 손절. 최대 손절률 ${(((cfg.max_stop_loss_pct ?? cfg.maxStopLossPct) as number) * 100).toFixed(1)}% 제한.`;
+    case "일일 거래 제한": {
+      const trades = cfg.daily_max_trades ?? cfg.dailyMaxTrades;
+      const amount = ((cfg.daily_max_order_amount ?? cfg.dailyMaxOrderAmount) as number) / 10000;
+      return `일일 최대 ${trades}건, 최대 주문금액 ${amount.toLocaleString()}만원 제한.`;
+    }
+    case "포지션 크기 제한": {
+      const ratio = ((cfg.max_position_ratio ?? cfg.maxPositionRatio) as number) * 100;
+      const losses = cfg.max_consecutive_losses ?? cfg.maxConsecutiveLosses;
+      return `종목당 최대 총자산의 ${ratio.toFixed(0)}% 투자. 연속 손실 ${losses}회 시 당일 거래 중단.`;
+    }
+    case "RSI 과매수/과매도":
+      return `RSI ${cfg.period}기간, 과매도 ${cfg.oversold} 이하 매수, 과매수 ${cfg.overbought} 이상 매도 신호.`;
+    case "거래량 급증 감지":
+      return `${cfg.ma_period ?? cfg.maPeriod}일 평균 대비 ${cfg.threshold}배 이상 거래량 급증 시 매수 신호 발생.`;
+    default:
+      return rule.description ?? "";
+  }
+}
 
 export function Component() {
   const queryClient = useQueryClient();
@@ -28,11 +47,25 @@ export function Component() {
     queryFn: () => settingApi.getTradingRules().then((r) => r.data),
   });
 
+  const { data: engineParams } = useQuery({
+    queryKey: ["engine-params"],
+    queryFn: () => settingApi.getEngineParams().then((r) => r.data),
+  });
+
+  const { data: strategyConfigs } = useQuery({
+    queryKey: ["strategy-configs"],
+    queryFn: strategyApi.getList,
+  });
+
+  const riskConfig = strategyConfigs
+    ?.find((c) => c.category === "risk")?.config as Record<string, any> | undefined;
+
   const resetMutation = useMutation({
     mutationFn: () => settingApi.resetDefaults(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["trading-rules"] });
       queryClient.invalidateQueries({ queryKey: ["strategy-configs"] });
+      queryClient.invalidateQueries({ queryKey: ["engine-params"] });
     },
   });
 
@@ -44,6 +77,66 @@ export function Component() {
 
   const activeCount = rulesData?.items.filter((r) => r.isActive).length ?? 0;
   const totalCount = rulesData?.items?.length ?? 0;
+
+  const tradingEnvItems = [
+    {
+      label: "AI 호출 쿨다운",
+      value: `${engineParams?.aiCallCooldownSec ?? 60}초`,
+      desc: "동일 종목 AI 판단 최소 간격",
+    },
+    {
+      label: "시초가 대기",
+      value: `${engineParams?.marketOpenBufferMin ?? 30}분`,
+      desc: "장 시작 후 신규 진입 대기",
+    },
+    {
+      label: "AI 최소 신뢰도",
+      value: `${(((engineParams as any)?.minConfidence ?? 0.5) * 100).toFixed(0)}%`,
+      desc: "이하면 매매 신호 무시",
+    },
+    {
+      label: "매매 수수료",
+      value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`,
+      desc: "매수·매도 양방향",
+    },
+    {
+      label: "매도 세금",
+      value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`,
+      desc: "증권거래세",
+    },
+  ];
+
+  const riskEnvItems = riskConfig
+    ? [
+        {
+          label: "최대 보유 종목",
+          value: `${riskConfig.maxConcurrentHoldings ?? riskConfig.max_concurrent_holdings ?? "-"}개`,
+          desc: "동시 보유 가능한 최대 종목 수",
+        },
+        {
+          label: "일일 최대 거래",
+          value: `${riskConfig.dailyMaxTrades ?? riskConfig.daily_max_trades ?? "-"}건`,
+          desc: "하루 최대 거래 건수",
+        },
+        {
+          label: "일일 주문 한도",
+          value: `${(((riskConfig.dailyMaxOrderAmount ?? riskConfig.daily_max_order_amount ?? 0) as number) / 10000).toLocaleString()}만원`,
+          desc: "하루 최대 주문 금액",
+        },
+        {
+          label: "일일 손실률 한도",
+          value: `${(((riskConfig.dailyMaxLossRate ?? riskConfig.daily_max_loss_rate ?? 0) as number) * 100).toFixed(1)}%`,
+          desc: "일일 최대 허용 손실률",
+        },
+        {
+          label: "동일 종목 간격",
+          value: `${riskConfig.minOrderIntervalSec ?? riskConfig.min_order_interval_sec ?? "-"}초`,
+          desc: "같은 종목 재주문 최소 대기",
+        },
+      ]
+    : [];
+
+  const allEnvItems = [...tradingEnvItems, ...riskEnvItems];
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -92,9 +185,7 @@ export function Component() {
                         {typeStyle.label}
                       </span>
                     </div>
-                    {rule.description && (
-                      <p className="text-xs text-tx-3 truncate">{rule.description}</p>
-                    )}
+                    <p className="text-xs text-tx-3 truncate">{buildRuleDescription(rule)}</p>
                   </div>
 
                   {/* Toggle */}
@@ -123,7 +214,7 @@ export function Component() {
         </div>
 
         <div className="divide-y divide-border">
-          {TRADING_ENV.map((item) => (
+          {allEnvItems.map((item) => (
             <div
               key={item.label}
               className="flex items-center gap-4 px-4 md:px-5 py-4 opacity-80"
@@ -134,7 +225,7 @@ export function Component() {
                   <div className="group relative">
                     <Info size={12} className="text-tx-3 cursor-help" />
                     <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1.5 text-[11px] text-tx-2 bg-elevated border border-border rounded-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-10">
-                      {item.description}
+                      {item.desc}
                     </div>
                   </div>
                 </div>

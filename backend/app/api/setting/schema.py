@@ -60,3 +60,5 @@ class EngineParamsResponse(CamelModel):
     tax_rate: float
     ai_call_cooldown_sec: int
     market_open_buffer_min: int
+    market_close_exit_time: str
+    min_confidence: float

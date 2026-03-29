@@ -11,7 +11,14 @@ export interface TradingRule {
     name: string;
     description: string | null;
     ruleType: string;
-    ruleConfig: Record<string, unknown>;
+    ruleConfig: Record<string, any>;
     priority: number;
     isActive: boolean;
+}
+
+export interface EngineParams {
+    commissionRate: number;
+    taxRate: number;
+    aiCallCooldownSec: number;
+    marketOpenBufferMin: number;
 }

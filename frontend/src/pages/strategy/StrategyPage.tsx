@@ -118,6 +118,7 @@ function StrategyCard({
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
   const indicators = cfg.indicators || {};
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
+  const screener = cfg.screener || cfg.screener_config || null;
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
@@ -220,6 +221,33 @@ function StrategyCard({
                 <Stat label="최대 보유" value={`${exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes}분`} />
               ) : (
                 <Stat label="트레일링 ATR" value={`×${exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"}`} />
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 스크리너 설정 */}
+        {screener && Object.keys(screener).length > 0 && (
+          <div>
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">스크리너 설정</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-1.5">
+              {(screener.pollingIntervalSec ?? screener.polling_interval_sec) != null && (
+                <Stat label="폴링 간격" value={`${screener.pollingIntervalSec ?? screener.polling_interval_sec}초`} />
+              )}
+              {(screener.minVolumeChangePct ?? screener.min_volume_change_pct) != null && (
+                <Stat label="최소 거래량 변동" value={`${screener.minVolumeChangePct ?? screener.min_volume_change_pct}%`} />
+              )}
+              {(screener.minChangePct ?? screener.min_change_pct) != null && (
+                <Stat label="최소 등락" value={`${screener.minChangePct ?? screener.min_change_pct}%`} />
+              )}
+              {(screener.maxChangePct ?? screener.max_change_pct) != null && (
+                <Stat label="최대 등락" value={`${screener.maxChangePct ?? screener.max_change_pct}%`} />
+              )}
+              {(screener.maxPrice ?? screener.max_price) != null && (
+                <Stat label="최대 가격" value={`${(((screener.maxPrice ?? screener.max_price) as number) / 10000).toLocaleString()}만원`} />
+              )}
+              {(screener.maxCandidates ?? screener.max_candidates) != null && (
+                <Stat label="최대 후보" value={`${screener.maxCandidates ?? screener.max_candidates}종목`} />
               )}
             </div>
           </div>

@@ -14,11 +14,17 @@ from app.api.setting.service import SettingService
 from app.common.dependency import get_db
 from app.common.seeds import reset_to_defaults
 from app.common.schema import ListResponse
-from app.worker.engine.engine import AI_CALL_COOLDOWN_SEC, MARKET_OPEN_BUFFER_MIN
+from app.worker.engine.engine import (
+    AI_CALL_COOLDOWN_SEC,
+    MARKET_CLOSE_EXIT_HOUR,
+    MARKET_CLOSE_EXIT_MIN,
+    MARKET_OPEN_BUFFER_MIN,
+)
 from app.worker.engine.executor.risk_manager import (
     COMMISSION_RATE,
     TAX_RATE,
 )
+from app.worker.engine.strategies.scalping import MIN_CONFIDENCE
 
 router = APIRouter()
 
@@ -79,6 +85,8 @@ async def get_engine_params():
         tax_rate=TAX_RATE,
         ai_call_cooldown_sec=AI_CALL_COOLDOWN_SEC,
         market_open_buffer_min=MARKET_OPEN_BUFFER_MIN,
+        market_close_exit_time=f"{MARKET_CLOSE_EXIT_HOUR}:{MARKET_CLOSE_EXIT_MIN:02d}",
+        min_confidence=MIN_CONFIDENCE,
     )
 
 
