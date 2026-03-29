@@ -8,14 +8,14 @@ variables:
 build:
   stage: build
   tags:
-    - shell
+    - shared
   script:
     - docker compose build
 
 deploy:
   stage: deploy
   tags:
-    - shell
+    - shared
   script:
     - docker compose down
     - docker compose up -d
