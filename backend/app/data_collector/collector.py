@@ -7,11 +7,17 @@ import redis.asyncio as aioredis
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.kis_client.auth import KisAuth
-from app.kis_client.constants import MARKET_CLOSE_HOUR, MARKET_CLOSE_MINUTE, MARKET_OPEN_HOUR, PRE_MARKET_HOUR, PRE_MARKET_MINUTE
-from app.kis_client.ws_client import KisWebSocketClient
 from app.data_collector.handlers import MessageHandler
 from app.data_collector.subscriptions import SubscriptionManager
+from app.kis_client.auth import KisAuth
+from app.kis_client.constants import (
+    MARKET_CLOSE_HOUR,
+    MARKET_CLOSE_MINUTE,
+    PRE_MARKET_HOUR,
+    PRE_MARKET_MINUTE,
+)
+from app.kis_client.ws_client import KisWebSocketClient
+from app.screener.screener import StockScreener
 from app.stock.model import PriceHistory
 
 logger = structlog.get_logger()
@@ -34,6 +40,10 @@ class DataCollector:
         self._ws_client = KisWebSocketClient(auth)
         self._handler = MessageHandler(redis_client)
         self._sub_manager = SubscriptionManager(self._ws_client, db)
+        self._screener: StockScreener | None = None
+
+    def set_screener(self, screener: StockScreener) -> None:
+        self._screener = screener
 
     async def start(self) -> None:
         """수집기 시작"""
@@ -79,12 +89,14 @@ class DataCollector:
 
             try:
                 for item in buffer:
-                    self._db.add(PriceHistory(
-                        stock_code=item["stock_code"],
-                        price=item["price"],
-                        volume=item["volume"],
-                        recorded_at=datetime.fromisoformat(item["recorded_at"]),
-                    ))
+                    self._db.add(
+                        PriceHistory(
+                            stock_code=item["stock_code"],
+                            price=item["price"],
+                            volume=item["volume"],
+                            recorded_at=datetime.fromisoformat(item["recorded_at"]),
+                        )
+                    )
                 await self._db.commit()
                 logger.info("시세 벌크 저장 완료", count=len(buffer))
             except Exception as e:
@@ -96,13 +108,20 @@ class DataCollector:
         while self._is_running:
             await asyncio.sleep(SYNC_INTERVAL_SEC)
             try:
-                await self._sub_manager.sync_from_db()
+                if self._screener and self._is_market_hours():
+                    candidates = await self._screener.screen_once()
+                    if candidates:
+                        new_codes = {c.stock_code for c in candidates}
+                        await self._sub_manager.replace_subscriptions(new_codes)
+                else:
+                    await self._sub_manager.sync_from_db()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""
         from datetime import timedelta
+
         now_kst = datetime.now(timezone.utc) + timedelta(hours=9)
         hour, minute = now_kst.hour, now_kst.minute
         t = hour * 60 + minute

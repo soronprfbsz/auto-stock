@@ -1,6 +1,5 @@
 """KIS WebSocket 메시지 핸들러 (파싱 + Redis Streams 발행)"""
 
-import json
 from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
@@ -38,12 +37,14 @@ class MessageHandler:
             )
 
             # 벌크 저장 버퍼에 추가
-            self._buffer.append({
-                "stock_code": parsed["stock_code"],
-                "price": parsed["current_price"],
-                "volume": parsed.get("volume", 0),
-                "recorded_at": datetime.now(timezone.utc).isoformat(),
-            })
+            self._buffer.append(
+                {
+                    "stock_code": parsed["stock_code"],
+                    "price": parsed["current_price"],
+                    "volume": parsed.get("volume", 0),
+                    "recorded_at": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
     def get_and_clear_buffer(self) -> list[dict]:
         """DB 벌크 저장용 버퍼 반환 후 초기화"""
