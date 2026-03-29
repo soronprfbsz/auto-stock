@@ -6,6 +6,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
+import { EmptyState } from "@/shared/ui/EmptyState";
 
 export default function StrategyPage() {
   const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
@@ -42,7 +43,9 @@ export default function StrategyPage() {
       <section className="animate-in delay-1">
         <h2 className="text-sm font-semibold text-tx-2 mb-3">매매 전략 <span className="text-tx-3 font-normal">— 하나만 선택 가능</span></h2>
         <div className="grid gap-3">
-          {strategies.map((cfg) => (
+          {strategies.length === 0 ? (
+            <div className="ui-card"><EmptyState icon="⚙️" message="전략이 없습니다" description="전략 설정이 로드되지 않았습니다" /></div>
+          ) : strategies.map((cfg) => (
             <StrategyCard
               key={cfg.id}
               config={cfg}
@@ -58,7 +61,9 @@ export default function StrategyPage() {
       <section className="animate-in delay-2">
         <h2 className="text-sm font-semibold text-tx-2 mb-3">리스크 관리</h2>
         <div className="grid gap-3">
-          {risks.map((cfg) => (
+          {risks.length === 0 ? (
+            <div className="ui-card"><EmptyState icon="🛡️" message="리스크 설정이 없습니다" description="리스크 관리 설정이 로드되지 않았습니다" /></div>
+          ) : risks.map((cfg) => (
             <RiskCard
               key={cfg.id}
               config={cfg}

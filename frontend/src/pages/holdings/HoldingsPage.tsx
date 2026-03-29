@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Spinner } from "@/shared/ui/Spinner";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw } from "@/shared/lib/format-number";
 
@@ -25,7 +26,7 @@ export function Component() {
         {isLoading ? (
           <Spinner />
         ) : !data?.items.length ? (
-          <div className="p-8 text-center text-tx-3 text-sm">보유 종목이 없습니다</div>
+          <EmptyState icon="💼" message="보유 종목이 없습니다" description="매수가 체결되면 여기에 표시됩니다" />
         ) : (
           <div className="overflow-x-auto">
             <table className="ui-table">

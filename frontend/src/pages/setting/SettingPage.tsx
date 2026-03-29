@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Spinner from "@/shared/ui/Spinner";
 import Badge from "@/shared/ui/Badge";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { settingApi } from "@/entities/setting/api";
 
 export function Component() {
@@ -22,6 +23,8 @@ export function Component() {
         </div>
         {isLoading ? (
           <Spinner />
+        ) : !rulesData?.items.length ? (
+          <EmptyState icon="☰" message="매매 원칙이 없습니다" description="시드 데이터가 로드되지 않았습니다" />
         ) : (
           <div className="overflow-x-auto">
             <table className="ui-table">
@@ -35,7 +38,7 @@ export function Component() {
                 </tr>
               </thead>
               <tbody>
-                {rulesData?.items.map((r) => (
+                {rulesData.items.map((r) => (
                   <tr key={r.id}>
                     <td className="font-medium">{r.name}</td>
                     <td className="num text-tx-2 text-xs">{r.ruleType}</td>

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/shared/ui/Card";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw } from "@/shared/lib/format-number";
 
@@ -10,33 +11,29 @@ export function HoldingsSummary() {
     refetchInterval: 30_000,
   });
 
-  if (!data?.items.length) {
-    return (
-      <Card title="보유 종목">
-        <p className="text-sm text-tx-3">보유 종목 없음</p>
-      </Card>
-    );
-  }
-
   return (
     <Card title="보유 종목">
-      <div className="space-y-1.5">
-        {data.items.slice(0, 5).map((h) => (
-          <div key={h.id} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px]">
-            <div>
-              <span className="font-medium">{h.stockName}</span>
-              <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
+      {!data?.items.length ? (
+        <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
+      ) : (
+        <div className="space-y-1.5">
+          {data.items.slice(0, 5).map((h) => (
+            <div key={h.id} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px]">
+              <div>
+                <span className="font-medium">{h.stockName}</span>
+                <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
+              </div>
+              <div className="flex gap-3 num text-xs">
+                <span className="text-tx-2">{h.quantity}주</span>
+                <span className="text-tx-3">{formatKrw(h.averageBuyPrice)}</span>
+              </div>
             </div>
-            <div className="flex gap-3 num text-xs">
-              <span className="text-tx-2">{h.quantity}주</span>
-              <span className="text-tx-3">{formatKrw(h.averageBuyPrice)}</span>
-            </div>
-          </div>
-        ))}
-        {data.items.length > 5 && (
-          <p className="text-xs text-tx-3 text-center pt-1">외 {data.items.length - 5}종목</p>
-        )}
-      </div>
+          ))}
+          {data.items.length > 5 && (
+            <p className="text-xs text-tx-3 text-center pt-1">외 {data.items.length - 5}종목</p>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

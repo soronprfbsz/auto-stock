@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import Spinner from "@/shared/ui/Spinner";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import TradeStatusBadge from "@/entities/trade/ui/TradeStatusBadge";
 import { tradeApi } from "@/entities/trade/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
@@ -17,78 +18,83 @@ export default function TradeTable() {
   if (isLoading) {
     return <Spinner />;
   }
-  if (!data) return null;
 
   return (
     <div className="ui-card">
       <div className="flex items-center px-5 py-3 border-b border-border">
         <span className="text-sm font-semibold text-tx-2">최근 매매</span>
       </div>
-      <div className="overflow-x-auto">
-        <table className="ui-table">
-          <thead>
-            <tr>
-              <th>시간</th>
-              <th>종목</th>
-              <th>구분</th>
-              <th className="text-right hidden sm:table-cell">수량</th>
-              <th className="text-right">가격</th>
-              <th className="text-right hidden md:table-cell">금액</th>
-              <th className="hidden sm:table-cell">상태</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((t) => (
-              <tr key={t.id}>
-                <td className="num text-tx-3 text-xs whitespace-nowrap">
-                  {formatDateTime(t.createdAt)}
-                </td>
-                <td className="font-medium">{t.stockName}</td>
-                <td>
-                  <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
-                    {t.side === "buy" ? "매수" : "매도"}
-                  </span>
-                </td>
-                <td className="text-right num text-tx-2 hidden sm:table-cell">
-                  {formatQuantity(t.quantity)}
-                </td>
-                <td className="text-right num text-tx-2">
-                  {formatKrw(t.price)}
-                </td>
-                <td className="text-right num font-medium hidden md:table-cell">
-                  {formatKrw(t.totalAmount)}
-                </td>
-                <td className="hidden sm:table-cell">
-                  <TradeStatusBadge status={t.status} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {data.pagination && (
-        <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
-          <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
-          <div className="flex items-center gap-2 md:gap-3">
-            <button
-              onClick={handlePrevPage}
-              disabled={page <= 1}
-              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
-            >
-              이전
-            </button>
-            <span className="num text-tx-2 px-1">
-              {page} / {data.pagination.totalPages}
-            </span>
-            <button
-              onClick={handleNextPage}
-              disabled={page >= data.pagination.totalPages}
-              className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
-            >
-              다음
-            </button>
+      {!data?.items.length ? (
+        <EmptyState icon="📋" message="매매 이력이 없습니다" description="체결된 주문이 여기에 표시됩니다" />
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table className="ui-table">
+              <thead>
+                <tr>
+                  <th>시간</th>
+                  <th>종목</th>
+                  <th>구분</th>
+                  <th className="text-right hidden sm:table-cell">수량</th>
+                  <th className="text-right">가격</th>
+                  <th className="text-right hidden md:table-cell">금액</th>
+                  <th className="hidden sm:table-cell">상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((t) => (
+                  <tr key={t.id}>
+                    <td className="num text-tx-3 text-xs whitespace-nowrap">
+                      {formatDateTime(t.createdAt)}
+                    </td>
+                    <td className="font-medium">{t.stockName}</td>
+                    <td>
+                      <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
+                        {t.side === "buy" ? "매수" : "매도"}
+                      </span>
+                    </td>
+                    <td className="text-right num text-tx-2 hidden sm:table-cell">
+                      {formatQuantity(t.quantity)}
+                    </td>
+                    <td className="text-right num text-tx-2">
+                      {formatKrw(t.price)}
+                    </td>
+                    <td className="text-right num font-medium hidden md:table-cell">
+                      {formatKrw(t.totalAmount)}
+                    </td>
+                    <td className="hidden sm:table-cell">
+                      <TradeStatusBadge status={t.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+          {data.pagination && (
+            <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
+              <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
+              <div className="flex items-center gap-2 md:gap-3">
+                <button
+                  onClick={handlePrevPage}
+                  disabled={page <= 1}
+                  className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
+                >
+                  이전
+                </button>
+                <span className="num text-tx-2 px-1">
+                  {page} / {data.pagination.totalPages}
+                </span>
+                <button
+                  onClick={handleNextPage}
+                  disabled={page >= data.pagination.totalPages}
+                  className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
+                >
+                  다음
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

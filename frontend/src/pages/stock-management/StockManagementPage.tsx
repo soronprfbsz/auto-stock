@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Spinner from "@/shared/ui/Spinner";
 import Badge from "@/shared/ui/Badge";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import AddStockForm from "@/features/stock/add-stock/AddStockForm";
 import RemoveStockButton from "@/features/stock/remove-stock/RemoveStockButton";
 import { stockApi } from "@/entities/stock/api";
@@ -34,6 +35,8 @@ export function Component() {
         </div>
         {isLoading ? (
           <Spinner />
+        ) : !data?.items.length ? (
+          <EmptyState icon="🔍" message="감시 종목이 없습니다" description="위에서 종목코드를 입력하여 추가하세요" />
         ) : (
           <div className="overflow-x-auto">
             <table className="ui-table">
@@ -48,7 +51,7 @@ export function Component() {
                 </tr>
               </thead>
               <tbody>
-                {data?.items.map((s) => (
+                {data.items.map((s) => (
                   <tr key={s.id}>
                     <td className="num text-blue text-sm">{s.stockCode}</td>
                     <td className="font-medium">{s.stockName}</td>

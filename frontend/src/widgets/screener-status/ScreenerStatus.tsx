@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
 import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatDateTime } from "@/shared/lib/format-date";
 
 interface Candidate { stockCode: string; stockName: string; currentPrice: number; changeRate: number; volumeChangeRate: number; }
@@ -36,7 +37,9 @@ export function ScreenerStatus() {
             </div>
           ))}
         </div>
-      ) : null}
+      ) : (
+        <EmptyState icon="📡" message="스크리닝 대기 중" description="다음 스크리닝 실행 시 후보 종목이 표시됩니다" className="py-6" />
+      )}
     </Card>
   );
 }

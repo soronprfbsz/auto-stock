@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import Spinner from "@/shared/ui/Spinner";
+import { EmptyState } from "@/shared/ui/EmptyState";
 import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { formatDateTime } from "@/shared/lib/format-date";
@@ -26,6 +27,8 @@ export function Component() {
         </div>
         {isLoading ? (
           <Spinner />
+        ) : !data?.items.length ? (
+          <EmptyState icon="🤖" message="AI 판단 이력이 없습니다" description="엔진이 실행되면 AI 판단 결과가 기록됩니다" />
         ) : (
           <div>
             <div className="overflow-x-auto">
@@ -41,7 +44,7 @@ export function Component() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data?.items.map((d) => (
+                  {data.items.map((d) => (
                     <tr key={d.id}>
                       <td className="num text-tx-3 text-xs whitespace-nowrap">
                         {formatDateTime(d.decidedAt)}
@@ -77,7 +80,7 @@ export function Component() {
                 </tbody>
               </table>
             </div>
-            {data?.pagination && (
+            {data.pagination && (
               <div className="px-3 md:px-5 py-3 flex items-center justify-between border-t border-border">
                 <span className="text-xs text-tx-3">
                   총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건
