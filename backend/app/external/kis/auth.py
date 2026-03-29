@@ -27,7 +27,9 @@ def _redis_approval_key(mode: str) -> str:
 
 def _token_cache_file(mode: str) -> Path:
     """모드별 파일 토큰 캐시 경로"""
-    return Path(f"/tmp/kis_token_cache_{mode}.json")
+    cache_dir = Path("/data/stock-automation/cache")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / f"kis_token_cache_{mode}.json"
 
 
 async def get_trading_mode(redis_client: aioredis.Redis) -> str:

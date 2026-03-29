@@ -10,6 +10,8 @@ logger = structlog.get_logger()
 
 # 신호 발생 최소 지표 수 (2개 이상 일치 시 AI에 요청)
 MIN_SIGNAL_COUNT = 2
+# AI 신뢰도 최소 임계값 (이하면 신호 무시)
+MIN_CONFIDENCE = 0.5
 
 
 class DefaultStrategy(StrategyBase):
@@ -51,6 +53,10 @@ class DefaultStrategy(StrategyBase):
 
         if ai_result.decision == "hold":
             logger.info("AI 판단: 관망", stock_code=stock_code, reasoning=ai_result.reasoning)
+            return None
+
+        if ai_result.confidence < MIN_CONFIDENCE:
+            logger.info("AI 신뢰도 낮음, 패스", stock_code=stock_code, confidence=ai_result.confidence)
             return None
 
         if ai_result.decision != primary_direction:

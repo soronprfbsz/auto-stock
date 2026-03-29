@@ -8,6 +8,8 @@ from app.worker.engine.strategies.base import Signal, StrategyBase
 
 logger = structlog.get_logger()
 
+MIN_CONFIDENCE = 0.5
+
 
 class ScalpingStrategy(StrategyBase):
     """거래량 급증 + 모멘텀 기반 스캘핑 전략"""
@@ -71,6 +73,10 @@ class ScalpingStrategy(StrategyBase):
 
         if ai_result.decision == "hold":
             logger.info("AI 관망 판단", stock_code=stock_code, reasoning=ai_result.reasoning)
+            return None
+
+        if ai_result.confidence < MIN_CONFIDENCE:
+            logger.info("AI 신뢰도 낮음, 패스", stock_code=stock_code, confidence=ai_result.confidence)
             return None
 
         if ai_result.decision != primary_direction:
