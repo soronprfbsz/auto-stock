@@ -1,4 +1,5 @@
 import { PortfolioSummary } from "@/widgets/portfolio-summary/PortfolioSummary";
+import { PerformanceSummary } from "@/widgets/performance-summary/PerformanceSummary";
 import EngineStatus from "@/widgets/engine-status/EngineStatus";
 import { ScreenerStatus } from "@/widgets/screener-status/ScreenerStatus";
 import TradeTable from "@/widgets/trade-table/TradeTable";
@@ -15,8 +16,11 @@ export function Component() {
       {/* 엔진 컨트롤 바 — 최상단 전체 너비 */}
       <div className="animate-in delay-1"><EngineStatus /></div>
 
-      {/* 포트폴리오 요약 — 4 metric cards */}
+      {/* 포트폴리오 요약 — 5 metric cards */}
       <div className="animate-in delay-2"><PortfolioSummary /></div>
+
+      {/* 매매 성과 — 4 metric cards */}
+      <div className="animate-in delay-2"><PerformanceSummary /></div>
 
       {/* 스크리너 / 보유 종목 — 2-col 동일 높이 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 items-stretch">

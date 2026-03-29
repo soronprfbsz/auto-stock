@@ -44,10 +44,13 @@ async def get_trades(
 
 
 @router.get("/stats", response_model=TradeStatsResponse)
-async def get_trade_stats(db: AsyncSession = Depends(get_db)):
-    """매매 통계"""
+async def get_trade_stats(
+    period: str = Query(default="all", pattern="^(today|week|month|all)$"),
+    db: AsyncSession = Depends(get_db),
+):
+    """매매 통계 (period: today, week, month, all)"""
     service = TradeService(db)
-    stats = await service.get_stats()
+    stats = await service.get_stats(period)
     return TradeStatsResponse(**stats)
 
 
