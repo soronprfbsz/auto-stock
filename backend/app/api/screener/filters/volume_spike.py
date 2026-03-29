@@ -1,7 +1,7 @@
 """거래량 급증 필터"""
 
 from app.kis_client.models import RankItem
-from app.screener.filters.base import ScreenerFilterBase
+from app.api.screener.filters.base import ScreenerFilterBase
 
 
 class VolumeSpikeFilter(ScreenerFilterBase):

@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db
 from app.common.schema import ListResponse
-from app.setting.schema import (
+from app.api.setting.schema import (
     SettingResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
@@ -11,7 +11,7 @@ from app.setting.schema import (
     TradingRuleResponse,
     TradingRuleUpdateRequest,
 )
-from app.setting.service import SettingService
+from app.api.setting.service import SettingService
 
 router = APIRouter()
 
@@ -106,7 +106,7 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
     if not config:
         raise HTTPException(status_code=404, detail="Strategy config not found")
     if updates.get("is_active") is True and config.category == "strategy":
-        from app.setting.repository import SettingRepository
+        from app.api.setting.repository import SettingRepository
 
         repo = SettingRepository(db)
         await repo.deactivate_other_strategy_configs(config_id, config.category)

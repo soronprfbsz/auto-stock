@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.kis_client.constants import MAX_WS_SUBSCRIPTIONS
 from app.kis_client.ws_client import KisWebSocketClient
-from app.stock.model import WatchedStock
+from app.api.stock.model import WatchedStock
 
 logger = structlog.get_logger()
 

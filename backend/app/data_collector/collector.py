@@ -17,8 +17,8 @@ from app.kis_client.constants import (
     PRE_MARKET_MINUTE,
 )
 from app.kis_client.ws_client import KisWebSocketClient
-from app.screener.screener import StockScreener
-from app.stock.model import PriceHistory
+from app.api.screener.screener import StockScreener
+from app.api.stock.model import PriceHistory
 
 logger = structlog.get_logger()
 

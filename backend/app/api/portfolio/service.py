@@ -4,9 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.kis_client.auth import KisAuth, get_trading_mode
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
-from app.portfolio.model import Holding
-from app.portfolio.repository import PortfolioRepository
-from app.portfolio.schema import BalanceItemResponse, BalanceResponse
+from app.api.portfolio.model import Holding
+from app.api.portfolio.repository import PortfolioRepository
+from app.api.portfolio.schema import BalanceItemResponse, BalanceResponse
 
 
 class PortfolioService:

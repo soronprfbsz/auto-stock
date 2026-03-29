@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.setting.repository import SettingRepository
+from app.api.setting.repository import SettingRepository
 
 
 class SettingService:

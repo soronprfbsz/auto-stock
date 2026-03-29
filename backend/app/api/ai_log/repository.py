@@ -1,7 +1,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_log.model import AiDecision
+from app.api.ai_log.model import AiDecision
 
 
 class AiLogRepository:

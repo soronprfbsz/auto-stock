@@ -11,9 +11,9 @@ from app.common.exception import StockAlreadyExistsError, StockNotFoundError
 from app.kis_client.auth import KisAuth
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
-from app.stock.model import WatchedStock
-from app.stock.repository import StockRepository
-from app.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse, StockSearchResult
+from app.api.stock.model import WatchedStock
+from app.api.stock.repository import StockRepository
+from app.api.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse, StockSearchResult
 
 logger = structlog.get_logger(__name__)
 

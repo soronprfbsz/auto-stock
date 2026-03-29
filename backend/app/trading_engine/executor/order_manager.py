@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 from app.common.telegram import notify_buy, notify_sell
 from app.kis_client.domestic_stock import KisDomesticStock
-from app.portfolio.model import Holding
-from app.trade.model import Trade
+from app.api.portfolio.model import Holding
+from app.api.trade.model import Trade
 
 logger = structlog.get_logger()
 

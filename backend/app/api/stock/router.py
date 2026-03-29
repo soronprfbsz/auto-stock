@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
-from app.stock.schema import (
+from app.api.stock.schema import (
     ChartPeriod,
     ChartPointResponse,
     StockCreateRequest,
@@ -14,7 +14,7 @@ from app.stock.schema import (
     StockResponse,
     StockSearchResult,
 )
-from app.stock.service import StockService
+from app.api.stock.service import StockService
 
 router = APIRouter()
 

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.trade.model import Trade
+from app.api.trade.model import Trade
 
 
 class TradeRepository:

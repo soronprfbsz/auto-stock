@@ -17,6 +17,7 @@ export default function AddStockForm() {
   const [isSearching, setIsSearching] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
   const addMutation = useMutation({
@@ -35,14 +36,12 @@ export default function AddStockForm() {
     },
   });
 
-  // debounced search
   useEffect(() => {
     if (query.length < 2) {
       setShowDropdown(false);
       setResults([]);
       return;
     }
-
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
@@ -55,11 +54,9 @@ export default function AddStockForm() {
         setIsSearching(false);
       }
     }, 300);
-
     return () => clearTimeout(timer);
   }, [query]);
 
-  // outside click
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
@@ -71,9 +68,7 @@ export default function AddStockForm() {
   }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Escape") {
-      setShowDropdown(false);
-    }
+    if (e.key === "Escape") setShowDropdown(false);
   };
 
   const handleSelect = (item: SearchResult) => {
@@ -84,20 +79,25 @@ export default function AddStockForm() {
 
   return (
     <div ref={wrapperRef} className="relative">
-      <div className="relative">
-        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-tx-3 pointer-events-none">
+      {/* 검색 input — flex wrapper 패턴 */}
+      <div
+        className="flex items-center gap-2.5 w-full bg-bg border border-border rounded-lg px-3.5 py-2 transition-colors focus-within:border-gold"
+        onClick={() => inputRef.current?.focus()}
+      >
+        <span className="shrink-0 text-tx-3">
           {isSearching || addMutation.isPending ? (
             <Loader2 size={16} className="animate-spin text-gold" />
           ) : (
             <Search size={16} />
           )}
-        </div>
+        </span>
         <input
+          ref={inputRef}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setErrorMsg(""); addMutation.reset(); }}
           onKeyDown={handleKeyDown}
           placeholder="종목명 검색 (예: 삼성전자, SK하이닉스)"
-          className="ui-input w-full pl-11"
+          className="flex-1 bg-transparent text-sm text-tx outline-none placeholder:text-tx-3"
           disabled={addMutation.isPending}
         />
       </div>

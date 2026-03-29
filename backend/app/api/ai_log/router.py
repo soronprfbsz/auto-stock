@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_log.schema import AiLogResponse
-from app.ai_log.service import AiLogService
+from app.api.ai_log.schema import AiLogResponse
+from app.api.ai_log.service import AiLogService
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse, Pagination
 

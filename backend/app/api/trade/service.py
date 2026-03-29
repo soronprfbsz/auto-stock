@@ -5,8 +5,8 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exception import TradeNotFoundError
-from app.trade.model import Trade
-from app.trade.repository import TradeRepository
+from app.api.trade.model import Trade
+from app.api.trade.repository import TradeRepository
 
 
 class TradeService:

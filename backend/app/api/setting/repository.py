@@ -1,7 +1,7 @@
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.setting.model import Setting, StrategyConfig, TradingRule
+from app.api.setting.model import Setting, StrategyConfig, TradingRule
 
 
 class SettingRepository:

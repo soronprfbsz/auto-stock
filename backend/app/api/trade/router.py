@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse, Pagination
-from app.trade.schema import TradeResponse, TradeStatsResponse
-from app.trade.service import TradeService
+from app.api.trade.schema import TradeResponse, TradeStatsResponse
+from app.api.trade.service import TradeService
 
 router = APIRouter()
 

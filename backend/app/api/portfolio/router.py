@@ -4,8 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
-from app.portfolio.schema import BalanceResponse, HoldingResponse
-from app.portfolio.service import PortfolioService
+from app.api.portfolio.schema import BalanceResponse, HoldingResponse
+from app.api.portfolio.service import PortfolioService
 
 router = APIRouter()
 

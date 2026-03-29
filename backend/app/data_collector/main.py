@@ -11,8 +11,8 @@ from app.data_collector.collector import DataCollector
 from app.kis_client.auth import KisAuth
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
-from app.screener.screener import StockScreener
-from app.setting.repository import SettingRepository
+from app.api.screener.screener import StockScreener
+from app.api.setting.repository import SettingRepository
 
 logger = structlog.get_logger()
 

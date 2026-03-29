@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db
 from app.config import settings
-from app.dashboard.schema import DashboardSummaryResponse, EngineStatusResponse
-from app.dashboard.service import DashboardService
+from app.api.dashboard.schema import DashboardSummaryResponse, EngineStatusResponse
+from app.api.dashboard.service import DashboardService
 
 router = APIRouter()
 

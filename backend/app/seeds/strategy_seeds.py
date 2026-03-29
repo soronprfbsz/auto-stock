@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.setting.model import StrategyConfig, TradingRule
+from app.api.setting.model import StrategyConfig, TradingRule
 
 SEED_CONFIGS = [
     {

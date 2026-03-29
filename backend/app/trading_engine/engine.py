@@ -9,13 +9,13 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai_log.model import AiDecision
+from app.api.ai_log.model import AiDecision
 from app.config import settings
 from app.kis_client.auth import KisAuth, get_trading_mode
 from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
-from app.setting.repository import SettingRepository
-from app.trade.model import Trade as TradeModel
+from app.api.setting.repository import SettingRepository
+from app.api.trade.model import Trade as TradeModel
 from app.trading_engine.ai_advisor.config import create_ai_advisor
 from app.trading_engine.executor.order_manager import OrderManager
 from app.trading_engine.executor.portfolio import PortfolioManager
