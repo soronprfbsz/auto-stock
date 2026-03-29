@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    container_name: stock-automation-postgres
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: stock_auto
@@ -17,7 +18,8 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    container_name: stock-automation-redis
+    image: redis:8-alpine
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -29,6 +31,7 @@ services:
       retries: 5
 
   api-server:
+    container_name: stock-automation-api-server
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -53,6 +56,7 @@ services:
       retries: 3
 
   data-collector:
+    container_name: stock-automation-data-collector
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -69,6 +73,7 @@ services:
         condition: service_healthy
 
   trading-engine:
+    container_name: stock-automation-trading-engine
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -83,6 +88,7 @@ services:
         condition: service_healthy
 
   frontend:
+    container_name: stock-automation-frontend
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -91,7 +97,8 @@ services:
       - api-server
 
   nginx:
-    image: nginx:alpine
+    container_name: stock-automation-nginx
+    image: nginx:1.28-alpine
     restart: unless-stopped
     ports:
       - "80:80"
