@@ -131,6 +131,14 @@ body {
 .c-down { color: var(--color-blue); }
 .c-green { color: var(--color-green); }
 
+/* Clickable elements cursor */
+button:not(:disabled),
+a,
+[role="button"],
+.ui-table tbody tr {
+  cursor: pointer;
+}
+
 /* Responsive table */
 @media (max-width: 639px) {
   .ui-table th,
