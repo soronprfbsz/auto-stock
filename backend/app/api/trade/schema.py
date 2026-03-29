@@ -31,3 +31,21 @@ class TradeStatsResponse(CamelModel):
     today_trades: int = 0
     today_profit: int = 0
     ai_accuracy: float = 0.0
+
+
+class DailyPnlResponse(CamelModel):
+    date: str
+    trades: int = 0
+    profit: int = 0
+    buy_count: int = 0
+    sell_count: int = 0
+
+
+class StockStatsResponse(CamelModel):
+    stock_code: str
+    stock_name: str
+    total_trades: int = 0
+    win_count: int = 0
+    loss_count: int = 0
+    win_rate: float = 0.0
+    total_profit: int = 0

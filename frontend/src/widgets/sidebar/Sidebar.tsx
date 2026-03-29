@@ -7,6 +7,7 @@ const nav = [
   { to: "/stocks", label: "종목 관리", icon: "🔍" },
   { to: "/strategy", label: "전략 설정", icon: "⚙️" },
   { to: "/ai-logs", label: "AI 로그", icon: "🤖" },
+  { to: "/stats", label: "매매 통계", icon: "📈" },
   { to: "/settings", label: "시스템 설정", icon: "☰", mobileHidden: true },
 ];
 

@@ -14,6 +14,24 @@ export interface Trade {
     createdAt: string;
 }
 
+export interface DailyPnl {
+    date: string;
+    trades: number;
+    buyCount: number;
+    sellCount: number;
+    profit: number;
+}
+
+export interface StockStats {
+    stockCode: string;
+    stockName: string;
+    totalTrades: number;
+    winCount: number;
+    lossCount: number;
+    winRate: number;
+    totalProfit: number;
+}
+
 export interface TradeStats {
     totalTrades: number;
     winCount: number;

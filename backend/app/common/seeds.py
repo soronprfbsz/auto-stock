@@ -75,6 +75,7 @@ SEED_CONFIGS = [
             "daily_max_trades": 20,
             "daily_max_order_amount": 10000000,
             "min_order_interval_sec": 300,
+            "max_concurrent_holdings": 5,
         },
     },
 ]

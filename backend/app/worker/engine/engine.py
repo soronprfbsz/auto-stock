@@ -37,6 +37,10 @@ AI_CALL_COOLDOWN_SEC = 60
 # 시초가 후 신규 진입 대기 시간 (분) — KST 09:00~09:30 거래 금지
 MARKET_OPEN_BUFFER_MIN = 30
 
+# 장마감 강제 청산 시각 (KST)
+MARKET_CLOSE_EXIT_HOUR = 15
+MARKET_CLOSE_EXIT_MIN = 20
+
 KST = timezone(timedelta(hours=9))
 
 
@@ -178,8 +182,21 @@ class TradingEngine:
         for key in cache:
             cache[key] = cache[key][:200]
 
-        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시)
+        # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
         holding = await self._portfolio.get_holding(stock_code)
+        now_kst = datetime.now(KST)
+        if holding and now_kst.hour == MARKET_CLOSE_EXIT_HOUR and now_kst.minute >= MARKET_CLOSE_EXIT_MIN:
+            logger.info("장마감 강제 청산", stock_code=stock_code)
+            trade = await self._order_manager.execute_sell(
+                stock_code, data.get("stock_name", stock_code),
+                holding.quantity, 0, estimated_price=current_price,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
+                self._exit_manager.clear(stock_code)
+            return
+
+        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시)
         if holding and self._exit_manager:
             atr_value = 0.0
             if len(cache["prices"]) >= 15:
@@ -219,17 +236,11 @@ class TradingEngine:
         if holding:
             return
 
-        # 2. 시초가 30분 거래 금지 (KST 09:00~09:30)
-        now_kst = datetime.now(KST)
-        market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)
-        market_open_buffer = market_open + timedelta(minutes=MARKET_OPEN_BUFFER_MIN)
-        if market_open <= now_kst < market_open_buffer:
-            logger.debug(
-                "시초가 대기 중 — 신규 진입 스킵",
-                stock_code=stock_code,
-                until=market_open_buffer.strftime("%H:%M"),
-            )
-            return
+        # 2. 장 운영 시간 외 (09:30 이전 또는 15:20 이후) 신규 진입 차단
+        if now_kst.hour < 9 or (now_kst.hour == 9 and now_kst.minute < 30):
+            return  # 시초가 대기
+        if now_kst.hour >= 15 and now_kst.minute >= 20:
+            return  # 장마감 후
 
         # 3. AI 호출 쿨다운 체크 (종목당 60초)
         now_ts = time.monotonic()
@@ -299,7 +310,10 @@ class TradingEngine:
         quantity = max(1, max_invest_per_trade // current_price)
         order_amount = current_price * quantity
 
-        is_ok, reason = self._risk_manager.check_can_trade(stock_code, order_amount, total_asset)
+        current_holding_count = await self._portfolio.get_holdings_count()
+        is_ok, reason = self._risk_manager.check_can_trade(
+            stock_code, order_amount, total_asset, current_holding_count,
+        )
         if not is_ok:
             logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
             return

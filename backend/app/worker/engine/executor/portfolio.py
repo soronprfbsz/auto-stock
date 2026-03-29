@@ -1,7 +1,7 @@
 """포트폴리오 상태 관리"""
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.portfolio.model import Holding
@@ -62,6 +62,11 @@ class PortfolioManager:
         """종목별 보유 정보 조회"""
         result = await self._db.execute(select(Holding).where(Holding.stock_code == stock_code))
         return result.scalar_one_or_none()
+
+    async def get_holdings_count(self) -> int:
+        """현재 보유 종목 수 조회"""
+        result = await self._db.execute(select(func.count()).select_from(Holding))
+        return result.scalar() or 0
 
     async def get_total_asset(self) -> int:
         """총 투자 금액 조회"""

@@ -4,9 +4,9 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.exception import TradeNotFoundError
 from app.api.trade.model import Trade
 from app.api.trade.repository import TradeRepository
+from app.common.exception import TradeNotFoundError
 
 
 class TradeService:
@@ -27,3 +27,9 @@ class TradeService:
 
     async def get_stats(self, period: str = "all") -> dict:
         return await self._repo.get_stats(period)
+
+    async def get_daily_pnl(self, days: int = 30) -> list[dict]:
+        return await self._repo.get_daily_pnl(days)
+
+    async def get_stats_by_stock(self) -> list[dict]:
+        return await self._repo.get_stats_by_stock()

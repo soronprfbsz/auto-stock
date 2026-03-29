@@ -5,10 +5,10 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db
-from app.common.schema import PaginatedResponse, Pagination
-from app.api.trade.schema import TradeResponse, TradeStatsResponse
+from app.api.trade.schema import DailyPnlResponse, StockStatsResponse, TradeResponse, TradeStatsResponse
 from app.api.trade.service import TradeService
+from app.common.dependency import get_db
+from app.common.schema import ListResponse, PaginatedResponse, Pagination
 
 router = APIRouter()
 
@@ -52,6 +52,25 @@ async def get_trade_stats(
     service = TradeService(db)
     stats = await service.get_stats(period)
     return TradeStatsResponse(**stats)
+
+
+@router.get("/daily-pnl", response_model=ListResponse[DailyPnlResponse])
+async def get_daily_pnl(
+    days: int = Query(30, ge=1, le=365),
+    db: AsyncSession = Depends(get_db),
+):
+    """일별 손익 조회"""
+    service = TradeService(db)
+    data = await service.get_daily_pnl(days)
+    return ListResponse(items=[DailyPnlResponse(**d) for d in data])
+
+
+@router.get("/stats-by-stock", response_model=ListResponse[StockStatsResponse])
+async def get_stats_by_stock(db: AsyncSession = Depends(get_db)):
+    """종목별 거래 통계"""
+    service = TradeService(db)
+    data = await service.get_stats_by_stock()
+    return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 
 @router.get("/{trade_id}", response_model=TradeResponse)

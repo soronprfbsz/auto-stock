@@ -35,6 +35,7 @@ class RiskManager:
         self.min_order_interval_sec: int = cfg.get("min_order_interval_sec", 300)
         self.stop_loss_rate: float = cfg.get("stop_loss_rate", -0.05)
         self.take_profit_rate: float = cfg.get("take_profit_rate", 0.10)
+        self._max_concurrent_holdings: int = cfg.get("max_concurrent_holdings", 5)
 
         # 상태 추적
         self._daily_trade_count: int = 0
@@ -45,9 +46,15 @@ class RiskManager:
         self._is_daily_stopped: bool = False
         self._last_reset_date: str = ""
 
-    def check_can_trade(self, stock_code: str, order_amount: int, total_asset: int) -> tuple[bool, str]:
+    def check_can_trade(
+        self, stock_code: str, order_amount: int, total_asset: int, current_holding_count: int = 0,
+    ) -> tuple[bool, str]:
         """거래 가능 여부 확인. (가능여부, 사유) 반환"""
         self._maybe_reset_daily()
+
+        # 동시 보유 종목 수 제한
+        if current_holding_count >= self._max_concurrent_holdings:
+            return False, f"동시 보유 종목 수 제한({self._max_concurrent_holdings}개) 도달"
 
         # 일일 거래 중단 상태
         if self._is_daily_stopped:

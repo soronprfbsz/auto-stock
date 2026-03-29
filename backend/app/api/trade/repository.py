@@ -187,6 +187,112 @@ class TradeRepository:
 
         return (profitable_count / evaluated_count * 100) if evaluated_count > 0 else 0.0
 
+    async def get_daily_pnl(self, days: int = 30) -> list[dict]:
+        """최근 N일간 일별 손익"""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        result = await self._db.execute(
+            select(Trade)
+            .where(Trade.status == "filled", Trade.created_at >= cutoff)
+            .order_by(Trade.created_at)
+        )
+        trades = list(result.scalars().all())
+
+        # 종목별 buy 평균가
+        buy_avg_result = await self._db.execute(
+            select(
+                Trade.stock_code,
+                func.avg(Trade.price).label("avg_buy_price"),
+            )
+            .where(Trade.status == "filled", Trade.side == "buy")
+            .group_by(Trade.stock_code)
+        )
+        buy_avg_map: dict[str, float] = {
+            row.stock_code: float(row.avg_buy_price) for row in buy_avg_result.all()
+        }
+
+        # 날짜별 그룹핑 (KST 기준)
+        daily: dict[str, dict] = {}
+        for t in trades:
+            # UTC -> KST 변환 후 날짜 추출
+            kst_dt = t.created_at + timedelta(hours=9) if t.created_at else None
+            if not kst_dt:
+                continue
+            date_str = kst_dt.strftime("%Y-%m-%d")
+            if date_str not in daily:
+                daily[date_str] = {"date": date_str, "trades": 0, "profit": 0, "buy_count": 0, "sell_count": 0}
+
+            daily[date_str]["trades"] += 1
+            if t.side == "buy":
+                daily[date_str]["buy_count"] += 1
+            elif t.side == "sell":
+                daily[date_str]["sell_count"] += 1
+                avg_buy = buy_avg_map.get(t.stock_code)
+                if avg_buy is not None:
+                    gross = (t.price - avg_buy) * t.quantity
+                    buy_cost = avg_buy * t.quantity * COMMISSION_RATE
+                    sell_cost = t.price * t.quantity * (COMMISSION_RATE + TAX_RATE)
+                    daily[date_str]["profit"] += int(gross - buy_cost - sell_cost)
+
+        return sorted(daily.values(), key=lambda x: x["date"])
+
+    async def get_stats_by_stock(self) -> list[dict]:
+        """종목별 거래 통계"""
+        # 전체 체결 거래 조회
+        result = await self._db.execute(
+            select(Trade).where(Trade.status == "filled")
+        )
+        trades = list(result.scalars().all())
+
+        # 종목별 buy 평균가
+        buy_avg_result = await self._db.execute(
+            select(
+                Trade.stock_code,
+                func.avg(Trade.price).label("avg_buy_price"),
+            )
+            .where(Trade.status == "filled", Trade.side == "buy")
+            .group_by(Trade.stock_code)
+        )
+        buy_avg_map: dict[str, float] = {
+            row.stock_code: float(row.avg_buy_price) for row in buy_avg_result.all()
+        }
+
+        # 종목별 집계
+        stocks: dict[str, dict] = {}
+        for t in trades:
+            if t.stock_code not in stocks:
+                stocks[t.stock_code] = {
+                    "stock_code": t.stock_code,
+                    "stock_name": t.stock_name,
+                    "total_trades": 0,
+                    "win_count": 0,
+                    "loss_count": 0,
+                    "total_profit": 0,
+                }
+            entry = stocks[t.stock_code]
+            entry["total_trades"] += 1
+
+            if t.side == "sell":
+                avg_buy = buy_avg_map.get(t.stock_code)
+                if avg_buy is not None:
+                    gross = (t.price - avg_buy) * t.quantity
+                    buy_cost = avg_buy * t.quantity * COMMISSION_RATE
+                    sell_cost = t.price * t.quantity * (COMMISSION_RATE + TAX_RATE)
+                    profit = int(gross - buy_cost - sell_cost)
+                    entry["total_profit"] += profit
+                    if profit > 0:
+                        entry["win_count"] += 1
+                    else:
+                        entry["loss_count"] += 1
+
+        # 승률 계산
+        result_list = []
+        for entry in stocks.values():
+            sell_count = entry["win_count"] + entry["loss_count"]
+            entry["win_rate"] = round(entry["win_count"] / sell_count * 100, 2) if sell_count > 0 else 0.0
+            result_list.append(entry)
+
+        return sorted(result_list, key=lambda x: x["total_profit"], reverse=True)
+
     @staticmethod
     def _build_period_filter(period: str):
         """기간 필터 조건을 반환한다. 'all'이면 None."""
