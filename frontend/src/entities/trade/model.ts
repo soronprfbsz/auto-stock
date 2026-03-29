@@ -21,4 +21,7 @@ export interface TradeStats {
     winRate: number;
     totalProfit: number;
     averageProfitRate: number;
+    todayTrades: number;
+    todayProfit: number;
+    aiAccuracy: number;
 }

@@ -25,5 +25,5 @@ class TradeService:
             raise TradeNotFoundError()
         return trade
 
-    async def get_stats(self) -> dict:
-        return await self._repo.get_stats()
+    async def get_stats(self, period: str = "all") -> dict:
+        return await self._repo.get_stats(period)

@@ -28,3 +28,6 @@ class TradeStatsResponse(CamelModel):
     win_rate: float = 0.0
     total_profit: int = 0
     average_profit_rate: float = 0.0
+    today_trades: int = 0
+    today_profit: int = 0
+    ai_accuracy: float = 0.0
