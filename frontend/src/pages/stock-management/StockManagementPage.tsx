@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
-import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import AddStockForm from "@/features/stock/add-stock/AddStockForm";
 import RemoveStockButton from "@/features/stock/remove-stock/RemoveStockButton";
@@ -37,7 +36,7 @@ export function Component() {
         {isLoading ? (
           <Spinner />
         ) : !data?.items?.length ? (
-          <EmptyState icon="🔍" message="감시 종목이 없습니다" description="위에서 종목코드를 입력하여 추가하세요" />
+          <EmptyState icon="🔍" message="감시 종목이 없습니다" description="위에서 종목명을 검색하여 추가하세요" />
         ) : (
           <div className="overflow-x-auto">
             <table className="ui-table">
@@ -46,7 +45,6 @@ export function Component() {
                   <th>종목코드</th>
                   <th>종목명</th>
                   <th className="hidden md:table-cell">시장</th>
-                  <th>상태</th>
                   <th className="hidden md:table-cell">등록일</th>
                   <th></th>
                 </tr>
@@ -61,11 +59,6 @@ export function Component() {
                       <Link to={`/stocks/${s.stockCode}`} className="hover:text-gold transition-colors">{s.stockName}</Link>
                     </td>
                     <td className="num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
-                    <td>
-                      <Badge variant={s.isActive ? "success" : "default"}>
-                        {s.isActive ? "활성" : "비활성"}
-                      </Badge>
-                    </td>
                     <td className="num text-tx-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
                     <td>
                       <RemoveStockButton stockCode={s.stockCode} />

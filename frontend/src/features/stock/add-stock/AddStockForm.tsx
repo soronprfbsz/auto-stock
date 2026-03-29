@@ -20,8 +20,8 @@ export default function AddStockForm() {
   const queryClient = useQueryClient();
 
   const addMutation = useMutation({
-    mutationFn: (item: { stockCode: string; stockName: string }) =>
-      stockApi.create({ stockCode: item.stockCode, stockName: item.stockName }),
+    mutationFn: (item: { stockCode: string; stockName: string; market?: string }) =>
+      stockApi.create({ stockCode: item.stockCode, stockName: item.stockName, market: item.market }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["stocks"] });
       setQuery("");
@@ -79,13 +79,13 @@ export default function AddStockForm() {
   const handleSelect = (item: SearchResult) => {
     addMutation.reset();
     setErrorMsg("");
-    addMutation.mutate({ stockCode: item.stockCode, stockName: item.stockName });
+    addMutation.mutate({ stockCode: item.stockCode, stockName: item.stockName, market: item.market || undefined });
   };
 
   return (
     <div ref={wrapperRef} className="relative">
       <div className="relative">
-        <div className="absolute left-2.5 top-1/2 -translate-y-1/2 text-tx-3">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-tx-3">
           {isSearching || addMutation.isPending ? (
             <Loader2 size={14} className="animate-spin text-gold" />
           ) : (
@@ -97,7 +97,7 @@ export default function AddStockForm() {
           onChange={(e) => { setQuery(e.target.value); setErrorMsg(""); addMutation.reset(); }}
           onKeyDown={handleKeyDown}
           placeholder="종목명 검색 (예: 삼성전자, SK하이닉스)"
-          className="ui-input w-full pl-8"
+          className="ui-input w-full pl-9"
           disabled={addMutation.isPending}
         />
       </div>
@@ -116,7 +116,10 @@ export default function AddStockForm() {
                   onClick={() => handleSelect(item)}
                   className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-elevated transition-colors"
                 >
-                  <span className="font-medium text-sm text-tx">{item.stockName}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-sm text-tx">{item.stockName}</span>
+                    {item.market && <span className="text-[10px] text-tx-3 uppercase">{item.market}</span>}
+                  </div>
                   <span className="num text-xs text-tx-3">{item.stockCode}</span>
                 </li>
               ))}
