@@ -15,18 +15,17 @@ export default function TradeTable() {
   });
 
   if (isLoading) {
-    return (
-      <div className="flex justify-center p-8">
-        <Spinner />
-      </div>
-    );
+    return <Spinner />;
   }
   if (!data) return null;
 
   return (
-    <div>
+    <div className="ui-card">
+      <div className="flex items-center px-5 py-3 border-b border-border">
+        <span className="text-sm font-semibold text-tx-2">최근 매매</span>
+      </div>
       <div className="overflow-x-auto">
-        <table className="v-table">
+        <table className="ui-table">
           <thead>
             <tr>
               <th>시간</th>
@@ -44,13 +43,9 @@ export default function TradeTable() {
                 <td className="num text-tx-3 text-xs whitespace-nowrap">
                   {formatDateTime(t.createdAt)}
                 </td>
-                <td className="font-medium text-tx">{t.stockName}</td>
+                <td className="font-medium">{t.stockName}</td>
                 <td>
-                  <span
-                    className={`text-xs font-semibold num ${
-                      t.side === "buy" ? "text-lime" : "text-red"
-                    }`}
-                  >
+                  <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
                     {t.side === "buy" ? "매수" : "매도"}
                   </span>
                 </td>
@@ -60,7 +55,7 @@ export default function TradeTable() {
                 <td className="text-right num text-tx-2">
                   {formatKrw(t.price)}
                 </td>
-                <td className="text-right num text-tx font-medium">
+                <td className="text-right num font-medium">
                   {formatKrw(t.totalAmount)}
                 </td>
                 <td>
@@ -72,7 +67,7 @@ export default function TradeTable() {
         </table>
       </div>
       {data.pagination && (
-        <div className="mt-4 flex items-center justify-between text-xs text-tx-3 px-1">
+        <div className="px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
           <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
           <div className="flex items-center gap-3">
             <button

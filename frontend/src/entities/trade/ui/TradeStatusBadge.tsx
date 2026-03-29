@@ -12,5 +12,5 @@ interface Props { status: string; }
 
 export default function TradeStatusBadge({ status }: Props) {
     const info = STATUS_MAP[status] || { label: status, variant: "default" as const };
-    return <Badge label={info.label} variant={info.variant} />;
+    return <Badge variant={info.variant}>{info.label}</Badge>;
 }

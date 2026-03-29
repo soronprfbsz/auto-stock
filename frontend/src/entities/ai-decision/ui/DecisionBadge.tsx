@@ -10,5 +10,5 @@ interface Props { decision: string; }
 
 export default function DecisionBadge({ decision }: Props) {
     const info = DECISION_MAP[decision] || { label: decision, variant: "warning" as const };
-    return <Badge label={info.label} variant={info.variant} />;
+    return <Badge variant={info.variant}>{info.label}</Badge>;
 }

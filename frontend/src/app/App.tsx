@@ -4,9 +4,9 @@ import { Sidebar } from "@/widgets/sidebar/Sidebar";
 
 function Layout() {
   return (
-    <div className="min-h-screen bg-void">
+    <div className="min-h-screen bg-bg">
       <Sidebar />
-      <main className="ml-56 min-h-screen">
+      <main className="ml-52 min-h-screen">
         <div className="px-8 py-6 max-w-[1360px]">
           <Outlet />
         </div>

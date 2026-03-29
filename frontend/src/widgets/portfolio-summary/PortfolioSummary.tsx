@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { apiClient } from "@/shared/api/client";
+import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 
-interface DashboardSummary {
+interface SummaryData {
   totalAsset: number;
   totalProfitLoss: number;
   profitRate: number;
@@ -13,74 +13,34 @@ interface DashboardSummary {
 export function PortfolioSummary() {
   const { data } = useQuery({
     queryKey: ["dashboard", "summary"],
-    queryFn: () => apiClient.get<DashboardSummary>("/dashboards/summary").then((r) => r.data),
-    refetchInterval: 30000,
+    queryFn: async () => {
+      const { data } = await apiClient.get<SummaryData>("/dashboards/summary");
+      return data;
+    },
+    refetchInterval: 30_000,
   });
 
-  const isProfit = (data?.totalProfitLoss ?? 0) >= 0;
-
-  const metrics = [
-    {
-      label: "총 자산",
-      value: formatKrw(data?.totalAsset ?? 0),
-      color: null as "lime" | "red" | null,
-      sub: null as string | null,
-      unit: null as string | null,
-    },
-    {
-      label: "수익/손실",
-      value: formatKrw(data?.totalProfitLoss ?? 0),
-      color: isProfit ? ("lime" as const) : ("red" as const),
-      sub: formatPercent(data?.profitRate ?? 0),
-      unit: null,
-    },
-    {
-      label: "보유 종목",
-      value: String(data?.holdingCount ?? 0),
-      color: null,
-      sub: null,
-      unit: "종목",
-    },
-    {
-      label: "오늘 거래",
-      value: String(data?.todayTradeCount ?? 0),
-      color: null,
-      sub: null,
-      unit: "건",
-    },
-  ];
+  const pl = data?.totalProfitLoss ?? 0;
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      {metrics.map((m) => (
-        <div key={m.label} className="v-card px-4 py-3.5">
-          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-1.5">
-            {m.label}
-          </p>
-          <p
-            className={[
-              "text-xl font-semibold num",
-              m.color === "lime"
-                ? "text-lime"
-                : m.color === "red"
-                  ? "text-red"
-                  : "text-tx",
-            ].join(" ")}
-          >
-            {m.value}
-            {m.unit && (
-              <span className="text-xs font-normal text-tx-3 ml-1">{m.unit}</span>
-            )}
-          </p>
-          {m.sub && (
-            <p
-              className={`text-xs num mt-0.5 ${m.color === "lime" ? "text-lime/70" : "text-red/70"}`}
-            >
-              {m.sub}
-            </p>
-          )}
-        </div>
-      ))}
+      <StatCard label="총 자산" value={formatKrw(data?.totalAsset ?? 0)} mono />
+      <StatCard label="수익/손실" value={formatKrw(pl)} sub={formatPercent(data?.profitRate ?? 0)} color={pl >= 0 ? "up" : "down"} mono />
+      <StatCard label="보유 종목" value={`${data?.holdingCount ?? 0}`} unit="종목" />
+      <StatCard label="오늘 거래" value={`${data?.todayTradeCount ?? 0}`} unit="건" />
+    </div>
+  );
+}
+
+function StatCard({ label, value, sub, unit, color, mono }: { label: string; value: string; sub?: string; unit?: string; color?: "up" | "down"; mono?: boolean }) {
+  return (
+    <div className="ui-card p-4">
+      <p className="text-xs text-tx-3 font-medium mb-2">{label}</p>
+      <p className={`text-lg font-bold ${mono ? "num" : ""} ${color === "up" ? "c-up" : color === "down" ? "c-down" : ""}`}>
+        {value}
+        {unit && <span className="text-sm font-normal text-tx-3 ml-1">{unit}</span>}
+      </p>
+      {sub && <p className={`text-xs num mt-0.5 ${color === "up" ? "c-up" : "c-down"}`}>{sub}</p>}
     </div>
   );
 }

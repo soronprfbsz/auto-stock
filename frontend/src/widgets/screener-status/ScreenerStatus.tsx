@@ -1,69 +1,42 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
-import Card from "@/shared/ui/Card";
-import Badge from "@/shared/ui/Badge";
+import { Card } from "@/shared/ui/Card";
+import { Badge } from "@/shared/ui/Badge";
+import { formatDateTime } from "@/shared/lib/format-date";
 
-interface ScreenerCandidate {
-  stockCode: string;
-  stockName: string;
-  currentPrice: number;
-  changeRate: number;
-  volumeChangeRate: number;
-}
-
-interface ScreenerStatusData {
-  isRunning: boolean;
-  candidateCount: number;
-  lastScreenedAt: string | null;
-  candidates: ScreenerCandidate[];
-}
+interface Candidate { stockCode: string; stockName: string; currentPrice: number; changeRate: number; volumeChangeRate: number; }
+interface StatusData { isRunning: boolean; candidateCount: number; lastScreenedAt: string | null; candidates: Candidate[]; }
 
 export function ScreenerStatus() {
   const { data } = useQuery({
     queryKey: ["screener", "status"],
-    queryFn: async () => {
-      const { data } = await apiClient.get<ScreenerStatusData>("/screener/status");
-      return data;
-    },
+    queryFn: async () => { const { data } = await apiClient.get<StatusData>("/screener/status"); return data; },
     refetchInterval: 30_000,
   });
 
   return (
-    <Card
-      title="스크리너"
-      action={
-        <div className="flex items-center gap-2">
-          <Badge variant={data?.isRunning ? "live" : "default"}>
-            {data?.isRunning ? "실행 중" : "대기"}
-          </Badge>
-          <span className="text-[11px] text-tx-3 num">{data?.candidateCount ?? 0}종목</span>
-        </div>
-      }
-    >
-      {data?.candidates && data.candidates.length > 0 ? (
+    <Card title="스크리너 현황">
+      <div className="flex items-center gap-2 mb-3">
+        <Badge variant={data?.isRunning ? "live" : "default"}>{data?.isRunning ? "실행 중" : "대기"}</Badge>
+        <span className="text-xs text-tx-3 num">후보 {data?.candidateCount ?? 0}종목</span>
+        {data?.lastScreenedAt && <span className="text-[11px] text-tx-3 ml-auto">{formatDateTime(data.lastScreenedAt)}</span>}
+      </div>
+      {data?.candidates?.length ? (
         <div className="space-y-1">
           {data.candidates.slice(0, 5).map((c) => (
-            <div
-              key={c.stockCode}
-              className="flex items-center justify-between py-1.5 text-[13px]"
-            >
-              <div className="flex items-center gap-2">
-                <span className="text-tx">{c.stockName}</span>
-                <span className="text-tx-3 num text-xs">{c.stockCode}</span>
+            <div key={c.stockCode} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px]">
+              <div>
+                <span className="font-medium">{c.stockName}</span>
+                <span className="text-tx-3 text-xs ml-1.5 num">{c.stockCode}</span>
               </div>
-              <div className="flex items-center gap-3 num text-xs">
-                <span className={c.changeRate >= 0 ? "text-lime" : "text-red"}>
-                  {c.changeRate >= 0 ? "+" : ""}
-                  {c.changeRate.toFixed(2)}%
-                </span>
+              <div className="flex gap-3 num text-xs">
+                <span className={c.changeRate >= 0 ? "c-up" : "c-down"}>{c.changeRate >= 0 ? "+" : ""}{c.changeRate.toFixed(2)}%</span>
                 <span className="text-tx-3">Vol {c.volumeChangeRate.toFixed(0)}%</span>
               </div>
             </div>
           ))}
         </div>
-      ) : (
-        <p className="text-[13px] text-tx-3 py-2">후보 종목 없음</p>
-      )}
+      ) : null}
     </Card>
   );
 }

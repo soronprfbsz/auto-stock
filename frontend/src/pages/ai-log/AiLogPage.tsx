@@ -15,22 +15,21 @@ export function Component() {
 
   return (
     <div className="space-y-5">
-      <div className="animate-enter">
-        <h1 className="text-lg font-semibold text-tx">AI 판단 로그</h1>
+      <div className="animate-in">
+        <h1 className="text-xl font-bold">AI 판단 로그</h1>
+        <p className="text-sm text-tx-3 mt-1">AI 매매 판단 이력</p>
       </div>
 
-      <div className="v-card animate-enter delay-1">
-        <div className="px-4 py-3 border-b border-white/[0.06]">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-tx-3">판단 이력</span>
+      <div className="ui-card animate-in delay-1">
+        <div className="px-5 py-3 border-b border-border">
+          <span className="text-sm font-semibold text-tx-2">판단 이력</span>
         </div>
         {isLoading ? (
-          <div className="flex justify-center p-12">
-            <Spinner />
-          </div>
+          <Spinner />
         ) : (
           <div>
             <div className="overflow-x-auto">
-              <table className="v-table">
+              <table className="ui-table">
                 <thead>
                   <tr>
                     <th>시간</th>
@@ -79,7 +78,7 @@ export function Component() {
               </table>
             </div>
             {data?.pagination && (
-              <div className="px-4 py-3 flex items-center justify-between border-t border-white/[0.06]">
+              <div className="px-5 py-3 flex items-center justify-between border-t border-border">
                 <span className="text-xs text-tx-3">
                   총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건
                 </span>

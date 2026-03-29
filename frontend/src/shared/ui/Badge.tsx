@@ -1,23 +1,23 @@
 interface BadgeProps {
   variant?: "success" | "danger" | "warning" | "info" | "default" | "live";
-  children?: React.ReactNode;
-  label?: string;
+  children: React.ReactNode;
+  className?: string;
 }
 
-const styles: Record<string, string> = {
-  success: "text-lime bg-lime/10",
-  danger: "text-red bg-red/10",
-  warning: "text-amber bg-amber/10",
-  info: "text-blue bg-blue/10",
-  default: "text-tx-3 bg-surface-2",
-  live: "text-lime bg-lime/10",
+const v: Record<string, string> = {
+  success: "bg-green/15 text-green",
+  danger: "bg-red/15 text-red",
+  warning: "bg-amber/15 text-amber",
+  info: "bg-blue/15 text-blue",
+  default: "bg-elevated text-tx-3",
+  live: "bg-green/15 text-green",
 };
 
-export function Badge({ variant = "default", children, label }: BadgeProps) {
+export function Badge({ variant = "default", children, className = "" }: BadgeProps) {
   return (
-    <span className={`inline-flex items-center gap-1.5 h-5 px-2 text-[11px] font-medium rounded-md ${styles[variant]}`}>
-      {variant === "live" && <span className="w-1.5 h-1.5 rounded-full bg-lime pulse-dot" />}
-      {children ?? label}
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-md ${v[variant]} ${className}`}>
+      {variant === "live" && <span className="w-1.5 h-1.5 rounded-full bg-green animate-pulse" />}
+      {children}
     </span>
   );
 }

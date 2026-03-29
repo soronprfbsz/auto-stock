@@ -2,265 +2,200 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
 import type { StrategyConfig } from "@/entities/strategy/model";
+import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 
-function InfoCell({
-  label,
-  value,
-  highlight,
-}: {
-  label: string;
-  value: string | number;
-  highlight?: boolean;
-}) {
-  return (
-    <div className="py-2.5 px-3 rounded bg-white/[0.03] border border-white/[0.06]">
-      <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-1">{label}</p>
-      <p className={`text-sm num ${highlight ? "text-blue" : "text-tx"}`}>{value}</p>
-    </div>
-  );
-}
-
-function StrategyEditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
-  const [jsonText, setJsonText] = useState(JSON.stringify(config.config, null, 2));
-  const [error, setError] = useState("");
-  const queryClient = useQueryClient();
-
-  const mutation = useMutation({
-    mutationFn: (newConfig: Record<string, unknown>) =>
-      strategyApi.update(config.id, { config: newConfig as StrategyConfig["config"] }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["strategy-configs"] });
-      onClose();
-    },
-  });
-
-  const handleSave = () => {
-    try {
-      const parsed = JSON.parse(jsonText);
-      setError("");
-      mutation.mutate(parsed);
-    } catch {
-      setError("유효한 JSON 형식이 아닙니다.");
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <p className="text-xs text-tx-3">전략 설정을 JSON 형식으로 수정합니다. 저장 시 즉시 반영됩니다.</p>
-      <textarea
-        className="v-input w-full h-96 font-mono text-sm resize-none"
-        value={jsonText}
-        onChange={(e) => setJsonText(e.target.value)}
-        spellCheck={false}
-      />
-      {error && <p className="text-sm text-red">{error}</p>}
-      <div className="flex gap-2 justify-end">
-        <Button variant="secondary" onClick={onClose}>
-          취소
-        </Button>
-        <Button onClick={handleSave} disabled={mutation.isPending}>
-          {mutation.isPending ? "저장 중..." : "저장"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function StrategyDetailCard({ config }: { config: StrategyConfig }) {
-  const [isEditing, setIsEditing] = useState(false);
-  const queryClient = useQueryClient();
-
-  const toggleMutation = useMutation({
-    mutationFn: () => strategyApi.update(config.id, { isActive: !config.isActive }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
-  });
-
-  const cfg = config.config as Record<string, any>;
-  const indicators = cfg.indicators || {};
-  const exitRules = cfg.exitRules || cfg.exit_rules || {};
-  const screener = cfg.screener || {};
-
-  return (
-    <>
-      <div className="v-card">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.06]">
-          <div className="flex items-center gap-2.5">
-            <h3 className="text-sm font-semibold text-tx">{config.displayName}</h3>
-            <Badge variant={config.isActive ? "live" : "default"}>
-              {config.isActive ? "활성" : "비활성"}
-            </Badge>
-            <Badge variant="info">
-              {cfg.strategyType || cfg.strategy_type || config.category}
-            </Badge>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setIsEditing(true)}>
-              수정
-            </Button>
-            <Button
-              variant={config.isActive ? "danger" : "primary"}
-              size="sm"
-              onClick={() => toggleMutation.mutate()}
-              disabled={toggleMutation.isPending}
-            >
-              {toggleMutation.isPending
-                ? "변경 중..."
-                : config.isActive
-                  ? "비활성화"
-                  : "활성화"}
-            </Button>
-          </div>
-        </div>
-
-        <div className="p-4 space-y-5">
-          {/* Overview Grid */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            <InfoCell label="전략 타입" value={cfg.strategyType || cfg.strategy_type || "-"} />
-            <InfoCell label="최소 신호 수" value={cfg.minSignalCount ?? cfg.min_signal_count ?? "-"} />
-            <InfoCell label="최소 데이터 길이" value={cfg.minDataLength ?? cfg.min_data_length ?? "-"} />
-            <InfoCell label="활성 지표 수" value={`${Object.keys(indicators).length}개`} />
-          </div>
-
-          {/* Indicators */}
-          {Object.keys(indicators).length > 0 && (
-            <div>
-              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
-                기술적 지표
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {Object.entries(indicators).map(([name, params]: [string, any]) => (
-                  <div
-                    key={name}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded bg-white/[0.04] border border-white/[0.06]"
-                  >
-                    <span className="text-xs font-medium text-blue">{name}</span>
-                    <span className="text-[11px] text-tx-3 num">
-                      {Object.entries(params as Record<string, unknown>)
-                        .map(([k, v]) => `${k}=${v}`)
-                        .join(", ")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Exit Rules */}
-          {Object.keys(exitRules).length > 0 && (
-            <div>
-              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
-                청산 규칙
-              </p>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                <InfoCell
-                  label="손절 ATR 배수"
-                  value={exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"}
-                />
-                <InfoCell
-                  label="익절 ATR 배수"
-                  value={exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}
-                />
-                <InfoCell
-                  label="최대 손절률"
-                  value={
-                    (exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct)
-                      ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%`
-                      : "-"
-                  }
-                />
-                <InfoCell
-                  label="트레일링 스탑"
-                  value={
-                    (exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled) ? "ON" : "OFF"
-                  }
-                  highlight={!!(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled)}
-                />
-                <InfoCell
-                  label="트레일링 ATR 배수"
-                  value={
-                    exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"
-                  }
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Screener */}
-          {Object.keys(screener).length > 0 && (
-            <div>
-              <p className="text-[10px] font-medium uppercase tracking-[0.06em] text-tx-3 mb-2.5">
-                스크리너 설정
-              </p>
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                <InfoCell
-                  label="폴링 간격"
-                  value={`${screener.pollingIntervalSec ?? screener.polling_interval_sec ?? 300}초`}
-                />
-                <InfoCell
-                  label="최소 등락률"
-                  value={`${screener.minChangeRate ?? screener.min_change_rate ?? 2}%`}
-                />
-                <InfoCell
-                  label="최대 등락률"
-                  value={`${screener.maxChangeRate ?? screener.max_change_rate ?? 15}%`}
-                />
-                <InfoCell
-                  label="최대 가격"
-                  value={`${((screener.maxPrice ?? screener.max_price ?? 500000) / 10000).toFixed(0)}만원`}
-                />
-                <InfoCell
-                  label="최소 거래량 변화"
-                  value={`${screener.minVolumeChangeRate ?? screener.min_volume_change_rate ?? 100}%`}
-                />
-                <InfoCell
-                  label="최대 후보 수"
-                  value={`${screener.maxCandidates ?? screener.max_candidates ?? 40}종목`}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {isEditing && (
-        <Modal title={`${config.displayName} 설정 수정`} onClose={() => setIsEditing(false)} size="xl">
-          <StrategyEditForm config={config} onClose={() => setIsEditing(false)} />
-        </Modal>
-      )}
-    </>
-  );
-}
-
 export default function StrategyPage() {
+  const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
+  const queryClient = useQueryClient();
+
   const { data: configs, isLoading } = useQuery({
     queryKey: ["strategy-configs"],
     queryFn: strategyApi.getList,
   });
 
-  if (isLoading)
-    return (
-      <div className="flex justify-center p-12">
-        <Spinner size="lg" />
-      </div>
-    );
+  const activateMutation = useMutation({
+    mutationFn: (id: string) => strategyApi.update(id, { isActive: true }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
+  });
+
+  const toggleRiskMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => strategyApi.update(id, { isActive }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
+  });
+
+  if (isLoading) return <Spinner size="lg" />;
+
+  const strategies = configs?.filter((c) => c.category === "strategy") ?? [];
+  const risks = configs?.filter((c) => c.category === "risk") ?? [];
 
   return (
-    <div className="space-y-5">
-      <div className="animate-enter">
-        <h1 className="text-lg font-semibold text-tx">전략 설정</h1>
+    <div className="space-y-6">
+      <div className="animate-in">
+        <h1 className="text-xl font-bold">전략 설정</h1>
+        <p className="text-sm text-tx-3 mt-1">매매 전략과 리스크 관리 설정</p>
       </div>
 
-      <div className="space-y-4">
-        {configs?.map((cfg, i) => (
-          <div key={cfg.id} className={`animate-enter delay-${Math.min(i + 1, 4)}`}>
-            <StrategyDetailCard config={cfg} />
+      {/* 매매 전략 - 단일 선택 */}
+      <section className="animate-in delay-1">
+        <h2 className="text-sm font-semibold text-tx-2 mb-3">매매 전략 <span className="text-tx-3 font-normal">— 하나만 선택 가능</span></h2>
+        <div className="grid gap-3">
+          {strategies.map((cfg) => (
+            <StrategyCard
+              key={cfg.id}
+              config={cfg}
+              onActivate={() => activateMutation.mutate(cfg.id)}
+              onEdit={() => setEditTarget(cfg)}
+              isActivating={activateMutation.isPending}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* 리스크 관리 - 독립 토글 */}
+      <section className="animate-in delay-2">
+        <h2 className="text-sm font-semibold text-tx-2 mb-3">리스크 관리</h2>
+        <div className="grid gap-3">
+          {risks.map((cfg) => (
+            <RiskCard
+              key={cfg.id}
+              config={cfg}
+              onToggle={() => toggleRiskMutation.mutate({ id: cfg.id, isActive: !cfg.isActive })}
+              onEdit={() => setEditTarget(cfg)}
+            />
+          ))}
+        </div>
+      </section>
+
+      {editTarget && (
+        <Modal title={`${editTarget.displayName} 수정`} onClose={() => setEditTarget(null)} size="xl">
+          <EditForm config={editTarget} onClose={() => setEditTarget(null)} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function StrategyCard({ config, onActivate, onEdit, isActivating }: { config: StrategyConfig; onActivate: () => void; onEdit: () => void; isActivating: boolean }) {
+  const cfg = config.config as Record<string, any>;
+  const indicators = cfg.indicators || {};
+  const exitRules = cfg.exitRules || cfg.exit_rules || {};
+
+  return (
+    <div className={`ui-card p-5 ${config.isActive ? "!border-blue/40" : ""}`}>
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold">{config.displayName}</h3>
+          {config.isActive ? (
+            <Badge variant="info">사용 중</Badge>
+          ) : (
+            <Badge variant="default">미사용</Badge>
+          )}
+        </div>
+        <div className="flex gap-1.5">
+          <Button variant="ghost" size="sm" onClick={onEdit}>수정</Button>
+          {!config.isActive && (
+            <Button size="sm" onClick={onActivate} disabled={isActivating}>
+              {isActivating ? "변경 중..." : "사용하기"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4">
+        <Stat label="전략 타입" value={cfg.strategyType || cfg.strategy_type || "-"} />
+        <Stat label="최소 신호" value={cfg.minSignalCount ?? cfg.min_signal_count ?? "-"} />
+        <Stat label="최소 데이터" value={cfg.minDataLength ?? cfg.min_data_length ?? "-"} />
+        <Stat label="지표 수" value={`${Object.keys(indicators).length}개`} />
+      </div>
+
+      {Object.keys(indicators).length > 0 && (
+        <div className="mb-4">
+          <p className="text-[11px] text-tx-3 uppercase tracking-wider mb-2">지표</p>
+          <div className="flex flex-wrap gap-1.5">
+            {Object.entries(indicators).map(([name, params]: [string, any]) => (
+              <span key={name} className="px-2 py-1 text-xs bg-bg rounded-md text-tx-2">
+                <span className="text-blue">{name}</span>
+                <span className="text-tx-3 ml-1">{Object.entries(params).map(([k, v]) => `${k}:${v}`).join(" ")}</span>
+              </span>
+            ))}
           </div>
+        </div>
+      )}
+
+      {Object.keys(exitRules).length > 0 && (
+        <div>
+          <p className="text-[11px] text-tx-3 uppercase tracking-wider mb-2">청산 규칙</p>
+          <div className="grid grid-cols-3 md:grid-cols-5 gap-2">
+            <Stat label="손절 ATR" value={`\u00d7${exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier ?? "-"}`} />
+            <Stat label="익절 ATR" value={`\u00d7${exitRules.takeProfitAtrMultiplier ?? exitRules.take_profit_atr_multiplier ?? "-"}`} />
+            <Stat label="최대 손절" value={exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct ? `${((exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct) * 100).toFixed(1)}%` : "-"} />
+            <Stat label="트레일링" value={(exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled) ? "ON" : "OFF"} />
+            <Stat label="트레일링 ATR" value={`\u00d7${exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier ?? "-"}`} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RiskCard({ config, onToggle, onEdit }: { config: StrategyConfig; onToggle: () => void; onEdit: () => void }) {
+  const cfg = config.config as Record<string, any>;
+
+  return (
+    <div className="ui-card p-5">
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="font-semibold">{config.displayName}</h3>
+          <Badge variant={config.isActive ? "success" : "default"}>{config.isActive ? "활성" : "비활성"}</Badge>
+        </div>
+        <div className="flex gap-1.5">
+          <Button variant="ghost" size="sm" onClick={onEdit}>수정</Button>
+          <Button variant={config.isActive ? "danger" : "primary"} size="sm" onClick={onToggle}>
+            {config.isActive ? "비활성화" : "활성화"}
+          </Button>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+        {Object.entries(cfg).map(([key, val]) => (
+          <Stat key={key} label={key.replace(/_/g, " ")} value={String(val)} />
         ))}
+      </div>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="py-1.5 px-2.5 rounded-md bg-bg">
+      <p className="text-[10px] text-tx-3 mb-0.5">{label}</p>
+      <p className="text-sm num">{value}</p>
+    </div>
+  );
+}
+
+function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
+  const [json, setJson] = useState(JSON.stringify(config.config, null, 2));
+  const [err, setErr] = useState("");
+  const qc = useQueryClient();
+  const m = useMutation({
+    mutationFn: (c: Record<string, unknown>) => strategyApi.update(config.id, { config: c as any }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); onClose(); },
+  });
+  const save = () => {
+    try { const p = JSON.parse(json); setErr(""); m.mutate(p); }
+    catch { setErr("유효한 JSON 형식이 아닙니다."); }
+  };
+  return (
+    <div className="space-y-4">
+      <textarea className="ui-input h-96 font-mono text-sm resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
+      {err && <p className="text-sm text-red">{err}</p>}
+      <div className="flex gap-2 justify-end">
+        <Button variant="secondary" onClick={onClose}>취소</Button>
+        <Button onClick={save} disabled={m.isPending}>{m.isPending ? "저장 중..." : "저장"}</Button>
       </div>
     </div>
   );

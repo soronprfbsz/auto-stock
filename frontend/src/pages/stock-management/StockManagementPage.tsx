@@ -14,30 +14,29 @@ export function Component() {
 
   return (
     <div className="space-y-5">
-      <div className="animate-enter">
-        <h1 className="text-lg font-semibold text-tx">종목 관리</h1>
+      <div className="animate-in">
+        <h1 className="text-xl font-bold">종목 관리</h1>
+        <p className="text-sm text-tx-3 mt-1">감시 종목 추가 및 관리</p>
       </div>
 
-      <div className="v-card animate-enter delay-1">
-        <div className="px-4 py-3 border-b border-white/[0.06]">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-tx-3">종목 추가</span>
+      <div className="ui-card animate-in delay-1">
+        <div className="px-5 py-3 border-b border-border">
+          <span className="text-sm font-semibold text-tx-2">종목 추가</span>
         </div>
-        <div className="p-4">
+        <div className="p-5">
           <AddStockForm />
         </div>
       </div>
 
-      <div className="v-card animate-enter delay-2">
-        <div className="px-4 py-3 border-b border-white/[0.06]">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-tx-3">감시 종목 목록</span>
+      <div className="ui-card animate-in delay-2">
+        <div className="px-5 py-3 border-b border-border">
+          <span className="text-sm font-semibold text-tx-2">감시 종목 목록</span>
         </div>
         {isLoading ? (
-          <div className="flex justify-center p-12">
-            <Spinner />
-          </div>
+          <Spinner />
         ) : (
           <div className="overflow-x-auto">
-            <table className="v-table">
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>종목코드</th>
@@ -52,13 +51,12 @@ export function Component() {
                 {data?.items.map((s) => (
                   <tr key={s.id}>
                     <td className="num text-blue text-sm">{s.stockCode}</td>
-                    <td className="font-medium text-tx">{s.stockName}</td>
+                    <td className="font-medium">{s.stockName}</td>
                     <td className="num text-tx-3 text-xs">{s.market.toUpperCase()}</td>
                     <td>
-                      <Badge
-                        label={s.isActive ? "활성" : "비활성"}
-                        variant={s.isActive ? "success" : "default"}
-                      />
+                      <Badge variant={s.isActive ? "success" : "default"}>
+                        {s.isActive ? "활성" : "비활성"}
+                      </Badge>
                     </td>
                     <td className="num text-tx-3 text-xs">{formatDateTime(s.createdAt)}</td>
                     <td>

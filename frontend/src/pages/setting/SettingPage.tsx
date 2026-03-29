@@ -11,21 +11,20 @@ export function Component() {
 
   return (
     <div className="space-y-5">
-      <div className="animate-enter">
-        <h1 className="text-lg font-semibold text-tx">시스템 설정</h1>
+      <div className="animate-in">
+        <h1 className="text-xl font-bold">시스템 설정</h1>
+        <p className="text-sm text-tx-3 mt-1">매매 원칙 및 시스템 설정</p>
       </div>
 
-      <div className="v-card animate-enter delay-1">
-        <div className="px-4 py-3 border-b border-white/[0.06]">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-tx-3">매매 원칙</span>
+      <div className="ui-card animate-in delay-1">
+        <div className="px-5 py-3 border-b border-border">
+          <span className="text-sm font-semibold text-tx-2">매매 원칙</span>
         </div>
         {isLoading ? (
-          <div className="flex justify-center p-12">
-            <Spinner />
-          </div>
+          <Spinner />
         ) : (
           <div className="overflow-x-auto">
-            <table className="v-table">
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>이름</th>
@@ -38,14 +37,13 @@ export function Component() {
               <tbody>
                 {rulesData?.items.map((r) => (
                   <tr key={r.id}>
-                    <td className="font-medium text-tx">{r.name}</td>
+                    <td className="font-medium">{r.name}</td>
                     <td className="num text-tx-2 text-xs">{r.ruleType}</td>
-                    <td className="num text-tx">{r.priority}</td>
+                    <td className="num">{r.priority}</td>
                     <td>
-                      <Badge
-                        label={r.isActive ? "활성" : "비활성"}
-                        variant={r.isActive ? "success" : "default"}
-                      />
+                      <Badge variant={r.isActive ? "success" : "default"}>
+                        {r.isActive ? "활성" : "비활성"}
+                      </Badge>
                     </td>
                     <td className="text-xs text-tx-3 max-w-xs truncate">
                       {r.description || "-"}
