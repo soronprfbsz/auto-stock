@@ -12,6 +12,7 @@ from app.stock.schema import (
     StockCreateRequest,
     StockPriceResponse,
     StockResponse,
+    StockSearchResult,
 )
 from app.stock.service import StockService
 
@@ -44,6 +45,13 @@ async def create_stock(request: StockCreateRequest, db: AsyncSession = Depends(g
         market=stock.market, is_active=stock.is_active,
         created_at=stock.created_at, updated_at=stock.updated_at,
     )
+
+
+@router.get("/search", response_model=ListResponse[StockSearchResult])
+async def search_stocks(q: str = Query(min_length=1)):
+    """종목 검색 (네이버 금융 자동완성)"""
+    items = await StockService.search_stocks(q)
+    return ListResponse(items=items)
 
 
 @router.get("/{stock_code}/price", response_model=StockPriceResponse)

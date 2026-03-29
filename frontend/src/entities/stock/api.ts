@@ -16,4 +16,7 @@ export const stockApi = {
 
     getChart: (stockCode: string, period: string) =>
         apiClient.get<ListResponse<ChartPoint>>(`/stocks/${stockCode}/chart`, { params: { period } }),
+
+    search: (q: string) =>
+        apiClient.get<ListResponse<{ stockCode: string; stockName: string; market: string }>>("/stocks/search", { params: { q } }),
 };

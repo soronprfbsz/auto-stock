@@ -14,6 +14,13 @@ class ChartPeriod(str, Enum):
     THREE_MONTHS = "3m"
 
 
+class StockSearchResult(CamelModel):
+    """종목 검색 결과"""
+    stock_code: str
+    stock_name: str
+    market: str = ""
+
+
 class StockCreateRequest(CamelModel):
     """종목 등록 요청"""
     stock_code: str

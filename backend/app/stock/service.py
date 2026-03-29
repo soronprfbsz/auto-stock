@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import redis.asyncio as aioredis
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.exception import StockAlreadyExistsError, StockNotFoundError
@@ -11,7 +13,9 @@ from app.kis_client.domestic_stock import KisDomesticStock
 from app.kis_client.rest_client import KisRestClient
 from app.stock.model import WatchedStock
 from app.stock.repository import StockRepository
-from app.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse
+from app.stock.schema import ChartPeriod, ChartPointResponse, StockCreateRequest, StockPriceResponse, StockSearchResult
+
+logger = structlog.get_logger(__name__)
 
 # 기간별 일수 매핑
 _PERIOD_DAYS: dict[ChartPeriod, int] = {
@@ -21,7 +25,34 @@ _PERIOD_DAYS: dict[ChartPeriod, int] = {
 }
 
 
+_NAVER_AC_URL = "https://ac.finance.naver.com/ac"
+
+
 class StockService:
+    @staticmethod
+    async def search_stocks(query: str) -> list[StockSearchResult]:
+        """네이버 금융 자동완성 API로 종목 검색"""
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(_NAVER_AC_URL, params={
+                    "q": query, "q_enc": "utf-8", "st": "111", "frm": "stock",
+                    "r_format": "json", "r_enc": "utf-8", "r_unicode": "0",
+                    "t_koreng": "1", "r_lt": "111",
+                })
+                r.raise_for_status()
+                data = r.json()
+                raw_items = data.get("items", [[]])[0]
+                results = []
+                for item in raw_items[:10]:
+                    name = item[0][0] if item[0] else ""
+                    code = item[1][0] if item[1] else ""
+                    if code and name:
+                        results.append(StockSearchResult(stock_code=code, stock_name=name))
+                return results
+        except Exception:
+            logger.warning("naver_stock_search_failed", query=query)
+            return []
+
     def __init__(self, db: AsyncSession) -> None:
         self._repo = StockRepository(db)
 
