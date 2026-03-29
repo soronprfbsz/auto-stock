@@ -20,6 +20,12 @@ export default function AddStockForm() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    mutation.reset();
+    if (!stockCode.trim() || !stockName.trim()) return;
+    mutation.mutate();
+  };
+
+  const handleClick = () => {
     if (!stockCode.trim() || !stockName.trim()) return;
     mutation.mutate();
   };
@@ -43,7 +49,7 @@ export default function AddStockForm() {
           placeholder="종목명 (예: 삼성전자)"
           className="ui-input w-full sm:w-48"
         />
-        <Button type="submit" size="sm" disabled={mutation.isPending}>
+        <Button type="button" size="sm" disabled={mutation.isPending} onClick={handleClick}>
           {mutation.isPending ? "등록 중..." : "종목 추가"}
         </Button>
       </form>
