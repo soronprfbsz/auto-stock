@@ -1,6 +1,7 @@
 """Trading Engine 메인 루프"""
 
 import asyncio
+import json
 from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
@@ -228,7 +229,9 @@ class TradingEngine:
             decision=signal.action,
             confidence=signal.confidence,
             indicator_snapshot=signal.indicators if signal.indicators else {},
-            prompt_text="",
+            prompt_text=json.dumps(signal.indicators, ensure_ascii=False, default=str)[:2000]
+            if signal.indicators
+            else "",
             response_text=signal.reason if signal.reason else "",
             provider=settings.ai_provider,
             model=settings.ai_model,
@@ -257,29 +260,33 @@ class TradingEngine:
             return
 
         # 4. 주문 실행 (시장가 주문: price=0)
-        stock_name = data.get("stock_name", stock_code)
-        if signal.action == "buy":
-            trade = await self._order_manager.execute_buy(
-                stock_code,
-                stock_name,
-                quantity,
-                0,
-                ai_decision_id=ai_decision.id,
-                estimated_price=current_price,
-            )
-            if trade.status == "filled":
-                await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
-                self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
-        elif signal.action == "sell":
-            sell_quantity = holding.quantity if holding else quantity
-            trade = await self._order_manager.execute_sell(
-                stock_code,
-                stock_name,
-                sell_quantity,
-                0,
-                ai_decision_id=ai_decision.id,
-                estimated_price=current_price,
-            )
-            if trade.status == "filled":
-                await self._portfolio.update_after_sell(stock_code, sell_quantity, current_price)
-                self._risk_manager.record_trade(stock_code, current_price * sell_quantity, total_asset=total_asset)
+        try:
+            stock_name = data.get("stock_name", stock_code)
+            if signal.action == "buy":
+                trade = await self._order_manager.execute_buy(
+                    stock_code,
+                    stock_name,
+                    quantity,
+                    0,
+                    ai_decision_id=ai_decision.id,
+                    estimated_price=current_price,
+                )
+                if trade.status == "filled":
+                    await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
+                    self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+            elif signal.action == "sell":
+                sell_quantity = holding.quantity if holding else quantity
+                trade = await self._order_manager.execute_sell(
+                    stock_code,
+                    stock_name,
+                    sell_quantity,
+                    0,
+                    ai_decision_id=ai_decision.id,
+                    estimated_price=current_price,
+                )
+                if trade.status == "filled":
+                    await self._portfolio.update_after_sell(stock_code, sell_quantity, current_price)
+                    self._risk_manager.record_trade(stock_code, current_price * sell_quantity, total_asset=total_asset)
+        except Exception as e:
+            logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
+            await self._db.rollback()
