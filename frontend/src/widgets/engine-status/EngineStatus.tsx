@@ -69,15 +69,13 @@ export function EngineStatus() {
     if (targetMode === "real") {
       const confirmed = window.confirm(
         "⚠️ 실전 모드로 전환하시겠습니까?\n\n" +
-        "실제 자금으로 거래가 실행됩니다.\n" +
-        "매매 엔진이 자동으로 중지됩니다."
+        "실제 자금으로 거래가 실행됩니다."
       );
       if (confirmed) modeMutation.mutate("real");
     } else {
       const confirmed = window.confirm(
         "모의투자 모드로 전환하시겠습니까?\n\n" +
-        "가상 자금으로 거래가 실행됩니다.\n" +
-        "매매 엔진이 자동으로 중지됩니다."
+        "가상 자금으로 거래가 실행됩니다."
       );
       if (confirmed) modeMutation.mutate("mock");
     }

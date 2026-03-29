@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ResponsiveContainer,
@@ -11,8 +11,11 @@ import {
 } from "recharts";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Badge } from "@/shared/ui/Badge";
 import { stockApi } from "@/entities/stock/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
+import { WS_BASE_URL } from "@/shared/config/constants";
+import type { ChartPoint } from "@/entities/stock/model";
 import dayjs from "dayjs";
 
 interface PriceLineChartProps {
@@ -28,16 +31,22 @@ const PERIODS = [
 
 type Period = (typeof PERIODS)[number]["key"];
 
+const MAX_POINTS: Record<Period, number> = {
+  "1d": 300,
+  "1w": 7,
+  "1m": 30,
+  "3m": 90,
+};
+
 function formatXAxis(datetime: string, period: Period): string {
   const d = dayjs(datetime);
   if (period === "1d") return d.format("HH:mm");
-  if (period === "1w") return d.format("MM/DD");
   return d.format("MM/DD");
 }
 
 interface TooltipPayloadItem {
   value: number;
-  payload: { datetime: string; price: number; volume: number };
+  payload: ChartPoint;
 }
 
 function CustomTooltip({
@@ -61,31 +70,102 @@ function CustomTooltip({
 
 export function PriceLineChart({ stockCode }: PriceLineChartProps) {
   const [period, setPeriod] = useState<Period>("1d");
+  const [liveData, setLiveData] = useState<ChartPoint[]>([]);
+  const [wsConnected, setWsConnected] = useState(false);
+  const wsRef = useRef<WebSocket | null>(null);
 
+  // 초기 차트 데이터 로드
   const { data, isLoading } = useQuery({
     queryKey: ["stockChart", stockCode, period],
     queryFn: () => stockApi.getChart(stockCode, period).then((r) => r.data),
   });
 
-  const chartData = data?.items ?? [];
+  // 초기 데이터 로드 시 역순 정렬 + liveData 초기화
+  useEffect(() => {
+    if (data?.items) {
+      setLiveData([...data.items].reverse());
+    }
+  }, [data]);
+
+  // 1일 차트에서만 WebSocket 실시간 업데이트
+  useEffect(() => {
+    if (period !== "1d") {
+      setWsConnected(false);
+      return;
+    }
+
+    const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
+    wsRef.current = ws;
+
+    ws.onopen = () => setWsConnected(true);
+    ws.onclose = () => setWsConnected(false);
+    ws.onerror = () => setWsConnected(false);
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.stock_code !== stockCode) return;
+
+        const time = msg.time || "";
+        const today = dayjs().format("YYYY-MM-DD");
+        const datetime = time.length >= 6
+          ? `${today}T${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}Z`
+          : new Date().toISOString();
+
+        const newPoint: ChartPoint = {
+          datetime,
+          price: Number(msg.current_price),
+          volume: Number(msg.volume || 0),
+        };
+
+        setLiveData((prev) => {
+          const updated = [...prev, newPoint];
+          return updated.length > MAX_POINTS["1d"]
+            ? updated.slice(-MAX_POINTS["1d"])
+            : updated;
+        });
+      } catch {
+        /* ignore */
+      }
+    };
+
+    return () => {
+      ws.close();
+      wsRef.current = null;
+    };
+  }, [stockCode, period]);
+
+  const handlePeriodChange = useCallback((p: Period) => {
+    setPeriod(p);
+    setLiveData([]);
+  }, []);
+
+  const chartData = liveData;
 
   return (
     <div className="ui-card animate-in delay-2">
-      {/* period tabs */}
-      <div className="px-4 md:px-5 pt-4 md:pt-5 flex gap-1.5">
-        {PERIODS.map((p) => (
-          <button
-            key={p.key}
-            onClick={() => setPeriod(p.key)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              period === p.key
-                ? "bg-blue/15 text-blue"
-                : "text-tx-3 hover:text-tx-2 hover:bg-elevated"
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
+      {/* period tabs + live indicator */}
+      <div className="px-4 md:px-5 pt-4 md:pt-5 flex items-center gap-2">
+        <div className="flex gap-1.5">
+          {PERIODS.map((p) => (
+            <button
+              key={p.key}
+              onClick={() => handlePeriodChange(p.key)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                period === p.key
+                  ? "bg-blue/15 text-blue"
+                  : "text-tx-3 hover:text-tx-2 hover:bg-elevated"
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {period === "1d" && (
+          <Badge variant={wsConnected ? "live" : "default"} className="ml-auto">
+            {wsConnected ? "실시간" : "오프라인"}
+          </Badge>
+        )}
       </div>
 
       {/* chart body */}
@@ -130,6 +210,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   fill="url(#priceGradient)"
                   dot={false}
                   activeDot={{ r: 4, fill: "#3B82F6", stroke: "#1A1A1A", strokeWidth: 2 }}
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
