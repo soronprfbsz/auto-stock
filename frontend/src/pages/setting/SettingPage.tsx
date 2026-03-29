@@ -15,11 +15,19 @@ const RULE_TYPE: Record<string, { label: string; color: string }> = {
   general:   { label: "일반",    color: "text-tx-3 bg-elevated" },
 };
 
-function buildRuleDescription(rule: TradingRule): string {
+function buildRuleDescription(rule: TradingRule, activeExitRules?: Record<string, any>): string {
   const cfg = rule.ruleConfig;
   switch (rule.name) {
-    case "기본 손절 규칙":
-      return `ATR\u00D7${cfg.stop_loss_atr_multiplier ?? cfg.stopLossAtrMultiplier} 기반 동적 손절. 최대 손절률 ${(((cfg.max_stop_loss_pct ?? cfg.maxStopLossPct) as number) * 100).toFixed(1)}% 제한.`;
+    case "기본 손절 규칙": {
+      const basePct = ((cfg.max_stop_loss_pct ?? cfg.maxStopLossPct) as number) * 100;
+      const activePct = activeExitRules
+        ? ((activeExitRules.max_stop_loss_pct ?? activeExitRules.maxStopLossPct ?? cfg.max_stop_loss_pct ?? cfg.maxStopLossPct) as number) * 100
+        : null;
+      const activeNote = activePct != null && Math.abs(activePct - basePct) > 0.01
+        ? ` (활성 전략 적용값: ${activePct.toFixed(1)}%)`
+        : "";
+      return `ATR\u00D7${cfg.stop_loss_atr_multiplier ?? cfg.stopLossAtrMultiplier} 기반 동적 손절. 기본 ${basePct.toFixed(1)}% 제한.${activeNote}`;
+    }
     case "일일 거래 제한": {
       const trades = cfg.daily_max_trades ?? cfg.dailyMaxTrades;
       const amount = ((cfg.daily_max_order_amount ?? cfg.dailyMaxOrderAmount) as number) / 10000;
@@ -59,6 +67,11 @@ export function Component() {
 
   const riskConfig = strategyConfigs
     ?.find((c) => c.category === "risk")?.config as Record<string, any> | undefined;
+
+  const activeStrategy = strategyConfigs?.find((c) => c.category === "strategy" && c.isActive);
+  const activeExitRules = (activeStrategy?.config as Record<string, any>)?.exit_rules
+    ?? (activeStrategy?.config as Record<string, any>)?.exitRules
+    ?? undefined;
 
   const resetMutation = useMutation({
     mutationFn: () => settingApi.resetDefaults(),
@@ -185,7 +198,7 @@ export function Component() {
                         {typeStyle.label}
                       </span>
                     </div>
-                    <p className="text-xs text-tx-3 truncate">{buildRuleDescription(rule)}</p>
+                    <p className="text-xs text-tx-3 truncate">{buildRuleDescription(rule, activeExitRules)}</p>
                   </div>
 
                   {/* Toggle */}
