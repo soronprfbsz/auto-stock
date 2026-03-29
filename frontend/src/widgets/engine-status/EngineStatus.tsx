@@ -56,12 +56,8 @@ export function EngineStatus() {
   const modeMutation = useMutation({
     mutationFn: (mode: string) => apiClient.post("/systems/trading-mode", { mode }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["trading-mode"] });
-      queryClient.invalidateQueries({ queryKey: ["engine", "status"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", "status"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] });
-      queryClient.invalidateQueries({ queryKey: ["portfolio", "balance"] });
-      queryClient.invalidateQueries({ queryKey: ["holdings"] });
+      // 모드 변경 시 모든 쿼리 캐시 무효화 — 모든 데이터가 모드에 맞게 재조회
+      queryClient.invalidateQueries();
     },
   });
 

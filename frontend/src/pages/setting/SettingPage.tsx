@@ -3,7 +3,8 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Toggle } from "@/shared/ui/Toggle";
 import { settingApi } from "@/entities/setting/api";
-import { Lock, Info } from "lucide-react";
+import { Lock, Info, RotateCcw } from "lucide-react";
+import { Button } from "@/shared/ui/Button";
 
 const TRADING_ENV = [
   { label: "AI 호출 쿨다운", value: "60초", description: "동일 종목에 대한 AI 판단 최소 간격" },
@@ -25,6 +26,14 @@ export function Component() {
   const { data: rulesData, isLoading } = useQuery({
     queryKey: ["trading-rules"],
     queryFn: () => settingApi.getTradingRules().then((r) => r.data),
+  });
+
+  const resetMutation = useMutation({
+    mutationFn: () => settingApi.resetDefaults(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["trading-rules"] });
+      queryClient.invalidateQueries({ queryKey: ["strategy-configs"] });
+    },
   });
 
   const toggleMutation = useMutation({
@@ -134,6 +143,23 @@ export function Component() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* 초기화 */}
+      <div className="animate-in delay-3 flex justify-end">
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={resetMutation.isPending}
+          onClick={() => {
+            if (window.confirm("모든 전략 설정과 매매 원칙을 시스템 기본값으로 초기화하시겠습니까?")) {
+              resetMutation.mutate();
+            }
+          }}
+        >
+          <RotateCcw size={13} />
+          {resetMutation.isPending ? "초기화 중..." : "기본값으로 초기화"}
+        </Button>
       </div>
     </div>
   );

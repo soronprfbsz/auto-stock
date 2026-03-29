@@ -12,6 +12,7 @@ from app.api.setting.schema import (
 )
 from app.api.setting.service import SettingService
 from app.common.dependency import get_db
+from app.common.seeds import reset_to_defaults
 from app.common.schema import ListResponse
 from app.worker.engine.engine import AI_CALL_COOLDOWN_SEC, MARKET_OPEN_BUFFER_MIN
 from app.worker.engine.executor.risk_manager import (
@@ -135,3 +136,10 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
         config=config.config,
         is_active=config.is_active,
     )
+
+
+@router.post("/reset-defaults", status_code=200)
+async def reset_settings_to_defaults(db: AsyncSession = Depends(get_db)):
+    """전략 설정과 매매 원칙을 시스템 기본값으로 초기화"""
+    await reset_to_defaults(db)
+    return {"message": "설정이 시스템 기본값으로 초기화되었습니다."}

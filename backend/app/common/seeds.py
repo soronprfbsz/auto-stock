@@ -125,25 +125,32 @@ SEED_RULES = [
 
 
 async def seed_strategy_configs(db: AsyncSession) -> None:
-    """전략 설정 시드 — 없으면 삽입, 있으면 config 업데이트 (upsert)"""
-    for seed in SEED_CONFIGS:
-        result = await db.execute(
-            select(StrategyConfig).where(StrategyConfig.name == seed["name"])
-        )
-        existing = result.scalar_one_or_none()
-        if existing:
-            existing.config = seed["config"]
-            existing.display_name = seed["display_name"]
-        else:
+    """전략 설정이 없으면 시드 데이터 삽입 (있으면 건드리지 않음)"""
+    result = await db.execute(select(StrategyConfig).limit(1))
+    if not result.scalar_one_or_none():
+        for seed in SEED_CONFIGS:
             db.add(StrategyConfig(**seed))
+        await db.commit()
+
+    rule_result = await db.execute(select(TradingRule).limit(1))
+    if not rule_result.scalar_one_or_none():
+        for seed in SEED_RULES:
+            db.add(TradingRule(**seed))
+        await db.commit()
+
+
+async def reset_to_defaults(db: AsyncSession) -> None:
+    """전략 설정과 매매 원칙을 시스템 기본값으로 초기화"""
+    # 기존 데이터 전부 삭제
+    await db.execute(select(StrategyConfig).execution_options(synchronize_session="fetch"))
+    from sqlalchemy import delete
+    await db.execute(delete(StrategyConfig))
+    await db.execute(delete(TradingRule))
     await db.commit()
 
-    # 매매 원칙도 upsert
+    # 시드 데이터 다시 삽입
+    for seed in SEED_CONFIGS:
+        db.add(StrategyConfig(**seed))
     for seed in SEED_RULES:
-        result = await db.execute(
-            select(TradingRule).where(TradingRule.name == seed["name"])
-        )
-        existing = result.scalar_one_or_none()
-        if not existing:
-            db.add(TradingRule(**seed))
+        db.add(TradingRule(**seed))
     await db.commit()

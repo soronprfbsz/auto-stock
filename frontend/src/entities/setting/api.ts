@@ -10,4 +10,7 @@ export const settingApi = {
 
     updateTradingRule: (id: string, body: { isActive: boolean }) =>
         apiClient.patch<TradingRule>(`/settings/trading-rules/${id}`, body),
+
+    resetDefaults: () =>
+        apiClient.post("/settings/reset-defaults"),
 };
