@@ -53,8 +53,12 @@ class DefaultStrategy(StrategyBase):
             return None
 
         if ai_result.decision != primary_direction:
-            logger.info("AI 판단이 지표와 불일치, 패스", stock_code=stock_code,
-                        indicator_direction=primary_direction, ai_decision=ai_result.decision)
+            logger.info(
+                "AI 판단이 지표와 불일치, 패스",
+                stock_code=stock_code,
+                indicator_direction=primary_direction,
+                ai_decision=ai_result.decision,
+            )
             return None
 
         return Signal(

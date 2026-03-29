@@ -7,6 +7,7 @@ from dataclasses import dataclass
 @dataclass
 class Signal:
     """매매 신호"""
+
     stock_code: str
     action: str  # buy | sell
     reason: str
