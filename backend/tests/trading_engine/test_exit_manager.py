@@ -1,0 +1,82 @@
+import pytest
+
+from app.trading_engine.exit_manager import ExitManager
+
+
+@pytest.fixture
+def manager():
+    return ExitManager(
+        config={
+            "stop_loss_atr_multiplier": 1.5,
+            "take_profit_atr_multiplier": 2.0,
+            "max_stop_loss_pct": -0.03,
+            "trailing_stop_enabled": True,
+            "trailing_stop_atr_multiplier": 2.5,
+        }
+    )
+
+
+def test_stop_loss_triggered(manager):
+    signal = manager.check_exit("005930", current_price=9800, buy_price=10000, atr=100.0)
+    assert signal is not None
+    assert signal.reason == "stop_loss"
+
+
+def test_take_profit_triggered(manager):
+    signal = manager.check_exit("005930", current_price=10300, buy_price=10000, atr=100.0)
+    assert signal is not None
+    assert signal.reason == "take_profit"
+
+
+def test_no_exit_in_range(manager):
+    signal = manager.check_exit("005930", current_price=10050, buy_price=10000, atr=100.0)
+    assert signal is None
+
+
+def test_max_stop_loss_caps_atr(manager):
+    signal = manager.check_exit("005930", current_price=9650, buy_price=10000, atr=5000.0)
+    assert signal is not None
+    assert signal.reason == "stop_loss"
+
+
+def test_trailing_stop_updates_high(manager):
+    # high_watermark = 11000, trailing_stop = 11000 - (100 * 2.5) = 10750
+    # current_price(10800) > buy_price(10000) 이고 current_price <= trailing_stop(10750) 이어야 하므로
+    # take_profit = 10000 + (100 * 2.0) = 10200 을 넘지 않으면서 트레일링 스탑 조건 충족
+    # high=11500, trailing_stop=11500-250=11250, current=10200+1=10201 -> take_profit 발동
+    # 해결: take_profit 미발동 + trailing_stop 발동을 위해 ATR을 낮게, high_watermark를 높게 설정
+    # atr=50: take_profit=10000+100=10100, trailing_stop=11000-(50*2.5)=10875
+    # current=10876 -> take_profit(10100) 이상이므로 take_profit 발동... 다른 접근 필요
+    # high=12000, trailing_stop=12000-(100*2.5)=11750, current=10100 -> stop_loss 먼저
+    # 결론: take_profit 미발동을 위해 current를 buy~take_profit 사이에 두고 trailing_stop 하한 이하로
+    # buy=10000, atr=100, take_profit=10200, trailing_stop=high-(100*2.5)
+    # current < take_profit(10200) 이면서 current > buy(10000) 이고 current <= trailing_stop
+    # high=10800이면 trailing_stop=10800-250=10550, current=10100 이 조건 충족
+    manager.update_trailing("005930", current_price=10500)
+    manager.update_trailing("005930", current_price=10800)
+    # trailing_stop = 10800 - (100 * 2.5) = 10550
+    # current_price(10100) > buy_price(10000), current_price < take_profit(10200), current_price <= trailing_stop(10550)
+    signal = manager.check_exit("005930", current_price=10100, buy_price=10000, atr=100.0)
+    assert signal is not None
+    assert signal.reason == "trailing_stop"
+
+
+def test_trailing_stop_not_triggered_below_buy_price(manager):
+    manager.update_trailing("005930", current_price=10500)
+    # stop_loss = max(10000 - (100*1.5), 10000*0.97) = max(9850, 9700) = 9850
+    # current_price(9800) <= stop_loss(9850) -> stop_loss 발동
+    signal = manager.check_exit("005930", current_price=9800, buy_price=10000, atr=100.0)
+    # Below buy price = stop_loss, not trailing stop
+    assert signal is not None
+    assert signal.reason == "stop_loss"
+
+
+def test_clear_removes_watermark(manager):
+    manager.update_trailing("005930", current_price=10800)
+    manager.clear("005930")
+    assert "005930" not in manager._high_watermarks
+
+
+def test_zero_atr_returns_none(manager):
+    signal = manager.check_exit("005930", current_price=9800, buy_price=10000, atr=0)
+    assert signal is None
