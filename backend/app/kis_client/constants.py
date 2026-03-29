@@ -41,6 +41,9 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     "asking_price": {"real": "FHKST01010200", "mock": "FHKST01010200"},
     "daily_price": {"real": "FHKST01010400", "mock": "FHKST01010400"},
     "minute_chart": {"real": "FHKST03010200", "mock": "FHKST03010200"},
+    # 순위분석 (실전/모의 동일)
+    "volume_rank": {"real": "FHPST01710000", "mock": "FHPST01710000"},
+    "change_rank": {"real": "FHPST01700000", "mock": "FHPST01700000"},
 }
 
 # WebSocket tr_id
@@ -65,6 +68,8 @@ API_PATHS = {
     "asking_price": "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn",
     "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",
     "minute_chart": "/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice",
+    "volume_rank": "/uapi/domestic-stock/v1/ranking/volume",
+    "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
 }
 
 

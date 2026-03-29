@@ -11,6 +11,7 @@ from app.kis_client.models import (
     DailyPrice,
     MinutePrice,
     OrderResponse,
+    RankItem,
     StockPrice,
 )
 from app.kis_client.rest_client import KisRestClient
@@ -232,3 +233,68 @@ class KisDomesticStock:
         data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
         output = data.get("output", {})
         return int(output.get("nrcvb_buy_amt", 0))
+
+    # --- 순위분석 ---
+
+    async def get_volume_rank(self, market: str = "J") -> list[RankItem]:
+        """거래량 순위 조회 (상위 30종목)"""
+        params = {
+            "fid_cond_mrkt_div_code": market,
+            "fid_cond_scr_div_code": "20171",
+            "fid_input_iscd": "0000",
+            "fid_div_cls_code": "0",
+            "fid_blng_cls_code": "0",
+            "fid_trgt_cls_code": "111111111",
+            "fid_trgt_exls_cls_code": "0000000000",
+            "fid_input_price_1": "",
+            "fid_input_price_2": "",
+            "fid_vol_cnt": "",
+            "fid_input_date_1": "",
+        }
+        data = await self._client.get(API_PATHS["volume_rank"], "volume_rank", params=params)
+        items = data.get("output", [])
+        return [
+            RankItem(
+                stock_code=item.get("mksc_shrn_iscd", ""),
+                stock_name=item.get("hts_kor_isnm", ""),
+                current_price=int(item.get("stck_prpr", 0)),
+                change_rate=float(item.get("prdy_ctrt", 0)),
+                volume=int(item.get("acml_vol", 0)),
+                prev_volume=int(item.get("prdy_vol", 0)),
+                volume_change_rate=float(item.get("vol_inrt", 0)),
+            )
+            for item in items
+            if item.get("mksc_shrn_iscd")
+        ]
+
+    async def get_change_rank(self, market: str = "J", is_upper: bool = True) -> list[RankItem]:
+        """등락률 순위 조회 (상위 30종목)"""
+        params = {
+            "fid_cond_mrkt_div_code": market,
+            "fid_cond_scr_div_code": "20170",
+            "fid_input_iscd": "0000",
+            "fid_rank_sort_cls_code": "0" if is_upper else "1",
+            "fid_div_cls_code": "0",
+            "fid_blng_cls_code": "0",
+            "fid_trgt_cls_code": "111111111",
+            "fid_trgt_exls_cls_code": "0000000000",
+            "fid_input_price_1": "",
+            "fid_input_price_2": "",
+            "fid_vol_cnt": "",
+            "fid_input_date_1": "",
+        }
+        data = await self._client.get(API_PATHS["change_rank"], "change_rank", params=params)
+        items = data.get("output", [])
+        return [
+            RankItem(
+                stock_code=item.get("mksc_shrn_iscd", ""),
+                stock_name=item.get("hts_kor_isnm", ""),
+                current_price=int(item.get("stck_prpr", 0)),
+                change_rate=float(item.get("prdy_ctrt", 0)),
+                volume=int(item.get("acml_vol", 0)),
+                prev_volume=int(item.get("prdy_vol", 0)),
+                volume_change_rate=float(item.get("vol_inrt", 0)),
+            )
+            for item in items
+            if item.get("mksc_shrn_iscd")
+        ]

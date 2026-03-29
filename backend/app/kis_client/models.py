@@ -69,6 +69,17 @@ class MinutePrice(BaseModel):
     volume: int = 0
 
 
+class RankItem(BaseModel):
+    """순위분석 결과 항목"""
+    stock_code: str
+    stock_name: str
+    current_price: int
+    change_rate: float
+    volume: int
+    prev_volume: int = 0
+    volume_change_rate: float = 0.0
+
+
 # 주문
 class OrderRequest(BaseModel):
     """주문 요청"""
