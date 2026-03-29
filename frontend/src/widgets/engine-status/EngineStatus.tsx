@@ -59,6 +59,9 @@ export function EngineStatus() {
       queryClient.invalidateQueries({ queryKey: ["trading-mode"] });
       queryClient.invalidateQueries({ queryKey: ["engine", "status"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard", "status"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard", "summary"] });
+      queryClient.invalidateQueries({ queryKey: ["portfolio", "balance"] });
+      queryClient.invalidateQueries({ queryKey: ["holdings"] });
     },
   });
 
