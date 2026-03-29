@@ -1,33 +1,48 @@
-"""Data Collector 프로세스 진입점"""
+"""데이터 수집 프로세스 엔트리포인트"""
 
 import asyncio
 
 import redis.asyncio as aioredis
 import structlog
 
-from app.common.database import async_session_factory
+from app.common.database import get_async_session
 from app.config import settings
 from app.data_collector.collector import DataCollector
-from app.middleware.logging import setup_logging
+from app.kis_client.auth import KisAuth
+from app.kis_client.domestic_stock import KisDomesticStock
+from app.kis_client.rest_client import KisRestClient
+from app.screener.screener import StockScreener
+from app.setting.repository import SettingRepository
 
 logger = structlog.get_logger()
 
 
 async def run() -> None:
-    setup_logging(settings.app_env)
-    logger.info("Data Collector 프로세스 시작")
-
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
-
-    async with async_session_factory() as db:
+    async for db in get_async_session():
         collector = DataCollector(db, redis_client)
-        try:
-            await collector.start()
-        except KeyboardInterrupt:
-            await collector.stop()
-        finally:
-            await redis_client.aclose()
+
+        if settings.screener_enabled:
+            auth = KisAuth(redis_client=redis_client)
+            rest_client = KisRestClient(auth)
+            kis_stock = KisDomesticStock(rest_client)
+
+            repo = SettingRepository(db)
+            screener_cfg = await repo.find_active_strategy_config("strategy")
+            screener_config = {}
+            if screener_cfg and screener_cfg.config.get("screener"):
+                screener_config = screener_cfg.config["screener"]
+
+            screener = StockScreener(kis_stock, screener_config)
+            collector.set_screener(screener)
+            logger.info("스크리너 활성화", config=screener_config)
+
+        await collector.start()
+
+
+def main() -> None:
+    asyncio.run(run())
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
+    main()

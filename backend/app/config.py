@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = "claude-haiku-4-5-20251001"
 
+    # Screener
+    screener_enabled: bool = True
+    screener_polling_interval_sec: int = 300
+
     model_config = {"env_file": ".env"}
 
 
