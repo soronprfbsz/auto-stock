@@ -19,8 +19,9 @@ class DashboardService:
         trade_counts = await self._repo.get_today_trade_counts()
 
         return {
+            "initial_capital": settings.initial_capital,
             "total_asset": total_invest,
-            "total_profit_loss": 0,  # 실시간 가격 필요 - 현재 미지원
+            "total_profit_loss": 0,
             "profit_rate": 0.0,
             "holding_count": holding_count,
             "today_trade_count": trade_counts["buy"] + trade_counts["sell"],

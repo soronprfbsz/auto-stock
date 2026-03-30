@@ -2,6 +2,7 @@ from app.common.schema import CamelModel
 
 
 class DashboardSummaryResponse(CamelModel):
+    initial_capital: int = 0
     total_asset: int = 0
     total_profit_loss: int = 0
     profit_rate: float = 0.0

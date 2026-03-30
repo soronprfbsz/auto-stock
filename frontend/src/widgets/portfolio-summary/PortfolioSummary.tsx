@@ -4,6 +4,7 @@ import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw } from "@/shared/lib/format-number";
 
 interface SummaryData {
+  initialCapital: number;
   totalAsset: number;
   totalProfitLoss: number;
   profitRate: number;
@@ -29,6 +30,7 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
+  const initialCapital = dashboardData?.initialCapital ?? 0;
   const deposit = balanceData?.deposit ?? 0;
   const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
   const holdingCount = balanceData?.items?.length ?? dashboardData?.holdingCount ?? 0;
@@ -39,7 +41,8 @@ export function PortfolioSummary() {
     totalProfitLoss > 0 ? "c-up" : totalProfitLoss < 0 ? "c-down" : "";
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-2 md:gap-3">
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 md:gap-3">
+      <StatCard label="초기 자금" value={formatKrw(initialCapital)} mono />
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
       <StatCard
         label="평가손익"

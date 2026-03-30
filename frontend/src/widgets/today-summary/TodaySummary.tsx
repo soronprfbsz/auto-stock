@@ -61,7 +61,7 @@ export function TodaySummary() {
         </div>
         <div className="w-px h-7 bg-border" />
         <div>
-          <span className="text-[11px] text-tx-3">오늘 손익</span>
+          <span className="text-[11px] text-tx-3">오늘 실현손익</span>
           <p className={`text-sm font-bold num ${profitColor}`}>{formatKrw(todayProfit)}</p>
         </div>
       </div>
