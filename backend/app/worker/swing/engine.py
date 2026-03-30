@@ -114,7 +114,7 @@ class SwingEngine:
             d.ai_score = result["total_score"]
             d.ai_sentiment = result["sentiment"]
             d.ai_reasoning = result["reasoning"]
-            d.is_actionable = result["recommendation"] == "buy" and result["total_score"] >= SWING_MIN_SCORE
+            d.is_actionable = result["total_score"] >= SWING_MIN_SCORE
 
             if d.is_actionable:
                 candidates.append(d)
