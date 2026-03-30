@@ -30,4 +30,7 @@ class Disclosure(Base):
     # 제외 사유
     exclude_reason: Mapped[str | None] = mapped_column(String(100))
 
+    # 진입 추적
+    entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

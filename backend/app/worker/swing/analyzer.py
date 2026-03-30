@@ -1,99 +1,78 @@
-"""AI 기반 공시 분석 — 5항목 개별 점수화"""
+"""AI 기반 공시 분석 — 5항목 개별 점수화 (provider 통합)"""
+
+import json
 
 import structlog
-from google import genai
-from google.genai import types
-from pydantic import BaseModel, ConfigDict
 
 from app.api.disclosure.model import Disclosure
-from app.config import settings
-from app.worker.engine.ai_advisor.prompts import get_prompt
+from app.worker.engine.ai_advisor.base import AiAdvisorBase
+from app.worker.engine.ai_advisor.config import create_ai_advisor
 
 logger = structlog.get_logger()
 
 
-class SwingScoreResult(BaseModel):
-    """스윙 AI 분석 응답 스키마 (5항목 개별 점수)"""
-    model_config = ConfigDict(extra="ignore")
-
-    positivity: int         # 긍부정 (1~5)
-    persistence: int        # 반복가능성 (1~5)
-    earnings_impact: int    # 이익기여도 (1~5)
-    surprise: int           # 시장기대대비 (1~5)
-    sector_impact: int      # 업종파급력 (1~5)
-    reasoning: str          # 판단 근거
-
-
 class SwingAnalyzer:
-    """공시 기반 스윙 매수 후보 분석 — 5항목 개별 점수"""
+    """공시 기반 스윙 매수 후보 분석 — 공통 advisor factory 사용"""
 
-    def __init__(self) -> None:
-        if settings.ai_api_key:
-            self._client = genai.Client(api_key=settings.ai_api_key)
-        else:
-            self._client = None
-        self._model = settings.ai_model or "gemini-2.5-flash"
-        self._system_prompt = get_prompt("swing")
+    def __init__(self, ai: AiAdvisorBase | None = None) -> None:
+        self._ai = ai or create_ai_advisor(strategy_type="swing")
 
     async def analyze(self, disclosure: Disclosure) -> dict:
         """공시를 AI로 분석하여 5항목 점수 반환"""
-        if not self._client:
-            logger.warning("AI API 키 미설정")
-            return self._empty_result("AI 미설정")
-
-        prompt = (
-            f"## 공시 정보\n"
-            f"- 기업명: {disclosure.corp_name}\n"
-            f"- 종목코드: {disclosure.stock_code}\n"
-            f"- 시장: {'코스피' if disclosure.corp_cls == 'Y' else '코스닥'}\n"
-            f"- 공시일: {disclosure.rcept_dt}\n"
-            f"- 공시 제목: {disclosure.report_nm}\n"
-            f"\n각 항목을 1~5점으로 평가하고, 합산 점수(5~25)와 근거를 제시해주세요."
-        )
+        indicators = {
+            "분석_유형": "공시_스윙_평가",
+            "공시_제목": disclosure.report_nm,
+            "기업명": disclosure.corp_name,
+            "종목코드": disclosure.stock_code,
+            "시장": "코스피" if disclosure.corp_cls == "Y" else "코스닥",
+            "공시일": disclosure.rcept_dt,
+            "평가_지시": (
+                "각 항목을 1~5점으로 평가하세요: "
+                "긍부정, 반복가능성, 이익기여도, 시장기대대비, 업종파급력. "
+                "reasoning에 JSON으로 {positivity, persistence, earnings_impact, "
+                "surprise, sector_impact, total_score, reasoning_text}를 넣어주세요."
+            ),
+        }
 
         try:
-            response = await self._client.aio.models.generate_content(
-                model=self._model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=self._system_prompt,
-                    max_output_tokens=1024,
-                    thinking_config=types.ThinkingConfig(thinking_budget=0),
-                    response_mime_type="application/json",
-                    response_schema=SwingScoreResult,
-                ),
+            result = await self._ai.safe_advise(
+                stock_code=disclosure.stock_code,
+                indicators=indicators,
+                trading_rules=[],
             )
-
-            result = self._parse_response(response)
-            total = result.positivity + result.persistence + result.earnings_impact + result.surprise + result.sector_impact
-            sentiment = "positive" if total >= 18 else "negative" if total <= 10 else "neutral"
-
-            return {
-                "total_score": total,
-                "sentiment": sentiment,
-                "reasoning": result.reasoning,
-                "scores": {
-                    "긍부정": result.positivity,
-                    "반복가능성": result.persistence,
-                    "이익기여도": result.earnings_impact,
-                    "시장기대대비": result.surprise,
-                    "업종파급력": result.sector_impact,
-                },
-            }
+            return self._parse_scores(result.reasoning, result.confidence)
         except Exception as e:
             logger.error("공시 AI 분석 실패", error=str(e), rcept_no=disclosure.rcept_no)
             return self._empty_result(f"분석 실패: {e}")
 
-    def _parse_response(self, response) -> SwingScoreResult:
-        parsed = getattr(response, "parsed", None)
-        if isinstance(parsed, SwingScoreResult):
-            return parsed
-        if isinstance(parsed, dict):
-            return SwingScoreResult.model_validate(parsed)
-        text = (getattr(response, "text", "") or "{}").strip()
-        if text.startswith("```"):
-            text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        return SwingScoreResult.model_validate_json(text)
+    @staticmethod
+    def _parse_scores(reasoning: str, confidence: float) -> dict:
+        """AI 응답에서 5항목 점수 파싱 시도"""
+        try:
+            parsed = json.loads(reasoning)
+            scores = {
+                "긍부정": min(5, max(1, int(parsed.get("positivity", 3)))),
+                "반복가능성": min(5, max(1, int(parsed.get("persistence", 3)))),
+                "이익기여도": min(5, max(1, int(parsed.get("earnings_impact", 3)))),
+                "시장기대대비": min(5, max(1, int(parsed.get("surprise", 3)))),
+                "업종파급력": min(5, max(1, int(parsed.get("sector_impact", 3)))),
+            }
+            total = sum(scores.values())
+            return {
+                "total_score": total,
+                "sentiment": "positive" if total >= 18 else "negative" if total <= 10 else "neutral",
+                "reasoning": parsed.get("reasoning_text", reasoning),
+                "scores": scores,
+            }
+        except (json.JSONDecodeError, TypeError, ValueError):
+            # JSON 파싱 실패 시 confidence 기반 폴백
+            score = min(25, max(5, int(confidence * 25)))
+            return {
+                "total_score": score,
+                "sentiment": "positive" if score >= 18 else "neutral",
+                "reasoning": reasoning,
+                "scores": {"긍부정": 3, "반복가능성": 3, "이익기여도": 3, "시장기대대비": 3, "업종파급력": 3},
+            }
 
     @staticmethod
     def _empty_result(reason: str) -> dict:

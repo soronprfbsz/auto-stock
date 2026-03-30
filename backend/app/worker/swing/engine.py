@@ -63,7 +63,6 @@ class SwingEngine:
         self._portfolio = PortfolioManager(db)
         self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
-        self._buy_candidates: list[Disclosure] = []
         self._analysis_done_today: str = ""
 
         # DB에서 로드되는 설정 (start에서 초기화)
@@ -116,7 +115,7 @@ class SwingEngine:
                     self._analysis_done_today = today
                     continue
 
-                if hour == 9 and 35 <= minute < 40 and self._buy_candidates:
+                if hour == 9 and 35 <= minute < 40:
                     await self._execute_entries()
                     continue
 
@@ -164,7 +163,6 @@ class SwingEngine:
                 logger.info("스윙 매수 후보", stock_code=d.stock_code, corp_name=d.corp_name, score=d.ai_score)
 
         await self._db.commit()
-        self._buy_candidates = candidates
 
         if candidates:
             msg = f"📋 스윙 매수 후보 {len(candidates)}건\n\n"
@@ -173,7 +171,19 @@ class SwingEngine:
             await send_telegram(msg)
 
     async def _execute_entries(self) -> None:
-        if not self._buy_candidates or not self._order_manager:
+        """DB에서 is_actionable=True & entered_at IS NULL인 공시를 읽어 진입"""
+        if not self._order_manager:
+            return
+
+        # DB에서 미진입 매수 후보 조회
+        candidates_result = await self._db.execute(
+            select(Disclosure).where(
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.entered_at.is_(None),
+            ).order_by(Disclosure.ai_score.desc())
+        )
+        candidates = list(candidates_result.scalars().all())
+        if not candidates:
             return
 
         current_holdings = await self._portfolio.get_holdings_count()
@@ -187,7 +197,7 @@ class SwingEngine:
         position_ratio = self._cfg["position_ratio"]
         gap_limit = self._cfg["gap_limit_pct"]
 
-        for candidate in self._buy_candidates[:available_slots]:
+        for candidate in candidates[:available_slots]:
             existing = await self._portfolio.get_holding(candidate.stock_code)
             if existing:
                 continue
@@ -234,12 +244,17 @@ class SwingEngine:
                         candidate.stock_code, candidate.corp_name,
                         quantity, current_price,
                     )
+                    if self._risk_manager:
+                        self._risk_manager.record_trade(
+                            candidate.stock_code, current_price * quantity, total_asset=total_asset,
+                        )
+                    # 진입 완료 기록 (재시작 시 중복 진입 방지)
+                    candidate.entered_at = datetime.now(timezone.utc)
+                    await self._db.commit()
                     logger.info("스윙 매수 체결", stock_code=candidate.stock_code, name=candidate.corp_name, quantity=quantity, price=current_price)
                     current_holdings += 1
             except Exception as e:
                 logger.error("스윙 매수 실패", stock_code=candidate.stock_code, error=str(e))
-
-        self._buy_candidates.clear()
 
     async def _check_exits(self) -> None:
         if not self._order_manager:
