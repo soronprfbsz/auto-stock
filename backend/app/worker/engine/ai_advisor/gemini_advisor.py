@@ -1,10 +1,12 @@
 """Google Gemini API 기반 AI Advisor"""
 
 import json
+from typing import Any
 
 import structlog
 from google import genai
 from google.genai import types
+from pydantic import BaseModel, ConfigDict
 
 from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
 
@@ -12,18 +14,17 @@ logger = structlog.get_logger()
 
 SYSTEM_PROMPT = """당신은 한국 주식시장 전문 트레이딩 AI입니다.
 기술적 지표와 매매 원칙을 바탕으로 매수/매도/관망을 판단합니다.
-반드시 아래 JSON 형식으로만 응답하세요:
-{"decision": "buy|sell|hold", "confidence": 0.0~1.0, "reasoning": "판단 근거"}"""
+스키마에 맞는 구조화된 결과만 반환하세요."""
 
-RESPONSE_SCHEMA = types.Schema(
-    type=types.Type.OBJECT,
-    properties={
-        "decision": types.Schema(type=types.Type.STRING, enum=["buy", "sell", "hold"]),
-        "confidence": types.Schema(type=types.Type.NUMBER),
-        "reasoning": types.Schema(type=types.Type.STRING),
-    },
-    required=["decision", "confidence", "reasoning"],
-)
+
+class GeminiDecisionSchema(BaseModel):
+    """Gemini Structured Output 스키마"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    decision: str
+    confidence: float
+    reasoning: str
 
 
 class GeminiAdvisor(AiAdvisorBase):
@@ -49,26 +50,15 @@ class GeminiAdvisor(AiAdvisorBase):
                 system_instruction=SYSTEM_PROMPT,
                 max_output_tokens=500,
                 response_mime_type="application/json",
-                response_schema=RESPONSE_SCHEMA,
+                response_schema=GeminiDecisionSchema,
             ),
         )
 
-        content = response.text or "{}"
-        # Gemini가 마크다운 코드블록으로 감싸는 경우 정제
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("\n", 1)[-1]
-            content = content.rsplit("```", 1)[0]
-            content = content.strip()
-        try:
-            result = json.loads(content)
-        except json.JSONDecodeError:
-            logger.error("Gemini 응답 JSON 파싱 실패", raw_response=content[:500])
-            raise
+        result = self._extract_result(response)
         return AiDecisionResult(
-            decision=result.get("decision", "hold"),
-            confidence=result.get("confidence", 0.0),
-            reasoning=result.get("reasoning", ""),
+            decision=result.decision,
+            confidence=result.confidence,
+            reasoning=result.reasoning,
         )
 
     def _build_prompt(
@@ -84,3 +74,39 @@ class GeminiAdvisor(AiAdvisorBase):
             parts.append(f"\n## 최근 거래 이력\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
         parts.append("\n위 정보를 바탕으로 매매 판단을 해주세요.")
         return "\n".join(parts)
+
+    @classmethod
+    def _extract_result(cls, response: Any) -> GeminiDecisionSchema:
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, GeminiDecisionSchema):
+            return parsed
+        if isinstance(parsed, dict):
+            return GeminiDecisionSchema.model_validate(parsed)
+
+        content = cls._clean_text(getattr(response, "text", "") or "{}")
+        try:
+            return GeminiDecisionSchema.model_validate_json(content)
+        except Exception:
+            logger.error(
+                "Gemini 응답 JSON 파싱 실패",
+                raw_response=content[:500],
+                finish_reason=cls._extract_finish_reason(response),
+                has_parsed=parsed is not None,
+            )
+            raise
+
+    @staticmethod
+    def _clean_text(content: str) -> str:
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.split("\n", 1)[-1]
+            content = content.rsplit("```", 1)[0]
+            content = content.strip()
+        return content
+
+    @staticmethod
+    def _extract_finish_reason(response: Any) -> str | None:
+        candidates = getattr(response, "candidates", None) or []
+        if not candidates:
+            return None
+        return getattr(candidates[0], "finish_reason", None)
