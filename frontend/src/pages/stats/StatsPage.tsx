@@ -1,8 +1,11 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   BarChart,
   Bar,
+  LineChart,
+  Line,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -13,14 +16,24 @@ import {
 } from "recharts";
 import { BarChart3, Target, TrendingUp } from "lucide-react";
 import { tradeApi } from "@/entities/trade/api";
+import { apiClient } from "@/shared/api/client";
 import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
 
-const COLOR_UP = "#EF4444"; // 한국 관행: 상승=빨강
-const COLOR_DOWN = "#3B82F6"; // 한국 관행: 하락=파랑
+const COLOR_UP = "#EF4444";
+const COLOR_DOWN = "#3B82F6";
+const COLOR_GOLD = "#D4A843";
+
+const fmtAxis = (v: number) =>
+  v === 0 ? "0" : new Intl.NumberFormat("ko-KR").format(v);
+
+const fmtDate = (v: string) => {
+  const p = v.split("-");
+  return `${p[1]}/${p[2]}`;
+};
 
 export function Component() {
   const { data: statsData } = useQuery({
@@ -41,11 +54,27 @@ export function Component() {
     refetchInterval: 60_000,
   });
 
+  const { data: summaryData } = useQuery({
+    queryKey: ["dashboard", "summary"],
+    queryFn: () => apiClient.get<{ initialCapital: number }>("/dashboards/summary").then((r) => r.data),
+  });
+
   const stats = statsData;
   const dailyPnl = dailyPnlData?.items ?? [];
   const stockStats = [...(stockStatsData?.items ?? [])].sort(
     (a, b) => b.totalProfit - a.totalProfit
   );
+  const initialCapital = summaryData?.initialCapital ?? 0;
+
+  // 누적 잔고 데이터
+  const balanceHistory = useMemo(() => {
+    if (!dailyPnl.length || !initialCapital) return [];
+    let cumulative = initialCapital;
+    return dailyPnl.map((d) => {
+      cumulative += d.profit;
+      return { date: d.date, balance: cumulative };
+    });
+  }, [dailyPnl, initialCapital]);
 
   const totalTrades = stats?.totalTrades ?? 0;
   const winRate = stats?.winRate ?? 0;
@@ -57,13 +86,12 @@ export function Component() {
 
   return (
     <div className="space-y-6 animate-in">
-      {/* Header */}
       <div>
         <h2 className="text-lg font-bold">매매 통계</h2>
         <p className="text-xs text-tx-3 mt-1">AI 자동매매 성과 분석</p>
       </div>
 
-      {/* 성과 요약 4카드 */}
+      {/* 성과 요약 */}
       <Card title="성과 요약">
         <div className="grid grid-cols-3 gap-4">
           <div className="flex items-start gap-3">
@@ -76,10 +104,8 @@ export function Component() {
                 {totalTrades}
                 <span className="text-sm font-normal text-tx-3 ml-1">건</span>
               </p>
-              <p className="text-[11px] text-tx-3 mt-0.5 opacity-60 num">주문 {stats?.totalOrders ?? 0}건</p>
             </div>
           </div>
-
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated">
               <Target className="w-4 h-4 text-tx-3" />
@@ -91,7 +117,6 @@ export function Component() {
               </p>
             </div>
           </div>
-
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated">
               <TrendingUp className="w-4 h-4 text-tx-3" />
@@ -103,66 +128,51 @@ export function Component() {
               </p>
             </div>
           </div>
-
         </div>
       </Card>
 
-      {/* 일별 손익 차트 */}
-      <Card title="일별 손익 (최근 30일)">
-        {dailyPnl.length === 0 ? (
-          <EmptyState message="일별 손익 데이터가 없습니다" />
-        ) : (
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={dailyPnl}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(v: string) => {
-                  const parts = v.split("-");
-                  return `${parts[1]}/${parts[2]}`;
-                }}
-                tick={{ fill: "#888", fontSize: 11 }}
-                axisLine={{ stroke: "#2A2A2A" }}
-                tickLine={false}
-              />
-              <YAxis
-                domain={[
-                  (min: number) => Math.min(min, 0),
-                  (max: number) => Math.max(max, 0),
-                ]}
-                tickFormatter={(v: number) =>
-                  v === 0 ? "0" : new Intl.NumberFormat("ko-KR").format(v)
-                }
-                tick={{ fill: "#888", fontSize: 11 }}
-                axisLine={{ stroke: "#2A2A2A" }}
-                tickLine={false}
-                width={80}
-              />
-              <ReferenceLine y={0} stroke="#555" strokeDasharray="3 3" />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#1E1E1E",
-                  border: "1px solid #333",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-                labelStyle={{ color: "#aaa" }}
-                formatter={(value) => [formatKrw(Number(value)), "손익"]}
-                labelFormatter={(label) => String(label)}
-              />
-              <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
-                {dailyPnl.map((entry: DailyPnl, index: number) => (
-                  <Cell
-                    key={index}
-                    fill={entry.profit >= 0 ? COLOR_UP : COLOR_DOWN}
-                    fillOpacity={0.85}
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        )}
-      </Card>
+      {/* 차트 2열 */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* 일별 손익 */}
+        <Card title="일별 실현손익 (최근 30일)">
+          {dailyPnl.length === 0 ? (
+            <EmptyState message="일별 손익 데이터가 없습니다" />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={dailyPnl}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
+                <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} />
+                <YAxis domain={[(min: number) => Math.min(min, 0), (max: number) => Math.max(max, 0)]} tickFormatter={fmtAxis} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} width={80} />
+                <ReferenceLine y={0} stroke="#555" strokeDasharray="3 3" />
+                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #333", borderRadius: 8, fontSize: 12 }} labelStyle={{ color: "#aaa" }} formatter={(value) => [formatKrw(Number(value)), "손익"]} labelFormatter={(l) => String(l)} />
+                <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
+                  {dailyPnl.map((entry: DailyPnl, i: number) => (
+                    <Cell key={i} fill={entry.profit >= 0 ? COLOR_UP : COLOR_DOWN} fillOpacity={0.85} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+
+        {/* 잔고 변동 */}
+        <Card title="잔고 변동 (최근 30일)">
+          {balanceHistory.length === 0 ? (
+            <EmptyState message="잔고 변동 데이터가 없습니다" />
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={balanceHistory}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
+                <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} />
+                <YAxis tickFormatter={fmtAxis} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} width={90} domain={["dataMin - 50000", "dataMax + 50000"]} />
+                <ReferenceLine y={initialCapital} stroke="#555" strokeDasharray="3 3" label={{ value: "초기자금", fill: "#666", fontSize: 10, position: "left" }} />
+                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #333", borderRadius: 8, fontSize: 12 }} labelStyle={{ color: "#aaa" }} formatter={(value) => [formatKrw(Number(value)), "잔고"]} labelFormatter={(l) => String(l)} />
+                <Line type="monotone" dataKey="balance" stroke={COLOR_GOLD} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: COLOR_GOLD }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </Card>
+      </div>
 
       {/* 종목별 성과 테이블 */}
       <Card title="종목별 성과">
@@ -186,9 +196,7 @@ export function Component() {
                 {stockStats.map((stock: StockStats) => {
                   const profitPositive = stock.totalProfit >= 0;
                   const sellCount = stock.winCount + stock.lossCount;
-                  const winRatio = sellCount > 0
-                    ? (stock.winCount / sellCount) * 100
-                    : 0;
+                  const winRatio = sellCount > 0 ? (stock.winCount / sellCount) * 100 : 0;
                   return (
                     <tr key={stock.stockCode}>
                       <td>
@@ -214,13 +222,7 @@ export function Component() {
                       <td className="hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden">
-                            <div
-                              className="h-full rounded-full"
-                              style={{
-                                width: `${winRatio}%`,
-                                backgroundColor: winRatio >= 50 ? COLOR_UP : COLOR_DOWN,
-                              }}
-                            />
+                            <div className="h-full rounded-full" style={{ width: `${winRatio}%`, backgroundColor: winRatio >= 50 ? COLOR_UP : COLOR_DOWN }} />
                           </div>
                           <span className="text-[10px] text-tx-3 w-8 text-right num">
                             {stock.winCount}/{stock.lossCount}
