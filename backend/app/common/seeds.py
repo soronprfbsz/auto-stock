@@ -68,7 +68,7 @@ SEED_CONFIGS = [
             "indicators": {
                 "rsi": {"period": 7, "oversold": 35, "overbought": 65},
                 "macd": {"fast": 5, "slow": 13, "signal": 8},
-                "vwap": {"min_bars": 5, "deviation_threshold": 0.0, "direction_filter": True},
+                "vwap": {"min_bars": 5, "deviation_threshold": 1.0, "direction_filter": False},
                 "volume_ratio": {"ma_period": 20, "threshold": 3.0},
                 "atr": {"period": 14},
             },
@@ -81,7 +81,7 @@ SEED_CONFIGS = [
                 "max_hold_minutes": 60,
             },
             "screener": {
-                "polling_interval_sec": 300,
+                "polling_interval_sec": 120,
                 "min_volume_change_rate": 100.0,
                 "min_change_rate": 2.0,
                 "max_change_rate": 15.0,
@@ -101,8 +101,8 @@ SEED_CONFIGS = [
             "max_consecutive_losses": 3,
             "daily_max_trades": 20,
             "daily_max_order_amount": 10000000,
-            "min_order_interval_sec": 300,
-            "max_concurrent_holdings": 5,
+            "min_order_interval_sec": 120,
+            "max_concurrent_holdings": 3,
         },
     },
 ]

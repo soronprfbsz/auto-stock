@@ -32,10 +32,10 @@ class RiskManager:
         self.max_consecutive_losses: int = cfg.get("max_consecutive_losses", 3)
         self.daily_max_trades: int = cfg.get("daily_max_trades", 20)
         self.daily_max_order_amount: int = cfg.get("daily_max_order_amount", 10_000_000)
-        self.min_order_interval_sec: int = cfg.get("min_order_interval_sec", 300)
+        self.min_order_interval_sec: int = cfg.get("min_order_interval_sec", 120)
         self.stop_loss_rate: float = cfg.get("stop_loss_rate", -0.05)
         self.take_profit_rate: float = cfg.get("take_profit_rate", 0.10)
-        self._max_concurrent_holdings: int = cfg.get("max_concurrent_holdings", 5)
+        self._max_concurrent_holdings: int = cfg.get("max_concurrent_holdings", 3)
 
         # 상태 추적
         self._daily_trade_count: int = 0

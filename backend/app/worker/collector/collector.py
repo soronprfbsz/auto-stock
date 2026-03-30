@@ -24,8 +24,8 @@ logger = structlog.get_logger()
 
 # DB 벌크 저장 주기 (초)
 BULK_SAVE_INTERVAL_SEC = 30
-# 구독 동기화 주기 (초)
-SYNC_INTERVAL_SEC = 60
+# 구독 동기화 주기 (초) — 스크리너 폴링 주기와 동일
+SYNC_INTERVAL_SEC = 120
 
 
 class DataCollector:
