@@ -177,21 +177,29 @@ SEED_RULES = [
 
 
 async def seed_strategy_configs(db: AsyncSession) -> None:
-    """전략 설정이 없으면 시드 데이터 삽입 (있으면 건드리지 않음)"""
-    result = await db.execute(select(StrategyConfig).limit(1))
-    if not result.scalar_one_or_none():
-        for seed in SEED_CONFIGS:
+    """시드 데이터 중 DB에 없는 항목만 추가"""
+    existing_configs = await db.execute(select(StrategyConfig.name))
+    existing_names = {r.name for r in existing_configs.all()}
+    added = 0
+    for seed in SEED_CONFIGS:
+        if seed["name"] not in existing_names:
             db.add(StrategyConfig(**seed))
+            added += 1
+    if added:
         await db.commit()
 
-    rule_result = await db.execute(select(TradingRule).limit(1))
-    if not rule_result.scalar_one_or_none():
-        for seed in SEED_RULES:
+    existing_rules = await db.execute(select(TradingRule.name))
+    existing_rule_names = {r.name for r in existing_rules.all()}
+    added = 0
+    for seed in SEED_RULES:
+        if seed["name"] not in existing_rule_names:
             rule_data = {**seed}
             rule_data["description"] = _build_rule_description(
                 rule_data["name"], rule_data["rule_config"]
             )
             db.add(TradingRule(**rule_data))
+            added += 1
+    if added:
         await db.commit()
 
 
