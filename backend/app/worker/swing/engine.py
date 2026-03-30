@@ -42,6 +42,11 @@ _DEFAULTS = {
 }
 
 
+def _trade_time(trade: object) -> "datetime":
+    """체결 시각 반환 (executed_at 우선, 없으면 created_at 폴백)"""
+    return getattr(trade, "executed_at", None) or getattr(trade, "created_at")
+
+
 def _is_kr_holiday(d: object) -> bool:
     """한국 공휴일 여부 (holidays 라이브러리 사용, 연도 자동 처리)"""
     kr = holidays.country_holidays("KR", years=getattr(d, "year", None))
@@ -132,19 +137,21 @@ class SwingEngine:
             if not latest_buy:
                 continue  # 매수 이력 없으면 신규 판단 불가 → 안전하게 미완료로 둠
 
+            buy_time = _trade_time(latest_buy)
+
             # 현재 포지션 매수 이후에 발생한 매도만 분할익절로 인정
             sell_after_buy = (await self._db.execute(
                 select(Trade).where(
                     Trade.stock_code == h.stock_code,
                     Trade.side == "sell",
                     Trade.status.in_(["filled", "simulated"]),
-                    Trade.created_at > latest_buy.created_at,
+                    Trade.created_at > buy_time,
                 ).limit(1)
             )).scalar_one_or_none()
 
             if sell_after_buy:
                 self._partial_done.add(h.stock_code)
-                logger.info("분할익절 상태 복구", stock_code=h.stock_code, buy_at=latest_buy.created_at)
+                logger.info("분할익절 상태 복구", stock_code=h.stock_code, buy_at=buy_time)
 
     async def start(self) -> None:
         self._is_running = True
@@ -405,7 +412,7 @@ class SwingEngine:
             )).scalar_one_or_none()
 
             # buy_trade 없으면 holding의 created_at 기준으로 폴백
-            entry_time = buy_trade.created_at if buy_trade else h.created_at
+            entry_time = _trade_time(buy_trade) if buy_trade else h.created_at
             days_held = _business_days_between(entry_time, datetime.now(timezone.utc))
 
             try:
