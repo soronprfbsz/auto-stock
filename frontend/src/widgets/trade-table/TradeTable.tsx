@@ -14,6 +14,7 @@ export default function TradeTable() {
   const { data, isLoading } = useQuery({
     queryKey: ["trades", page, perPage],
     queryFn: () => tradeApi.getList({ page, perPage }).then((r) => r.data),
+    refetchInterval: 60_000,
   });
 
   return (
