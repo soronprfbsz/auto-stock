@@ -116,10 +116,26 @@ class SwingEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         return KisDomesticStock(KisRestClient(auth))
 
+    async def _restore_partial_done(self) -> None:
+        """재시작 시 분할 익절 완료 상태 복구 (Trade 이력 기준)"""
+        holdings = (await self._db.execute(select(Holding))).scalars().all()
+        for h in holdings:
+            sell_exists = (await self._db.execute(
+                select(Trade).where(
+                    Trade.stock_code == h.stock_code,
+                    Trade.side == "sell",
+                    Trade.status.in_(["filled", "simulated"]),
+                ).limit(1)
+            )).scalar_one_or_none()
+            if sell_exists:
+                self._partial_done.add(h.stock_code)
+                logger.info("분할익절 상태 복구", stock_code=h.stock_code)
+
     async def start(self) -> None:
         self._is_running = True
         await self._init_kis()
         await self._load_config()
+        await self._restore_partial_done()
         logger.info("스윙 엔진 시작 (고수익형)")
 
         while self._is_running:
