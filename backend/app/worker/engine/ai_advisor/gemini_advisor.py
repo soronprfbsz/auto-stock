@@ -12,8 +12,7 @@ from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
 
 logger = structlog.get_logger()
 
-SYSTEM_PROMPT = """한국 주식시장 트레이딩 AI. 기술적 지표 기반 매수/매도/관망 판단.
-reasoning은 반드시 1~2문장(50자 이내)으로 핵심만 작성."""
+SYSTEM_PROMPT = """Stock trading AI. Respond with decision (buy/sell/hold), confidence (0-1), and reasoning (max 20 words, English only)."""
 
 
 class GeminiDecisionSchema(BaseModel):
@@ -54,8 +53,16 @@ class GeminiAdvisor(AiAdvisorBase):
         )
 
         result = self._extract_result(response)
+        decision = result.decision.lower().strip()
+        # 한글 응답 정규화
+        if decision in ("매수", "buy"):
+            decision = "buy"
+        elif decision in ("매도", "sell"):
+            decision = "sell"
+        else:
+            decision = "hold"
         return AiDecisionResult(
-            decision=result.decision,
+            decision=decision,
             confidence=result.confidence,
             reasoning=result.reasoning,
         )
