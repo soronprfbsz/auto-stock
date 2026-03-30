@@ -7,7 +7,8 @@ import {
   Tooltip,
   CartesianGrid,
   Area,
-  AreaChart,
+  Bar,
+  ComposedChart,
 } from "recharts";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -183,7 +184,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
         ) : (
           <div className="h-[300px] md:h-[360px]">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#D4A843" stopOpacity={0.25} />
@@ -200,6 +201,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   minTickGap={40}
                 />
                 <YAxis
+                  yAxisId="price"
                   domain={["auto", "auto"]}
                   tickFormatter={(v: number) => formatKrw(v).replace("₩", "")}
                   tick={{ fill: "#737373", fontSize: 11 }}
@@ -207,8 +209,25 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   tickLine={false}
                   width={70}
                 />
+                <YAxis
+                  yAxisId="volume"
+                  orientation="right"
+                  domain={[0, (max: number) => max * 4]}
+                  tick={false}
+                  axisLine={false}
+                  tickLine={false}
+                  width={0}
+                />
                 <Tooltip content={<CustomTooltip />} />
+                <Bar
+                  yAxisId="volume"
+                  dataKey="volume"
+                  fill="#4A90D9"
+                  opacity={0.3}
+                  isAnimationActive={false}
+                />
                 <Area
+                  yAxisId="price"
                   type="monotone"
                   dataKey="price"
                   stroke="#D4A843"
@@ -218,7 +237,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   activeDot={{ r: 4, fill: "#D4A843", stroke: "#1A1A1A", strokeWidth: 2 }}
                   isAnimationActive={false}
                 />
-              </AreaChart>
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         )}
