@@ -12,7 +12,7 @@ export function PerformanceSummary() {
   });
 
   const stats = data;
-  const isEmpty = !stats || (stats.totalTrades === 0 && stats.totalOrders === 0 && !isError);
+  const isEmpty = !stats || (stats.totalTrades === 0 && !isError);
 
   if (isEmpty && !isError) {
     return (
@@ -25,7 +25,6 @@ export function PerformanceSummary() {
   }
 
   const totalTrades = stats?.totalTrades ?? 0;
-  const totalOrders = stats?.totalOrders ?? 0;
   const winRate = stats?.winRate ?? 0;
   const totalProfit = stats?.totalProfit ?? 0;
 
@@ -47,7 +46,6 @@ export function PerformanceSummary() {
               {totalTrades}
               <span className="text-sm font-normal text-tx-3 ml-1">건</span>
             </p>
-            <p className="text-[11px] text-tx-3 mt-0.5 opacity-60 num">주문 {totalOrders}건</p>
           </div>
         </div>
 

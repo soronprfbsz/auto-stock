@@ -30,9 +30,7 @@ export function PortfolioSummary() {
   });
 
   const deposit = balanceData?.deposit ?? 0;
-  const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
-  const totalAsset = deposit + totalEvalAmount;
   const holdingCount = balanceData?.items?.length ?? dashboardData?.holdingCount ?? 0;
   const todayBuyCount = dashboardData?.todayBuyCount ?? 0;
   const todaySellCount = dashboardData?.todaySellCount ?? 0;
@@ -41,10 +39,8 @@ export function PortfolioSummary() {
     totalProfitLoss > 0 ? "c-up" : totalProfitLoss < 0 ? "c-down" : "";
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 md:gap-3">
-      <StatCard label="총 자산" value={formatKrw(totalAsset)} mono note="예수금 + 주식" />
+    <div className="grid grid-cols-2 md:grid-cols-2 xl:grid-cols-4 gap-2 md:gap-3">
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
-      <StatCard label="주식 평가액" value={formatKrw(totalEvalAmount)} mono />
       <StatCard
         label="평가손익"
         value={formatKrw(totalProfitLoss)}
