@@ -16,10 +16,30 @@ from app.api.setting.repository import SettingRepository
 
 logger = structlog.get_logger()
 
+# 틱 기반 데이터 수집이 필요한 전략 타입
+TICK_BASED_STRATEGIES = {"scalping", "default"}
+
 
 async def run() -> None:
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     async with async_session_factory() as db:
+        # 활성 전략 확인
+        repo = SettingRepository(db)
+        strategy_cfg = await repo.find_active_strategy_config("strategy")
+        strategy_type = "scalping"
+        if strategy_cfg:
+            strategy_type = strategy_cfg.config.get("strategy_type", "scalping")
+
+        # 틱 기반 전략이 아니면 수집기 대기 모드
+        if strategy_type not in TICK_BASED_STRATEGIES:
+            logger.info(
+                "활성 전략이 틱 수집 불필요, 수집기 대기",
+                strategy_type=strategy_type,
+            )
+            # 전략 변경 시 컨테이너가 재시작되므로 무한 대기
+            while True:
+                await asyncio.sleep(3600)
+
         collector = DataCollector(db, redis_client)
 
         if settings.screener_enabled:
@@ -28,11 +48,9 @@ async def run() -> None:
             rest_client = KisRestClient(auth)
             kis_stock = KisDomesticStock(rest_client)
 
-            repo = SettingRepository(db)
-            screener_cfg = await repo.find_active_strategy_config("strategy")
             screener_config = {}
-            if screener_cfg and screener_cfg.config.get("screener"):
-                screener_config = screener_cfg.config["screener"]
+            if strategy_cfg and strategy_cfg.config.get("screener"):
+                screener_config = strategy_cfg.config["screener"]
 
             screener = StockScreener(kis_stock, screener_config)
             collector.set_screener(screener)
