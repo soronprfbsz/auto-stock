@@ -37,8 +37,17 @@ _DEFAULTS = {
     "partial_take_profit_ratio": 0.5,
     "no_reaction_days": 3,
     "max_holdings": 5,
-    "min_ai_score": 20,  # final_score(total+quant_bonus) 기준 (이전 total_score 18 → final_score 20)
+    "min_ai_score": 20,  # final_score(total+quant_bonus) 기준
     "gap_limit_pct": 0.08,
+}
+
+# 이벤트 타입별 갭 상한 — 수주/실적은 갭이 자연스럽고, 자사주는 갭 없이 조용히 오름
+_GAP_LIMITS_BY_EVENT: dict[str, float] = {
+    "earnings":  0.10,
+    "contract":  0.10,
+    "buyback":   0.05,
+    "approval":  0.10,
+    "other":     0.08,
 }
 
 
@@ -254,6 +263,72 @@ class SwingEngine:
                 )
             await send_telegram(msg)
 
+    # ── 진입 품질 검사 ────────────────────────────────────
+
+    async def _entry_quality_check(
+        self, candidate: "Disclosure", price_data: object, kis_stock: KisDomesticStock,
+    ) -> tuple[bool, str]:
+        """진입 품질 5단계 검사. (통과 여부, 차단 사유) 반환."""
+        current_price: int = getattr(price_data, "current_price", 0)
+        open_price: int = getattr(price_data, "open_price", 0)
+        high_price: int = getattr(price_data, "high_price", 0)
+        change_price: int = getattr(price_data, "change_price", 0)
+        trading_value: int = getattr(price_data, "trading_value", 0)
+
+        prev_close = current_price - change_price
+
+        # ① 갭 필터 — 이벤트 타입별 허용 상한
+        event_type = candidate.event_type or "other"
+        gap_limit = _GAP_LIMITS_BY_EVENT.get(event_type, self._cfg["gap_limit_pct"])
+        if prev_close > 0:
+            gap_pct = (current_price - prev_close) / prev_close
+            if gap_pct >= gap_limit:
+                return False, f"갭 과열 {gap_pct:.1%} (한도 {gap_limit:.0%}, {event_type})"
+            if gap_pct < -0.03:
+                return False, f"약세 시초 {gap_pct:.1%}"
+
+        # ② 시초가 유지 — 시가 대비 -2% 이상 하락 차단
+        if open_price > 0:
+            open_drop = (current_price - open_price) / open_price
+            if open_drop < -0.02:
+                return False, f"시초 대비 하락 {open_drop:.1%}"
+
+        # ③ 당일 고점 이탈 — 고점 대비 12% 이상 하락은 추격 실패 신호
+        if high_price > 0:
+            high_drop = (high_price - current_price) / high_price
+            if high_drop > 0.12:
+                return False, f"고점 대비 급락 {high_drop:.1%}"
+
+        # ④ 거래대금 — 코스피 10억, 코스닥 3억 최소
+        min_tv = 1_000_000_000 if candidate.corp_cls == "Y" else 300_000_000
+        if trading_value > 0 and trading_value < min_tv:
+            return False, f"거래대금 부족 {trading_value // 100_000_000}억 (최소 {min_tv // 100_000_000}억)"
+
+        # ⑤ 호가 스프레드 — 매도1호가/매수1호가 스프레드 2% 초과는 유동성 불량
+        try:
+            asking = await kis_stock.get_asking_price(candidate.stock_code)
+            if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
+                spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+                if spread > 0.02:
+                    return False, f"호가 스프레드 과다 {spread:.2%}"
+        except Exception:
+            pass  # 조회 실패 시 필터 미적용
+
+        # ⑥ 분봉 모멘텀 — 최근 3분봉 중 양봉 2개 이상
+        #    예외: 거래대금이 최소 기준의 2배 이상이면 강한 관심으로 판단해 통과
+        if trading_value < min_tv * 2:
+            try:
+                candles = await kis_stock.get_minute_chart(candidate.stock_code, "1")
+                recent = [c for c in candles if c.close_price > 0 and c.open_price > 0][:3]
+                if len(recent) >= 3:
+                    up_count = sum(1 for c in recent if c.close_price >= c.open_price)
+                    if up_count < 2:
+                        return False, f"분봉 하락 추세 (양봉 {up_count}/3)"
+            except Exception:
+                pass  # 조회 실패 시 필터 미적용
+
+        return True, ""
+
     # ── 진입 ──────────────────────────────────────────────
 
     async def _conditional_entry(self) -> None:
@@ -276,8 +351,6 @@ class SwingEngine:
         if current_holdings >= max_holdings:
             return
 
-        gap_limit = self._cfg["gap_limit_pct"]
-
         for candidate in candidates:
             if current_holdings >= max_holdings:
                 break
@@ -293,35 +366,9 @@ class SwingEngine:
                 if current_price <= 0:
                     continue
 
-                # 갭 필터
-                prev_close = current_price - price_data.change_price
-                if prev_close > 0:
-                    gap_pct = (current_price - prev_close) / prev_close
-                    if gap_pct >= gap_limit:
-                        logger.info("갭 과열 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
-                        continue
-                    if gap_pct < -0.03:
-                        logger.info("약세 시초 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
-                        continue
-
-                # 시초가 유지 확인: 시가 대비 현재가가 -2% 이상 하락했으면 진입 안 함
-                open_price = price_data.open_price if hasattr(price_data, 'open_price') else 0
-                if open_price > 0:
-                    open_drop = (current_price - open_price) / open_price
-                    if open_drop < -0.02:
-                        logger.info("시초 대비 하락 차단", stock_code=candidate.stock_code, drop=f"{open_drop:.1%}")
-                        continue
-
-                # 거래대금 필터: 코스피 10억, 코스닥 3억 이상 유지되어야 관심 지속 중
-                trading_value = getattr(price_data, "trading_value", 0)
-                min_trading_value = 1_000_000_000 if candidate.corp_cls == "Y" else 300_000_000
-                if trading_value > 0 and trading_value < min_trading_value:
-                    logger.info(
-                        "거래대금 부족 차단",
-                        stock_code=candidate.stock_code,
-                        trading_value=f"{trading_value // 100_000_000}억",
-                        required=f"{min_trading_value // 100_000_000}억",
-                    )
+                passed, block_reason = await self._entry_quality_check(candidate, price_data, kis_stock)
+                if not passed:
+                    logger.info("진입 품질 차단", stock_code=candidate.stock_code, reason=block_reason)
                     continue
 
                 # final_score 연동 포지션 크기
