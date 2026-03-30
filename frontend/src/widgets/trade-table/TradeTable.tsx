@@ -30,24 +30,15 @@ export default function TradeTable() {
         <>
           <div className="overflow-x-auto">
             <table className="ui-table w-full">
-              <colgroup>
-                <col className="w-[160px]" />
-                <col />
-                <col className="w-[60px]" />
-                <col className="w-[80px] hidden sm:table-column" />
-                <col className="w-[100px]" />
-                <col className="w-[110px] hidden md:table-column" />
-                <col className="w-[60px] hidden sm:table-column" />
-              </colgroup>
               <thead>
                 <tr>
-                  <th>시간</th>
+                  <th className="whitespace-nowrap">시간</th>
                   <th>종목</th>
-                  <th className="text-center">구분</th>
-                  <th className="text-right hidden sm:table-cell">수량</th>
-                  <th className="text-right">가격</th>
-                  <th className="text-right hidden md:table-cell">금액</th>
-                  <th className="text-center hidden sm:table-cell">상태</th>
+                  <th className="text-center whitespace-nowrap">구분</th>
+                  <th className="text-right whitespace-nowrap hidden sm:table-cell">수량</th>
+                  <th className="text-right whitespace-nowrap">가격</th>
+                  <th className="text-right whitespace-nowrap hidden md:table-cell">금액</th>
+                  <th className="text-center whitespace-nowrap hidden sm:table-cell">상태</th>
                 </tr>
               </thead>
               <tbody>
@@ -56,27 +47,27 @@ export default function TradeTable() {
                     <td className="num text-tx-3 text-xs whitespace-nowrap">
                       {formatDateTime(t.createdAt)}
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <Link to={`/stocks/${t.stockCode}`} className="hover:text-gold transition-colors">
                         <span className="font-medium">{t.stockName}</span>
                         <span className="text-tx-3 text-xs ml-1 num">{t.stockCode}</span>
                       </Link>
                     </td>
-                    <td className="text-center">
+                    <td className="text-center whitespace-nowrap">
                       <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
                         {t.side === "buy" ? "매수" : "매도"}
                       </span>
                     </td>
-                    <td className="text-right num text-tx-2 hidden sm:table-cell">
+                    <td className="text-right num text-tx-2 whitespace-nowrap hidden sm:table-cell">
                       {formatQuantity(t.quantity)}
                     </td>
-                    <td className="text-right num text-tx-2">
+                    <td className="text-right num text-tx-2 whitespace-nowrap">
                       {formatKrw(t.price)}
                     </td>
-                    <td className="text-right num font-medium hidden md:table-cell">
+                    <td className="text-right num font-medium whitespace-nowrap hidden md:table-cell">
                       {formatKrw(t.totalAmount)}
                     </td>
-                    <td className="text-center hidden sm:table-cell">
+                    <td className="text-center whitespace-nowrap hidden sm:table-cell">
                       <TradeStatusBadge status={t.status} />
                     </td>
                   </tr>

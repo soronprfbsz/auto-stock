@@ -71,14 +71,12 @@ body {
 }
 
 .ui-table th {
-  text-align: left;
   padding: 10px 16px;
   font-size: 12px;
   font-weight: 500;
   color: var(--color-tx-3);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
 }
 
 .ui-table td {

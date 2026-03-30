@@ -16,7 +16,7 @@ from app.api.stock.schema import (
     StockSearchResult,
 )
 from app.common.exception import StockAlreadyExistsError, StockNotFoundError
-from app.external.kis.auth import KisAuth
+from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 
@@ -66,8 +66,9 @@ class StockService:
     async def get_price(
         stock_code: str, redis_client: aioredis.Redis,
     ) -> StockPriceResponse:
-        """KIS API를 통해 현재가 조회 (항상 실전 데이터)"""
-        auth = KisAuth(redis_client=redis_client, mode="real")
+        """KIS API를 통해 현재가 조회"""
+        mode = await get_trading_mode(redis_client)
+        auth = KisAuth(redis_client=redis_client, mode=mode)
         rest_client = KisRestClient(auth)
         kis_stock = KisDomesticStock(rest_client)
 
@@ -88,8 +89,9 @@ class StockService:
     async def get_chart_data(
         stock_code: str, period: ChartPeriod, redis_client: aioredis.Redis,
     ) -> list[ChartPointResponse]:
-        """KIS API를 통해 차트 데이터 조회 (항상 실전 데이터)"""
-        auth = KisAuth(redis_client=redis_client, mode="real")
+        """KIS API를 통해 차트 데이터 조회"""
+        mode = await get_trading_mode(redis_client)
+        auth = KisAuth(redis_client=redis_client, mode=mode)
         rest_client = KisRestClient(auth)
         kis_stock = KisDomesticStock(rest_client)
 
