@@ -18,8 +18,20 @@ class DashboardService:
         total_invest = await self._repo.get_total_invest_amount()
         trade_counts = await self._repo.get_today_trade_counts()
 
+        # 현재 거래 모드에 맞는 초기자금
+        trading_mode = settings.kis_default_mode
+        if self._redis:
+            try:
+                trading_mode = await self._redis.get("system:trading_mode") or settings.kis_default_mode
+            except Exception:
+                pass
+        initial_capital = (
+            settings.real_initial_capital if trading_mode == "real"
+            else settings.mock_initial_capital
+        )
+
         return {
-            "initial_capital": settings.initial_capital,
+            "initial_capital": initial_capital,
             "total_asset": total_invest,
             "total_profit_loss": 0,
             "profit_rate": 0.0,

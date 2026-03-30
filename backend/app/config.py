@@ -36,8 +36,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
-    # 초기 투자 자금
-    initial_capital: int = 30_000_000
+    # 초기 투자 자금 (모드별)
+    mock_initial_capital: int = 30_000_000
+    real_initial_capital: int = 0
 
     # Screener
     screener_enabled: bool = True
