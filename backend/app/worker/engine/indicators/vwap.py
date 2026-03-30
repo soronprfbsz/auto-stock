@@ -29,19 +29,31 @@ class VwapIndicator(IndicatorBase):
         return "vwap"
 
     def calculate(self, prices: list[float], **kwargs) -> dict:
-        """VWAP 계산. volumes 키워드 인수 필요"""
-        volumes: list[int] = kwargs.get("volumes", [])
-        if len(prices) < self._min_bars or len(volumes) < self._min_bars:
+        """VWAP 계산.
+
+        intraday_vwap이 전달되면 장중 누적 VWAP 사용 (권장).
+        없으면 캔들 기반으로 계산.
+        """
+        if not prices:
             return {"vwap": None, "current_price": None, "price_vs_vwap": None, "above_vwap": None}
 
-        total_pv = sum(p * v for p, v in zip(prices, volumes))
-        total_vol = sum(volumes)
-
-        if total_vol == 0:
-            return {"vwap": None, "current_price": None, "price_vs_vwap": None, "above_vwap": None}
-
-        vwap = total_pv / total_vol
         current_price = prices[0]
+
+        # 장중 누적 VWAP (엔진에서 계산하여 전달)
+        intraday_vwap = kwargs.get("intraday_vwap", 0)
+        if intraday_vwap and intraday_vwap > 0:
+            vwap = intraday_vwap
+        else:
+            # 폴백: 캔들 기반 VWAP
+            volumes: list[int] = kwargs.get("volumes", [])
+            if len(prices) < self._min_bars or len(volumes) < self._min_bars:
+                return {"vwap": None, "current_price": None, "price_vs_vwap": None, "above_vwap": None}
+            total_pv = sum(p * v for p, v in zip(prices, volumes))
+            total_vol = sum(volumes)
+            if total_vol == 0:
+                return {"vwap": None, "current_price": None, "price_vs_vwap": None, "above_vwap": None}
+            vwap = total_pv / total_vol
+
         deviation_pct = (current_price - vwap) / vwap * 100 if vwap > 0 else 0
 
         return {

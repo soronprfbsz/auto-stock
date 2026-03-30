@@ -21,6 +21,7 @@ from app.worker.engine.ai_advisor.config import create_ai_advisor
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.engine.candle import CandleAggregator
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
 from app.worker.engine.strategies.registry import create_strategy
@@ -65,8 +66,8 @@ class TradingEngine:
         self._risk_manager = None
         self._exit_manager = None
 
-        # 캐시: 종목코드 → {prices, volumes, highs, lows}
-        self._tick_cache: dict[str, dict[str, list]] = {}
+        # 종목별 1분봉 캔들 어그리게이터
+        self._candles: dict[str, CandleAggregator] = {}
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
         self._prev_acc_volume: dict[str, int] = {}
@@ -164,12 +165,10 @@ class TradingEngine:
         self._is_running = False
 
     async def _process_tick(self, data: dict) -> None:
-        """틱 데이터 처리 → 청산 체크 → 매매 판단 → 주문 실행"""
+        """틱 데이터 → 1분봉 캔들 변환 → 청산 체크 → 매매 판단 → 주문 실행"""
         stock_code = data.get("stock_code", "")
         current_price = int(data.get("current_price", 0))
         accumulated_volume = int(data.get("accumulated_volume", 0))
-        high_price = float(data.get("high_price", current_price))
-        low_price = float(data.get("low_price", current_price))
 
         if not stock_code or current_price <= 0:
             return
@@ -182,16 +181,11 @@ class TradingEngine:
             interval_volume = int(data.get("volume", 0))
         self._prev_acc_volume[stock_code] = accumulated_volume
 
-        # 틱 캐시 업데이트
-        if stock_code not in self._tick_cache:
-            self._tick_cache[stock_code] = {"prices": [], "volumes": [], "highs": [], "lows": []}
-        cache = self._tick_cache[stock_code]
-        cache["prices"].insert(0, float(current_price))
-        cache["volumes"].insert(0, interval_volume)
-        cache["highs"].insert(0, high_price)
-        cache["lows"].insert(0, low_price)
-        for key in cache:
-            cache[key] = cache[key][:200]
+        # 틱 → 1분봉 캔들 집계
+        if stock_code not in self._candles:
+            self._candles[stock_code] = CandleAggregator(max_candles=200)
+        agg = self._candles[stock_code]
+        agg.update(float(current_price), interval_volume)
 
         # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
         holding = await self._portfolio.get_holding(stock_code)
@@ -199,7 +193,7 @@ class TradingEngine:
         if holding and now_kst.hour == MARKET_CLOSE_EXIT_HOUR and now_kst.minute >= MARKET_CLOSE_EXIT_MIN:
             logger.info("장마감 강제 청산", stock_code=stock_code)
             trade = await self._order_manager.execute_sell(
-                stock_code, data.get("stock_name", stock_code),
+                stock_code,
                 holding.quantity, 0, estimated_price=current_price,
             )
             if trade.status in ("filled", "simulated"):
@@ -207,12 +201,15 @@ class TradingEngine:
                 self._exit_manager.clear(stock_code)
             return
 
-        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시)
+        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시, 틱 기반 — 빠른 손절 위해)
         if holding and self._exit_manager:
             atr_value = 0.0
-            if len(cache["prices"]) >= 15:
+            closes = agg.get_closes()
+            highs = agg.get_highs()
+            lows = agg.get_lows()
+            if len(closes) >= 15:
                 atr_indicator = AtrIndicator(period=14)
-                atr_data = atr_indicator.calculate(cache["prices"], highs=cache["highs"], lows=cache["lows"])
+                atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
                 atr_value = atr_data.get("atr", 0) or 0
 
             self._exit_manager.update_trailing(stock_code, current_price)
@@ -241,53 +238,52 @@ class TradingEngine:
                     self._exit_manager.clear(stock_code)
                 return
 
-        # 이미 보유 중인 종목은 신규 진입 평가 스킵 (청산만 위에서 처리)
+        # 이미 보유 중인 종목은 신규 진입 평가 스킵
         if holding:
             return
 
         # 2. 장 운영 시간 외 신규 진입 차단
         if now_kst.hour < 9 or (now_kst.hour == 9 and now_kst.minute < 30):
-            return  # 시초가 대기 (09:00~09:30)
+            return
         if now_kst.hour >= 15 and now_kst.minute >= 20:
-            return  # 장마감 후 (15:20~)
-        # 점심시간 거래량 급감 구간 — 신규 진입 차단
+            return
         if now_kst.hour == 11 and now_kst.minute >= 30:
             return
         if now_kst.hour == 12:
             return
 
-        # 3. AI 호출 쿨다운 체크 (종목당 60초)
+        # 3. 쿨다운 + 최소 캔들 수 체크
         now_ts = time.monotonic()
         last_call = self._last_ai_call.get(stock_code, 0.0)
         if now_ts - last_call < AI_CALL_COOLDOWN_SEC:
             return
 
-        # 4. 신규 진입 전략 평가
+        # 4. 1분봉 기반 전략 평가
+        closes = agg.get_closes()
+        if len(closes) < 15:
+            return  # 최소 15분봉 필요
+
         recent_result = await self._db.execute(
             select(TradeModel)
             .where(TradeModel.stock_code == stock_code, TradeModel.status == "filled")
             .order_by(TradeModel.created_at.desc())
             .limit(5)
         )
-        recent_trades_db = recent_result.scalars().all()
         recent_trades_list = [
-            {
-                "side": t.side,
-                "price": t.price,
-                "quantity": t.quantity,
-                "time": t.created_at.isoformat() if t.created_at else "",
-            }
-            for t in recent_trades_db
+            {"side": t.side, "price": t.price, "quantity": t.quantity,
+             "time": t.created_at.isoformat() if t.created_at else ""}
+            for t in recent_result.scalars().all()
         ]
 
-        tick_data = {
-            "volumes": cache["volumes"],
-            "highs": cache["highs"],
-            "lows": cache["lows"],
+        candle_data = {
+            "volumes": agg.get_volumes(),
+            "highs": agg.get_highs(),
+            "lows": agg.get_lows(),
             "recent_trades": recent_trades_list,
+            "intraday_vwap": agg.get_intraday_vwap(),
             **data,
         }
-        signal = await self._strategy.evaluate(stock_code, tick_data, cache["prices"])
+        signal = await self._strategy.evaluate(stock_code, candle_data, closes)
         self._last_ai_call[stock_code] = time.monotonic()
 
         if not signal:

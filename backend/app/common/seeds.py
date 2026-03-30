@@ -96,7 +96,7 @@ SEED_CONFIGS = [
         "category": "risk",
         "is_active": True,
         "config": {
-            "max_position_ratio": 0.2,
+            "max_position_ratio": 0.1,
             "daily_max_loss_rate": -0.03,
             "max_consecutive_losses": 3,
             "daily_max_trades": 20,
