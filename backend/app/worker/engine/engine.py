@@ -32,8 +32,8 @@ STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
 
-# 종목당 AI 호출 쿨다운 (초) — 스캘핑은 빠른 판단 필요
-AI_CALL_COOLDOWN_SEC = 15
+# 종목당 전략 평가 쿨다운 (초)
+EVAL_COOLDOWN_SEC = 30
 
 # 시초가 후 신규 진입 대기 시간 (분) — KST 09:00~09:30 거래 금지
 MARKET_OPEN_BUFFER_MIN = 30
@@ -73,7 +73,7 @@ class TradingEngine:
         self._prev_acc_volume: dict[str, int] = {}
 
         # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
-        self._last_ai_call: dict[str, float] = {}
+        self._last_eval: dict[str, float] = {}
 
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드"""
@@ -221,21 +221,24 @@ class TradingEngine:
                 atr_value,
             )
             if exit_signal:
+                sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
                 trade = await self._order_manager.execute_sell(
                     stock_code,
-                    holding.quantity,
+                    sell_qty,
                     current_price,
                 )
                 if trade.status == "filled":
-                    await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
+                    await self._portfolio.update_after_sell(stock_code, sell_qty, current_price)
                     profit = calculate_net_profit(
-                        float(holding.average_buy_price), float(current_price), holding.quantity
+                        float(holding.average_buy_price), float(current_price), sell_qty
                     )
                     exit_total_asset = await self._portfolio.get_total_asset()
                     self._risk_manager.record_trade(
-                        stock_code, current_price * holding.quantity, profit, exit_total_asset
+                        stock_code, current_price * sell_qty, profit, exit_total_asset
                     )
-                    self._exit_manager.clear(stock_code)
+                    # 전량 청산이면 상태 초기화
+                    if exit_signal.sell_ratio >= 1.0:
+                        self._exit_manager.clear(stock_code)
                 return
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵
@@ -254,8 +257,8 @@ class TradingEngine:
 
         # 3. 쿨다운 + 최소 캔들 수 체크
         now_ts = time.monotonic()
-        last_call = self._last_ai_call.get(stock_code, 0.0)
-        if now_ts - last_call < AI_CALL_COOLDOWN_SEC:
+        last_call = self._last_eval.get(stock_code, 0.0)
+        if now_ts - last_call < EVAL_COOLDOWN_SEC:
             return
 
         # 4. 1분봉 기반 전략 평가
@@ -284,7 +287,7 @@ class TradingEngine:
             **data,
         }
         signal = await self._strategy.evaluate(stock_code, candle_data, closes)
-        self._last_ai_call[stock_code] = time.monotonic()
+        self._last_eval[stock_code] = time.monotonic()
 
         if not signal:
             return

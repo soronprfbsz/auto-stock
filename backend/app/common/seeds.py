@@ -75,6 +75,8 @@ SEED_CONFIGS = [
             "exit_rules": {
                 "stop_loss_atr_multiplier": 1.0,
                 "take_profit_pct": 0.01,
+                "partial_take_profit_pct": 0.006,
+                "partial_take_profit_ratio": 0.5,
                 "max_stop_loss_pct": -0.005,
                 "trailing_stop_enabled": True,
                 "trailing_stop_atr_multiplier": 1.5,
@@ -129,7 +131,7 @@ SEED_RULES = [
         "name": "포지션 크기 제한",
         "description": "",
         "rule_type": "position",
-        "rule_config": {"max_position_ratio": 0.2, "max_consecutive_losses": 3},
+        "rule_config": {"max_position_ratio": 0.1, "max_consecutive_losses": 3},
         "priority": 3,
         "is_active": True,
     },
