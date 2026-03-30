@@ -44,6 +44,7 @@ class KisDomesticStock:
             open_price=int(output.get("stck_oprc", 0)),
             high_price=int(output.get("stck_hgpr", 0)),
             low_price=int(output.get("stck_lwpr", 0)),
+            trading_value=int(output.get("acml_tr_pbmn", 0)),
         )
 
     async def get_asking_price(self, stock_code: str) -> AskingPrice:

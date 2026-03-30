@@ -41,6 +41,9 @@ _SWING_SCORE_SCHEMA = {
                 "event_type": {"type": "string"},
                 "risk_flags": {"type": "array", "items": {"type": "string"}},
                 "reasoning": {"type": "string"},
+                "contract_ratio": {"type": ["number", "null"], "description": "계약금액/연매출 비율"},
+                "yoy_growth": {"type": ["number", "null"], "description": "YoY 영업이익 증감률"},
+                "buyback_ratio": {"type": ["number", "null"], "description": "자사주금액/시총 비율"},
             },
             "required": ["positivity", "persistence", "earnings_impact", "surprise", "sector_impact", "event_type", "risk_flags", "reasoning"],
         },
@@ -105,4 +108,7 @@ class OpenAiAdvisor(AiAdvisorBase):
             event_type=r.get("event_type", "other"),
             risk_flags=r.get("risk_flags", []),
             reasoning=r.get("reasoning", ""),
+            contract_ratio=r.get("contract_ratio"),
+            yoy_growth=r.get("yoy_growth"),
+            buyback_ratio=r.get("buyback_ratio"),
         )

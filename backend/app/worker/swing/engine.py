@@ -37,7 +37,7 @@ _DEFAULTS = {
     "partial_take_profit_ratio": 0.5,
     "no_reaction_days": 3,
     "max_holdings": 5,
-    "min_ai_score": 18,
+    "min_ai_score": 20,  # final_score(total+quant_bonus) 기준 (이전 total_score 18 → final_score 20)
     "gap_limit_pct": 0.08,
 }
 
@@ -174,20 +174,24 @@ class SwingEngine:
         candidates = []
         for d in positive:
             result = await self._analyzer.analyze(d)
-            d.ai_score = result.total_score
+            d.ai_score = result.final_score  # quant_bonus 포함 최종 점수
             d.ai_sentiment = result.sentiment
             d.ai_reasoning = result.reasoning
             d.event_type = result.event_type
             d.risk_flags = json.dumps(result.risk_flags) if result.risk_flags else None
-            d.entry_score = result.total_score
-            d.is_actionable = result.total_score >= min_score and not result.risk_flags
+            d.entry_score = result.final_score
+            d.is_actionable = result.final_score >= min_score and not result.risk_flags
 
             if d.is_actionable:
                 candidates.append(d)
                 logger.info(
                     "스윙 매수 후보",
                     stock_code=d.stock_code, corp_name=d.corp_name,
-                    score=d.ai_score, event_type=d.event_type,
+                    score=d.ai_score, quant_bonus=result.quant_bonus,
+                    event_type=d.event_type,
+                    contract_ratio=result.contract_ratio,
+                    yoy_growth=result.yoy_growth,
+                    buyback_ratio=result.buyback_ratio,
                 )
 
         await self._db.commit()
@@ -198,7 +202,7 @@ class SwingEngine:
                 msg += (
                     f"• {c.corp_name}({c.stock_code})\n"
                     f"  {c.report_nm[:35]}\n"
-                    f"  점수: {c.ai_score}/25 | 유형: {c.event_type}\n"
+                    f"  점수: {c.ai_score}/30 | 유형: {c.event_type}\n"
                 )
             await send_telegram(msg)
 
@@ -260,11 +264,23 @@ class SwingEngine:
                         logger.info("시초 대비 하락 차단", stock_code=candidate.stock_code, drop=f"{open_drop:.1%}")
                         continue
 
-                # 점수 연동 포지션 크기
+                # 거래대금 필터: 코스피 10억, 코스닥 3억 이상 유지되어야 관심 지속 중
+                trading_value = getattr(price_data, "trading_value", 0)
+                min_trading_value = 1_000_000_000 if candidate.corp_cls == "Y" else 300_000_000
+                if trading_value > 0 and trading_value < min_trading_value:
+                    logger.info(
+                        "거래대금 부족 차단",
+                        stock_code=candidate.stock_code,
+                        trading_value=f"{trading_value // 100_000_000}억",
+                        required=f"{min_trading_value // 100_000_000}억",
+                    )
+                    continue
+
+                # final_score 연동 포지션 크기
                 score = candidate.entry_score or candidate.ai_score or 15
-                if score >= 22:
+                if score >= 25:
                     position_ratio = 0.15
-                elif score >= 18:
+                elif score >= 20:
                     position_ratio = 0.10
                 else:
                     position_ratio = 0.06

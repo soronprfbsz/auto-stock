@@ -38,6 +38,7 @@ class StockPrice(BaseModel):
     open_price: int = 0
     high_price: int = 0
     low_price: int = 0
+    trading_value: int = 0  # 누적 거래대금 (원)
 
 
 class AskingPrice(BaseModel):

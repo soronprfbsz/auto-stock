@@ -10,7 +10,7 @@ logger = structlog.get_logger()
 
 _SWING_SCORE_TOOL = {
     "name": "score_disclosure",
-    "description": "공시 분석 결과를 5항목 점수로 반환합니다",
+    "description": "공시 분석 결과를 5항목 점수 + 정량 수치로 반환합니다",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -22,6 +22,9 @@ _SWING_SCORE_TOOL = {
             "event_type": {"type": "string", "enum": ["earnings", "contract", "buyback", "approval", "other"]},
             "risk_flags": {"type": "array", "items": {"type": "string"}, "description": "리스크 플래그"},
             "reasoning": {"type": "string"},
+            "contract_ratio": {"type": "number", "description": "계약금액/연매출 비율 (0.1=10%). 본문에 수치 없으면 생략"},
+            "yoy_growth": {"type": "number", "description": "YoY 영업이익 증감률 (0.3=+30%). 본문에 수치 없으면 생략"},
+            "buyback_ratio": {"type": "number", "description": "자사주금액/시총 비율 (0.03=3%). 본문에 수치 없으면 생략"},
         },
         "required": ["positivity", "persistence", "earnings_impact", "surprise", "sector_impact", "event_type", "risk_flags", "reasoning"],
     },
@@ -96,5 +99,8 @@ class ClaudeAdvisor(AiAdvisorBase):
                     event_type=r.get("event_type", "other"),
                     risk_flags=r.get("risk_flags", []),
                     reasoning=r.get("reasoning", ""),
+                    contract_ratio=r.get("contract_ratio"),
+                    yoy_growth=r.get("yoy_growth"),
+                    buyback_ratio=r.get("buyback_ratio"),
                 )
         return SwingScoreResult(reasoning="Claude 응답 파싱 실패")

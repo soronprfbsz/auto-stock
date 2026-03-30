@@ -21,7 +21,7 @@ class _DecisionSchema(BaseModel):
 
 
 class _SwingScoreSchema(BaseModel):
-    """Gemini 구조화 응답: 5항목 점수 + 이벤트 분류"""
+    """Gemini 구조화 응답: 5항목 점수 + 이벤트 분류 + 정량 수치"""
     model_config = ConfigDict(extra="ignore")
     positivity: int       # 1~5
     persistence: int      # 1~5
@@ -31,6 +31,9 @@ class _SwingScoreSchema(BaseModel):
     event_type: str       # earnings|contract|buyback|approval|other
     risk_flags: list[str] # ["overpriced","one_off","already_priced"]
     reasoning: str
+    contract_ratio: float | None = None   # 계약금액/연매출 비율
+    yoy_growth: float | None = None       # YoY 영업이익 증감률
+    buyback_ratio: float | None = None    # 자사주금액/시총 비율
 
 
 class GeminiAdvisor(AiAdvisorBase):
@@ -111,6 +114,9 @@ class GeminiAdvisor(AiAdvisorBase):
             event_type=r.event_type if r.event_type in ("earnings", "contract", "buyback", "approval", "other") else "other",
             risk_flags=r.risk_flags or [],
             reasoning=r.reasoning,
+            contract_ratio=r.contract_ratio,
+            yoy_growth=r.yoy_growth,
+            buyback_ratio=r.buyback_ratio,
         )
 
     @classmethod

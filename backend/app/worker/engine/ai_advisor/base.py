@@ -19,7 +19,7 @@ class AiDecisionResult:
 
 @dataclass
 class SwingScoreResult:
-    """스윙용 AI 공시 분석 결과 — 5항목 개별 점수 + 이벤트 분류"""
+    """스윙용 AI 공시 분석 결과 — 5항목 개별 점수 + 이벤트 분류 + 정량 수치"""
     positivity: int = 3       # 긍부정 (1~5)
     persistence: int = 3      # 반복가능성 (1~5)
     earnings_impact: int = 3  # 이익기여도 (1~5)
@@ -28,17 +28,51 @@ class SwingScoreResult:
     event_type: str = "other"  # earnings|contract|buyback|approval|other
     risk_flags: list[str] = field(default_factory=list)  # ["overpriced","one_off","already_priced"]
     reasoning: str = ""
+    # 정량 수치 (AI 추출, None = 본문에서 확인 불가)
+    contract_ratio: float | None = None   # 계약금액/연매출 비율 (0.1 = 10%)
+    yoy_growth: float | None = None       # YoY 영업이익 증감률 (0.3 = +30%, -0.5 = -50%)
+    buyback_ratio: float | None = None    # 자사주 금액/시총 비율 (0.03 = 3%)
 
     @property
     def total_score(self) -> int:
+        """AI 5항목 점수 합계 (5~25)"""
         return self.positivity + self.persistence + self.earnings_impact + self.surprise + self.sector_impact
 
     @property
+    def quant_bonus(self) -> int:
+        """정량 수치 기반 보정 점수 (0~5). 수치가 없으면 0."""
+        bonus = 0
+        if self.contract_ratio is not None:
+            if self.contract_ratio >= 0.10:
+                bonus += 2
+            elif self.contract_ratio >= 0.05:
+                bonus += 1
+        if self.yoy_growth is not None:
+            if self.yoy_growth >= 0.30:
+                bonus += 2
+            elif self.yoy_growth >= 0.0:
+                bonus += 1
+            # 흑자전환(이전 적자 → 현재 양수)은 yoy_growth가 매우 크게 들어옴 → 자동으로 +2
+        if self.buyback_ratio is not None:
+            if self.buyback_ratio >= 0.03:
+                bonus += 2
+            elif self.buyback_ratio >= 0.01:
+                bonus += 1
+            elif self.buyback_ratio < 0.01:
+                bonus -= 1  # 규모가 너무 작으면 감점
+        return max(0, min(5, bonus))
+
+    @property
+    def final_score(self) -> int:
+        """진입 판단 기준 점수 = total_score + quant_bonus (5~30)"""
+        return self.total_score + self.quant_bonus
+
+    @property
     def sentiment(self) -> str:
-        s = self.total_score
-        if s >= 18:
+        s = self.final_score
+        if s >= 20:
             return "positive"
-        if s <= 10:
+        if s <= 12:
             return "negative"
         return "neutral"
 
@@ -55,11 +89,11 @@ class SwingScoreResult:
 
     @property
     def position_ratio(self) -> float:
-        """점수 연동 포지션 비율"""
-        s = self.total_score
-        if s >= 22:
+        """final_score 연동 포지션 비율"""
+        s = self.final_score
+        if s >= 25:
             return 0.15
-        if s >= 18:
+        if s >= 20:
             return 0.10
         return 0.06
 
