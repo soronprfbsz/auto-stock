@@ -12,9 +12,8 @@ from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
 
 logger = structlog.get_logger()
 
-SYSTEM_PROMPT = """당신은 한국 주식시장 전문 트레이딩 AI입니다.
-기술적 지표와 매매 원칙을 바탕으로 매수/매도/관망을 판단합니다.
-스키마에 맞는 구조화된 결과만 반환하세요."""
+SYSTEM_PROMPT = """한국 주식시장 트레이딩 AI. 기술적 지표 기반 매수/매도/관망 판단.
+reasoning은 반드시 1~2문장(50자 이내)으로 핵심만 작성."""
 
 
 class GeminiDecisionSchema(BaseModel):
