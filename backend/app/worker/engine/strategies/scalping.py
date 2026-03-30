@@ -49,7 +49,15 @@ class ScalpingStrategy(StrategyBase):
         indicator_values = self._registry.calculate_all(price_history, **kwargs)
 
         if len(signals) < self._min_signal_count:
-            logger.debug("신호 부족", stock_code=stock_code, signal_count=len(signals), required=self._min_signal_count)
+            signal_names = [s["indicator"] for s in signals] if signals else []
+            logger.debug(
+                "신호 부족",
+                stock_code=stock_code,
+                signal_count=len(signals),
+                required=self._min_signal_count,
+                active_signals=signal_names,
+                indicators={k: v for k, v in indicator_values.items() if v is not None},
+            )
             return None
 
         buy_count = sum(1 for s in signals if s["signal"] == "buy")
