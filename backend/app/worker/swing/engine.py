@@ -39,15 +39,24 @@ _DEFAULTS = {
 }
 
 
+# 한국 고정 공휴일 (월-일, 매년 반복)
+_KR_HOLIDAYS = {
+    (1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25),
+}
+
+
 def _business_days_between(start: datetime, end: datetime) -> int:
-    """두 날짜 사이 영업일(거래일) 수 계산 (주말 제외)"""
+    """두 날짜 사이 거래일 수 (주말 + 한국 고정 공휴일 제외)"""
     days = 0
     current = start.date()
     end_date = end.date()
     while current < end_date:
         current += timedelta(days=1)
-        if current.weekday() < 5:  # 월~금
-            days += 1
+        if current.weekday() >= 5:
+            continue
+        if (current.month, current.day) in _KR_HOLIDAYS:
+            continue
+        days += 1
     return days
 
 
