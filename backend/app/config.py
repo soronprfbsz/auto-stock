@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     mock_initial_capital: int = 30_000_000
     real_initial_capital: int = 0
 
+    # DART Open API
+    dart_api_key: str = ""
+    dart_polling_interval_sec: int = 120
+
     # Screener
     screener_enabled: bool = True
     screener_polling_interval_sec: int = 300

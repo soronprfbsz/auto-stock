@@ -23,4 +23,5 @@ def import_models() -> None:
     import app.api.portfolio.model  # noqa: F401
     import app.api.setting.model  # noqa: F401
     import app.api.stock.model  # noqa: F401
+    import app.api.disclosure.model  # noqa: F401
     import app.api.trade.model  # noqa: F401

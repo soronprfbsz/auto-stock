@@ -93,6 +93,22 @@ SEED_CONFIGS = [
         },
     },
     {
+        "name": "swing_strategy",
+        "display_name": "스윙 전략 (공시 기반)",
+        "category": "strategy",
+        "is_active": False,
+        "config": {
+            "strategy_type": "swing",
+            "max_hold_days": 10,
+            "stop_loss_pct": -0.05,
+            "take_profit_pct": 0.10,
+            "position_ratio": 0.10,
+            "max_holdings": 5,
+            "min_ai_score": 18,
+            "dart_polling_interval_sec": 120,
+        },
+    },
+    {
         "name": "default_risk",
         "display_name": "기본 리스크 관리",
         "category": "risk",
