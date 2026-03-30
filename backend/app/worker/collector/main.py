@@ -8,7 +8,7 @@ import structlog
 from app.common.database import async_session_factory
 from app.config import settings
 from app.worker.collector.collector import DataCollector
-from app.external.kis.auth import KisAuth
+from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.api.screener.screener import StockScreener
@@ -23,7 +23,8 @@ async def run() -> None:
         collector = DataCollector(db, redis_client)
 
         if settings.screener_enabled:
-            auth = KisAuth(redis_client=redis_client, mode="real")
+            mode = await get_trading_mode(redis_client)
+            auth = KisAuth(redis_client=redis_client, mode=mode)
             rest_client = KisRestClient(auth)
             kis_stock = KisDomesticStock(rest_client)
 

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
-from app.external.kis.auth import KisAuth
+from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.constants import (
     MARKET_CLOSE_HOUR,
     MARKET_CLOSE_MINUTE,
@@ -35,11 +35,9 @@ class DataCollector:
         self._db = db
         self._redis = redis_client
         self._is_running = False
-
-        auth = KisAuth(redis_client=redis_client, mode="real")
-        self._ws_client = KisWebSocketClient(auth)
+        self._ws_client: KisWebSocketClient | None = None
         self._handler = MessageHandler(redis_client)
-        self._sub_manager = SubscriptionManager(self._ws_client, db)
+        self._sub_manager: SubscriptionManager | None = None
         self._screener: StockScreener | None = None
 
     def set_screener(self, screener: StockScreener) -> None:
@@ -48,7 +46,13 @@ class DataCollector:
     async def start(self) -> None:
         """수집기 시작"""
         self._is_running = True
-        logger.info("Data Collector 시작")
+
+        # 현재 거래 모드에 맞는 KIS WebSocket 연결
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        self._ws_client = KisWebSocketClient(auth)
+        self._sub_manager = SubscriptionManager(self._ws_client, self._db)
+        logger.info("Data Collector 시작", mode=mode)
 
         # DB에서 감시 종목 로드 및 구독
         await self._sub_manager.sync_from_db()
