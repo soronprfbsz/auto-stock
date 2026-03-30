@@ -161,5 +161,5 @@ docker compose down
 - Alembic 마이그레이션은 api-server 컨테이너 시작 시 자동 실행
 
 ## Reference Documents
-- 설계 문서: `/mnt/c/Soronprfbs/obsidian/1.Project/Stock-Automation/00-설계문서.md`
-- 구현 계획: `/mnt/c/Soronprfbs/obsidian/1.Project/Stock-Automation/01-구현계획.md`
+- 설계 문서: `/mnt/c/Soronprfbs/obsidian/1.Project/Auto-Stock/00-설계문서.md`
+- 구현 계획: `/mnt/c/Soronprfbs/obsidian/1.Project/Auto-Stock/01-구현계획.md`

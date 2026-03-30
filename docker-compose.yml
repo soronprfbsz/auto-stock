@@ -4,7 +4,7 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: stock_auto
+      POSTGRES_DB: auto_stock
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       TZ: UTC
@@ -39,7 +39,7 @@ services:
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
     env_file: .env
     environment:
-      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/stock_auto
+      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/auto_stock
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       postgres:
@@ -63,7 +63,7 @@ services:
     command: python -m app.worker.collector.main
     env_file: .env
     environment:
-      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/stock_auto
+      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/auto_stock
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       postgres:
@@ -81,7 +81,7 @@ services:
     command: python -m app.worker.engine.main
     env_file: .env
     environment:
-      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/stock_auto
+      - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/auto_stock
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       api-server:

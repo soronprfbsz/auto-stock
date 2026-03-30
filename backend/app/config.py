@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
 
     # Database
-    database_url: str = "postgresql+asyncpg://stock_auto:changeme@localhost:5432/stock_auto"
+    database_url: str = "postgresql+asyncpg://auto_stock:changeme@localhost:5432/auto_stock"
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
