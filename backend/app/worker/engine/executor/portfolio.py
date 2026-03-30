@@ -15,7 +15,7 @@ class PortfolioManager:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
 
-    async def update_after_buy(self, stock_code: str, quantity: int, price: int) -> None:
+    async def update_after_buy(self, stock_code: str, stock_name: str, quantity: int, price: int) -> None:
         """매수 후 보유 종목 업데이트"""
         result = await self._db.execute(select(Holding).where(Holding.stock_code == stock_code))
         holding = result.scalar_one_or_none()
@@ -29,6 +29,7 @@ class PortfolioManager:
         else:
             holding = Holding(
                 stock_code=stock_code,
+                stock_name=stock_name,
                 quantity=quantity,
                 average_buy_price=price,
                 total_invest_amount=price * quantity,

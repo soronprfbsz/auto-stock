@@ -10,6 +10,7 @@ from app.common.telegram import notify_trade_complete
 from app.config import settings
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.api.portfolio.model import Holding
+from app.api.stock.model import WatchedStock
 from app.api.trade.model import Trade
 
 logger = structlog.get_logger()
@@ -26,7 +27,6 @@ class OrderManager:
 
     async def _get_stock_name(self, stock_code: str) -> str:
         """watched_stock에서 종목명 조회"""
-        from app.api.stock.model import WatchedStock
         result = (await self._db.execute(
             select(WatchedStock.stock_name).where(WatchedStock.stock_code == stock_code)
         )).scalar_one_or_none()
@@ -42,18 +42,19 @@ class OrderManager:
     ) -> Trade:
         """매수 주문 실행 및 DB 기록"""
         record_price = estimated_price if estimated_price > 0 else price
+        stock_name = await self._get_stock_name(stock_code)
 
         if _IS_DEV:
             logger.info("매수 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
             trade = self._build_trade(
-                stock_code, "buy", quantity, record_price, ai_decision_id,
+                stock_code, stock_name, "buy", quantity, record_price, ai_decision_id,
                 status="simulated", kis_order_no="DRY_RUN",
             )
         else:
             logger.info("매수 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
             result = await self._kis.buy_order(stock_code, quantity, price)
             trade = self._build_trade(
-                stock_code, "buy", quantity, record_price, ai_decision_id,
+                stock_code, stock_name, "buy", quantity, record_price, ai_decision_id,
                 status="filled" if result.is_success else "rejected",
                 kis_order_no=result.order_no,
                 error_message=result.message if not result.is_success else None,
@@ -74,6 +75,7 @@ class OrderManager:
     ) -> Trade:
         """매도 주문 실행 및 DB 기록"""
         record_price = estimated_price if estimated_price > 0 else price
+        stock_name = await self._get_stock_name(stock_code)
 
         # 매도 전에 평균 매수가를 조회 (매도 후에는 holding이 삭제될 수 있음)
         holding = (await self._db.execute(
@@ -85,14 +87,14 @@ class OrderManager:
         if _IS_DEV:
             logger.info("매도 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
             trade = self._build_trade(
-                stock_code, "sell", quantity, record_price, ai_decision_id,
+                stock_code, stock_name, "sell", quantity, record_price, ai_decision_id,
                 status="simulated", kis_order_no="DRY_RUN",
             )
         else:
             logger.info("매도 주문 실행", stock_code=stock_code, quantity=quantity, price=price)
             result = await self._kis.sell_order(stock_code, quantity, price)
             trade = self._build_trade(
-                stock_code, "sell", quantity, record_price, ai_decision_id,
+                stock_code, stock_name, "sell", quantity, record_price, ai_decision_id,
                 status="filled" if result.is_success else "rejected",
                 kis_order_no=result.order_no,
                 error_message=result.message if not result.is_success else None,
@@ -103,7 +105,6 @@ class OrderManager:
         await self._db.refresh(trade)
 
         if trade.status in ("filled", "simulated"):
-            stock_name = await self._get_stock_name(stock_code)
             await notify_trade_complete(
                 stock_name, stock_code,
                 buy_price=buy_avg,
@@ -116,13 +117,14 @@ class OrderManager:
 
     @staticmethod
     def _build_trade(
-        stock_code: str, side: str,
+        stock_code: str, stock_name: str, side: str,
         quantity: int, price: int, ai_decision_id: str | None,
         status: str, kis_order_no: str = "",
         error_message: str | None = None,
     ) -> Trade:
         return Trade(
             stock_code=stock_code,
+            stock_name=stock_name,
             side=side,
             order_type="market" if price == 0 else "limit",
             quantity=quantity,
