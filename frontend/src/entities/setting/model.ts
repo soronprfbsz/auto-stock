@@ -19,6 +19,6 @@ export interface TradingRule {
 export interface EngineParams {
     commissionRate: number;
     taxRate: number;
-    aiCallCooldownSec: number;
+    evalCooldownSec: number;
     marketOpenBufferMin: number;
 }

@@ -93,9 +93,9 @@ export function Component() {
 
   const tradingEnvItems = [
     {
-      label: "AI 호출 쿨다운",
-      value: `${engineParams?.aiCallCooldownSec ?? 60}초`,
-      desc: "동일 종목 AI 판단 최소 간격",
+      label: "전략 평가 쿨다운",
+      value: `${engineParams?.evalCooldownSec ?? 30}초`,
+      desc: "동일 종목 전략 평가 최소 간격",
     },
     {
       label: "시초가 대기",
