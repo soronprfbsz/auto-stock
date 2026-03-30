@@ -77,6 +77,7 @@ export function Component() {
                 {totalTrades}
                 <span className="text-sm font-normal text-tx-3 ml-1">건</span>
               </p>
+              <p className="text-[11px] text-tx-3 mt-0.5 opacity-60 num">주문 {stats?.totalOrders ?? 0}건</p>
             </div>
           </div>
 
@@ -185,17 +186,20 @@ export function Component() {
               <thead>
                 <tr>
                   <th>종목</th>
-                  <th className="text-right">거래 수</th>
+                  <th className="text-right">거래</th>
+                  <th className="text-right hidden sm:table-cell">매수 평균</th>
+                  <th className="text-right hidden sm:table-cell">매도 평균</th>
                   <th className="text-right">승률</th>
-                  <th className="text-right">수익</th>
-                  <th className="min-w-[120px]">수익/손실</th>
+                  <th className="text-right">손익</th>
+                  <th className="min-w-[100px] hidden md:table-cell">승/패</th>
                 </tr>
               </thead>
               <tbody>
                 {stockStats.map((stock: StockStats) => {
                   const profitPositive = stock.totalProfit >= 0;
-                  const winRatio = stock.totalTrades > 0
-                    ? (stock.winCount / stock.totalTrades) * 100
+                  const sellCount = stock.winCount + stock.lossCount;
+                  const winRatio = sellCount > 0
+                    ? (stock.winCount / sellCount) * 100
                     : 0;
                   return (
                     <tr key={stock.stockCode}>
@@ -205,7 +209,12 @@ export function Component() {
                           <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
                         </Link>
                       </td>
-                      <td className="text-right num text-tx-2">{stock.totalTrades}</td>
+                      <td className="text-right num text-tx-2">
+                        {stock.totalTrades}
+                        <span className="text-[10px] text-tx-3 ml-0.5">건</span>
+                      </td>
+                      <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
+                      <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
                       <td className="text-right">
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>
                           {stock.winRate.toFixed(1)}%
@@ -214,7 +223,7 @@ export function Component() {
                       <td className={`text-right num font-medium ${profitPositive ? "c-up" : "c-down"}`}>
                         {profitPositive ? "+" : ""}{formatKrw(stock.totalProfit)}
                       </td>
-                      <td>
+                      <td className="hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden">
                             <div

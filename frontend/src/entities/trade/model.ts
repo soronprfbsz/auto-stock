@@ -26,20 +26,27 @@ export interface StockStats {
     stockCode: string;
     stockName: string;
     totalTrades: number;
+    totalOrders: number;
+    buyCount: number;
+    sellCount: number;
     winCount: number;
     lossCount: number;
     winRate: number;
     totalProfit: number;
+    avgBuyPrice: number;
+    avgSellPrice: number;
 }
 
 export interface TradeStats {
     totalTrades: number;
+    totalOrders: number;
     winCount: number;
     lossCount: number;
     winRate: number;
     totalProfit: number;
     averageProfitRate: number;
     todayTrades: number;
+    todayOrders: number;
     todayProfit: number;
     aiAccuracy: number;
 }

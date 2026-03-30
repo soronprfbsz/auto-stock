@@ -30,8 +30,8 @@ class TradeService:
         """매매 통계 (승률/수익 계산)"""
         period_filter = TradeRepository.build_period_filter(period)
 
-        # 전체 체결 거래 수
-        total = await self._repo.get_filled_count_by_period(period_filter)
+        # 전체 체결 주문 수 (buy+sell)
+        total_orders = await self._repo.get_filled_count_by_period(period_filter)
 
         # sell 거래 목록 (수익 계산 기준)
         sell_trades = await self._repo.get_filled_trades_by_period(period_filter, side="sell")
@@ -44,6 +44,7 @@ class TradeService:
             sell_trades, buy_avg_map,
         )
 
+        # 거래 수 = 완료된 매도 건수 (라운드트립 기준)
         sell_count = win_count + loss_count
         win_rate = (win_count / sell_count * 100) if sell_count > 0 else 0.0
         average_profit_rate = (
@@ -51,7 +52,7 @@ class TradeService:
         )
 
         # 오늘 통계
-        today_trades = await self._repo.get_today_filled_count()
+        today_orders = await self._repo.get_today_filled_count()
         today_sell_trades = await self._repo.get_today_sell_trades()
         today_profit = self._calc_total_profit(today_sell_trades, buy_avg_map)
 
@@ -59,13 +60,15 @@ class TradeService:
         ai_accuracy = await self._calc_ai_accuracy()
 
         return {
-            "total_trades": total,
+            "total_trades": sell_count,
+            "total_orders": total_orders,
             "win_count": win_count,
             "loss_count": loss_count,
             "win_rate": round(win_rate, 2),
             "total_profit": total_profit,
             "average_profit_rate": round(average_profit_rate, 2),
-            "today_trades": today_trades,
+            "today_trades": len(today_sell_trades),
+            "today_orders": today_orders,
             "today_profit": today_profit,
             "ai_accuracy": round(ai_accuracy, 2),
         }
@@ -105,6 +108,7 @@ class TradeService:
         """종목별 거래 통계"""
         trades = await self._repo.get_filled_trades_by_period()
         buy_avg_map = await self._repo.get_buy_avg_prices()
+        sell_avg_map = await self._repo.get_sell_avg_prices()
 
         # 종목별 집계
         stocks: dict[str, dict] = {}
@@ -113,15 +117,20 @@ class TradeService:
                 stocks[t.stock_code] = {
                     "stock_code": t.stock_code,
                     "stock_name": t.stock_name,
-                    "total_trades": 0,
+                    "total_orders": 0,
+                    "buy_count": 0,
+                    "sell_count": 0,
                     "win_count": 0,
                     "loss_count": 0,
                     "total_profit": 0,
                 }
             entry = stocks[t.stock_code]
-            entry["total_trades"] += 1
+            entry["total_orders"] += 1
 
-            if t.side == "sell":
+            if t.side == "buy":
+                entry["buy_count"] += 1
+            elif t.side == "sell":
+                entry["sell_count"] += 1
                 avg_buy = buy_avg_map.get(t.stock_code)
                 if avg_buy is not None:
                     profit = self._calc_single_profit(t, avg_buy)
@@ -131,13 +140,17 @@ class TradeService:
                     else:
                         entry["loss_count"] += 1
 
-        # 승률 계산
+        # 승률 및 평균가 계산
         result_list = []
         for entry in stocks.values():
+            code = entry["stock_code"]
             sell_count = entry["win_count"] + entry["loss_count"]
+            entry["total_trades"] = sell_count  # 거래 = 완료된 매도 건
             entry["win_rate"] = (
                 round(entry["win_count"] / sell_count * 100, 2) if sell_count > 0 else 0.0
             )
+            entry["avg_buy_price"] = int(buy_avg_map.get(code, 0))
+            entry["avg_sell_price"] = int(sell_avg_map.get(code, 0))
             result_list.append(entry)
 
         return sorted(result_list, key=lambda x: x["total_profit"], reverse=True)

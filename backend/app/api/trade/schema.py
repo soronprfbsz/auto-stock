@@ -23,12 +23,14 @@ class TradeResponse(CamelModel):
 
 class TradeStatsResponse(CamelModel):
     total_trades: int = 0
+    total_orders: int = 0
     win_count: int = 0
     loss_count: int = 0
     win_rate: float = 0.0
     total_profit: int = 0
     average_profit_rate: float = 0.0
     today_trades: int = 0
+    today_orders: int = 0
     today_profit: int = 0
     ai_accuracy: float = 0.0
 
@@ -45,7 +47,12 @@ class StockStatsResponse(CamelModel):
     stock_code: str
     stock_name: str
     total_trades: int = 0
+    total_orders: int = 0
+    buy_count: int = 0
+    sell_count: int = 0
     win_count: int = 0
     loss_count: int = 0
     win_rate: float = 0.0
     total_profit: int = 0
+    avg_buy_price: int = 0
+    avg_sell_price: int = 0

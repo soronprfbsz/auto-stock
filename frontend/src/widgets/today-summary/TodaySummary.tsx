@@ -19,6 +19,7 @@ export function TodaySummary() {
   });
 
   const todayTrades = stats?.todayTrades ?? 0;
+  const todayOrders = stats?.todayOrders ?? 0;
   const todayProfit = stats?.todayProfit ?? 0;
   const profitColor = todayProfit > 0 ? "c-up" : todayProfit < 0 ? "c-down" : "text-tx-2";
 
@@ -37,6 +38,7 @@ export function TodaySummary() {
           <div>
             <span className="text-[11px] text-tx-3">오늘 거래</span>
             <p className="text-sm font-bold num">{todayTrades}<span className="text-xs font-normal text-tx-3 ml-0.5">건</span></p>
+            {todayOrders > 0 && <p className="text-[10px] text-tx-3 opacity-60 num">주문 {todayOrders}건</p>}
           </div>
           <div className="w-px h-7 bg-border" />
           <div>
@@ -63,7 +65,9 @@ export function TodaySummary() {
               </div>
               <div className="flex items-center gap-3 num text-xs">
                 <span className="text-tx-3">{s.totalTrades}건</span>
-                <span className="text-tx-3">{s.winRate.toFixed(0)}%</span>
+                <span className="text-tx-3">
+                  {formatKrw(s.avgBuyPrice)}→{formatKrw(s.avgSellPrice)}
+                </span>
                 <span className={s.totalProfit >= 0 ? "c-up" : "c-down"}>
                   {formatKrw(s.totalProfit)}
                 </span>
@@ -87,7 +91,9 @@ export function TodaySummary() {
                   </div>
                   <div className="flex items-center gap-3 num text-xs">
                     <span className="text-tx-3">{s.totalTrades}건</span>
-                    <span className="text-tx-3">{s.winRate.toFixed(0)}%</span>
+                    <span className="text-tx-3">
+                      {formatKrw(s.avgBuyPrice)}→{formatKrw(s.avgSellPrice)}
+                    </span>
                     <span className="c-down">{formatKrw(s.totalProfit)}</span>
                   </div>
                 </Link>
