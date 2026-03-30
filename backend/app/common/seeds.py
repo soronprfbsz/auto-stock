@@ -105,6 +105,7 @@ SEED_CONFIGS = [
             "position_ratio": 0.10,
             "max_holdings": 5,
             "min_ai_score": 18,
+            "gap_limit_pct": 0.08,
             "dart_polling_interval_sec": 120,
             "guide": {
                 "summary": "DART 공시(잠정실적, 수주, 자사주 매입 등)를 AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다.",
