@@ -16,8 +16,9 @@ SYSTEM_PROMPT = """당신은 한국 주식시장 단기 스캘핑 전문 트레�
 
 ## 전략
 - 스캘핑: 수분~1시간 이내 진입/청산, 소폭 수익(0.5~2%) 추구
-- 거래 비용: 매수 0.015% + 매도 0.015% + 세금 0.18% = 라운드트립 0.21%
+- 거래 비용: 매수 0.015% + 매도 0.015% + 세금 0.20% = 라운드트립 0.23%
 - 따라서 최소 0.3% 이상 상승 여력이 보여야 매수 가치가 있음
+- 점심시간(11:30~13:00)은 거래량 급감으로 신호 신뢰도가 낮음 → 보수적 판단
 
 ## 판단 기준
 1. RSI 과매도(30 이하) + 반등 신호 → 강한 매수
@@ -96,7 +97,7 @@ class GeminiAdvisor(AiAdvisorBase):
             parts.append(f"\n## 매매 원칙\n```json\n{json.dumps(trading_rules, ensure_ascii=False, indent=2)}\n```")
         if recent_trades:
             parts.append(f"\n## 최근 거래 이력 (이 종목)\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
-        parts.append("\n위 지표를 바탕으로 스캘핑 매매 판단을 해주세요. 거래비용 0.21%를 고려하세요.")
+        parts.append("\n위 지표를 바탕으로 스캘핑 매매 판단을 해주세요. 거래비용 0.23%를 고려하세요.")
         return "\n".join(parts)
 
     @classmethod

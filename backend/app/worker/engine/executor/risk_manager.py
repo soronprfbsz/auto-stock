@@ -8,7 +8,7 @@ logger = structlog.get_logger()
 
 # 거래 비용 상수
 COMMISSION_RATE = 0.00015  # 수수료 0.015% (매수·매도 양방향)
-TAX_RATE = 0.0018  # 증권거래세 0.18% (매도 시만)
+TAX_RATE = 0.002  # 증권거래세 0.20% (매도 시만, 2026년 현행)
 
 
 def calculate_net_profit(buy_price: float, sell_price: float, quantity: int) -> float:

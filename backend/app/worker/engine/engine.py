@@ -245,11 +245,16 @@ class TradingEngine:
         if holding:
             return
 
-        # 2. 장 운영 시간 외 (09:30 이전 또는 15:20 이후) 신규 진입 차단
+        # 2. 장 운영 시간 외 신규 진입 차단
         if now_kst.hour < 9 or (now_kst.hour == 9 and now_kst.minute < 30):
-            return  # 시초가 대기
+            return  # 시초가 대기 (09:00~09:30)
         if now_kst.hour >= 15 and now_kst.minute >= 20:
-            return  # 장마감 후
+            return  # 장마감 후 (15:20~)
+        # 점심시간 거래량 급감 구간 — 신규 진입 차단
+        if now_kst.hour == 11 and now_kst.minute >= 30:
+            return
+        if now_kst.hour == 12:
+            return
 
         # 3. AI 호출 쿨다운 체크 (종목당 60초)
         now_ts = time.monotonic()

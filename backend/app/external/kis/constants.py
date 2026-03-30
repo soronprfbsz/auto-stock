@@ -46,11 +46,16 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     "change_rank": {"real": "FHPST01700000", "mock": "FHPST01700000"},
 }
 
-# WebSocket tr_id
+# WebSocket tr_id (실전/모의 공통)
 WS_TR_ID = {
     "tick": "H0STCNT0",       # 실시간 체결가
     "asking": "H0STASP0",     # 실시간 호가
-    "execution": "H0STCNI0",  # 체결 통보
+}
+
+# 체결 통보 tr_id (실전/모의 구분)
+WS_EXECUTION_TR_ID = {
+    "real": "H0STCNI0",
+    "mock": "H0STCNI9",
 }
 
 # API 경로
