@@ -54,7 +54,17 @@ class GeminiAdvisor(AiAdvisorBase):
         )
 
         content = response.text or "{}"
-        result = json.loads(content)
+        # Gemini가 마크다운 코드블록으로 감싸는 경우 정제
+        content = content.strip()
+        if content.startswith("```"):
+            content = content.split("\n", 1)[-1]
+            content = content.rsplit("```", 1)[0]
+            content = content.strip()
+        try:
+            result = json.loads(content)
+        except json.JSONDecodeError:
+            logger.error("Gemini 응답 JSON 파싱 실패", raw_response=content[:500])
+            raise
         return AiDecisionResult(
             decision=result.get("decision", "hold"),
             confidence=result.get("confidence", 0.0),
