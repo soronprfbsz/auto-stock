@@ -3,6 +3,7 @@
 import structlog
 
 from app.worker.engine.ai_advisor.base import AiAdvisorBase
+from app.worker.engine.constants import AI_BLOCK_MIN_CONFIDENCE
 from app.worker.engine.indicators.registry import IndicatorRegistry
 from app.worker.engine.strategies.base import Signal, StrategyBase
 
@@ -71,9 +72,9 @@ class ScalpingStrategy(StrategyBase):
             recent_trades=tick_data.get("recent_trades"),
         )
 
-        # AI가 반대 방향을 높은 확신(0.7+)으로 제시 → 차단
+        # AI가 반대 방향을 높은 확신으로 제시 → 차단
         if ai_result.decision != "hold" and ai_result.decision != primary_direction:
-            if ai_result.confidence >= 0.7:
+            if ai_result.confidence >= AI_BLOCK_MIN_CONFIDENCE:
                 logger.info(
                     "AI 예외 차단",
                     stock_code=stock_code,

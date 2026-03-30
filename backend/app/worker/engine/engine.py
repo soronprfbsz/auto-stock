@@ -18,6 +18,12 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.engine.ai_advisor.config import create_ai_advisor
+from app.worker.engine.constants import (
+    EVAL_COOLDOWN_SEC,
+    MARKET_CLOSE_EXIT_HOUR,
+    MARKET_CLOSE_EXIT_MIN,
+    MARKET_OPEN_BUFFER_MIN,
+)
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
@@ -31,16 +37,6 @@ logger = structlog.get_logger()
 STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
-
-# 종목당 전략 평가 쿨다운 (초)
-EVAL_COOLDOWN_SEC = 30
-
-# 시초가 후 신규 진입 대기 시간 (분) — KST 09:00~09:30 거래 금지
-MARKET_OPEN_BUFFER_MIN = 30
-
-# 장마감 강제 청산 시각 (KST)
-MARKET_CLOSE_EXIT_HOUR = 15
-MARKET_CLOSE_EXIT_MIN = 20
 
 KST = timezone(timedelta(hours=9))
 

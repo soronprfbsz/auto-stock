@@ -21,4 +21,6 @@ export interface EngineParams {
     taxRate: number;
     evalCooldownSec: number;
     marketOpenBufferMin: number;
+    marketCloseExitTime: string;
+    minConfidence: number;
 }
