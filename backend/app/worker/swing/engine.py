@@ -134,8 +134,9 @@ class SwingEngine:
                     self._analysis_done_today = today
                     continue
 
-                # 09:45~09:55 — 조건부 진입 (장 시작 15분 관찰 후)
+                # 09:45~09:55 — 긴급 손절 체크 + 조건부 진입
                 if hour == 9 and 45 <= minute < 55 and self._entry_attempted_today != today:
+                    await self._check_emergency_stop()  # 기존 보유 긴급 손절 먼저
                     await self._conditional_entry()
                     self._entry_attempted_today = today
                     continue
@@ -319,12 +320,20 @@ class SwingEngine:
                     candidate.exit_due_at = _add_business_days(datetime.now(timezone.utc), max_days)
                     await self._db.commit()
 
+                    exit_due_str = candidate.exit_due_at.astimezone(KST).strftime("%m/%d") if candidate.exit_due_at else "-"
                     logger.info(
                         "스윙 매수 체결",
                         stock_code=candidate.stock_code, name=candidate.corp_name,
                         quantity=quantity, price=current_price,
                         position_ratio=position_ratio, event_type=event_type,
-                        exit_due=candidate.exit_due_at.strftime("%Y-%m-%d") if candidate.exit_due_at else "-",
+                        exit_due=exit_due_str,
+                    )
+                    await send_telegram(
+                        f"[스윙 매수] {candidate.corp_name}({candidate.stock_code})\n"
+                        f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
+                        f"  유형: {event_type} | 점수: {score}/30\n"
+                        f"  만기: {exit_due_str} ({max_days}거래일)\n"
+                        f"  사유: {candidate.report_nm[:40]}"
                     )
                     current_holdings += 1
             except Exception as e:
@@ -332,7 +341,7 @@ class SwingEngine:
 
     # ── 청산 ──────────────────────────────────────────────
 
-    async def _check_exits(self) -> None:
+    async def _check_exits(self, emergency_stop_only: bool = False) -> None:
         if not self._order_manager:
             return
 
@@ -343,6 +352,7 @@ class SwingEngine:
         partial_tp = self._cfg["partial_take_profit_pct"]
         partial_ratio = self._cfg["partial_take_profit_ratio"]
         no_reaction_days = self._cfg["no_reaction_days"]
+        max_hold_days = self._cfg["max_hold_days"]  # 하드 리미트 (disclosure 없어도 적용)
 
         for h in holdings:
             # 관련 disclosure에서 exit_due_at 조회
@@ -363,10 +373,9 @@ class SwingEngine:
                 ).order_by(Trade.created_at.desc()).limit(1)
             )).scalar_one_or_none()
 
-            if not buy_trade:
-                continue
-
-            days_held = _business_days_between(buy_trade.created_at, datetime.now(timezone.utc))
+            # buy_trade 없으면 holding의 created_at 기준으로 폴백
+            entry_time = buy_trade.created_at if buy_trade else h.created_at
+            days_held = _business_days_between(entry_time, datetime.now(timezone.utc))
 
             try:
                 kis_stock = await self._get_kis_stock()
@@ -383,23 +392,32 @@ class SwingEngine:
                 if pnl_pct <= stop_loss:
                     sell_reason = f"손절 ({pnl_pct:.1%})"
 
-                # 2. 무반응 정리 (N거래일 내 1% 미만 상승)
-                elif days_held >= no_reaction_days and pnl_pct < 0.01:
-                    sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
+                if emergency_stop_only:
+                    # 긴급 체크는 손절만 처리
+                    if not sell_reason:
+                        continue
+                else:
+                    # 2. 무반응 정리 (N거래일 내 1% 미만 상승)
+                    if not sell_reason and days_held >= no_reaction_days and pnl_pct < 0.01:
+                        sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
 
-                # 3. 분할 익절 (+6%에서 50%)
-                elif partial_tp > 0 and pnl_pct >= partial_tp and h.stock_code not in self._partial_done:
-                    sell_reason = f"1차 익절 ({pnl_pct:.1%})"
-                    sell_ratio = partial_ratio
-                    self._partial_done.add(h.stock_code)
+                    # 3. 분할 익절 (+6%에서 50%)
+                    if not sell_reason and partial_tp > 0 and pnl_pct >= partial_tp and h.stock_code not in self._partial_done:
+                        sell_reason = f"1차 익절 ({pnl_pct:.1%})"
+                        sell_ratio = partial_ratio
+                        self._partial_done.add(h.stock_code)
 
-                # 4. 전량 익절
-                elif pnl_pct >= take_profit:
-                    sell_reason = f"익절 ({pnl_pct:.1%})"
+                    # 4. 전량 익절
+                    if not sell_reason and pnl_pct >= take_profit:
+                        sell_reason = f"익절 ({pnl_pct:.1%})"
 
-                # 5. 보유기간 만료
-                elif disclosure and disclosure.exit_due_at and datetime.now(timezone.utc) >= disclosure.exit_due_at:
-                    sell_reason = f"기간 만료 ({days_held}거래일)"
+                    # 5. 공시 기반 보유 만기
+                    if not sell_reason and disclosure and disclosure.exit_due_at and datetime.now(timezone.utc) >= disclosure.exit_due_at:
+                        sell_reason = f"공시 만기 ({days_held}거래일)"
+
+                    # 6. 하드 리미트 — disclosure 유무와 무관하게 max_hold_days 초과 시 강제 청산
+                    if not sell_reason and days_held >= max_hold_days:
+                        sell_reason = f"최대 보유일 초과 ({days_held}거래일)"
 
                 if sell_reason:
                     sell_qty = max(1, int(h.quantity * sell_ratio))
@@ -415,5 +433,17 @@ class SwingEngine:
                         if sell_ratio >= 1.0:
                             self._partial_done.discard(h.stock_code)
                         logger.info("스윙 청산", stock_code=h.stock_code, reason=sell_reason, days=days_held, pnl=f"{pnl_pct:.1%}")
+
+                        pnl_sign = "+" if pnl_pct >= 0 else ""
+                        await send_telegram(
+                            f"[스윙 매도] {h.stock_code}\n"
+                            f"  수량: {sell_qty:,}주 | 가격: {current_price:,}원\n"
+                            f"  수익률: {pnl_sign}{pnl_pct:.2%} | 보유: {days_held}거래일\n"
+                            f"  사유: {sell_reason}"
+                        )
             except Exception as e:
                 logger.error("스윙 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+
+    async def _check_emergency_stop(self) -> None:
+        """장 시작 직후 긴급 손절 전용 체크 (손절 조건만 확인)"""
+        await self._check_exits(emergency_stop_only=True)
