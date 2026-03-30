@@ -417,7 +417,7 @@ class SwingEngine:
                         Trade.side == "buy",
                         Trade.status.in_(["filled", "simulated"]),
                     )
-                ).order_by(Trade.created_at.desc()).limit(1)
+                ).order_by(func.coalesce(Trade.executed_at, Trade.created_at).desc()).limit(1)
             )).scalar_one_or_none()
 
             # buy_trade 없으면 holding의 created_at 기준으로 폴백
