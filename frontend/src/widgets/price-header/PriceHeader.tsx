@@ -26,7 +26,6 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
   useEffect(() => {
     const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
     wsRef.current = ws;
-    let lastUpdate = 0;
 
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
@@ -36,10 +35,6 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
       try {
         const msg = JSON.parse(event.data);
         if (msg.stock_code !== stockCode) return;
-
-        const now = Date.now();
-        if (now - lastUpdate < 1000) return; // 1초 throttle
-        lastUpdate = now;
 
         setLivePrice((prev) => {
           const currentPrice = Number(msg.current_price);

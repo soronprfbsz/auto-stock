@@ -102,16 +102,10 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
     ws.onclose = () => setWsConnected(false);
     ws.onerror = () => setWsConnected(false);
 
-    let lastChartUpdate = 0;
-
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.stock_code !== stockCode) return;
-
-        const now = Date.now();
-        if (now - lastChartUpdate < 2000) return; // 2초 throttle
-        lastChartUpdate = now;
 
         const time = msg.time || "";
         const today = dayjs().format("YYYY-MM-DD");
@@ -213,10 +207,11 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   yAxisId="volume"
                   orientation="right"
                   domain={[0, (max: number) => max * 4]}
-                  tick={false}
+                  tickFormatter={(v: number) => formatQuantity(v)}
+                  tick={{ fill: "#4A90D9", fontSize: 10 }}
                   axisLine={false}
                   tickLine={false}
-                  width={0}
+                  width={55}
                 />
                 <Tooltip content={<CustomTooltip />} />
                 <Bar
