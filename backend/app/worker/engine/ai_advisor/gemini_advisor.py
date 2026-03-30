@@ -7,17 +7,27 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, ConfigDict
 
-from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
+from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult, SwingScoreResult
 from app.worker.engine.ai_advisor.prompts import get_prompt
 
 logger = structlog.get_logger()
 
 
-class GeminiDecisionSchema(BaseModel):
-    """Gemini Structured Output 스키마"""
+class _DecisionSchema(BaseModel):
     model_config = ConfigDict(extra="ignore")
     decision: str
     confidence: float
+    reasoning: str
+
+
+class _SwingScoreSchema(BaseModel):
+    """Gemini 구조화 응답: 5항목 개별 점수"""
+    model_config = ConfigDict(extra="ignore")
+    positivity: int       # 1~5
+    persistence: int      # 1~5
+    earnings_impact: int  # 1~5
+    surprise: int         # 1~5
+    sector_impact: int    # 1~5
     reasoning: str
 
 
@@ -28,14 +38,13 @@ class GeminiAdvisor(AiAdvisorBase):
         self._client = genai.Client(api_key=api_key)
         self._model = model
         self._system_prompt = get_prompt(strategy_type)
+        self._strategy_type = strategy_type
 
     async def advise(
-        self,
-        stock_code: str,
-        indicators: dict,
-        trading_rules: list[dict],
-        recent_trades: list[dict] | None = None,
+        self, stock_code: str, indicators: dict,
+        trading_rules: list[dict], recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
+        """스캘핑용 판단"""
         user_message = self.build_prompt(stock_code, indicators, trading_rules, recent_trades)
 
         response = await self._client.aio.models.generate_content(
@@ -46,11 +55,11 @@ class GeminiAdvisor(AiAdvisorBase):
                 max_output_tokens=4096,
                 thinking_config=types.ThinkingConfig(thinking_budget=0),
                 response_mime_type="application/json",
-                response_schema=GeminiDecisionSchema,
+                response_schema=_DecisionSchema,
             ),
         )
 
-        result = self._extract_result(response)
+        result = self._parse(response, _DecisionSchema)
         decision = result.decision.lower().strip()
         if decision in ("매수", "buy"):
             decision = "buy"
@@ -60,25 +69,51 @@ class GeminiAdvisor(AiAdvisorBase):
             decision = "hold"
         return AiDecisionResult(decision=decision, confidence=result.confidence, reasoning=result.reasoning)
 
+    async def score_disclosure(
+        self, stock_code: str, corp_name: str, report_nm: str,
+        corp_cls: str, rcept_dt: str,
+    ) -> SwingScoreResult:
+        """스윙용 공시 분석 — Gemini 네이티브 구조화 응답"""
+        prompt = (
+            f"## 공시 정보\n"
+            f"- 기업명: {corp_name}\n"
+            f"- 종목코드: {stock_code}\n"
+            f"- 시장: {'코스피' if corp_cls == 'Y' else '코스닥'}\n"
+            f"- 공시일: {rcept_dt}\n"
+            f"- 공시 제목: {report_nm}\n"
+            f"\n각 항목을 1~5점으로 평가해주세요."
+        )
+
+        response = await self._client.aio.models.generate_content(
+            model=self._model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=get_prompt("swing"),
+                max_output_tokens=1024,
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                response_mime_type="application/json",
+                response_schema=_SwingScoreSchema,
+            ),
+        )
+
+        r = self._parse(response, _SwingScoreSchema)
+        return SwingScoreResult(
+            positivity=min(5, max(1, r.positivity)),
+            persistence=min(5, max(1, r.persistence)),
+            earnings_impact=min(5, max(1, r.earnings_impact)),
+            surprise=min(5, max(1, r.surprise)),
+            sector_impact=min(5, max(1, r.sector_impact)),
+            reasoning=r.reasoning,
+        )
+
     @classmethod
-    def _extract_result(cls, response: Any) -> GeminiDecisionSchema:
+    def _parse(cls, response: Any, schema: type) -> Any:
         parsed = getattr(response, "parsed", None)
-        if isinstance(parsed, GeminiDecisionSchema):
+        if isinstance(parsed, schema):
             return parsed
         if isinstance(parsed, dict):
-            return GeminiDecisionSchema.model_validate(parsed)
-
-        content = cls._clean_text(getattr(response, "text", "") or "{}")
-        try:
-            return GeminiDecisionSchema.model_validate_json(content)
-        except Exception:
-            logger.error("Gemini 응답 파싱 실패", raw=content[:500])
-            raise
-
-    @staticmethod
-    def _clean_text(content: str) -> str:
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("\n", 1)[-1]
-            content = content.rsplit("```", 1)[0].strip()
-        return content
+            return schema.model_validate(parsed)
+        text = (getattr(response, "text", "") or "{}").strip()
+        if text.startswith("```"):
+            text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        return schema.model_validate_json(text)
