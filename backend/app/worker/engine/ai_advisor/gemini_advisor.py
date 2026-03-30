@@ -12,7 +12,10 @@ from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
 
 logger = structlog.get_logger()
 
-SYSTEM_PROMPT = """Stock trading AI. Respond with decision (buy/sell/hold), confidence (0-1), and reasoning (max 20 words, English only)."""
+SYSTEM_PROMPT = """Scalping trading AI. You are a secondary confirmation for technical indicator signals.
+The indicators have already detected a buy or sell signal. Your job is to confirm or reject it.
+If RSI, MACD, or VWAP support the direction, confirm with buy/sell. Only hold if signals clearly conflict.
+Be decisive. Low volume alone is NOT a reason to hold. Respond with max 15 words reasoning."""
 
 
 class GeminiDecisionSchema(BaseModel):
