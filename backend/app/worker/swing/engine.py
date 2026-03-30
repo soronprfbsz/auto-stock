@@ -140,20 +140,27 @@ class SwingEngine:
 
             buy_time = _trade_time(latest_buy)
 
-            # 현재 포지션 매수 이후에 발생한 매도만 분할익절로 인정 (체결시각 기준)
+            # 현재 포지션 매수 이후 매도 수량 합계 (체결시각 기준)
             _sell_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
-            sell_after_buy = (await self._db.execute(
-                select(Trade).where(
+            total_sold: int = (await self._db.execute(
+                select(func.sum(Trade.quantity)).where(
                     Trade.stock_code == h.stock_code,
                     Trade.side == "sell",
                     Trade.status.in_(["filled", "simulated"]),
                     _sell_time_col > buy_time,
-                ).limit(1)
-            )).scalar_one_or_none()
+                )
+            )).scalar() or 0
 
-            if sell_after_buy:
+            # 0 < 매도합계 < 매수수량 → 부분 청산 완료 (전량 청산이면 제외)
+            if 0 < total_sold < latest_buy.quantity:
                 self._partial_done.add(h.stock_code)
-                logger.info("분할익절 상태 복구", stock_code=h.stock_code, buy_at=buy_time)
+                logger.info(
+                    "분할익절 상태 복구",
+                    stock_code=h.stock_code,
+                    buy_qty=latest_buy.quantity,
+                    sold_qty=total_sold,
+                    buy_at=buy_time,
+                )
 
     async def start(self) -> None:
         self._is_running = True
