@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Float, Integer, String, Text, Boolean, func
+from sqlalchemy import Boolean, DateTime, Float, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,10 +27,17 @@ class Disclosure(Base):
     ai_reasoning: Mapped[str | None] = mapped_column(Text)
     is_actionable: Mapped[bool | None] = mapped_column(Boolean, default=False)
 
+    # 이벤트 분류
+    event_type: Mapped[str | None] = mapped_column(String(20))  # earnings|contract|buyback|approval|other
+    risk_flags: Mapped[str | None] = mapped_column(Text)  # JSON: ["overpriced","one_off"] 등
+
     # 제외 사유
     exclude_reason: Mapped[str | None] = mapped_column(String(100))
 
     # 진입 추적
+    entry_score: Mapped[float | None] = mapped_column(Float)  # 최종 진입 점수
+    entered_price: Mapped[int | None] = mapped_column()  # 진입가
     entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exit_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 보유 만기일
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

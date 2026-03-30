@@ -1,6 +1,7 @@
-"""스윙 매매 엔진 — 공시 분석 → 매수 → 일일 청산 체크"""
+"""스윙 매매 엔진 — 고수익형 공시 기반 이벤트 드리븐"""
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
@@ -19,7 +20,7 @@ from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
-from app.worker.engine.executor.risk_manager import RiskManager
+from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.swing.analyzer import SwingAnalyzer
 from app.worker.swing.collector import SwingDisclosureCollector
 
@@ -27,26 +28,36 @@ logger = structlog.get_logger()
 
 KST = timezone(timedelta(hours=9))
 
-# 기본값 (DB 설정이 없을 때 폴백)
+_KR_HOLIDAYS = {(1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25)}
+
 _DEFAULTS = {
     "max_hold_days": 10,
-    "stop_loss_pct": -0.05,
-    "take_profit_pct": 0.10,
-    "position_ratio": 0.10,
+    "stop_loss_pct": -0.04,
+    "take_profit_pct": 0.12,
+    "partial_take_profit_pct": 0.06,
+    "partial_take_profit_ratio": 0.5,
+    "no_reaction_days": 3,
     "max_holdings": 5,
     "min_ai_score": 18,
     "gap_limit_pct": 0.08,
 }
 
 
-# 한국 고정 공휴일 (월-일, 매년 반복)
-_KR_HOLIDAYS = {
-    (1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25),
-}
+def _add_business_days(start: datetime, days: int) -> datetime:
+    """영업일 기준으로 N일 뒤 날짜 계산"""
+    current = start
+    added = 0
+    while added < days:
+        current += timedelta(days=1)
+        if current.weekday() >= 5:
+            continue
+        if (current.month, current.day) in _KR_HOLIDAYS:
+            continue
+        added += 1
+    return current
 
 
 def _business_days_between(start: datetime, end: datetime) -> int:
-    """두 날짜 사이 거래일 수 (주말 + 한국 고정 공휴일 제외)"""
     days = 0
     current = start.date()
     end_date = end.date()
@@ -61,7 +72,7 @@ def _business_days_between(start: datetime, end: datetime) -> int:
 
 
 class SwingEngine:
-    """공시 기반 스윙 매매 엔진"""
+    """고수익형 공시 기반 스윙 매매 엔진"""
 
     def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
         self._db = db
@@ -73,12 +84,11 @@ class SwingEngine:
         self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
-
-        # DB에서 로드되는 설정 (start에서 초기화)
+        self._entry_attempted_today: str = ""
+        self._partial_done: set[str] = set()  # 분할 익절 완료 종목
         self._cfg = dict(_DEFAULTS)
 
     async def _load_config(self) -> None:
-        """DB에서 활성 swing_strategy 설정 로드"""
         repo = SettingRepository(self._db)
         strategy_cfg = await repo.find_active_strategy_config("strategy")
         if strategy_cfg and strategy_cfg.config:
@@ -87,22 +97,16 @@ class SwingEngine:
                 if val is not None:
                     self._cfg[key] = val
             logger.info("스윙 설정 로드", config=self._cfg)
-
-        # 리스크 매니저도 로드
         risk_cfg = await repo.find_active_strategy_config("risk")
-        risk_config = risk_cfg.config if risk_cfg else {}
-        self._risk_manager = RiskManager(risk_config)
+        self._risk_manager = RiskManager(risk_cfg.config if risk_cfg else {})
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
         auth = KisAuth(redis_client=self._redis, mode=mode)
-        rest_client = KisRestClient(auth)
-        kis_stock = KisDomesticStock(rest_client)
+        kis_stock = KisDomesticStock(KisRestClient(auth))
         self._order_manager = OrderManager(kis_stock, self._db)
-        logger.info("스윙 엔진 KIS 초기화", mode=mode)
 
     async def _get_kis_stock(self) -> KisDomesticStock:
-        """현재가 조회용 KIS 클라이언트"""
         mode = await get_trading_mode(self._redis)
         auth = KisAuth(redis_client=self._redis, mode=mode)
         return KisDomesticStock(KisRestClient(auth))
@@ -111,7 +115,7 @@ class SwingEngine:
         self._is_running = True
         await self._init_kis()
         await self._load_config()
-        logger.info("스윙 엔진 시작")
+        logger.info("스윙 엔진 시작 (고수익형)")
 
         while self._is_running:
             try:
@@ -119,31 +123,35 @@ class SwingEngine:
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
 
+                # 16:00~16:05 — 공시 수집 + AI 분석
                 if hour == 16 and minute < 5 and self._analysis_done_today != today:
                     await self._daily_analysis()
                     self._analysis_done_today = today
                     continue
 
-                if hour == 9 and 35 <= minute < 40:
-                    await self._execute_entries()
+                # 09:30~10:00 — 조건부 진입 (관찰 후)
+                if hour == 9 and 30 <= minute < 60 and self._entry_attempted_today != today:
+                    await self._conditional_entry()
+                    self._entry_attempted_today = today
                     continue
 
+                # 14:00~14:05 — 보유 종목 청산 체크
                 if hour == 14 and minute < 5:
                     await self._check_exits()
                     await asyncio.sleep(300)
                     continue
 
                 await asyncio.sleep(60)
-
             except asyncio.CancelledError:
                 break
             except Exception as e:
                 logger.error("스윙 엔진 오류", error=str(e))
                 await asyncio.sleep(60)
 
+    # ── 분석 ──────────────────────────────────────────────
+
     async def _daily_analysis(self) -> None:
         logger.info("스윙 일일 분석 시작")
-
         new_disclosures = await self._collector.collect_today()
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음")
@@ -154,7 +162,6 @@ class SwingEngine:
             if not d.exclude_reason and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
         ]
         logger.info("긍정 공시 필터링", total=len(new_disclosures), positive=len(positive))
-
         if not positive:
             return
 
@@ -162,51 +169,62 @@ class SwingEngine:
         candidates = []
         for d in positive:
             result = await self._analyzer.analyze(d)
-            d.ai_score = result["total_score"]
-            d.ai_sentiment = result["sentiment"]
-            d.ai_reasoning = result["reasoning"]
-            d.is_actionable = result["total_score"] >= min_score
+            d.ai_score = result.total_score
+            d.ai_sentiment = result.sentiment
+            d.ai_reasoning = result.reasoning
+            d.event_type = result.event_type
+            d.risk_flags = json.dumps(result.risk_flags) if result.risk_flags else None
+            d.entry_score = result.total_score
+            d.is_actionable = result.total_score >= min_score and not result.risk_flags
 
             if d.is_actionable:
                 candidates.append(d)
-                logger.info("스윙 매수 후보", stock_code=d.stock_code, corp_name=d.corp_name, score=d.ai_score)
+                logger.info(
+                    "스윙 매수 후보",
+                    stock_code=d.stock_code, corp_name=d.corp_name,
+                    score=d.ai_score, event_type=d.event_type,
+                )
 
         await self._db.commit()
 
         if candidates:
             msg = f"📋 스윙 매수 후보 {len(candidates)}건\n\n"
             for c in candidates:
-                msg += f"• {c.corp_name}({c.stock_code}) — {c.report_nm[:30]}\n  점수: {c.ai_score}/25\n"
+                msg += (
+                    f"• {c.corp_name}({c.stock_code})\n"
+                    f"  {c.report_nm[:35]}\n"
+                    f"  점수: {c.ai_score}/25 | 유형: {c.event_type}\n"
+                )
             await send_telegram(msg)
 
-    async def _execute_entries(self) -> None:
-        """DB에서 is_actionable=True & entered_at IS NULL인 공시를 읽어 진입"""
+    # ── 진입 ──────────────────────────────────────────────
+
+    async def _conditional_entry(self) -> None:
+        """조건부 진입: 갭 체크 + 초기 강도 확인"""
         if not self._order_manager:
             return
 
-        # DB에서 미진입 매수 후보 조회
-        candidates_result = await self._db.execute(
+        candidates = (await self._db.execute(
             select(Disclosure).where(
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
             ).order_by(Disclosure.ai_score.desc())
-        )
-        candidates = list(candidates_result.scalars().all())
+        )).scalars().all()
+
         if not candidates:
             return
 
         current_holdings = await self._portfolio.get_holdings_count()
         max_holdings = self._cfg["max_holdings"]
-        available_slots = max_holdings - current_holdings
-
-        if available_slots <= 0:
-            logger.info("스윙 보유 종목 수 제한 도달")
+        if current_holdings >= max_holdings:
             return
 
-        position_ratio = self._cfg["position_ratio"]
         gap_limit = self._cfg["gap_limit_pct"]
 
-        for candidate in candidates[:available_slots]:
+        for candidate in candidates:
+            if current_holdings >= max_holdings:
+                break
+
             existing = await self._portfolio.get_holding(candidate.stock_code)
             if existing:
                 continue
@@ -215,17 +233,32 @@ class SwingEngine:
                 kis_stock = await self._get_kis_stock()
                 price_data = await kis_stock.get_price(candidate.stock_code)
                 current_price = price_data.current_price
-
                 if current_price <= 0:
                     continue
 
-                # 갭 필터: 전일 종가 대비 과도한 갭상승 시 추격 매수 금지
-                prev_close = price_data.current_price - price_data.change_price
+                # 갭 필터
+                prev_close = current_price - price_data.change_price
                 if prev_close > 0:
                     gap_pct = (current_price - prev_close) / prev_close
                     if gap_pct >= gap_limit:
-                        logger.info("갭 필터 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
+                        logger.info("갭 과열 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
                         continue
+                    if gap_pct < -0.03:
+                        logger.info("약세 시초 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
+                        continue
+
+                # 점수 연동 포지션 크기
+                from app.worker.engine.ai_advisor.base import SwingScoreResult
+                dummy = SwingScoreResult()
+                dummy.positivity = dummy.persistence = dummy.earnings_impact = dummy.surprise = dummy.sector_impact = 3
+                # entry_score에서 position_ratio 계산
+                score = candidate.entry_score or candidate.ai_score or 15
+                if score >= 22:
+                    position_ratio = 0.15
+                elif score >= 18:
+                    position_ratio = 0.10
+                else:
+                    position_ratio = 0.06
 
                 total_asset = await self._portfolio.get_total_asset()
                 if total_asset <= 0:
@@ -244,39 +277,57 @@ class SwingEngine:
                         continue
 
                 trade = await self._order_manager.execute_buy(
-                    candidate.stock_code,
-                    quantity, 0,
-                    estimated_price=current_price,
+                    candidate.stock_code, quantity, 0, estimated_price=current_price,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        candidate.stock_code, candidate.corp_name,
-                        quantity, current_price,
+                        candidate.stock_code, candidate.corp_name, quantity, current_price,
                     )
                     if self._risk_manager:
-                        self._risk_manager.record_trade(
-                            candidate.stock_code, current_price * quantity, total_asset=total_asset,
-                        )
-                    # 진입 완료 기록 (재시작 시 중복 진입 방지)
+                        self._risk_manager.record_trade(candidate.stock_code, current_price * quantity, total_asset=total_asset)
+
+                    # 이벤트 타입별 보유 만기 계산
+                    event_type = candidate.event_type or "other"
+                    max_days = {"earnings": 10, "contract": 15, "buyback": 7, "approval": 10, "other": 5}.get(event_type, 10)
                     candidate.entered_at = datetime.now(timezone.utc)
+                    candidate.entered_price = current_price
+                    candidate.exit_due_at = _add_business_days(datetime.now(timezone.utc), max_days)
                     await self._db.commit()
-                    logger.info("스윙 매수 체결", stock_code=candidate.stock_code, name=candidate.corp_name, quantity=quantity, price=current_price)
+
+                    logger.info(
+                        "스윙 매수 체결",
+                        stock_code=candidate.stock_code, name=candidate.corp_name,
+                        quantity=quantity, price=current_price,
+                        position_ratio=position_ratio, event_type=event_type,
+                        exit_due=candidate.exit_due_at.strftime("%Y-%m-%d") if candidate.exit_due_at else "-",
+                    )
                     current_holdings += 1
             except Exception as e:
                 logger.error("스윙 매수 실패", stock_code=candidate.stock_code, error=str(e))
+
+    # ── 청산 ──────────────────────────────────────────────
 
     async def _check_exits(self) -> None:
         if not self._order_manager:
             return
 
-        result = await self._db.execute(select(Holding))
-        holdings = list(result.scalars().all())
+        holdings = (await self._db.execute(select(Holding))).scalars().all()
 
         stop_loss = self._cfg["stop_loss_pct"]
         take_profit = self._cfg["take_profit_pct"]
-        max_hold_days = self._cfg["max_hold_days"]
+        partial_tp = self._cfg["partial_take_profit_pct"]
+        partial_ratio = self._cfg["partial_take_profit_ratio"]
+        no_reaction_days = self._cfg["no_reaction_days"]
 
         for h in holdings:
+            # 관련 disclosure에서 exit_due_at 조회
+            disclosure = (await self._db.execute(
+                select(Disclosure).where(
+                    Disclosure.stock_code == h.stock_code,
+                    Disclosure.entered_at.isnot(None),
+                ).order_by(Disclosure.entered_at.desc()).limit(1)
+            )).scalar_one_or_none()
+
             buy_trade = (await self._db.execute(
                 select(Trade).where(
                     and_(
@@ -296,32 +347,48 @@ class SwingEngine:
                 kis_stock = await self._get_kis_stock()
                 price_data = await kis_stock.get_price(h.stock_code)
                 current_price = price_data.current_price
-
                 if current_price <= 0:
                     continue
 
                 pnl_pct = (current_price - h.average_buy_price) / h.average_buy_price
                 sell_reason = None
+                sell_ratio = 1.0
 
+                # 1. 손절
                 if pnl_pct <= stop_loss:
                     sell_reason = f"손절 ({pnl_pct:.1%})"
+
+                # 2. 무반응 정리 (N거래일 내 1% 미만 상승)
+                elif days_held >= no_reaction_days and pnl_pct < 0.01:
+                    sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
+
+                # 3. 분할 익절 (+6%에서 50%)
+                elif partial_tp > 0 and pnl_pct >= partial_tp and h.stock_code not in self._partial_done:
+                    sell_reason = f"1차 익절 ({pnl_pct:.1%})"
+                    sell_ratio = partial_ratio
+                    self._partial_done.add(h.stock_code)
+
+                # 4. 전량 익절
                 elif pnl_pct >= take_profit:
                     sell_reason = f"익절 ({pnl_pct:.1%})"
-                elif days_held >= max_hold_days:
+
+                # 5. 보유기간 만료
+                elif disclosure and disclosure.exit_due_at and datetime.now(timezone.utc) >= disclosure.exit_due_at:
                     sell_reason = f"기간 만료 ({days_held}거래일)"
 
                 if sell_reason:
+                    sell_qty = max(1, int(h.quantity * sell_ratio))
                     trade = await self._order_manager.execute_sell(
-                        h.stock_code, h.quantity, 0,
-                        estimated_price=current_price,
+                        h.stock_code, sell_qty, 0, estimated_price=current_price,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, h.quantity, current_price)
+                        await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
                         if self._risk_manager:
-                            from app.worker.engine.executor.risk_manager import calculate_net_profit
-                            profit = calculate_net_profit(float(h.average_buy_price), float(current_price), h.quantity)
+                            profit = calculate_net_profit(float(h.average_buy_price), float(current_price), sell_qty)
                             total_asset = await self._portfolio.get_total_asset()
-                            self._risk_manager.record_trade(h.stock_code, current_price * h.quantity, profit, total_asset)
+                            self._risk_manager.record_trade(h.stock_code, current_price * sell_qty, profit, total_asset)
+                        if sell_ratio >= 1.0:
+                            self._partial_done.discard(h.stock_code)
                         logger.info("스윙 청산", stock_code=h.stock_code, reason=sell_reason, days=days_held, pnl=f"{pnl_pct:.1%}")
             except Exception as e:
                 logger.error("스윙 청산 체크 실패", stock_code=h.stock_code, error=str(e))

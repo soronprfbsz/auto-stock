@@ -19,12 +19,14 @@ class AiDecisionResult:
 
 @dataclass
 class SwingScoreResult:
-    """스윙용 AI 공시 분석 결과 — 5항목 개별 점수"""
+    """스윙용 AI 공시 분석 결과 — 5항목 개별 점수 + 이벤트 분류"""
     positivity: int = 3       # 긍부정 (1~5)
     persistence: int = 3      # 반복가능성 (1~5)
     earnings_impact: int = 3  # 이익기여도 (1~5)
     surprise: int = 3         # 시장기대대비 (1~5)
     sector_impact: int = 3    # 업종파급력 (1~5)
+    event_type: str = "other"  # earnings|contract|buyback|approval|other
+    risk_flags: list[str] = field(default_factory=list)  # ["overpriced","one_off","already_priced"]
     reasoning: str = ""
 
     @property
@@ -39,6 +41,27 @@ class SwingScoreResult:
         if s <= 10:
             return "negative"
         return "neutral"
+
+    @property
+    def max_hold_days(self) -> int:
+        """이벤트 타입별 최대 보유 거래일"""
+        return {
+            "earnings": 10,
+            "contract": 15,
+            "buyback": 7,
+            "approval": 10,
+            "other": 5,
+        }.get(self.event_type, 10)
+
+    @property
+    def position_ratio(self) -> float:
+        """점수 연동 포지션 비율"""
+        s = self.total_score
+        if s >= 22:
+            return 0.15
+        if s >= 18:
+            return 0.10
+        return 0.06
 
 
 class AiAdvisorBase(ABC):

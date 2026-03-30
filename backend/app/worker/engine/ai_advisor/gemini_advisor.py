@@ -21,13 +21,15 @@ class _DecisionSchema(BaseModel):
 
 
 class _SwingScoreSchema(BaseModel):
-    """Gemini 구조화 응답: 5항목 개별 점수"""
+    """Gemini 구조화 응답: 5항목 점수 + 이벤트 분류"""
     model_config = ConfigDict(extra="ignore")
     positivity: int       # 1~5
     persistence: int      # 1~5
     earnings_impact: int  # 1~5
     surprise: int         # 1~5
     sector_impact: int    # 1~5
+    event_type: str       # earnings|contract|buyback|approval|other
+    risk_flags: list[str] # ["overpriced","one_off","already_priced"]
     reasoning: str
 
 
@@ -103,6 +105,8 @@ class GeminiAdvisor(AiAdvisorBase):
             earnings_impact=min(5, max(1, r.earnings_impact)),
             surprise=min(5, max(1, r.surprise)),
             sector_impact=min(5, max(1, r.sector_impact)),
+            event_type=r.event_type if r.event_type in ("earnings", "contract", "buyback", "approval", "other") else "other",
+            risk_flags=r.risk_flags or [],
             reasoning=r.reasoning,
         )
 
