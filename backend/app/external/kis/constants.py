@@ -68,8 +68,8 @@ API_PATHS = {
     "asking_price": "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn",
     "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",
     "minute_chart": "/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice",
-    "volume_rank": "/uapi/domestic-stock/v1/ranking/volume",
-    "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
+    "volume_rank": "/uapi/domestic-stock/v1/quotations/volume-rank",
+    "change_rank": "/uapi/domestic-stock/v1/quotations/fluctuation-rank",
 }
 
 
