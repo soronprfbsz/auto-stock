@@ -55,7 +55,7 @@ class TradingEngine:
         self._portfolio = PortfolioManager(db)
 
         # AI
-        self._ai_advisor = create_ai_advisor()
+        self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
 
         # 설정 기반 모듈 (start에서 로드)
         self._strategy = None
@@ -79,8 +79,10 @@ class TradingEngine:
         strategy_cfg = await repo.find_active_strategy_config("strategy")
         if strategy_cfg:
             config = strategy_cfg.config
+            strategy_type = config.get("strategy_type", "default")
+            self._ai_advisor = create_ai_advisor(strategy_type=strategy_type)
             self._strategy = create_strategy(
-                strategy_type=config.get("strategy_type", "default"),
+                strategy_type=strategy_type,
                 indicator_config=config.get("indicators", {}),
                 ai_advisor=self._ai_advisor,
                 trading_rules=await self._load_trading_rules(repo),
@@ -93,6 +95,7 @@ class TradingEngine:
             from app.worker.engine.indicators.registry import create_default_registry
             from app.worker.engine.strategies.default import DefaultStrategy
 
+            self._ai_advisor = create_ai_advisor(strategy_type="default")
             registry = create_default_registry()
             self._strategy = DefaultStrategy(registry, self._ai_advisor, [])
             self._exit_manager = ExitManager()
