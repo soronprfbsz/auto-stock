@@ -31,7 +31,7 @@ export function PortfolioSummary() {
   });
 
   const initialCapital = dashboardData?.initialCapital ?? 0;
-  const deposit = balanceData?.deposit ?? 0;
+  const availableCash = balanceData?.availableCash ?? 0;
   const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
   const holdingCount = balanceData?.items?.length ?? dashboardData?.holdingCount ?? 0;
   const todayBuyCount = dashboardData?.todayBuyCount ?? 0;
@@ -43,7 +43,7 @@ export function PortfolioSummary() {
   return (
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2 md:gap-3">
       <StatCard label="초기 자금" value={formatKrw(initialCapital)} mono />
-      <StatCard label="예수금" value={formatKrw(deposit)} mono />
+      <StatCard label="가용 현금" value={formatKrw(availableCash)} mono />
       <StatCard
         label="평가손익"
         value={formatKrw(totalProfitLoss)}

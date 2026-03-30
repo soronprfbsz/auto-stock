@@ -213,10 +213,14 @@ class KisDomesticStock:
         ]
 
         summary_data = output2[0] if output2 else {}
+        deposit = int(summary_data.get("dnca_tot_amt", 0))
+        purchase_amount = int(summary_data.get("pchs_amt_smtl_amt", 0))
         return BalanceSummary(
             total_eval_amount=int(summary_data.get("tot_evlu_amt", 0)),
             total_profit_loss=int(summary_data.get("evlu_pfls_smtl_amt", 0)),
-            deposit=int(summary_data.get("dnca_tot_amt", 0)),
+            deposit=deposit,
+            purchase_amount=purchase_amount,
+            net_asset=int(summary_data.get("nass_amt", 0)),
             items=items,
         )
 

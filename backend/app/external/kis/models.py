@@ -112,7 +112,9 @@ class BalanceItem(BaseModel):
 
 class BalanceSummary(BaseModel):
     """계좌 잔고 요약"""
-    total_eval_amount: int = 0
-    total_profit_loss: int = 0
-    deposit: int = 0
+    total_eval_amount: int = 0       # 총 평가금액 (주식 + 현금)
+    total_profit_loss: int = 0       # 평가손익 합계
+    deposit: int = 0                 # 예수금 총액 (입금 총액)
+    purchase_amount: int = 0         # 매입금액 합계
+    net_asset: int = 0               # 순자산금액
     items: list[BalanceItem] = []
