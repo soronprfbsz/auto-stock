@@ -28,7 +28,20 @@ logger = structlog.get_logger()
 
 KST = timezone(timedelta(hours=9))
 
-_KR_HOLIDAYS = {(1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25)}
+# 한국 주식시장 휴장일 (고정 + 2026년 변동)
+_KR_HOLIDAYS = {
+    # 고정 공휴일
+    (1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25),
+    # 2026년 설날 (1/28~1/30)
+    (1, 28), (1, 29), (1, 30),
+    # 2026년 추석 (9/24~9/26)
+    (9, 24), (9, 25), (9, 26),
+    # 2026년 부처님오신날 (5/24), 대체공휴일 등
+    (5, 25),
+    # 2026년 기타 대체공휴일
+    (3, 2),   # 삼일절 대체
+    (10, 5),  # 개천절 대체
+}
 
 _DEFAULTS = {
     "max_hold_days": 10,
@@ -129,8 +142,8 @@ class SwingEngine:
                     self._analysis_done_today = today
                     continue
 
-                # 09:30~10:00 — 조건부 진입 (관찰 후)
-                if hour == 9 and 30 <= minute < 60 and self._entry_attempted_today != today:
+                # 09:45~09:55 — 조건부 진입 (장 시작 15분 관찰 후)
+                if hour == 9 and 45 <= minute < 55 and self._entry_attempted_today != today:
                     await self._conditional_entry()
                     self._entry_attempted_today = today
                     continue
@@ -245,6 +258,14 @@ class SwingEngine:
                         continue
                     if gap_pct < -0.03:
                         logger.info("약세 시초 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
+                        continue
+
+                # 시초가 유지 확인: 시가 대비 현재가가 -2% 이상 하락했으면 진입 안 함
+                open_price = price_data.open_price if hasattr(price_data, 'open_price') else 0
+                if open_price > 0:
+                    open_drop = (current_price - open_price) / open_price
+                    if open_drop < -0.02:
+                        logger.info("시초 대비 하락 차단", stock_code=candidate.stock_code, drop=f"{open_drop:.1%}")
                         continue
 
                 # 점수 연동 포지션 크기
