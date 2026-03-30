@@ -3,8 +3,8 @@ stages:
   - deploy
 
 variables:
-  COMPOSE_PROJECT_NAME: stock-automation
-  ENV_FILE_PATH: /data/stock-automation/.env
+  COMPOSE_PROJECT_NAME: auto-stock
+  ENV_FILE_PATH: /data/auto-stock/.env
 
 build:
   stage: build
