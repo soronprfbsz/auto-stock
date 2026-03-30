@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import holidays
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import select, and_
+from sqlalchemy import func, select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
@@ -125,13 +125,14 @@ class SwingEngine:
         """재시작 시 분할 익절 완료 상태 복구 (현재 포지션 매수 시점 기준)"""
         holdings = (await self._db.execute(select(Holding))).scalars().all()
         for h in holdings:
-            # 현재 포지션의 가장 최근 매수 시점 확인
+            # 현재 포지션의 가장 최근 매수 시점 확인 (체결시각 기준, NULL이면 생성시각 폴백)
+            _buy_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
             latest_buy = (await self._db.execute(
                 select(Trade).where(
                     Trade.stock_code == h.stock_code,
                     Trade.side == "buy",
                     Trade.status.in_(["filled", "simulated"]),
-                ).order_by(Trade.created_at.desc()).limit(1)
+                ).order_by(_buy_time_col.desc()).limit(1)
             )).scalar_one_or_none()
 
             if not latest_buy:
@@ -139,13 +140,14 @@ class SwingEngine:
 
             buy_time = _trade_time(latest_buy)
 
-            # 현재 포지션 매수 이후에 발생한 매도만 분할익절로 인정
+            # 현재 포지션 매수 이후에 발생한 매도만 분할익절로 인정 (체결시각 기준)
+            _sell_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
             sell_after_buy = (await self._db.execute(
                 select(Trade).where(
                     Trade.stock_code == h.stock_code,
                     Trade.side == "sell",
                     Trade.status.in_(["filled", "simulated"]),
-                    Trade.created_at > buy_time,
+                    _sell_time_col > buy_time,
                 ).limit(1)
             )).scalar_one_or_none()
 
