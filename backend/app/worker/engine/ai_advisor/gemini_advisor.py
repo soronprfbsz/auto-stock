@@ -48,7 +48,7 @@ class GeminiAdvisor(AiAdvisorBase):
             contents=user_message,
             config=types.GenerateContentConfig(
                 system_instruction=SYSTEM_PROMPT,
-                max_output_tokens=500,
+                max_output_tokens=1024,
                 response_mime_type="application/json",
                 response_schema=GeminiDecisionSchema,
             ),
