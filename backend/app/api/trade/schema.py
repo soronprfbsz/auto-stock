@@ -32,7 +32,6 @@ class TradeStatsResponse(CamelModel):
     today_trades: int = 0
     today_orders: int = 0
     today_profit: int = 0
-    ai_accuracy: float = 0.0
 
 
 class DailyPnlResponse(CamelModel):

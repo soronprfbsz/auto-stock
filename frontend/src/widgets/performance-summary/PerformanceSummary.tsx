@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Target, TrendingUp, Brain } from "lucide-react";
+import { BarChart3, Target, TrendingUp } from "lucide-react";
 import { tradeApi } from "@/entities/trade/api";
 import { Card } from "@/shared/ui/Card";
 import { formatKrw } from "@/shared/lib/format-number";
@@ -28,7 +28,6 @@ export function PerformanceSummary() {
   const totalOrders = stats?.totalOrders ?? 0;
   const winRate = stats?.winRate ?? 0;
   const totalProfit = stats?.totalProfit ?? 0;
-  const aiAccuracy = stats?.aiAccuracy ?? 0;
 
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor =
@@ -36,7 +35,7 @@ export function PerformanceSummary() {
 
   return (
     <Card title="매매 성과">
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-3 gap-4">
         {/* 총 거래 */}
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-lg bg-elevated">
@@ -78,18 +77,6 @@ export function PerformanceSummary() {
           </div>
         </div>
 
-        {/* AI 적중률 */}
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-gold/10">
-            <Brain className="w-4 h-4 text-gold" />
-          </div>
-          <div>
-            <p className="text-xs text-tx-3 mb-1">AI 적중률</p>
-            <p className="text-lg font-bold num text-gold">
-              {aiAccuracy.toFixed(1)}%
-            </p>
-          </div>
-        </div>
       </div>
     </Card>
   );

@@ -48,5 +48,4 @@ export interface TradeStats {
     todayTrades: number;
     todayOrders: number;
     todayProfit: number;
-    aiAccuracy: number;
 }
