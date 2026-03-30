@@ -31,12 +31,22 @@ class StockScreener:
         self._last_screened_at: datetime | None = None
 
     async def screen_once(self) -> list[RankItem]:
+        volume_ranks: list[RankItem] = []
+        change_ranks: list[RankItem] = []
+
         try:
             volume_ranks = await self._kis.get_volume_rank()
+        except Exception as e:
+            logger.error("거래량 순위 API 호출 실패", error=str(e))
+
+        try:
             change_ranks = await self._kis.get_change_rank()
         except Exception as e:
-            logger.error("스크리닝 API 호출 실패", error=str(e))
+            logger.warning("등락률 순위 API 호출 실패 (무시)", error=str(e))
+
+        if not volume_ranks and not change_ranks:
             return self._candidates
+
         seen: set[str] = set()
         all_items: list[RankItem] = []
         for item in volume_ranks + change_ranks:
