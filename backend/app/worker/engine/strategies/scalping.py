@@ -30,6 +30,7 @@ class ScalpingStrategy(StrategyBase):
 
     async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
         if len(price_history) < self._min_data_length:
+            logger.debug("데이터 부족", stock_code=stock_code, length=len(price_history), required=self._min_data_length)
             return None
 
         volumes = tick_data.get("volumes", [])
@@ -48,6 +49,7 @@ class ScalpingStrategy(StrategyBase):
         indicator_values = self._registry.calculate_all(price_history, **kwargs)
 
         if len(signals) < self._min_signal_count:
+            logger.debug("신호 부족", stock_code=stock_code, signal_count=len(signals), required=self._min_signal_count)
             return None
 
         buy_count = sum(1 for s in signals if s["signal"] == "buy")
