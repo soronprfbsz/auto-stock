@@ -73,18 +73,21 @@ class GeminiAdvisor(AiAdvisorBase):
 
     async def score_disclosure(
         self, stock_code: str, corp_name: str, report_nm: str,
-        corp_cls: str, rcept_dt: str,
+        corp_cls: str, rcept_dt: str, body_summary: str = "",
     ) -> SwingScoreResult:
         """스윙용 공시 분석 — Gemini 네이티브 구조화 응답"""
-        prompt = (
-            f"## 공시 정보\n"
-            f"- 기업명: {corp_name}\n"
-            f"- 종목코드: {stock_code}\n"
-            f"- 시장: {'코스피' if corp_cls == 'Y' else '코스닥'}\n"
-            f"- 공시일: {rcept_dt}\n"
-            f"- 공시 제목: {report_nm}\n"
-            f"\n각 항목을 1~5점으로 평가해주세요."
-        )
+        parts = [
+            f"## 공시 정보",
+            f"- 기업명: {corp_name}",
+            f"- 종목코드: {stock_code}",
+            f"- 시장: {'코스피' if corp_cls == 'Y' else '코스닥'}",
+            f"- 공시일: {rcept_dt}",
+            f"- 공시 제목: {report_nm}",
+        ]
+        if body_summary:
+            parts.append(f"\n## 공시 본문 요약\n{body_summary[:1500]}")
+        parts.append("\n각 항목을 1~5점으로 평가해주세요.")
+        prompt = "\n".join(parts)
 
         response = await self._client.aio.models.generate_content(
             model=self._model,

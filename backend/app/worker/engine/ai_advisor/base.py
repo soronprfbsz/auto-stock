@@ -77,10 +77,9 @@ class AiAdvisorBase(ABC):
 
     async def score_disclosure(
         self, stock_code: str, corp_name: str, report_nm: str,
-        corp_cls: str, rcept_dt: str,
+        corp_cls: str, rcept_dt: str, body_summary: str = "",
     ) -> SwingScoreResult:
         """스윙용 공시 분석 — 5항목 점수. 프로바이더별 오버라이드 권장."""
-        # 기본 구현: advise() 호출 후 confidence 기반 변환 (폴백)
         indicators = {
             "분석_유형": "공시_스윙_평가",
             "공시_제목": report_nm,
@@ -88,6 +87,8 @@ class AiAdvisorBase(ABC):
             "시장": "코스피" if corp_cls == "Y" else "코스닥",
             "공시일": rcept_dt,
         }
+        if body_summary:
+            indicators["공시_본문_요약"] = body_summary[:1500]
         result = await self.safe_advise(stock_code, indicators, [])
         base = min(5, max(1, round(result.confidence * 5)))
         return SwingScoreResult(
@@ -108,11 +109,11 @@ class AiAdvisorBase(ABC):
 
     async def safe_score_disclosure(
         self, stock_code: str, corp_name: str, report_nm: str,
-        corp_cls: str, rcept_dt: str,
+        corp_cls: str, rcept_dt: str, body_summary: str = "",
     ) -> SwingScoreResult:
         """장애 시 중립 점수를 반환하는 안전한 공시 분석"""
         try:
-            return await self.score_disclosure(stock_code, corp_name, report_nm, corp_cls, rcept_dt)
+            return await self.score_disclosure(stock_code, corp_name, report_nm, corp_cls, rcept_dt, body_summary)
         except Exception as e:
             logger.error("공시 분석 실패", error=str(e), stock_code=stock_code)
             return SwingScoreResult(reasoning=f"분석 실패: {e}")

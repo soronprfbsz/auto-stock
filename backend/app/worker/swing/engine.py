@@ -248,10 +248,6 @@ class SwingEngine:
                         continue
 
                 # 점수 연동 포지션 크기
-                from app.worker.engine.ai_advisor.base import SwingScoreResult
-                dummy = SwingScoreResult()
-                dummy.positivity = dummy.persistence = dummy.earnings_impact = dummy.surprise = dummy.sector_impact = 3
-                # entry_score에서 position_ratio 계산
                 score = candidate.entry_score or candidate.ai_score or 15
                 if score >= 22:
                     position_ratio = 0.15

@@ -12,10 +12,40 @@ DART_BASE_URL = "https://opendart.fss.or.kr/api"
 
 
 class DartClient:
-    """DART 공시 검색 클라이언트"""
+    """DART 공시 검색 + 본문 조회 클라이언트"""
 
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key or settings.dart_api_key
+
+    async def get_document_summary(self, rcept_no: str) -> str:
+        """공시서류 원본 ZIP에서 텍스트 추출 (최대 2000자)"""
+        if not self._api_key:
+            return ""
+
+        import io
+        import re
+        import zipfile
+
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.get(
+                    f"{DART_BASE_URL}/document.xml",
+                    params={"crtfc_key": self._api_key, "rcept_no": rcept_no},
+                )
+                if resp.status_code != 200 or len(resp.content) < 100:
+                    return ""
+
+            with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+                for name in zf.namelist():
+                    if name.endswith(".xml"):
+                        raw = zf.read(name).decode("utf-8", errors="ignore")
+                        text = re.sub(r"<[^>]+>", " ", raw)
+                        text = re.sub(r"\s+", " ", text).strip()
+                        return text[:2000]
+            return ""
+        except Exception as e:
+            logger.warning("공시 본문 추출 실패", rcept_no=rcept_no, error=str(e))
+            return ""
 
     async def search_disclosures(
         self,
