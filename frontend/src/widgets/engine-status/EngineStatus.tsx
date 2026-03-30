@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
+import { strategyApi } from "@/entities/strategy/api";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Play, Square, Activity } from "lucide-react";
@@ -80,7 +81,15 @@ export function EngineStatus() {
     }
   };
 
+  const { data: strategyConfigs } = useQuery({
+    queryKey: ["strategy-configs"],
+    queryFn: strategyApi.getList,
+  });
+  const activeStrategy = strategyConfigs?.find((c) => c.category === "strategy" && c.isActive);
+  const strategyLabel = activeStrategy?.displayName ?? "미설정";
+
   const pills = [
+    { label: "전략", value: strategyLabel, variant: "info" as const },
     { label: "데이터 수집", value: data?.isDataCollectorRunning ? "실행 중" : "중지", variant: data?.isDataCollectorRunning ? "live" as const : "default" as const },
     { label: "매매 엔진", value: isRunning ? "실행 중" : "중지", variant: isRunning ? "live" as const : "default" as const },
     { label: "감시 종목", value: `${data?.watchedStockCount ?? 0}개`, variant: "info" as const },

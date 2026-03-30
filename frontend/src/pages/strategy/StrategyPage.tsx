@@ -28,19 +28,32 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   const maxStopLossPct = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct;
   const maxHoldMinutes = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
 
-  const fallback = strategyType.includes("scalp")
-    ? {
-        summary: `단기 모멘텀 스캘핑 전략입니다. 1분봉 기준으로 ${minSignals}개 이상 지표가 같은 방향을 보일 때 진입을 검토합니다.`,
-        buyTiming: `RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수를 검토합니다. 최소 ${minData}개의 데이터가 쌓여야 판단합니다.`,
-        holdTiming: "보유 중에는 신규 진입 AI보다 손절, 익절, 트레일링 같은 청산 규칙을 우선 적용합니다.",
-        sellTiming: `기본적으로 익절 ${takeProfitPct ? `${(takeProfitPct * 100).toFixed(1)}%` : "조건 충족 시"} / 최대 손절 ${maxStopLossPct ? `${(maxStopLossPct * 100).toFixed(1)}%` : "설정값"} 기준으로 정리하며, 최대 ${maxHoldMinutes ?? "-"}분 보유합니다.`,
-      }
-    : {
-        summary: `중장기 추세 추종 전략입니다. 여러 지표가 같은 방향일 때만 진입해 불필요한 매매를 줄입니다.`,
-        buyTiming: `이동평균, RSI, MACD, 볼린저밴드 중 ${minSignals}개 이상이 매수 방향일 때 진입합니다.`,
-        holdTiming: "단기 노이즈보다 추세 지속 여부를 우선 보며, 보유 중에는 규칙 기반 청산을 따릅니다.",
-        sellTiming: "손절, 익절, 장마감 청산 규칙에 따라 매도합니다.",
-      };
+  let fallback: StrategyGuide;
+  if (strategyType.includes("scalp")) {
+    fallback = {
+      summary: `단기 모멘텀 스캘핑 전략입니다. 1분봉 기준으로 ${minSignals}개 이상 지표가 같은 방향을 보일 때 진입을 검토합니다.`,
+      buyTiming: `RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수를 검토합니다. 최소 ${minData}개의 데이터가 쌓여야 판단합니다.`,
+      holdTiming: "보유 중에는 신규 진입 AI보다 손절, 익절, 트레일링 같은 청산 규칙을 우선 적용합니다.",
+      sellTiming: `기본적으로 익절 ${takeProfitPct ? `${(takeProfitPct * 100).toFixed(1)}%` : "조건 충족 시"} / 최대 손절 ${maxStopLossPct ? `${(maxStopLossPct * 100).toFixed(1)}%` : "설정값"} 기준으로 정리하며, 최대 ${maxHoldMinutes ?? "-"}분 보유합니다.`,
+    };
+  } else if (strategyType.includes("swing")) {
+    const stopLoss = cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
+    const takeProfit = cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
+    const maxDays = cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
+    fallback = {
+      summary: "DART 공시(잠정실적, 수주, 자사주 매입 등)를 AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다.",
+      buyTiming: "장 종료 후 16시에 당일 공시를 수집하고 AI가 25점 만점으로 점수화합니다. 18점 이상 종목을 다음 날 09:35에 매수합니다.",
+      holdTiming: "매일 14시에 보유 종목의 현재가를 확인하여 손절/익절/기간만료 조건을 체크합니다.",
+      sellTiming: `손절 ${(stopLoss * 100).toFixed(0)}% / 익절 +${(takeProfit * 100).toFixed(0)}% / 최대 보유 ${maxDays}거래일 중 하나에 해당하면 매도합니다.`,
+    };
+  } else {
+    fallback = {
+      summary: `중장기 추세 추종 전략입니다. 여러 지표가 같은 방향일 때만 진입해 불필요한 매매를 줄입니다.`,
+      buyTiming: `이동평균, RSI, MACD, 볼린저밴드 중 ${minSignals}개 이상이 매수 방향일 때 진입합니다.`,
+      holdTiming: "단기 노이즈보다 추세 지속 여부를 우선 보며, 보유 중에는 규칙 기반 청산을 따릅니다.",
+      sellTiming: "손절, 익절, 장마감 청산 규칙에 따라 매도합니다.",
+    };
+  }
 
   return {
     summary: guide.summary || fallback.summary,
@@ -54,7 +67,7 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   const cls = active ? "text-gold" : "text-tx-3";
   if (type.includes("scalp")) return <Zap size={15} className={cls} />;
-  if (type.includes("trend")) return <TrendingUp size={15} className={cls} />;
+  if (type.includes("swing")) return <TrendingUp size={15} className={cls} />;
   return <Crosshair size={15} className={cls} />;
 }
 
@@ -193,8 +206,10 @@ function StrategyCard({
             </p>
             <p className="text-[10px] text-tx-3 mt-0.5">
               {strategyType.includes("scalp")
-                ? "단기매매 · 시초가 30분 후 진입 · AI 60초 쿨다운"
-                : "중장기 · 시초가 30분 후 진입 · AI 60초 쿨다운"}
+                ? "단기매매 · 1분봉 · 지표 기반 진입 · AI 예외 차단"
+                : strategyType.includes("swing")
+                ? "공시 기반 · 1~2주 보유 · AI 공시 분석 · DART 연동"
+                : "중장기 · 추세 추종 · 다중 지표"}
             </p>
           </div>
 
