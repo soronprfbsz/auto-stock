@@ -143,7 +143,7 @@ class TradeService:
         return sorted(result_list, key=lambda x: x["total_profit"], reverse=True)
 
     async def _calc_ai_accuracy(self) -> float:
-        """AI buy 판단 중 실제 수익을 낸 비율을 계산한다."""
+        """AI buy 판단 중 수수료·세금 차감 후 실제 수익을 낸 비율을 계산한다."""
         ai_buy_trades = await self._repo.get_ai_buy_trades()
         if not ai_buy_trades:
             return 0.0
@@ -157,7 +157,12 @@ class TradeService:
             if avg_sell is None:
                 continue
             evaluated_count += 1
-            if avg_sell > buy.price:
+            # 수수료·세금 반영한 순수익 기준 판정
+            gross = (avg_sell - buy.price) * buy.quantity
+            buy_cost = buy.price * buy.quantity * COMMISSION_RATE
+            sell_cost = avg_sell * buy.quantity * (COMMISSION_RATE + TAX_RATE)
+            net_profit = gross - buy_cost - sell_cost
+            if net_profit > 0:
                 profitable_count += 1
 
         return (profitable_count / evaluated_count * 100) if evaluated_count > 0 else 0.0

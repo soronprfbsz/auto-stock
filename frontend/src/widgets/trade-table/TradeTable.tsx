@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import TradeStatusBadge from "@/entities/trade/ui/TradeStatusBadge";
@@ -45,7 +46,12 @@ export default function TradeTable() {
                     <td className="num text-tx-3 text-xs whitespace-nowrap">
                       {formatDateTime(t.createdAt)}
                     </td>
-                    <td className="font-medium">{t.stockName}</td>
+                    <td className="font-medium">
+                      <Link to={`/stocks/${t.stockCode}`} className="hover:text-gold transition-colors">
+                        {t.stockName}
+                        <span className="text-tx-3 text-xs ml-1 num">{t.stockCode}</span>
+                      </Link>
+                    </td>
                     <td>
                       <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
                         {t.side === "buy" ? "매수" : "매도"}

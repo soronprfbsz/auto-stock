@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   BarChart,
   Bar,
@@ -8,6 +9,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   Cell,
+  ReferenceLine,
 } from "recharts";
 import { BarChart3, Target, TrendingUp, Brain } from "lucide-react";
 import { tradeApi } from "@/entities/trade/api";
@@ -17,8 +19,8 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
 
-const COLOR_GREEN = "#22C55E";
-const COLOR_RED = "#EF4444";
+const COLOR_UP = "#EF4444"; // 한국 관행: 상승=빨강
+const COLOR_DOWN = "#3B82F6"; // 한국 관행: 하락=파랑
 
 export function Component() {
   const { data: statsData } = useQuery({
@@ -50,9 +52,9 @@ export function Component() {
   const totalProfit = stats?.totalProfit ?? 0;
   const aiAccuracy = stats?.aiAccuracy ?? 0;
 
-  const winRateColor = winRate >= 50 ? "text-green" : "text-red";
+  const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor =
-    totalProfit > 0 ? "text-green" : totalProfit < 0 ? "text-red" : "text-tx-1";
+    totalProfit > 0 ? "c-up" : totalProfit < 0 ? "c-down" : "text-tx-1";
 
   return (
     <div className="space-y-6 animate-in">
@@ -95,7 +97,7 @@ export function Component() {
               <TrendingUp className="w-4 h-4 text-tx-3" />
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">총 수익</p>
+              <p className="text-xs text-tx-3 mb-1">실현손익</p>
               <p className={`text-lg font-bold num ${profitColor}`}>
                 {formatKrw(totalProfit)}
               </p>
@@ -135,15 +137,19 @@ export function Component() {
                 tickLine={false}
               />
               <YAxis
-                tickFormatter={(v: number) => {
-                  if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-                  if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-                  return String(v);
-                }}
+                domain={[
+                  (min: number) => Math.min(min, 0),
+                  (max: number) => Math.max(max, 0),
+                ]}
+                tickFormatter={(v: number) =>
+                  v === 0 ? "0" : new Intl.NumberFormat("ko-KR").format(v)
+                }
                 tick={{ fill: "#888", fontSize: 11 }}
                 axisLine={{ stroke: "#2A2A2A" }}
                 tickLine={false}
+                width={80}
               />
+              <ReferenceLine y={0} stroke="#555" strokeDasharray="3 3" />
               <Tooltip
                 contentStyle={{
                   backgroundColor: "#1E1E1E",
@@ -159,7 +165,7 @@ export function Component() {
                 {dailyPnl.map((entry: DailyPnl, index: number) => (
                   <Cell
                     key={index}
-                    fill={entry.profit >= 0 ? COLOR_GREEN : COLOR_RED}
+                    fill={entry.profit >= 0 ? COLOR_UP : COLOR_DOWN}
                     fillOpacity={0.85}
                   />
                 ))}
@@ -178,12 +184,11 @@ export function Component() {
             <table className="ui-table w-full">
               <thead>
                 <tr>
-                  <th className="text-left text-xs text-tx-3 font-medium px-4 py-2.5">종목코드</th>
-                  <th className="text-left text-xs text-tx-3 font-medium px-4 py-2.5">종목명</th>
-                  <th className="text-right text-xs text-tx-3 font-medium px-4 py-2.5">거래 수</th>
-                  <th className="text-right text-xs text-tx-3 font-medium px-4 py-2.5">승률</th>
-                  <th className="text-right text-xs text-tx-3 font-medium px-4 py-2.5">수익</th>
-                  <th className="text-left text-xs text-tx-3 font-medium px-4 py-2.5 min-w-[120px]">수익/손실</th>
+                  <th>종목</th>
+                  <th className="text-right">거래 수</th>
+                  <th className="text-right">승률</th>
+                  <th className="text-right">수익</th>
+                  <th className="min-w-[120px]">수익/손실</th>
                 </tr>
               </thead>
               <tbody>
@@ -193,26 +198,30 @@ export function Component() {
                     ? (stock.winCount / stock.totalTrades) * 100
                     : 0;
                   return (
-                    <tr key={stock.stockCode} className="border-t border-border hover:bg-elevated/50 transition-colors">
-                      <td className="px-4 py-2.5 text-sm font-mono text-gold">{stock.stockCode}</td>
-                      <td className="px-4 py-2.5 text-sm text-tx-1">{stock.stockName}</td>
-                      <td className="px-4 py-2.5 text-sm text-tx-2 text-right num">{stock.totalTrades}</td>
-                      <td className="px-4 py-2.5 text-right">
+                    <tr key={stock.stockCode}>
+                      <td>
+                        <Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors">
+                          <span className="font-medium">{stock.stockName}</span>
+                          <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
+                        </Link>
+                      </td>
+                      <td className="text-right num text-tx-2">{stock.totalTrades}</td>
+                      <td className="text-right">
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>
                           {stock.winRate.toFixed(1)}%
                         </Badge>
                       </td>
-                      <td className={`px-4 py-2.5 text-sm text-right num font-medium ${profitPositive ? "text-green" : "text-red"}`}>
+                      <td className={`text-right num font-medium ${profitPositive ? "c-up" : "c-down"}`}>
                         {profitPositive ? "+" : ""}{formatKrw(stock.totalProfit)}
                       </td>
-                      <td className="px-4 py-2.5">
+                      <td>
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden">
                             <div
                               className="h-full rounded-full"
                               style={{
                                 width: `${winRatio}%`,
-                                backgroundColor: winRatio >= 50 ? COLOR_GREEN : COLOR_RED,
+                                backgroundColor: winRatio >= 50 ? COLOR_UP : COLOR_DOWN,
                               }}
                             />
                           </div>

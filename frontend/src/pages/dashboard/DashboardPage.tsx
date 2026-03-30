@@ -1,7 +1,7 @@
 import { PortfolioSummary } from "@/widgets/portfolio-summary/PortfolioSummary";
 import { PerformanceSummary } from "@/widgets/performance-summary/PerformanceSummary";
 import EngineStatus from "@/widgets/engine-status/EngineStatus";
-import { ScreenerStatus } from "@/widgets/screener-status/ScreenerStatus";
+import { TodaySummary } from "@/widgets/today-summary/TodaySummary";
 import TradeTable from "@/widgets/trade-table/TradeTable";
 import { HoldingsSummary } from "@/widgets/holdings-summary/HoldingsSummary";
 
@@ -24,7 +24,7 @@ export function Component() {
 
       {/* 스크리너 / 보유 종목 — 2-col 동일 높이 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 items-stretch">
-        <div className="animate-in delay-3 flex flex-col"><ScreenerStatus /></div>
+        <div className="animate-in delay-3 flex flex-col"><TodaySummary /></div>
         <div className="animate-in delay-3 flex flex-col"><HoldingsSummary /></div>
       </div>
 

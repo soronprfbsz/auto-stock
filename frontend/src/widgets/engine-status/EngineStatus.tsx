@@ -88,71 +88,84 @@ export function EngineStatus() {
 
   return (
     <div className={`ui-card ${isReal ? "!border-red/40" : ""}`}>
-      <div className="flex items-center gap-3 px-4 md:px-5 py-3 flex-wrap md:flex-nowrap">
-        {/* 타이틀 */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Activity size={14} className={isReal ? "text-red" : "text-tx-3"} />
-          <span className="text-sm font-semibold text-tx-2">엔진 상태</span>
+      <div className="px-4 md:px-5 py-3 space-y-2.5 md:space-y-0">
+        {/* 데스크톱: 한 줄 / 모바일: 첫째 줄 - 타이틀 + 모드 + 버튼 */}
+        <div className="flex items-center gap-3">
+          {/* 타이틀 */}
+          <div className="flex items-center gap-2 shrink-0">
+            <Activity size={14} className={isReal ? "text-red" : "text-tx-3"} />
+            <span className="text-sm font-semibold text-tx-2">엔진 상태</span>
+          </div>
+
+          {/* 구분선 */}
+          <div className="hidden md:block w-px h-4 bg-border shrink-0" />
+
+          {/* 모드 전환 세그먼트 버튼 */}
+          <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
+            <button
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                !isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"
+              }`}
+              onClick={() => handleModeSwitch("mock")}
+              disabled={!isReal || modeMutation.isPending}
+            >
+              모의투자
+            </button>
+            <button
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"
+              }`}
+              onClick={() => handleModeSwitch("real")}
+              disabled={isReal || modeMutation.isPending}
+            >
+              실전투자
+            </button>
+          </div>
+
+          {/* 구분선 (데스크톱) */}
+          <div className="hidden md:block w-px h-4 bg-border shrink-0" />
+
+          {/* 상태 Pills (데스크톱에서만 인라인) */}
+          <div className="hidden md:flex items-center gap-2 flex-1">
+            {pills.map((p) => (
+              <div key={p.label} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+                <span className="text-[11px] text-tx-3">{p.label}</span>
+                <Badge variant={p.variant}>{p.value}</Badge>
+              </div>
+            ))}
+          </div>
+
+          {/* 시작/중지 버튼 */}
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto md:ml-0">
+            <Button
+              size="sm"
+              variant={isRunning ? "secondary" : "primary"}
+              onClick={() => startMutation.mutate()}
+              disabled={startMutation.isPending || isRunning}
+            >
+              <Play size={12} />
+              시작
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => stopMutation.mutate()}
+              disabled={stopMutation.isPending || !isRunning}
+            >
+              <Square size={12} />
+              중지
+            </Button>
+          </div>
         </div>
 
-        {/* 구분선 */}
-        <div className="hidden md:block w-px h-4 bg-border shrink-0" />
-
-        {/* 모드 전환 세그먼트 버튼 */}
-        <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
-          <button
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-              !isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"
-            }`}
-            onClick={() => handleModeSwitch("mock")}
-            disabled={!isReal || modeMutation.isPending}
-          >
-            모의투자
-          </button>
-          <button
-            className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-              isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"
-            }`}
-            onClick={() => handleModeSwitch("real")}
-            disabled={isReal || modeMutation.isPending}
-          >
-            실전투자
-          </button>
-        </div>
-
-        {/* 구분선 */}
-        <div className="hidden md:block w-px h-4 bg-border shrink-0" />
-
-        {/* 상태 Pills */}
-        <div className="flex items-center gap-2 flex-1 flex-wrap">
+        {/* 모바일: 둘째 줄 - 상태 Pills 가로 배치 */}
+        <div className="flex md:hidden items-center gap-2">
           {pills.map((p) => (
             <div key={p.label} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
               <span className="text-[11px] text-tx-3">{p.label}</span>
               <Badge variant={p.variant}>{p.value}</Badge>
             </div>
           ))}
-        </div>
-
-        {/* 시작/중지 버튼 */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto md:ml-0">
-          <Button
-            size="sm"
-            variant={isRunning ? "secondary" : "primary"}
-            onClick={() => startMutation.mutate()}
-            disabled={startMutation.isPending || isRunning}
-          >
-            <Play size={12} />
-            시작
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={() => stopMutation.mutate()}
-            disabled={stopMutation.isPending || !isRunning}
-          >
-            <Square size={12} />
-            중지
-          </Button>
         </div>
       </div>
     </div>

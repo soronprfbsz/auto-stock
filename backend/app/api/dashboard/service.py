@@ -16,14 +16,16 @@ class DashboardService:
     async def get_summary(self) -> dict:
         holding_count = await self._repo.get_holding_count()
         total_invest = await self._repo.get_total_invest_amount()
-        today_trade_count = await self._repo.get_today_trade_count()
+        trade_counts = await self._repo.get_today_trade_counts()
 
         return {
             "total_asset": total_invest,
             "total_profit_loss": 0,  # 실시간 가격 필요 - 현재 미지원
             "profit_rate": 0.0,
             "holding_count": holding_count,
-            "today_trade_count": today_trade_count,
+            "today_trade_count": trade_counts["buy"] + trade_counts["sell"],
+            "today_buy_count": trade_counts["buy"],
+            "today_sell_count": trade_counts["sell"],
         }
 
     async def get_engine_status(self) -> dict:

@@ -14,6 +14,7 @@ from app.middleware.request_id import RequestIdMiddleware
 from app.api.portfolio.router import router as portfolio_router
 from app.api.screener.router import router as screener_router
 from app.common.seeds import seed_strategy_configs
+from app.common.stock_name_fixer import fix_stock_names
 from app.api.setting.router import router as setting_router
 from app.api.stock.router import router as stock_router
 from app.api.system.router import router as system_router
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     setup_logging(settings.app_env)
     async with async_session_factory() as db:
         await seed_strategy_configs(db)
+        await fix_stock_names(db)
     yield
 
 

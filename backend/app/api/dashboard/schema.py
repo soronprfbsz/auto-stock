@@ -7,6 +7,8 @@ class DashboardSummaryResponse(CamelModel):
     profit_rate: float = 0.0
     holding_count: int = 0
     today_trade_count: int = 0
+    today_buy_count: int = 0
+    today_sell_count: int = 0
 
 
 class EngineStatusResponse(CamelModel):

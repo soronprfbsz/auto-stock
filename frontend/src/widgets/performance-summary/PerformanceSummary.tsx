@@ -29,9 +29,9 @@ export function PerformanceSummary() {
   const totalProfit = stats?.totalProfit ?? 0;
   const aiAccuracy = stats?.aiAccuracy ?? 0;
 
-  const winRateColor = winRate >= 50 ? "text-green" : "text-red";
+  const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor =
-    totalProfit > 0 ? "text-green" : totalProfit < 0 ? "text-red" : "text-tx-1";
+    totalProfit > 0 ? "c-up" : totalProfit < 0 ? "c-down" : "text-tx-1";
 
   return (
     <Card title="매매 성과">
@@ -69,7 +69,7 @@ export function PerformanceSummary() {
             <TrendingUp className="w-4 h-4 text-tx-3" />
           </div>
           <div>
-            <p className="text-xs text-tx-3 mb-1">총 수익</p>
+            <p className="text-xs text-tx-3 mb-1">실현손익</p>
             <p className={`text-lg font-bold num ${profitColor}`}>
               {formatKrw(totalProfit)}
             </p>

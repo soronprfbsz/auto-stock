@@ -9,6 +9,8 @@ interface SummaryData {
   profitRate: number;
   holdingCount: number;
   todayTradeCount: number;
+  todayBuyCount: number;
+  todaySellCount: number;
 }
 
 export function PortfolioSummary() {
@@ -31,7 +33,8 @@ export function PortfolioSummary() {
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
   const holdingCount = balanceData?.items?.length ?? dashboardData?.holdingCount ?? 0;
-  const todayTradeCount = dashboardData?.todayTradeCount ?? 0;
+  const todayBuyCount = dashboardData?.todayBuyCount ?? 0;
+  const todaySellCount = dashboardData?.todaySellCount ?? 0;
 
   const profitColor =
     totalProfitLoss > 0 ? "text-red" : totalProfitLoss < 0 ? "text-blue" : "";
@@ -47,7 +50,12 @@ export function PortfolioSummary() {
         colorClass={profitColor}
       />
       <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
-      <StatCard label="오늘 거래" value={`${todayTradeCount}`} unit="건" />
+      <StatCard
+        label="오늘 거래"
+        value={`${todaySellCount}`}
+        unit="건"
+        note={`매수 ${todayBuyCount} / 매도 ${todaySellCount}`}
+      />
     </div>
   );
 }

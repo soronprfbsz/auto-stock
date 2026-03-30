@@ -12,7 +12,7 @@ export function ScreenerStatus() {
   const { data } = useQuery({
     queryKey: ["screener", "status"],
     queryFn: async () => { const { data } = await apiClient.get<StatusData>("/screener/status"); return data; },
-    refetchInterval: 30_000,
+    refetchInterval: 15_000,
   });
 
   return (

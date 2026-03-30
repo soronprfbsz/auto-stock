@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
@@ -18,7 +19,7 @@ export function HoldingsSummary() {
       ) : (
         <div className="space-y-1.5">
           {data.items.slice(0, 5).map((h) => (
-            <div key={h.id} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px]">
+            <Link key={h.id} to={`/stocks/${h.stockCode}`} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px] hover:bg-elevated transition-colors">
               <div>
                 <span className="font-medium">{h.stockName}</span>
                 <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
@@ -27,7 +28,7 @@ export function HoldingsSummary() {
                 <span className="text-tx-2">{h.quantity}주</span>
                 <span className="text-tx-3">{formatKrw(h.averageBuyPrice)}</span>
               </div>
-            </div>
+            </Link>
           ))}
           {(data?.items?.length ?? 0) > 5 && (
             <p className="text-xs text-tx-3 text-center pt-1">외 {data!.items.length - 5}종목</p>
