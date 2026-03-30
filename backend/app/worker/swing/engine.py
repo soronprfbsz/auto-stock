@@ -4,6 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
+import holidays
 import redis.asyncio as aioredis
 import structlog
 from sqlalchemy import select, and_
@@ -28,21 +29,6 @@ logger = structlog.get_logger()
 
 KST = timezone(timedelta(hours=9))
 
-# 한국 주식시장 휴장일 (고정 + 2026년 변동)
-_KR_HOLIDAYS = {
-    # 고정 공휴일
-    (1, 1), (3, 1), (5, 5), (6, 6), (8, 15), (10, 3), (10, 9), (12, 25),
-    # 2026년 설날 (1/28~1/30)
-    (1, 28), (1, 29), (1, 30),
-    # 2026년 추석 (9/24~9/26)
-    (9, 24), (9, 25), (9, 26),
-    # 2026년 부처님오신날 (5/24), 대체공휴일 등
-    (5, 25),
-    # 2026년 기타 대체공휴일
-    (3, 2),   # 삼일절 대체
-    (10, 5),  # 개천절 대체
-}
-
 _DEFAULTS = {
     "max_hold_days": 10,
     "stop_loss_pct": -0.04,
@@ -56,6 +42,12 @@ _DEFAULTS = {
 }
 
 
+def _is_kr_holiday(d: object) -> bool:
+    """한국 공휴일 여부 (holidays 라이브러리 사용, 연도 자동 처리)"""
+    kr = holidays.country_holidays("KR", years=getattr(d, "year", None))
+    return d in kr
+
+
 def _add_business_days(start: datetime, days: int) -> datetime:
     """영업일 기준으로 N일 뒤 날짜 계산"""
     current = start
@@ -64,7 +56,7 @@ def _add_business_days(start: datetime, days: int) -> datetime:
         current += timedelta(days=1)
         if current.weekday() >= 5:
             continue
-        if (current.month, current.day) in _KR_HOLIDAYS:
+        if _is_kr_holiday(current.date()):
             continue
         added += 1
     return current
@@ -78,7 +70,7 @@ def _business_days_between(start: datetime, end: datetime) -> int:
         current += timedelta(days=1)
         if current.weekday() >= 5:
             continue
-        if (current.month, current.day) in _KR_HOLIDAYS:
+        if _is_kr_holiday(current):
             continue
         days += 1
     return days
