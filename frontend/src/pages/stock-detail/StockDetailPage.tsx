@@ -1,4 +1,4 @@
-import { useParams, Link } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
@@ -19,6 +19,7 @@ function StatCard({ label, value }: { label: string; value: string }) {
 
 export function Component() {
   const { stockCode } = useParams<{ stockCode: string }>();
+  const navigate = useNavigate();
 
   // 종목 목록에서 종목명 가져오기
   const { data: stockList } = useQuery({
@@ -44,12 +45,12 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       {/* header */}
       <div className="animate-in flex items-center gap-3">
-        <Link
-          to="/stocks"
+        <button
+          onClick={() => navigate(-1)}
           className="p-1.5 rounded-lg hover:bg-elevated transition-colors text-tx-3 hover:text-tx"
         >
           <ArrowLeft size={18} />
-        </Link>
+        </button>
         <div>
           <h1 className="text-lg md:text-xl font-bold flex items-center gap-2">
             {stockName || stockCode}

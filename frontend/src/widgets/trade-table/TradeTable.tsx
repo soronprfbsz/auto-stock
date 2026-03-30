@@ -29,16 +29,25 @@ export default function TradeTable() {
       ) : (
         <>
           <div className="overflow-x-auto">
-            <table className="ui-table">
+            <table className="ui-table w-full">
+              <colgroup>
+                <col className="w-[160px]" />
+                <col />
+                <col className="w-[60px]" />
+                <col className="w-[80px] hidden sm:table-column" />
+                <col className="w-[100px]" />
+                <col className="w-[110px] hidden md:table-column" />
+                <col className="w-[60px] hidden sm:table-column" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>시간</th>
                   <th>종목</th>
-                  <th>구분</th>
+                  <th className="text-center">구분</th>
                   <th className="text-right hidden sm:table-cell">수량</th>
                   <th className="text-right">가격</th>
                   <th className="text-right hidden md:table-cell">금액</th>
-                  <th className="hidden sm:table-cell">상태</th>
+                  <th className="text-center hidden sm:table-cell">상태</th>
                 </tr>
               </thead>
               <tbody>
@@ -47,13 +56,13 @@ export default function TradeTable() {
                     <td className="num text-tx-3 text-xs whitespace-nowrap">
                       {formatDateTime(t.createdAt)}
                     </td>
-                    <td className="font-medium">
+                    <td>
                       <Link to={`/stocks/${t.stockCode}`} className="hover:text-gold transition-colors">
-                        {t.stockName}
+                        <span className="font-medium">{t.stockName}</span>
                         <span className="text-tx-3 text-xs ml-1 num">{t.stockCode}</span>
                       </Link>
                     </td>
-                    <td>
+                    <td className="text-center">
                       <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>
                         {t.side === "buy" ? "매수" : "매도"}
                       </span>
@@ -67,7 +76,7 @@ export default function TradeTable() {
                     <td className="text-right num font-medium hidden md:table-cell">
                       {formatKrw(t.totalAmount)}
                     </td>
-                    <td className="hidden sm:table-cell">
+                    <td className="text-center hidden sm:table-cell">
                       <TradeStatusBadge status={t.status} />
                     </td>
                   </tr>
@@ -79,23 +88,9 @@ export default function TradeTable() {
             <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
               <span>총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
               <div className="flex items-center gap-2 md:gap-3">
-                <button
-                  onClick={handlePrevPage}
-                  disabled={page <= 1}
-                  className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
-                >
-                  이전
-                </button>
-                <span className="num text-tx-2 px-1">
-                  {page} / {data.pagination.totalPages}
-                </span>
-                <button
-                  onClick={handleNextPage}
-                  disabled={page >= data.pagination.totalPages}
-                  className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1"
-                >
-                  다음
-                </button>
+                <button onClick={handlePrevPage} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1">이전</button>
+                <span className="num text-tx-2 px-1">{page} / {data.pagination.totalPages}</span>
+                <button onClick={handleNextPage} disabled={page >= data.pagination.totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1">다음</button>
               </div>
             </div>
           )}
