@@ -26,6 +26,7 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
   useEffect(() => {
     const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
     wsRef.current = ws;
+    let lastUpdate = 0;
 
     ws.onopen = () => setWsConnected(true);
     ws.onclose = () => setWsConnected(false);
@@ -34,9 +35,27 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
     ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.stockCode === stockCode) {
-          setLivePrice(msg);
-        }
+        if (msg.stock_code !== stockCode) return;
+
+        const now = Date.now();
+        if (now - lastUpdate < 1000) return; // 1초 throttle
+        lastUpdate = now;
+
+        setLivePrice((prev) => {
+          const currentPrice = Number(msg.current_price);
+          const basePrice = data ? data.currentPrice - data.changePrice : prev?.currentPrice ?? 0;
+          return {
+            stockCode: msg.stock_code,
+            stockName: prev?.stockName ?? data?.stockName ?? "",
+            currentPrice,
+            changePrice: basePrice ? currentPrice - basePrice : 0,
+            changeRate: basePrice ? ((currentPrice - basePrice) / basePrice) * 100 : 0,
+            volume: Number(msg.volume || prev?.volume || 0),
+            openPrice: prev?.openPrice ?? data?.openPrice ?? 0,
+            highPrice: Math.max(prev?.highPrice ?? 0, currentPrice),
+            lowPrice: Math.min(prev?.lowPrice ?? Infinity, currentPrice),
+          };
+        });
       } catch {
         /* ignore parse errors */
       }
@@ -46,7 +65,7 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
       ws.close();
       wsRef.current = null;
     };
-  }, [stockCode]);
+  }, [stockCode, data]);
 
   const price = livePrice ?? data;
 
