@@ -142,6 +142,9 @@ class TradingEngine:
                     await asyncio.sleep(1)
                     continue
 
+                # 장마감 시 전 보유 종목 일괄 청산 (틱 미수신 대비)
+                await self._force_close_all_if_market_closed()
+
                 messages = await self._redis.xreadgroup(
                     CONSUMER_GROUP,
                     CONSUMER_NAME,
@@ -163,6 +166,34 @@ class TradingEngine:
 
     async def stop(self) -> None:
         self._is_running = False
+
+    async def _force_close_all_if_market_closed(self) -> None:
+        """장마감 후 보유 종목이 있으면 전량 시장가 청산"""
+        now_kst = datetime.now(KST)
+        close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        current_time = now_kst.hour * 60 + now_kst.minute
+
+        if current_time < close_time:
+            return
+
+        from sqlalchemy import select
+        from app.api.portfolio.model import Holding
+
+        result = await self._db.execute(select(Holding))
+        holdings = list(result.scalars().all())
+        if not holdings:
+            return
+
+        for h in holdings:
+            logger.warning("장마감 일괄 청산", stock_code=h.stock_code, quantity=h.quantity)
+            trade = await self._order_manager.execute_sell(
+                h.stock_code,
+                h.quantity, 0, estimated_price=h.average_buy_price,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
+                if self._exit_manager:
+                    self._exit_manager.clear(h.stock_code)
 
     async def _process_tick(self, data: dict) -> None:
         """틱 데이터 → 1분봉 캔들 변환 → 청산 체크 → 매매 판단 → 주문 실행"""
@@ -190,7 +221,9 @@ class TradingEngine:
         # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
         holding = await self._portfolio.get_holding(stock_code)
         now_kst = datetime.now(KST)
-        if holding and now_kst.hour == MARKET_CLOSE_EXIT_HOUR and now_kst.minute >= MARKET_CLOSE_EXIT_MIN:
+        market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        current_time = now_kst.hour * 60 + now_kst.minute
+        if holding and current_time >= market_close_time:
             logger.info("장마감 강제 청산", stock_code=stock_code)
             trade = await self._order_manager.execute_sell(
                 stock_code,
