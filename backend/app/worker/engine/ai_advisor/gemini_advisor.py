@@ -12,10 +12,24 @@ from app.worker.engine.ai_advisor.base import AiAdvisorBase, AiDecisionResult
 
 logger = structlog.get_logger()
 
-SYSTEM_PROMPT = """Scalping trading AI. You are a secondary confirmation for technical indicator signals.
-The indicators have already detected a buy or sell signal. Your job is to confirm or reject it.
-If RSI, MACD, or VWAP support the direction, confirm with buy/sell. Only hold if signals clearly conflict.
-Be decisive. Low volume alone is NOT a reason to hold. Respond with max 15 words reasoning."""
+SYSTEM_PROMPT = """당신은 한국 주식시장 단기 스캘핑 전문 트레이딩 AI입니다.
+
+## 전략
+- 스캘핑: 수분~1시간 이내 진입/청산, 소폭 수익(0.5~2%) 추구
+- 거래 비용: 매수 0.015% + 매도 0.015% + 세금 0.18% = 라운드트립 0.21%
+- 따라서 최소 0.3% 이상 상승 여력이 보여야 매수 가치가 있음
+
+## 판단 기준
+1. RSI 과매도(30 이하) + 반등 신호 → 강한 매수
+2. MACD 히스토그램 양전환 + 거래량 급증 → 매수
+3. VWAP 하단에서 거래량 동반 반등 → 매수
+4. 여러 지표가 같은 방향을 가리키면 신뢰도 높임
+5. 지표가 충돌하면 hold 판단
+
+## 중요
+- 기술적 지표가 이미 매수/매도 신호를 감지했습니다. 당신은 2차 확인 역할입니다.
+- 지표 방향이 타당하면 확인(buy/sell), 명확히 위험하면 거부(hold)
+- 판단이 모호하면 지표 방향을 따르세요 (스캘핑은 기회 포착이 중요)"""
 
 
 class GeminiDecisionSchema(BaseModel):
@@ -58,7 +72,6 @@ class GeminiAdvisor(AiAdvisorBase):
 
         result = self._extract_result(response)
         decision = result.decision.lower().strip()
-        # 한글 응답 정규화
         if decision in ("매수", "buy"):
             decision = "buy"
         elif decision in ("매도", "sell"):
@@ -78,11 +91,12 @@ class GeminiAdvisor(AiAdvisorBase):
         parts = [
             f"## 종목: {stock_code}",
             f"\n## 기술적 지표\n```json\n{json.dumps(indicators, ensure_ascii=False, indent=2)}\n```",
-            f"\n## 매매 원칙\n```json\n{json.dumps(trading_rules, ensure_ascii=False, indent=2)}\n```",
         ]
+        if trading_rules:
+            parts.append(f"\n## 매매 원칙\n```json\n{json.dumps(trading_rules, ensure_ascii=False, indent=2)}\n```")
         if recent_trades:
-            parts.append(f"\n## 최근 거래 이력\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
-        parts.append("\n위 정보를 바탕으로 매매 판단을 해주세요.")
+            parts.append(f"\n## 최근 거래 이력 (이 종목)\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
+        parts.append("\n위 지표를 바탕으로 스캘핑 매매 판단을 해주세요. 거래비용 0.21%를 고려하세요.")
         return "\n".join(parts)
 
     @classmethod

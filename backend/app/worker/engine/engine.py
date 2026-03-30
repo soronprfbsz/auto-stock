@@ -31,8 +31,8 @@ STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
 
-# 종목당 AI 호출 쿨다운 (초)
-AI_CALL_COOLDOWN_SEC = 60
+# 종목당 AI 호출 쿨다운 (초) — 스캘핑은 빠른 판단 필요
+AI_CALL_COOLDOWN_SEC = 15
 
 # 시초가 후 신규 진입 대기 시간 (분) — KST 09:00~09:30 거래 금지
 MARKET_OPEN_BUFFER_MIN = 30

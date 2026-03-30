@@ -8,7 +8,7 @@ from app.worker.engine.strategies.base import Signal, StrategyBase
 
 logger = structlog.get_logger()
 
-MIN_CONFIDENCE = 0.5
+MIN_CONFIDENCE = 0.4  # 스캘핑은 기회 포착 중심이므로 0.5→0.4
 
 
 class ScalpingStrategy(StrategyBase):
@@ -30,7 +30,6 @@ class ScalpingStrategy(StrategyBase):
 
     async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
         if len(price_history) < self._min_data_length:
-            logger.debug("데이터 부족", stock_code=stock_code, length=len(price_history), required=self._min_data_length)
             return None
 
         volumes = tick_data.get("volumes", [])
@@ -49,15 +48,6 @@ class ScalpingStrategy(StrategyBase):
         indicator_values = self._registry.calculate_all(price_history, **kwargs)
 
         if len(signals) < self._min_signal_count:
-            signal_names = [s["indicator"] for s in signals] if signals else []
-            logger.debug(
-                "신호 부족",
-                stock_code=stock_code,
-                signal_count=len(signals),
-                required=self._min_signal_count,
-                active_signals=signal_names,
-                indicators={k: v for k, v in indicator_values.items() if v is not None},
-            )
             return None
 
         buy_count = sum(1 for s in signals if s["signal"] == "buy")
@@ -67,10 +57,13 @@ class ScalpingStrategy(StrategyBase):
             return None
 
         primary_direction = "buy" if buy_count > sell_count else "sell"
+        signal_strength = max(buy_count, sell_count)
+
         logger.info(
             "스캘핑 신호 감지",
             stock_code=stock_code,
             direction=primary_direction,
+            strength=signal_strength,
             signals=[s["indicator"] for s in signals],
         )
 
@@ -81,15 +74,45 @@ class ScalpingStrategy(StrategyBase):
             recent_trades=tick_data.get("recent_trades"),
         )
 
-        if ai_result.decision == "hold":
-            logger.info("AI 관망 판단", stock_code=stock_code, reasoning=ai_result.reasoning)
-            return None
-
         if ai_result.confidence < MIN_CONFIDENCE:
-            logger.info("AI 신뢰도 낮음, 패스", stock_code=stock_code, confidence=ai_result.confidence)
+            logger.info("AI 신뢰도 낮음", stock_code=stock_code, confidence=ai_result.confidence)
             return None
 
+        # AI가 hold → 지표 신호가 3개 이상으로 강하면 지표 방향을 따름
+        if ai_result.decision == "hold":
+            if signal_strength >= 3:
+                logger.info(
+                    "AI hold이지만 강한 지표 신호로 진입",
+                    stock_code=stock_code,
+                    strength=signal_strength,
+                )
+                return Signal(
+                    stock_code=stock_code,
+                    action=primary_direction,
+                    reason=f"강한 지표 신호({signal_strength}개), AI hold 오버라이드",
+                    indicators=indicator_values,
+                    confidence=ai_result.confidence,
+                )
+            logger.info("AI 관망", stock_code=stock_code, reasoning=ai_result.reasoning)
+            return None
+
+        # AI가 지표와 다른 방향 → 지표 신호가 강하면(3+) 지표를 따름
         if ai_result.decision != primary_direction:
+            if signal_strength >= 3:
+                logger.info(
+                    "AI 불일치이지만 강한 지표 신호로 진입",
+                    stock_code=stock_code,
+                    indicator=primary_direction,
+                    ai=ai_result.decision,
+                    strength=signal_strength,
+                )
+                return Signal(
+                    stock_code=stock_code,
+                    action=primary_direction,
+                    reason=f"지표 우선({signal_strength}개 일치), AI {ai_result.decision}",
+                    indicators=indicator_values,
+                    confidence=ai_result.confidence * 0.8,
+                )
             logger.info(
                 "AI 판단 불일치",
                 stock_code=stock_code,
