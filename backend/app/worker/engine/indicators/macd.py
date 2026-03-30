@@ -58,15 +58,13 @@ class MacdIndicator(IndicatorBase):
         }
 
     def has_signal(self, result: dict) -> str | None:
-        macd = result.get("macd")
-        signal = result.get("macd_signal")
         histogram = result.get("macd_histogram")
-        if macd is None or signal is None or histogram is None:
+        if histogram is None:
             return None
-        # 골든크로스 (MACD가 시그널 상향 돌파)
-        if histogram > 0 and abs(histogram) < abs(macd) * 0.1:
+        # 골든크로스 (MACD가 시그널선 위)
+        if histogram > 0:
             return "buy"
-        # 데드크로스 (MACD가 시그널 하향 돌파)
-        if histogram < 0 and abs(histogram) < abs(macd) * 0.1:
+        # 데드크로스 (MACD가 시그널선 아래)
+        if histogram < 0:
             return "sell"
         return None

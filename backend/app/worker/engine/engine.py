@@ -68,6 +68,9 @@ class TradingEngine:
         # 캐시: 종목코드 → {prices, volumes, highs, lows}
         self._tick_cache: dict[str, dict[str, list]] = {}
 
+        # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
+        self._prev_acc_volume: dict[str, int] = {}
+
         # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
         self._last_ai_call: dict[str, float] = {}
 
@@ -164,19 +167,27 @@ class TradingEngine:
         """틱 데이터 처리 → 청산 체크 → 매매 판단 → 주문 실행"""
         stock_code = data.get("stock_code", "")
         current_price = int(data.get("current_price", 0))
-        volume = int(data.get("volume", 0))
+        accumulated_volume = int(data.get("accumulated_volume", 0))
         high_price = float(data.get("high_price", current_price))
         low_price = float(data.get("low_price", current_price))
 
         if not stock_code or current_price <= 0:
             return
 
+        # 누적 거래량 → 구간 거래량 변환
+        prev_acc = self._prev_acc_volume.get(stock_code, 0)
+        if prev_acc > 0 and accumulated_volume >= prev_acc:
+            interval_volume = accumulated_volume - prev_acc
+        else:
+            interval_volume = int(data.get("volume", 0))
+        self._prev_acc_volume[stock_code] = accumulated_volume
+
         # 틱 캐시 업데이트
         if stock_code not in self._tick_cache:
             self._tick_cache[stock_code] = {"prices": [], "volumes": [], "highs": [], "lows": []}
         cache = self._tick_cache[stock_code]
         cache["prices"].insert(0, float(current_price))
-        cache["volumes"].insert(0, volume)
+        cache["volumes"].insert(0, interval_volume)
         cache["highs"].insert(0, high_price)
         cache["lows"].insert(0, low_price)
         for key in cache:

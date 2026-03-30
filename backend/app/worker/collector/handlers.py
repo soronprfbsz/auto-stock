@@ -32,6 +32,7 @@ class MessageHandler:
                     "stock_code": parsed["stock_code"],
                     "current_price": str(current_price),
                     "volume": str(parsed.get("volume", 0)),
+                    "accumulated_volume": str(parsed.get("accumulated_volume", 0)),
                     "time": parsed.get("time", ""),
                     "high_price": str(parsed.get("high_price", current_price)),
                     "low_price": str(parsed.get("low_price", current_price)),
