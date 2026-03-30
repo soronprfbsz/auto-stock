@@ -76,7 +76,25 @@ class KisRestClient:
         else:
             response = await self._http.post(url, headers=headers, json=body)
 
-        data = response.json()
+        if response.status_code != 200:
+            logger.error(
+                "KIS API HTTP 오류",
+                path=path, status=response.status_code,
+                body=response.text[:200] if response.text else "(empty)",
+            )
+            raise KisApiError(
+                message=f"KIS API HTTP {response.status_code}",
+                details={"path": path, "status": response.status_code},
+            )
+
+        try:
+            data = response.json()
+        except Exception:
+            logger.error("KIS API 응답 JSON 파싱 실패", path=path, body=response.text[:200])
+            raise KisApiError(
+                message="KIS API 응답이 올바른 JSON이 아닙니다",
+                details={"path": path, "raw": response.text[:200]},
+            )
 
         # 에러 처리
         rt_cd = data.get("rt_cd", "")
