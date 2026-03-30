@@ -14,6 +14,9 @@ class TradeService:
     def __init__(self, db: AsyncSession) -> None:
         self._repo = TradeRepository(db)
 
+    async def get_stock_name_map(self) -> dict[str, str]:
+        return await self._repo.get_stock_name_map()
+
     async def get_paginated(
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
@@ -105,6 +108,7 @@ class TradeService:
         trades = await self._repo.get_filled_trades_by_period()
         buy_avg_map = await self._repo.get_buy_avg_prices()
         sell_avg_map = await self._repo.get_sell_avg_prices()
+        name_map = await self._repo.get_stock_name_map()
 
         # 종목별 집계
         stocks: dict[str, dict] = {}
@@ -112,7 +116,7 @@ class TradeService:
             if t.stock_code not in stocks:
                 stocks[t.stock_code] = {
                     "stock_code": t.stock_code,
-                    "stock_name": t.stock_name,
+                    "stock_name": name_map.get(t.stock_code, t.stock_code),
                     "total_orders": 0,
                     "buy_count": 0,
                     "sell_count": 0,

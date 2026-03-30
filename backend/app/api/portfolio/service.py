@@ -16,6 +16,9 @@ class PortfolioService:
     async def get_all(self) -> list[Holding]:
         return await self._repo.find_all()
 
+    async def get_stock_name_map(self) -> dict[str, str]:
+        return await self._repo.get_stock_name_map()
+
     @staticmethod
     async def get_balance(redis_client: aioredis.Redis) -> BalanceResponse:
         """KIS API를 통해 계좌 잔고 조회 (현재 거래 모드 기반)"""

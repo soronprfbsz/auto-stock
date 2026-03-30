@@ -5,12 +5,20 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.stock.model import WatchedStock
 from app.api.trade.model import Trade
 
 
 class TradeRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
+
+    async def get_stock_name_map(self) -> dict[str, str]:
+        """watched_stock에서 종목코드→종목명 매핑"""
+        result = await self._db.execute(
+            select(WatchedStock.stock_code, WatchedStock.stock_name)
+        )
+        return {r.stock_code: r.stock_name for r in result.all()}
 
     async def find_paginated(
         self, page: int = 1, per_page: int = 20,

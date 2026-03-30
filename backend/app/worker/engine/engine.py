@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.model import AiDecision
 from app.api.setting.repository import SettingRepository
-from app.api.stock.model import WatchedStock
 from app.api.trade.model import Trade as TradeModel
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
@@ -75,9 +74,6 @@ class TradingEngine:
         # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
         self._last_ai_call: dict[str, float] = {}
 
-        # 종목코드 → 종목명 캐시 (WatchedStock 테이블에서 로드)
-        self._stock_name_cache: dict[str, str] = {}
-
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드"""
         repo = SettingRepository(self._db)
@@ -110,19 +106,6 @@ class TradingEngine:
         risk_config = risk_cfg.config if risk_cfg else {}
         self._risk_manager = RiskManager(risk_config)
 
-    async def _load_stock_names(self) -> None:
-        """WatchedStock 테이블에서 종목코드→종목명 매핑을 로드한다."""
-        result = await self._db.execute(
-            select(WatchedStock.stock_code, WatchedStock.stock_name)
-            .where(WatchedStock.is_active)
-        )
-        self._stock_name_cache = {row.stock_code: row.stock_name for row in result.all()}
-        logger.info("종목명 캐시 로드", count=len(self._stock_name_cache))
-
-    def _get_stock_name(self, stock_code: str) -> str:
-        """종목코드에 대한 종목명을 반환한다. 캐시에 없으면 종목코드 반환."""
-        return self._stock_name_cache.get(stock_code, stock_code)
-
     async def _load_trading_rules(self, repo: SettingRepository) -> list[dict]:
         rules = await repo.find_active_rules()
         return [{"name": r.name, "type": r.rule_type, "config": r.rule_config} for r in rules]
@@ -143,7 +126,6 @@ class TradingEngine:
 
         await self._init_kis_client()
         await self._load_config()
-        await self._load_stock_names()
         await self._redis.set("engine:status", "running")
 
         try:
@@ -242,10 +224,8 @@ class TradingEngine:
                 atr_value,
             )
             if exit_signal:
-                stock_name = self._get_stock_name(stock_code)
                 trade = await self._order_manager.execute_sell(
                     stock_code,
-                    stock_name,
                     holding.quantity,
                     current_price,
                 )
@@ -349,18 +329,16 @@ class TradingEngine:
 
         # 6. 주문 실행 (시장가 주문: price=0)
         try:
-            stock_name = self._get_stock_name(stock_code)
             if signal.action == "buy":
                 trade = await self._order_manager.execute_buy(
                     stock_code,
-                    stock_name,
                     quantity,
                     0,
                     ai_decision_id=ai_decision.id,
                     estimated_price=current_price,
                 )
                 if trade.status == "filled":
-                    await self._portfolio.update_after_buy(stock_code, stock_name, quantity, current_price)
+                    await self._portfolio.update_after_buy(stock_code, quantity, current_price)
                     self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
                     if self._exit_manager:
                         self._exit_manager.record_entry(stock_code)
@@ -368,7 +346,6 @@ class TradingEngine:
                 sell_quantity = holding.quantity if holding else quantity
                 trade = await self._order_manager.execute_sell(
                     stock_code,
-                    stock_name,
                     sell_quantity,
                     0,
                     ai_decision_id=ai_decision.id,

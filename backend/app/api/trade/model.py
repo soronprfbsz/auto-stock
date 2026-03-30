@@ -15,7 +15,6 @@ class Trade(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
-    stock_name: Mapped[str] = mapped_column(String(64), nullable=False)
     side: Mapped[str] = mapped_column(String(4), nullable=False)  # buy|sell
     order_type: Mapped[str] = mapped_column(String(8), nullable=False, default="market")
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)

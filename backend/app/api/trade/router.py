@@ -24,9 +24,11 @@ async def get_trades(
     """매매 내역 조회 (필터, 페이징)"""
     service = TradeService(db)
     trades, total = await service.get_paginated(page, per_page, from_dt, to_dt)
+    name_map = await service.get_stock_name_map()
     items = [
         TradeResponse(
-            id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
+            id=t.id, stock_code=t.stock_code,
+            stock_name=name_map.get(t.stock_code, t.stock_code),
             side=t.side, order_type=t.order_type, quantity=t.quantity,
             price=t.price, total_amount=t.total_amount, status=t.status,
             ai_decision_id=t.ai_decision_id, kis_order_no=t.kis_order_no,
@@ -78,8 +80,10 @@ async def get_trade(trade_id: str, db: AsyncSession = Depends(get_db)):
     """매매 상세 조회"""
     service = TradeService(db)
     t = await service.get_by_id(trade_id)
+    name_map = await service.get_stock_name_map()
     return TradeResponse(
-        id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
+        id=t.id, stock_code=t.stock_code,
+        stock_name=name_map.get(t.stock_code, t.stock_code),
         side=t.side, order_type=t.order_type, quantity=t.quantity,
         price=t.price, total_amount=t.total_amount, status=t.status,
         ai_decision_id=t.ai_decision_id, kis_order_no=t.kis_order_no,

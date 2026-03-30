@@ -15,9 +15,11 @@ async def get_portfolio(db: AsyncSession = Depends(get_db)):
     """보유 종목 목록"""
     service = PortfolioService(db)
     holdings = await service.get_all()
+    name_map = await service.get_stock_name_map()
     items = [
         HoldingResponse(
-            id=h.id, stock_code=h.stock_code, stock_name=h.stock_name,
+            id=h.id, stock_code=h.stock_code,
+            stock_name=name_map.get(h.stock_code, h.stock_code),
             quantity=h.quantity, average_buy_price=h.average_buy_price,
             total_invest_amount=h.total_invest_amount,
             created_at=h.created_at, updated_at=h.updated_at,
