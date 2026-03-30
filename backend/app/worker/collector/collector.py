@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.collector.handlers import MessageHandler
@@ -117,10 +118,32 @@ class DataCollector:
                     if candidates:
                         new_codes = {c.stock_code for c in candidates}
                         await self._sub_manager.replace_subscriptions(new_codes)
+                        # 스크리너 결과를 watched_stock에 자동 등록 (종목명 보존용)
+                        await self._upsert_watched_stocks(candidates)
                 else:
                     await self._sub_manager.sync_from_db()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
+
+    async def _upsert_watched_stocks(self, candidates: list) -> None:
+        """스크리너 결과를 watched_stock에 등록 (이미 있으면 스킵)"""
+        from app.api.stock.model import WatchedStock
+
+        for c in candidates:
+            existing = (await self._db.execute(
+                select(WatchedStock).where(WatchedStock.stock_code == c.stock_code)
+            )).scalar_one_or_none()
+            if not existing:
+                self._db.add(WatchedStock(
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    market="kospi",
+                    is_active=True,
+                ))
+        try:
+            await self._db.commit()
+        except Exception:
+            await self._db.rollback()
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""

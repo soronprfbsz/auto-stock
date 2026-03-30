@@ -249,21 +249,33 @@ export function Component() {
         </div>
       </div>
 
-      {/* 초기화 */}
-      <div className="animate-in delay-3 flex justify-end">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={resetMutation.isPending}
-          onClick={() => {
-            if (window.confirm("모든 전략 설정과 매매 원칙을 시스템 기본값으로 초기화하시겠습니까?")) {
-              resetMutation.mutate();
-            }
-          }}
-        >
-          <RotateCcw size={13} />
-          {resetMutation.isPending ? "초기화 중..." : "기본값으로 초기화"}
-        </Button>
+      <div className="ui-card animate-in delay-3">
+        <div className="px-4 md:px-5 py-3 border-b border-border flex items-center justify-between">
+          <span className="text-sm font-semibold text-tx-2">초기화</span>
+          <span className="text-[11px] text-tx-3">영향 범위를 명시한 관리자 작업</span>
+        </div>
+        <div className="px-4 md:px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div>
+            <p className="text-sm text-tx-2">전략 설정 + 매매 원칙 기본값 복원</p>
+            <p className="text-xs text-tx-3 mt-1">
+              현재 버튼은 전략 설정 페이지의 전략/리스크 설정과 이 페이지의 매매 원칙을 서버 기본값으로 되돌립니다.
+              거래 환경의 읽기 전용 값이나 환경변수 자체는 변경하지 않습니다.
+            </p>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={resetMutation.isPending}
+            onClick={() => {
+              if (window.confirm("매매 원칙과 전략/리스크 설정을 서버 기본값으로 복원하시겠습니까? 읽기 전용 거래 환경 값은 변경되지 않습니다.")) {
+                resetMutation.mutate();
+              }
+            }}
+          >
+            <RotateCcw size={13} />
+            {resetMutation.isPending ? "초기화 중..." : "전략/원칙 기본값 복원"}
+          </Button>
+        </div>
       </div>
     </div>
   );

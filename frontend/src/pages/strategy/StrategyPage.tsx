@@ -10,6 +10,46 @@ import { Toggle } from "@/shared/ui/Toggle";
 import { Button } from "@/shared/ui/Button";
 import { Pencil, Check, Zap, TrendingUp, Shield, Crosshair } from "lucide-react";
 
+type StrategyGuide = {
+  summary: string;
+  buyTiming: string;
+  holdTiming: string;
+  sellTiming: string;
+};
+
+function getStrategyGuide(config: StrategyConfig): StrategyGuide {
+  const cfg = config.config as Record<string, any>;
+  const strategyType = String(cfg.strategyType || cfg.strategy_type || "default");
+  const guide = cfg.guide || {};
+  const exitRules = cfg.exitRules || cfg.exit_rules || {};
+  const minSignals = cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
+  const minData = cfg.minDataLength ?? cfg.min_data_length ?? "-";
+  const takeProfitPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct;
+  const maxStopLossPct = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct;
+  const maxHoldMinutes = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
+
+  const fallback = strategyType.includes("scalp")
+    ? {
+        summary: `단기 모멘텀 스캘핑 전략입니다. 1분봉 기준으로 ${minSignals}개 이상 지표가 같은 방향을 보일 때 진입을 검토합니다.`,
+        buyTiming: `RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수를 검토합니다. 최소 ${minData}개의 데이터가 쌓여야 판단합니다.`,
+        holdTiming: "보유 중에는 신규 진입 AI보다 손절, 익절, 트레일링 같은 청산 규칙을 우선 적용합니다.",
+        sellTiming: `기본적으로 익절 ${takeProfitPct ? `${(takeProfitPct * 100).toFixed(1)}%` : "조건 충족 시"} / 최대 손절 ${maxStopLossPct ? `${(maxStopLossPct * 100).toFixed(1)}%` : "설정값"} 기준으로 정리하며, 최대 ${maxHoldMinutes ?? "-"}분 보유합니다.`,
+      }
+    : {
+        summary: `중장기 추세 추종 전략입니다. 여러 지표가 같은 방향일 때만 진입해 불필요한 매매를 줄입니다.`,
+        buyTiming: `이동평균, RSI, MACD, 볼린저밴드 중 ${minSignals}개 이상이 매수 방향일 때 진입합니다.`,
+        holdTiming: "단기 노이즈보다 추세 지속 여부를 우선 보며, 보유 중에는 규칙 기반 청산을 따릅니다.",
+        sellTiming: "손절, 익절, 장마감 청산 규칙에 따라 매도합니다.",
+      };
+
+  return {
+    summary: guide.summary || fallback.summary,
+    buyTiming: guide.buyTiming || fallback.buyTiming,
+    holdTiming: guide.holdTiming || fallback.holdTiming,
+    sellTiming: guide.sellTiming || fallback.sellTiming,
+  };
+}
+
 // ── 전략 타입별 아이콘 ──────────────────────────────────────────
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   const cls = active ? "text-gold" : "text-tx-3";
@@ -119,6 +159,7 @@ function StrategyCard({
   const indicators = cfg.indicators || {};
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
   const screener = cfg.screener || cfg.screener_config || null;
+  const guide = getStrategyGuide(config);
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
@@ -203,6 +244,16 @@ function StrategyCard({
             </div>
           </div>
         )}
+
+        <div className="mb-4">
+          <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">전략 설명</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+            <Stat label="전략 개요" value={guide.summary} multiline />
+            <Stat label="매수 타이밍" value={guide.buyTiming} multiline />
+            <Stat label="홀딩 기준" value={guide.holdTiming} multiline />
+            <Stat label="매도 타이밍" value={guide.sellTiming} multiline />
+          </div>
+        </div>
 
         {/* 청산 규칙 */}
         {Object.keys(exitRules).length > 0 && (
@@ -310,11 +361,21 @@ function RiskCard({
 }
 
 // ── 공통 스탯 셀 ──────────────────────────────────────────────
-function Stat({ label, value }: { label: string; value: string | number }) {
+function Stat({
+  label,
+  value,
+  multiline = false,
+}: {
+  label: string;
+  value: string | number;
+  multiline?: boolean;
+}) {
   return (
     <div className="py-1.5 px-2.5 rounded-md bg-bg">
       <p className="text-[10px] text-tx-3 mb-0.5">{label}</p>
-      <p className="text-sm num font-medium">{value}</p>
+      <p className={`text-sm font-medium ${multiline ? "leading-5 whitespace-pre-line break-words" : "num"}`}>
+        {value}
+      </p>
     </div>
   );
 }
@@ -323,17 +384,56 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
   const [json, setJson] = useState(JSON.stringify(config.config, null, 2));
   const [err, setErr] = useState("");
+  const initialGuide = getStrategyGuide(config);
+  const [summary, setSummary] = useState(initialGuide.summary);
+  const [buyTiming, setBuyTiming] = useState(initialGuide.buyTiming);
+  const [holdTiming, setHoldTiming] = useState(initialGuide.holdTiming);
+  const [sellTiming, setSellTiming] = useState(initialGuide.sellTiming);
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (c: Record<string, unknown>) => strategyApi.update(config.id, { config: c as any }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); onClose(); },
   });
+  const isStrategyConfig = config.category === "strategy";
   const save = () => {
-    try { const p = JSON.parse(json); setErr(""); m.mutate(p); }
-    catch { setErr("유효한 JSON 형식이 아닙니다."); }
+    try {
+      const parsed = JSON.parse(json) as Record<string, unknown>;
+      if (isStrategyConfig) {
+        parsed.guide = {
+          summary,
+          buyTiming,
+          holdTiming,
+          sellTiming,
+        };
+      }
+      setErr("");
+      m.mutate(parsed);
+    } catch {
+      setErr("유효한 JSON 형식이 아닙니다.");
+    }
   };
   return (
     <div className="space-y-4">
+      {isStrategyConfig && (
+        <div className="grid gap-3">
+          <div>
+            <p className="text-sm font-medium mb-1">전략 개요</p>
+            <textarea className="ui-input min-h-20 resize-y" value={summary} onChange={(e) => setSummary(e.target.value)} />
+          </div>
+          <div>
+            <p className="text-sm font-medium mb-1">매수 타이밍 설명</p>
+            <textarea className="ui-input min-h-20 resize-y" value={buyTiming} onChange={(e) => setBuyTiming(e.target.value)} />
+          </div>
+          <div>
+            <p className="text-sm font-medium mb-1">홀딩 기준 설명</p>
+            <textarea className="ui-input min-h-20 resize-y" value={holdTiming} onChange={(e) => setHoldTiming(e.target.value)} />
+          </div>
+          <div>
+            <p className="text-sm font-medium mb-1">매도 타이밍 설명</p>
+            <textarea className="ui-input min-h-20 resize-y" value={sellTiming} onChange={(e) => setSellTiming(e.target.value)} />
+          </div>
+        </div>
+      )}
       <textarea
         className="ui-input h-96 font-mono text-sm resize-none"
         value={json}
