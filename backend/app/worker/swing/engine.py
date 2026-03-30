@@ -117,19 +117,34 @@ class SwingEngine:
         return KisDomesticStock(KisRestClient(auth))
 
     async def _restore_partial_done(self) -> None:
-        """재시작 시 분할 익절 완료 상태 복구 (Trade 이력 기준)"""
+        """재시작 시 분할 익절 완료 상태 복구 (현재 포지션 매수 시점 기준)"""
         holdings = (await self._db.execute(select(Holding))).scalars().all()
         for h in holdings:
-            sell_exists = (await self._db.execute(
+            # 현재 포지션의 가장 최근 매수 시점 확인
+            latest_buy = (await self._db.execute(
+                select(Trade).where(
+                    Trade.stock_code == h.stock_code,
+                    Trade.side == "buy",
+                    Trade.status.in_(["filled", "simulated"]),
+                ).order_by(Trade.created_at.desc()).limit(1)
+            )).scalar_one_or_none()
+
+            if not latest_buy:
+                continue  # 매수 이력 없으면 신규 판단 불가 → 안전하게 미완료로 둠
+
+            # 현재 포지션 매수 이후에 발생한 매도만 분할익절로 인정
+            sell_after_buy = (await self._db.execute(
                 select(Trade).where(
                     Trade.stock_code == h.stock_code,
                     Trade.side == "sell",
                     Trade.status.in_(["filled", "simulated"]),
+                    Trade.created_at > latest_buy.created_at,
                 ).limit(1)
             )).scalar_one_or_none()
-            if sell_exists:
+
+            if sell_after_buy:
                 self._partial_done.add(h.stock_code)
-                logger.info("분할익절 상태 복구", stock_code=h.stock_code)
+                logger.info("분할익절 상태 복구", stock_code=h.stock_code, buy_at=latest_buy.created_at)
 
     async def start(self) -> None:
         self._is_running = True
