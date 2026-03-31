@@ -98,6 +98,20 @@ class OrderResponse(BaseModel):
     message: str = ""
 
 
+# 체결내역
+class ExecutionItem(BaseModel):
+    """당일 체결 내역"""
+    order_date: str = ""
+    order_no: str = ""
+    stock_code: str = ""
+    stock_name: str = ""
+    side: str = ""          # "buy" or "sell"
+    quantity: int = 0
+    price: int = 0
+    total_amount: int = 0
+    order_time: str = ""
+
+
 # 잔고
 class BalanceItem(BaseModel):
     """보유 종목"""

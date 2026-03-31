@@ -8,6 +8,7 @@ from app.external.kis.models import (
     BalanceItem,
     BalanceSummary,
     DailyPrice,
+    ExecutionItem,
     MinutePrice,
     OrderResponse,
     RankItem,
@@ -224,6 +225,46 @@ class KisDomesticStock:
             net_asset=int(summary_data.get("nass_amt", 0)),
             items=items,
         )
+
+    async def get_executions(self) -> list[ExecutionItem]:
+        """당일 체결내역 조회"""
+        from datetime import datetime, timedelta, timezone
+        now_kst = datetime.now(timezone(timedelta(hours=9)))
+        today = now_kst.strftime("%Y%m%d")
+
+        params = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "INQR_STRT_DT": today,
+            "INQR_END_DT": today,
+            "SLL_BUY_DVSN_CD": "00",   # 00: 전체
+            "INQR_DVSN": "00",         # 00: 역순
+            "PDNO": "",
+            "CCLD_DVSN": "01",         # 01: 체결
+            "ORD_GNO_BRNO": "",
+            "ODNO": "",
+            "INQR_DVSN_3": "00",
+            "INQR_DVSN_1": "",
+            "CTX_AREA_FK100": "",
+            "CTX_AREA_NK100": "",
+        }
+        data = await self._client.get(API_PATHS["executions"], "executions", params=params)
+        items = data.get("output1", [])
+        return [
+            ExecutionItem(
+                order_date=item.get("ord_dt", ""),
+                order_no=item.get("odno", ""),
+                stock_code=item.get("pdno", ""),
+                stock_name=item.get("prdt_name", ""),
+                side="buy" if item.get("sll_buy_dvsn_cd") == "02" else "sell",
+                quantity=int(item.get("tot_ccld_qty", 0)),
+                price=int(item.get("avg_prvs", "0").split(".")[0]),
+                total_amount=int(item.get("tot_ccld_amt", 0)),
+                order_time=item.get("ord_tmd", ""),
+            )
+            for item in items
+            if int(item.get("tot_ccld_qty", 0)) > 0
+        ]
 
     async def get_buyable_amount(self, stock_code: str, price: int) -> int:
         """매수 가능 금액 조회"""

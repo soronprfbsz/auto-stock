@@ -22,6 +22,7 @@ from app.external.kis.rest_client import KisRestClient
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.engine.executor.trade_verifier import verify_today_trades
 from app.worker.swing.analyzer import SwingAnalyzer
 from app.worker.swing.collector import SwingDisclosureCollector
 
@@ -179,8 +180,9 @@ class SwingEngine:
         try:
             kis_stock = await self._get_kis_stock()
             await self._portfolio.sync_with_kis(kis_stock)
+            await verify_today_trades(self._db, kis_stock)
         except Exception as e:
-            logger.error("잔고 동기화 실패 (엔진은 계속 실행)", error=str(e))
+            logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
         logger.info("스윙 엔진 시작 (고수익형)")
 

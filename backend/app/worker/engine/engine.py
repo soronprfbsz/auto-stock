@@ -27,6 +27,7 @@ from app.worker.engine.constants import (
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.engine.executor.trade_verifier import verify_today_trades
 from app.worker.engine.candle import CandleAggregator
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
@@ -128,8 +129,9 @@ class TradingEngine:
         await self._load_config()
         try:
             await self._portfolio.sync_with_kis(self._kis_stock)
+            await verify_today_trades(self._db, self._kis_stock)
         except Exception as e:
-            logger.error("잔고 동기화 실패 (엔진은 계속 실행)", error=str(e))
+            logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
 
         try:

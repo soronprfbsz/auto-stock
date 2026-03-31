@@ -1,10 +1,11 @@
 """실시간 시세 수집기 (WebSocket → Redis Streams + PostgreSQL 벌크 저장)"""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.collector.handlers import MessageHandler
@@ -26,6 +27,8 @@ logger = structlog.get_logger()
 BULK_SAVE_INTERVAL_SEC = 30
 # 구독 동기화 주기 (초) — 스크리너 폴링 주기와 동일
 SYNC_INTERVAL_SEC = 120
+# 시세 데이터 보존 기간 (일)
+PRICE_HISTORY_RETENTION_DAYS = 90
 
 
 class DataCollector:
@@ -54,11 +57,12 @@ class DataCollector:
         self._sub_manager = SubscriptionManager(self._ws_client)
         logger.info("Data Collector 시작", mode=mode)
 
-        # 병렬 태스크: WebSocket 수신 + 벌크 저장 + 구독 동기화
+        # 병렬 태스크: WebSocket 수신 + 벌크 저장 + 구독 동기화 + 시세 정리
         await asyncio.gather(
             self._ws_receive_loop(),
             self._bulk_save_loop(),
             self._sync_subscription_loop(),
+            self._cleanup_old_prices_loop(),
         )
 
     async def stop(self) -> None:
@@ -116,6 +120,30 @@ class DataCollector:
                         await self._sub_manager.replace_subscriptions(new_codes)
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
+
+    async def _cleanup_old_prices_loop(self) -> None:
+        """시세 데이터 정리 루프 — 일 1회 장 마감 후 90일 이상 된 데이터 삭제"""
+        KST = timezone(timedelta(hours=9))
+        cleaned_today = ""
+        while self._is_running:
+            await asyncio.sleep(300)  # 5분마다 체크
+            now_kst = datetime.now(KST)
+            today = now_kst.strftime("%Y-%m-%d")
+            # 16:30 이후, 오늘 아직 정리 안 했으면 실행
+            if now_kst.hour == 16 and now_kst.minute >= 30 and cleaned_today != today:
+                try:
+                    cutoff = datetime.now(timezone.utc) - timedelta(days=PRICE_HISTORY_RETENTION_DAYS)
+                    result = await self._db.execute(
+                        delete(PriceHistory).where(PriceHistory.created_at < cutoff)
+                    )
+                    await self._db.commit()
+                    deleted = result.rowcount
+                    if deleted > 0:
+                        logger.info("시세 데이터 정리 완료", deleted=deleted, retention_days=PRICE_HISTORY_RETENTION_DAYS)
+                except Exception as e:
+                    logger.error("시세 데이터 정리 실패", error=str(e))
+                    await self._db.rollback()
+                cleaned_today = today
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""
