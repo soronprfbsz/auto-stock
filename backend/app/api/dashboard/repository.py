@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.model import Holding
 from app.api.trade.model import Trade
 
 # KST = UTC+9
@@ -15,16 +14,6 @@ _KST = timezone(timedelta(hours=9))
 class DashboardRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
-
-    async def get_holding_count(self) -> int:
-        """보유 종목 수"""
-        result = await self._db.execute(select(func.count()).select_from(Holding))
-        return result.scalar() or 0
-
-    async def get_total_invest_amount(self) -> int:
-        """총 투자금 (보유 종목 기준)"""
-        holdings = (await self._db.execute(select(Holding))).scalars().all()
-        return sum(h.total_invest_amount for h in holdings)
 
     @staticmethod
     def _today_start_utc() -> datetime:

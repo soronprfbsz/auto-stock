@@ -29,6 +29,7 @@ class BalanceItemResponse(CamelModel):
 
 
 class BalanceResponse(CamelModel):
+    initial_capital: int = 0
     deposit: int = 0
     purchase_amount: int = 0
     total_eval_amount: int = 0

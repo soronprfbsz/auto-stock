@@ -1,6 +1,7 @@
 import redis.asyncio as aioredis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -25,7 +26,12 @@ class PortfolioService:
         kis_stock = KisDomesticStock(rest_client)
 
         balance = await kis_stock.get_balance()
+        initial_capital = (
+            settings.real_initial_capital if mode == "real"
+            else settings.mock_initial_capital
+        )
         return BalanceResponse(
+            initial_capital=initial_capital,
             deposit=balance.deposit,
             purchase_amount=balance.purchase_amount,
             total_eval_amount=balance.total_eval_amount,

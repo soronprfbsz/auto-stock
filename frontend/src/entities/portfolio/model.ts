@@ -28,6 +28,7 @@ export interface BalanceItem {
 }
 
 export interface AccountBalance {
+    initialCapital: number;
     deposit: number;
     purchaseAmount: number;
     totalEvalAmount: number;

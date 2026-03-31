@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
-import { tradeApi } from "@/entities/trade/api";
-import { apiClient } from "@/shared/api/client";
 import { formatKrw } from "@/shared/lib/format-number";
 
 export function PortfolioSummary() {
@@ -11,24 +9,16 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
-  const { data: tradeStats } = useQuery({
-    queryKey: ["trades", "stats"],
-    queryFn: () => tradeApi.getStats().then((r) => r.data),
-    refetchInterval: 60_000,
-  });
-
-  const { data: modeData } = useQuery({
-    queryKey: ["trading-mode"],
-    queryFn: () => apiClient.get<{ isReal: boolean }>("/systems/trading-mode").then((r) => r.data),
-  });
-
-  const isMock = !(modeData?.isReal ?? false);
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
-  const unrealizedPnl = balanceData?.totalProfitLoss ?? 0;
-  const realizedPnl = tradeStats?.totalProfit ?? 0;
-  const totalPnl = unrealizedPnl + realizedPnl;
+  const initialCapital = balanceData?.initialCapital ?? 0;
+  const netAsset = balanceData?.netAsset ?? 0;
   const holdingCount = balanceData?.items?.length ?? 0;
+
+  // 총 손익 = KIS 순자산 - 초기자금 (실현+평가 모두 포함)
+  const totalPnl = initialCapital > 0 ? netAsset - initialCapital : 0;
+  const unrealizedPnl = balanceData?.totalProfitLoss ?? 0;
+  const realizedPnl = totalPnl - unrealizedPnl;
 
   const pnlColor =
     totalPnl > 0 ? "c-up" : totalPnl < 0 ? "c-down" : "";
@@ -41,14 +31,9 @@ export function PortfolioSummary() {
         value={formatKrw(totalPnl)}
         mono
         colorClass={pnlColor}
-        note={unrealizedPnl !== 0 ? `평가 ${formatKrw(unrealizedPnl)} · 실현 ${formatKrw(realizedPnl)}` : undefined}
+        note={holdingCount > 0 ? `평가 ${formatKrw(unrealizedPnl)} · 실현 ${formatKrw(realizedPnl)}` : undefined}
       />
-      <StatCard
-        label="예수금"
-        value={formatKrw(deposit)}
-        mono
-        note={isMock ? "모의투자는 실현손익 미반영" : undefined}
-      />
+      <StatCard label="예수금" value={formatKrw(deposit)} mono />
       <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
     </div>
   );
