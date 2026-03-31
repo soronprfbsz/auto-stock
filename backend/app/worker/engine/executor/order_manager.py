@@ -10,7 +10,6 @@ from app.common.telegram import notify_trade_complete
 from app.config import settings
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.api.portfolio.model import Holding
-from app.api.stock.model import WatchedStock
 from app.api.trade.model import Trade
 
 logger = structlog.get_logger()
@@ -27,15 +26,7 @@ class OrderManager:
         self._strategy_type = strategy_type
 
     async def _get_stock_name(self, stock_code: str) -> str:
-        """종목명 조회: watched_stock → KIS API → stock_code 폴백"""
-        # 1) DB 감시 종목에서 조회
-        result = (await self._db.execute(
-            select(WatchedStock.stock_name).where(WatchedStock.stock_code == stock_code)
-        )).scalar_one_or_none()
-        if result:
-            return result
-
-        # 2) KIS API에서 조회
+        """종목명 조회: KIS API → stock_code 폴백"""
         try:
             price = await self._kis.get_price(stock_code)
             if price.stock_name:
@@ -43,7 +34,6 @@ class OrderManager:
         except Exception:
             logger.warning("종목명 KIS 조회 실패", stock_code=stock_code)
 
-        # 3) 최후 폴백 (발생하면 안 됨)
         logger.warning("종목명 확인 불가 — stock_code를 대체 사용", stock_code=stock_code)
         return stock_code
 
