@@ -8,9 +8,18 @@ class AiLogRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
 
-    async def find_paginated(self, page: int = 1, per_page: int = 20) -> tuple[list[AiDecision], int]:
-        total = (await self._db.execute(select(func.count()).select_from(AiDecision))).scalar() or 0
-        query = select(AiDecision).order_by(AiDecision.decided_at.desc()).offset((page - 1) * per_page).limit(per_page)
+    async def find_paginated(
+        self, page: int = 1, per_page: int = 20, stock_code: str | None = None,
+    ) -> tuple[list[AiDecision], int]:
+        count_query = select(func.count()).select_from(AiDecision)
+        query = select(AiDecision).order_by(AiDecision.decided_at.desc())
+
+        if stock_code:
+            count_query = count_query.where(AiDecision.stock_code == stock_code)
+            query = query.where(AiDecision.stock_code == stock_code)
+
+        total = (await self._db.execute(count_query)).scalar() or 0
+        query = query.offset((page - 1) * per_page).limit(per_page)
         result = await self._db.execute(query)
         return list(result.scalars().all()), total
 

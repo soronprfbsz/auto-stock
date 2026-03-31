@@ -5,7 +5,7 @@ import asyncio
 import redis.asyncio as aioredis
 import structlog
 
-from app.common.database import async_session_factory
+from app.common.database import async_session_factory, import_models
 from app.config import settings
 from app.worker.collector.collector import DataCollector
 from app.external.kis.auth import KisAuth, get_trading_mode
@@ -21,6 +21,7 @@ TICK_BASED_STRATEGIES = {"scalping", "default"}
 
 
 async def run() -> None:
+    import_models()
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     async with async_session_factory() as db:
         # 활성 전략 확인

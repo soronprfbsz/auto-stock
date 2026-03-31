@@ -17,8 +17,9 @@ class TradeService:
     async def get_paginated(
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
+        stock_code: str | None = None,
     ) -> tuple[list[Trade], int]:
-        return await self._repo.find_paginated(page, per_page, from_dt, to_dt)
+        return await self._repo.find_paginated(page, per_page, from_dt, to_dt, stock_code)
 
     async def get_by_id(self, trade_id: str) -> Trade:
         trade = await self._repo.find_by_id(trade_id)
@@ -100,8 +101,8 @@ class TradeService:
 
         return sorted(daily.values(), key=lambda x: x["date"])
 
-    async def get_stats_by_stock(self) -> list[dict]:
-        """종목별 거래 통계"""
+    async def get_stats_by_stock(self, stock_code: str | None = None) -> list[dict]:
+        """종목별 거래 통계 (stock_code 지정 시 해당 종목만)"""
         trades = await self._repo.get_filled_trades_by_period()
         buy_avg_map = await self._repo.get_buy_avg_prices()
         sell_avg_map = await self._repo.get_sell_avg_prices()
@@ -149,7 +150,10 @@ class TradeService:
             entry["avg_sell_price"] = int(sell_avg_map.get(code, 0))
             result_list.append(entry)
 
-        return sorted(result_list, key=lambda x: x["total_profit"], reverse=True)
+        result_list = sorted(result_list, key=lambda x: x["total_profit"], reverse=True)
+        if stock_code:
+            return [r for r in result_list if r["stock_code"] == stock_code]
+        return result_list
 
     @staticmethod
     def _calc_profit_stats(

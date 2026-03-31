@@ -397,7 +397,9 @@ class SwingEngine:
                         continue
 
                 trade = await self._order_manager.execute_buy(
-                    candidate.stock_code, quantity, 0, estimated_price=current_price,
+                    candidate.stock_code, quantity, 0,
+                    estimated_price=current_price,
+                    stock_name=candidate.corp_name,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
@@ -516,7 +518,9 @@ class SwingEngine:
                 if sell_reason:
                     sell_qty = max(1, int(h.quantity * sell_ratio))
                     trade = await self._order_manager.execute_sell(
-                        h.stock_code, sell_qty, 0, estimated_price=current_price,
+                        h.stock_code, sell_qty, 0,
+                        estimated_price=current_price,
+                        stock_name=h.stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
                         await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)

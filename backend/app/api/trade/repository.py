@@ -15,10 +15,14 @@ class TradeRepository:
     async def find_paginated(
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
+        stock_code: str | None = None,
     ) -> tuple[list[Trade], int]:
         query = select(Trade).order_by(Trade.created_at.desc())
         count_query = select(func.count()).select_from(Trade)
 
+        if stock_code:
+            query = query.where(Trade.stock_code == stock_code)
+            count_query = count_query.where(Trade.stock_code == stock_code)
         if from_dt:
             query = query.where(Trade.created_at >= from_dt)
             count_query = count_query.where(Trade.created_at >= from_dt)

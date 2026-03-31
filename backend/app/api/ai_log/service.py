@@ -9,8 +9,10 @@ class AiLogService:
     def __init__(self, db: AsyncSession) -> None:
         self._repo = AiLogRepository(db)
 
-    async def get_paginated(self, page: int = 1, per_page: int = 20) -> tuple[list[AiDecision], int]:
-        return await self._repo.find_paginated(page, per_page)
+    async def get_paginated(
+        self, page: int = 1, per_page: int = 20, stock_code: str | None = None,
+    ) -> tuple[list[AiDecision], int]:
+        return await self._repo.find_paginated(page, per_page, stock_code)
 
     async def get_by_id(self, decision_id: str) -> AiDecision:
         decision = await self._repo.find_by_id(decision_id)

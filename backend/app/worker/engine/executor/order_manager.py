@@ -26,11 +26,25 @@ class OrderManager:
         self._db = db
 
     async def _get_stock_name(self, stock_code: str) -> str:
-        """watched_stock에서 종목명 조회"""
+        """종목명 조회: watched_stock → KIS API → stock_code 폴백"""
+        # 1) DB 감시 종목에서 조회
         result = (await self._db.execute(
             select(WatchedStock.stock_name).where(WatchedStock.stock_code == stock_code)
         )).scalar_one_or_none()
-        return result or stock_code
+        if result:
+            return result
+
+        # 2) KIS API에서 조회
+        try:
+            price = await self._kis.get_price(stock_code)
+            if price.stock_name:
+                return price.stock_name
+        except Exception:
+            logger.warning("종목명 KIS 조회 실패", stock_code=stock_code)
+
+        # 3) 최후 폴백 (발생하면 안 됨)
+        logger.warning("종목명 확인 불가 — stock_code를 대체 사용", stock_code=stock_code)
+        return stock_code
 
     async def execute_buy(
         self,
@@ -39,10 +53,12 @@ class OrderManager:
         price: int,
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
+        stock_name: str | None = None,
     ) -> Trade:
         """매수 주문 실행 및 DB 기록"""
         record_price = estimated_price if estimated_price > 0 else price
-        stock_name = await self._get_stock_name(stock_code)
+        if not stock_name:
+            stock_name = await self._get_stock_name(stock_code)
 
         if _IS_DEV:
             logger.info("매수 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
@@ -72,10 +88,12 @@ class OrderManager:
         price: int,
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
+        stock_name: str | None = None,
     ) -> Trade:
         """매도 주문 실행 및 DB 기록"""
         record_price = estimated_price if estimated_price > 0 else price
-        stock_name = await self._get_stock_name(stock_code)
+        if not stock_name:
+            stock_name = await self._get_stock_name(stock_code)
 
         # 매도 전에 평균 매수가를 조회 (매도 후에는 holding이 삭제될 수 있음)
         holding = (await self._db.execute(

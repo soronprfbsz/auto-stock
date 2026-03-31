@@ -6,7 +6,7 @@ import redis.asyncio as aioredis
 import structlog
 
 from app.api.setting.repository import SettingRepository
-from app.common.database import async_session_factory
+from app.common.database import async_session_factory, import_models
 from app.config import settings
 from app.middleware.logging import setup_logging
 
@@ -15,6 +15,7 @@ logger = structlog.get_logger()
 
 async def run() -> None:
     setup_logging(settings.app_env)
+    import_models()
     logger.info("Trading Engine 프로세스 시작")
 
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
@@ -23,9 +24,9 @@ async def run() -> None:
         # DB에서 활성 전략 조회
         repo = SettingRepository(db)
         strategy_cfg = await repo.find_active_strategy_config("strategy")
-        strategy_type = "scalping"  # 기본값
+        strategy_type = "swing"  # 기본값
         if strategy_cfg:
-            strategy_type = strategy_cfg.config.get("strategy_type", "scalping")
+            strategy_type = strategy_cfg.config.get("strategy_type", "swing")
 
         logger.info("활성 전략 확인", strategy_type=strategy_type)
 

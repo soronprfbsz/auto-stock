@@ -3,16 +3,23 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Card } from "@/shared/ui/Card";
+import { Badge } from "@/shared/ui/Badge";
 import { PriceHeader } from "@/widgets/price-header/PriceHeader";
 import { PriceLineChart } from "@/widgets/price-chart/PriceLineChart";
 import { stockApi } from "@/entities/stock/api";
-import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
+import { tradeApi } from "@/entities/trade/api";
+import { aiDecisionApi } from "@/entities/ai-decision/api";
+import { portfolioApi } from "@/entities/portfolio/api";
+import { formatKrw, formatQuantity, formatPercent } from "@/shared/lib/format-number";
+import { formatDateTime } from "@/shared/lib/format-date";
 
-function StatCard({ label, value }: { label: string; value: string }) {
+function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="ui-card p-4">
       <p className="text-xs text-tx-3 mb-1">{label}</p>
       <p className="num text-sm font-semibold text-tx">{value}</p>
+      {sub && <p className="text-[10px] text-tx-3 mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -21,12 +28,6 @@ export function Component() {
   const { stockCode } = useParams<{ stockCode: string }>();
   const navigate = useNavigate();
 
-  // 종목 목록에서 종목명 가져오기
-  const { data: stockList } = useQuery({
-    queryKey: ["stocks"],
-    queryFn: () => stockApi.getList().then((r) => r.data),
-  });
-
   const { data: priceData, isLoading } = useQuery({
     queryKey: ["stockPrice", stockCode],
     queryFn: () => stockApi.getPrice(stockCode!).then((r) => r.data),
@@ -34,12 +35,48 @@ export function Component() {
     refetchInterval: 30_000,
   });
 
+  const { data: holdingsData } = useQuery({
+    queryKey: ["holdings"],
+    queryFn: () => portfolioApi.getHoldings().then((r) => r.data),
+    enabled: !!stockCode,
+  });
+
+  const { data: stockStats } = useQuery({
+    queryKey: ["stockStats", stockCode],
+    queryFn: () => tradeApi.getStatsByStock(stockCode!).then((r) => r.data),
+    enabled: !!stockCode,
+  });
+
+  const { data: recentTrades } = useQuery({
+    queryKey: ["recentTrades", stockCode],
+    queryFn: () => tradeApi.getList({ stockCode: stockCode!, perPage: 10 }).then((r) => r.data),
+    enabled: !!stockCode,
+  });
+
+  const { data: aiLogs } = useQuery({
+    queryKey: ["aiLogs", stockCode],
+    queryFn: () => aiDecisionApi.getList({ stockCode: stockCode!, perPage: 5 }).then((r) => r.data),
+    enabled: !!stockCode,
+  });
+
   if (!stockCode) {
     return <EmptyState message="종목코드가 없습니다" />;
   }
 
-  const stockInfo = stockList?.items?.find((s) => s.stockCode === stockCode);
-  const stockName = priceData?.stockName || stockInfo?.stockName || "";
+  const stockName = priceData?.stockName || "";
+  const holding = holdingsData?.items?.find((h) => h.stockCode === stockCode);
+  const stats = stockStats?.items?.[0];
+  const trades = recentTrades?.items ?? [];
+  const decisions = aiLogs?.items ?? [];
+
+  const unrealizedPnl = holding && priceData
+    ? (priceData.currentPrice - holding.averageBuyPrice) * holding.quantity
+    : 0;
+  const unrealizedRate = holding && holding.averageBuyPrice > 0
+    ? ((priceData?.currentPrice ?? 0) - holding.averageBuyPrice) / holding.averageBuyPrice * 100
+    : 0;
+
+  const today = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" });
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -53,14 +90,9 @@ export function Component() {
         </button>
         <div>
           <h1 className="text-lg md:text-xl font-bold flex items-center gap-2">
-            {stockName || stockCode}
-            {stockName && (
-              <span className="text-sm font-normal text-tx-3 num">{stockCode}</span>
-            )}
+            {stockName || (isLoading ? <Spinner size="sm" /> : stockCode)}
+            <span className="text-sm font-normal text-tx-3 num">{stockCode}</span>
           </h1>
-          {!stockName && (
-            <p className="text-xs md:text-sm text-tx-3 mt-0.5 num">{stockCode}</p>
-          )}
         </div>
       </div>
 
@@ -70,17 +102,139 @@ export function Component() {
       {/* chart */}
       <PriceLineChart stockCode={stockCode} />
 
-      {/* stat cards */}
+      {/* 시세 요약 + 기준일 */}
       {isLoading ? (
         <Spinner size="sm" />
       ) : priceData ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 animate-in delay-3">
-          <StatCard label="시가" value={formatKrw(priceData.openPrice)} />
-          <StatCard label="고가" value={formatKrw(priceData.highPrice)} />
-          <StatCard label="저가" value={formatKrw(priceData.lowPrice)} />
-          <StatCard label="거래량" value={formatQuantity(priceData.volume)} />
+        <div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 animate-in delay-3">
+            <StatCard label="시가" value={formatKrw(priceData.openPrice)} />
+            <StatCard label="고가" value={formatKrw(priceData.highPrice)} />
+            <StatCard label="저가" value={formatKrw(priceData.lowPrice)} />
+            <StatCard label="거래량" value={formatQuantity(priceData.volume)} />
+          </div>
+          <p className="text-[11px] text-tx-3 text-right mt-1.5 num">{today} 기준</p>
         </div>
       ) : null}
+
+      {/* 보유 현황 (보유 중일 때만) */}
+      {holding && (
+        <Card title="보유 현황">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <p className="text-xs text-tx-3 mb-1">보유수량</p>
+              <p className="num text-sm font-semibold text-tx">{formatQuantity(holding.quantity)}주</p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">평균매수가</p>
+              <p className="num text-sm font-semibold text-tx">{formatKrw(holding.averageBuyPrice)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">평가손익</p>
+              <p className={`num text-sm font-semibold ${unrealizedPnl >= 0 ? "text-red" : "text-blue"}`}>
+                {unrealizedPnl >= 0 ? "+" : ""}{formatKrw(unrealizedPnl)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">수익률</p>
+              <p className={`num text-sm font-semibold ${unrealizedRate >= 0 ? "text-red" : "text-blue"}`}>
+                {formatPercent(unrealizedRate)}
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* 거래 성과 (거래 이력이 있을 때만) */}
+      {stats && stats.totalOrders > 0 && (
+        <Card title="거래 성과">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <p className="text-xs text-tx-3 mb-1">총 거래</p>
+              <p className="num text-sm font-semibold text-tx">{stats.totalTrades}회 <span className="text-tx-3 font-normal">({stats.totalOrders}건)</span></p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">승률</p>
+              <p className="num text-sm font-semibold text-tx">{stats.winRate.toFixed(1)}% <span className="text-tx-3 font-normal">{stats.winCount}승 {stats.lossCount}패</span></p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">누적손익</p>
+              <p className={`num text-sm font-semibold ${stats.totalProfit >= 0 ? "text-red" : "text-blue"}`}>
+                {stats.totalProfit >= 0 ? "+" : ""}{formatKrw(stats.totalProfit)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-tx-3 mb-1">평균 매수/매도가</p>
+              <p className="num text-sm font-semibold text-tx">{formatKrw(stats.avgBuyPrice)} / {formatKrw(stats.avgSellPrice)}</p>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* 최근 거래 이력 */}
+      {trades.length > 0 && (
+        <Card title="최근 거래">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-tx-3 border-b border-border">
+                  <th className="text-left py-2 font-medium">일시</th>
+                  <th className="text-center py-2 font-medium">구분</th>
+                  <th className="text-right py-2 font-medium">수량</th>
+                  <th className="text-right py-2 font-medium">가격</th>
+                  <th className="text-right py-2 font-medium">금액</th>
+                  <th className="text-center py-2 font-medium">상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trades.map((t) => (
+                  <tr key={t.id} className="border-b border-border/50 last:border-0">
+                    <td className="py-2 num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
+                    <td className="py-2 text-center">
+                      <Badge variant={t.side === "buy" ? "danger" : "info"}>
+                        {t.side === "buy" ? "매수" : "매도"}
+                      </Badge>
+                    </td>
+                    <td className="py-2 text-right num">{formatQuantity(t.quantity)}</td>
+                    <td className="py-2 text-right num">{formatKrw(t.price)}</td>
+                    <td className="py-2 text-right num">{formatKrw(t.totalAmount)}</td>
+                    <td className="py-2 text-center">
+                      <Badge variant={t.status === "filled" || t.status === "submitted" ? "success" : t.status === "rejected" ? "danger" : "default"}>
+                        {t.status === "filled" ? "체결" : t.status === "submitted" ? "접수" : t.status === "rejected" ? "거부" : t.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* AI 판단 이력 */}
+      {decisions.length > 0 && (
+        <Card title="AI 판단 이력">
+          <div className="space-y-3">
+            {decisions.map((d) => (
+              <div key={d.id} className="flex items-start gap-3 py-2 border-b border-border/50 last:border-0">
+                <Badge variant={d.decision === "buy" ? "danger" : d.decision === "sell" ? "info" : "default"}>
+                  {d.decision === "buy" ? "매수" : d.decision === "sell" ? "매도" : "보류"}
+                </Badge>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 text-xs text-tx-3 mb-1">
+                    <span className="num">{formatDateTime(d.decidedAt)}</span>
+                    {d.confidence !== null && (
+                      <span className="num">신뢰도 {(d.confidence * 100).toFixed(0)}%</span>
+                    )}
+                    <span>{d.provider}/{d.model}</span>
+                  </div>
+                  <p className="text-xs text-tx-2 line-clamp-2">{d.responseText}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

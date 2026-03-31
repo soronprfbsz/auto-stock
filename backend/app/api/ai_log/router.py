@@ -13,10 +13,11 @@ router = APIRouter()
 async def get_ai_logs(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100, alias="perPage"),
+    stock_code: str | None = Query(None, alias="stockCode"),
     db: AsyncSession = Depends(get_db),
 ):
     service = AiLogService(db)
-    decisions, total = await service.get_paginated(page, per_page)
+    decisions, total = await service.get_paginated(page, per_page, stock_code)
     items = [
         AiLogResponse(
             id=d.id, stock_code=d.stock_code, decision=d.decision,

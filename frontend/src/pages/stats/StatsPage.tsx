@@ -144,7 +144,7 @@ export function Component() {
                 <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} />
                 <YAxis domain={[(min: number) => Math.min(min, 0), (max: number) => Math.max(max, 0)]} tickFormatter={fmtAxis} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} width={80} />
                 <ReferenceLine y={0} stroke="#555" strokeDasharray="3 3" />
-                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #333", borderRadius: 8, fontSize: 12 }} labelStyle={{ color: "#aaa" }} formatter={(value) => [formatKrw(Number(value)), "손익"]} labelFormatter={(l) => String(l)} />
+                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #444", borderRadius: 8, fontSize: 13, padding: "8px 12px" }} labelStyle={{ color: "#ccc", marginBottom: 4 }} itemStyle={{ color: "#f0f0f0" }} formatter={(value) => [formatKrw(Number(value)), "손익"]} labelFormatter={(l) => String(l)} />
                 <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
                   {dailyPnl.map((entry: DailyPnl, i: number) => (
                     <Cell key={i} fill={entry.profit >= 0 ? COLOR_UP : COLOR_DOWN} fillOpacity={0.85} />
@@ -166,7 +166,7 @@ export function Component() {
                 <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} />
                 <YAxis tickFormatter={fmtAxis} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} width={90} domain={["dataMin - 50000", "dataMax + 50000"]} />
                 <ReferenceLine y={initialCapital} stroke="#555" strokeDasharray="3 3" label={{ value: "초기자금", fill: "#666", fontSize: 10, position: "left" }} />
-                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #333", borderRadius: 8, fontSize: 12 }} labelStyle={{ color: "#aaa" }} formatter={(value) => [formatKrw(Number(value)), "잔고"]} labelFormatter={(l) => String(l)} />
+                <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #444", borderRadius: 8, fontSize: 13, padding: "8px 12px" }} labelStyle={{ color: "#ccc", marginBottom: 4 }} itemStyle={{ color: "#f0f0f0" }} formatter={(value) => [formatKrw(Number(value)), "잔고"]} labelFormatter={(l) => String(l)} />
                 <Line type="monotone" dataKey="balance" stroke={COLOR_GOLD} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: COLOR_GOLD }} />
               </LineChart>
             </ResponsiveContainer>
