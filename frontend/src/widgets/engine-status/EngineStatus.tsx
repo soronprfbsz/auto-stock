@@ -9,7 +9,6 @@ interface StatusData {
   isDataCollectorRunning: boolean;
   isTradingEngineRunning: boolean;
   isRealMode: boolean;
-  watchedStockCount: number;
 }
 
 interface TradingModeData {
@@ -92,7 +91,6 @@ export function EngineStatus() {
     { label: "전략", value: strategyLabel, variant: "info" as const },
     { label: "데이터 수집", value: data?.isDataCollectorRunning ? "실행 중" : "중지", variant: data?.isDataCollectorRunning ? "live" as const : "default" as const },
     { label: "매매 엔진", value: isRunning ? "실행 중" : "중지", variant: isRunning ? "live" as const : "default" as const },
-    { label: "감시 종목", value: `${data?.watchedStockCount ?? 0}개`, variant: "info" as const },
   ];
 
   return (
