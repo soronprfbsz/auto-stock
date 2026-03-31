@@ -26,11 +26,12 @@ export function PerformanceSummary() {
   const buyAmount = todayData?.buyAmount ?? 0;
   const sellAmount = todayData?.sellAmount ?? 0;
   const totalCount = todayData?.totalCount ?? 0;
-  const netBuy = buyAmount - sellAmount;
-  const totalAsset = balanceData?.totalEvalAmount ?? 0;
-  const netBuyRate = totalAsset > 0 ? (netBuy / totalAsset) * 100 : 0;
 
-  const netColor = netBuy > 0 ? "c-up" : netBuy < 0 ? "c-down" : "text-tx-2";
+  // 평가손익: KIS 보유종목 평가손익 합계
+  const evalPnl = balanceData?.totalProfitLoss ?? 0;
+  const purchaseAmount = balanceData?.purchaseAmount ?? 0;
+  const evalPnlRate = purchaseAmount > 0 ? (evalPnl / purchaseAmount) * 100 : 0;
+  const evalColor = evalPnl > 0 ? "c-up" : evalPnl < 0 ? "c-down" : "text-tx-2";
 
   return (
     <Card title="오늘 거래 요약">
@@ -58,15 +59,15 @@ export function PerformanceSummary() {
           <p className="text-base font-bold num c-down">{formatKrw(sellAmount)}</p>
         </div>
 
-        {/* 순매수 */}
+        {/* 평가손익 */}
         <div>
-          <p className="text-[11px] text-tx-3 mb-1">순매수</p>
-          <p className={`text-base font-bold num ${netColor}`}>
-            {fmtSigned(netBuy)}
+          <p className="text-[11px] text-tx-3 mb-1">평가손익</p>
+          <p className={`text-base font-bold num ${evalColor}`}>
+            {fmtSigned(evalPnl)}
           </p>
-          {totalAsset > 0 && (
-            <p className={`text-[11px] num mt-0.5 ${netColor}`}>
-              {formatPercent(netBuyRate)}
+          {purchaseAmount > 0 && (
+            <p className={`text-[11px] num mt-0.5 ${evalColor}`}>
+              {formatPercent(evalPnlRate)}
             </p>
           )}
         </div>
