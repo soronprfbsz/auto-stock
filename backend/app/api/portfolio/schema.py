@@ -28,6 +28,14 @@ class BalanceItemResponse(CamelModel):
     profit_rate: float
 
 
+class TodayTradesSummaryResponse(CamelModel):
+    buy_count: int = 0
+    sell_count: int = 0
+    buy_amount: int = 0
+    sell_amount: int = 0
+    total_count: int = 0
+
+
 class BalanceResponse(CamelModel):
     initial_capital: int = 0
     deposit: int = 0

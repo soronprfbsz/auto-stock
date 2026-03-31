@@ -27,6 +27,14 @@ export interface BalanceItem {
     profitRate: number;
 }
 
+export interface TodayTradesSummary {
+    buyCount: number;
+    sellCount: number;
+    buyAmount: number;
+    sellAmount: number;
+    totalCount: number;
+}
+
 export interface AccountBalance {
     initialCapital: number;
     deposit: number;

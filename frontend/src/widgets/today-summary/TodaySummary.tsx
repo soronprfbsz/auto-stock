@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { portfolioApi } from "@/entities/portfolio/api";
 import { tradeApi } from "@/entities/trade/api";
 import { formatKrw } from "@/shared/lib/format-number";
 
@@ -30,9 +31,9 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; totalTrade
 }
 
 export function TodaySummary() {
-  const { data: stats } = useQuery({
-    queryKey: ["trades", "stats"],
-    queryFn: () => tradeApi.getStats().then((r) => r.data),
+  const { data: todayData } = useQuery({
+    queryKey: ["portfolio", "today-trades"],
+    queryFn: () => portfolioApi.getTodayTrades().then((r) => r.data),
     refetchInterval: 30_000,
   });
 
@@ -42,9 +43,9 @@ export function TodaySummary() {
     refetchInterval: 60_000,
   });
 
-  const todayTrades = stats?.todayTrades ?? 0;
-  const todayProfit = stats?.todayProfit ?? 0;
-  const profitColor = todayProfit > 0 ? "c-up" : todayProfit < 0 ? "c-down" : "text-tx-2";
+  const todayTrades = todayData?.totalCount ?? 0;
+  const todayNetBuy = (todayData?.buyAmount ?? 0) - (todayData?.sellAmount ?? 0);
+  const profitColor = todayNetBuy > 0 ? "c-up" : todayNetBuy < 0 ? "c-down" : "text-tx-2";
 
   const sorted = [...(stockStats?.items ?? [])].sort(
     (a, b) => b.totalProfit - a.totalProfit,
@@ -61,8 +62,8 @@ export function TodaySummary() {
         </div>
         <div className="w-px h-7 bg-border" />
         <div>
-          <span className="text-[11px] text-tx-3">오늘 실현손익</span>
-          <p className={`text-sm font-bold num ${profitColor}`}>{formatKrw(todayProfit)}</p>
+          <span className="text-[11px] text-tx-3">오늘 순매수</span>
+          <p className={`text-sm font-bold num ${profitColor}`}>{formatKrw(todayNetBuy)}</p>
         </div>
       </div>
 

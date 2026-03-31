@@ -7,7 +7,7 @@ from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.api.portfolio.model import Holding
 from app.api.portfolio.repository import PortfolioRepository
-from app.api.portfolio.schema import BalanceItemResponse, BalanceResponse
+from app.api.portfolio.schema import BalanceItemResponse, BalanceResponse, TodayTradesSummaryResponse
 
 
 class PortfolioService:
@@ -50,4 +50,32 @@ class PortfolioService:
                 )
                 for item in balance.items
             ],
+        )
+
+    @staticmethod
+    async def get_today_trades(redis_client: aioredis.Redis) -> TodayTradesSummaryResponse:
+        """KIS API를 통해 당일 체결 요약 조회"""
+        mode = await get_trading_mode(redis_client)
+        auth = KisAuth(redis_client=redis_client, mode=mode)
+        rest_client = KisRestClient(auth)
+        kis_stock = KisDomesticStock(rest_client)
+
+        executions = await kis_stock.get_executions()
+        buy_count = 0
+        sell_count = 0
+        buy_amount = 0
+        sell_amount = 0
+        for e in executions:
+            if e.side == "buy":
+                buy_count += 1
+                buy_amount += e.total_amount
+            else:
+                sell_count += 1
+                sell_amount += e.total_amount
+        return TodayTradesSummaryResponse(
+            buy_count=buy_count,
+            sell_count=sell_count,
+            buy_amount=buy_amount,
+            sell_amount=sell_amount,
+            total_count=buy_count + sell_count,
         )
