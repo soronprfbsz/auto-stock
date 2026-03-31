@@ -64,7 +64,8 @@ export function Component() {
   const stockStats = [...(stockStatsData?.items ?? [])].sort(
     (a, b) => b.totalProfit - a.totalProfit
   );
-  const initialCapital = balanceData?.netAsset ?? balanceData?.deposit ?? 0;
+  const initialCapital = balanceData?.initialCapital ?? 0;
+  const netAsset = balanceData?.netAsset ?? 0;
 
   // 누적 잔고 데이터
   const balanceHistory = useMemo(() => {
@@ -78,7 +79,8 @@ export function Component() {
 
   const totalTrades = stats?.totalTrades ?? 0;
   const winRate = stats?.winRate ?? 0;
-  const totalProfit = stats?.totalProfit ?? 0;
+  // 총 손익 = KIS 순자산 - 초기자금 (대시보드와 동일 로직)
+  const totalProfit = initialCapital > 0 ? netAsset - initialCapital : 0;
 
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor =

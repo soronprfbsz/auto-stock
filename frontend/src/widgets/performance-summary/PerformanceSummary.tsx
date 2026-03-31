@@ -1,20 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Target, TrendingUp } from "lucide-react";
+import { portfolioApi } from "@/entities/portfolio/api";
 import { tradeApi } from "@/entities/trade/api";
 import { Card } from "@/shared/ui/Card";
 import { formatKrw } from "@/shared/lib/format-number";
 
 export function PerformanceSummary() {
-  const { data, isError } = useQuery({
+  const { data: stats } = useQuery({
     queryKey: ["trades", "stats"],
     queryFn: () => tradeApi.getStats().then((r) => r.data),
     refetchInterval: 60_000,
   });
 
-  const stats = data;
-  const isEmpty = !stats || (stats.totalTrades === 0 && !isError);
+  const { data: balanceData } = useQuery({
+    queryKey: ["portfolio", "balance"],
+    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
+    refetchInterval: 30_000,
+  });
 
-  if (isEmpty && !isError) {
+  const totalTrades = stats?.totalTrades ?? 0;
+  const winRate = stats?.winRate ?? 0;
+
+  // 총 손익 = KIS 순자산 - 초기자금 (PortfolioSummary와 동일 로직)
+  const initialCapital = balanceData?.initialCapital ?? 0;
+  const netAsset = balanceData?.netAsset ?? 0;
+  const totalProfit = initialCapital > 0 ? netAsset - initialCapital : 0;
+
+  const isEmpty = totalTrades === 0 && totalProfit === 0;
+
+  if (isEmpty) {
     return (
       <Card title="매매 성과">
         <p className="text-sm text-tx-3 text-center py-4">
@@ -23,10 +37,6 @@ export function PerformanceSummary() {
       </Card>
     );
   }
-
-  const totalTrades = stats?.totalTrades ?? 0;
-  const winRate = stats?.winRate ?? 0;
-  const totalProfit = stats?.totalProfit ?? 0;
 
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor =
@@ -62,13 +72,13 @@ export function PerformanceSummary() {
           </div>
         </div>
 
-        {/* 총 수익 */}
+        {/* 총 손익 */}
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-lg bg-elevated">
             <TrendingUp className="w-4 h-4 text-tx-3" />
           </div>
           <div>
-            <p className="text-xs text-tx-3 mb-1">실현손익</p>
+            <p className="text-xs text-tx-3 mb-1">총손익</p>
             <p className={`text-lg font-bold num ${profitColor}`}>
               {formatKrw(totalProfit)}
             </p>
