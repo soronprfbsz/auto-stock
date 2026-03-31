@@ -30,7 +30,6 @@ class BalanceItemResponse(CamelModel):
 
 class BalanceResponse(CamelModel):
     deposit: int = 0
-    available_cash: int = 0
     purchase_amount: int = 0
     total_eval_amount: int = 0
     total_profit_loss: int = 0

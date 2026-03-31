@@ -29,7 +29,6 @@ export interface BalanceItem {
 
 export interface AccountBalance {
     deposit: number;
-    availableCash: number;
     purchaseAmount: number;
     totalEvalAmount: number;
     totalProfitLoss: number;

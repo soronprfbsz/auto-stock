@@ -16,7 +16,7 @@ import {
 } from "recharts";
 import { BarChart3, Target, TrendingUp } from "lucide-react";
 import { tradeApi } from "@/entities/trade/api";
-import { apiClient } from "@/shared/api/client";
+import { portfolioApi } from "@/entities/portfolio/api";
 import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -54,9 +54,9 @@ export function Component() {
     refetchInterval: 60_000,
   });
 
-  const { data: summaryData } = useQuery({
-    queryKey: ["dashboard", "summary"],
-    queryFn: () => apiClient.get<{ initialCapital: number }>("/dashboards/summary").then((r) => r.data),
+  const { data: balanceData } = useQuery({
+    queryKey: ["portfolio", "balance"],
+    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
   });
 
   const stats = statsData;
@@ -64,7 +64,7 @@ export function Component() {
   const stockStats = [...(stockStatsData?.items ?? [])].sort(
     (a, b) => b.totalProfit - a.totalProfit
   );
-  const initialCapital = summaryData?.initialCapital ?? 0;
+  const initialCapital = balanceData?.netAsset ?? balanceData?.deposit ?? 0;
 
   // 누적 잔고 데이터
   const balanceHistory = useMemo(() => {
