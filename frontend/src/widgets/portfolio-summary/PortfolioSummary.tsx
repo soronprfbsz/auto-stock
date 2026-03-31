@@ -17,7 +17,6 @@ export function PortfolioSummary() {
   });
 
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
-  const deposit = balanceData?.deposit ?? 0;
   const unrealizedPnl = balanceData?.totalProfitLoss ?? 0;
   const realizedPnl = tradeStats?.totalProfit ?? 0;
   const totalPnl = unrealizedPnl + realizedPnl;
@@ -27,7 +26,7 @@ export function PortfolioSummary() {
     totalPnl > 0 ? "c-up" : totalPnl < 0 ? "c-down" : "";
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
+    <div className="grid grid-cols-3 gap-2 md:gap-3">
       <StatCard label="총 평가금액" value={formatKrw(totalEvalAmount)} mono />
       <StatCard
         label="총손익"
@@ -36,7 +35,6 @@ export function PortfolioSummary() {
         colorClass={pnlColor}
         note={unrealizedPnl !== 0 ? `평가 ${formatKrw(unrealizedPnl)} · 실현 ${formatKrw(realizedPnl)}` : undefined}
       />
-      <StatCard label="예수금" value={formatKrw(deposit)} mono />
       <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
     </div>
   );
