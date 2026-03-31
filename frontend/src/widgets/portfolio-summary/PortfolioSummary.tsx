@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
+import { apiClient } from "@/shared/api/client";
 import { formatKrw } from "@/shared/lib/format-number";
 
 export function PortfolioSummary() {
@@ -9,6 +10,12 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
+  const { data: modeData } = useQuery({
+    queryKey: ["trading-mode"],
+    queryFn: () => apiClient.get<{ isReal: boolean }>("/systems/trading-mode").then((r) => r.data),
+  });
+
+  const isMock = !(modeData?.isReal ?? false);
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
   const initialCapital = balanceData?.initialCapital ?? 0;
@@ -33,7 +40,12 @@ export function PortfolioSummary() {
         colorClass={pnlColor}
         note={holdingCount > 0 ? `평가 ${formatKrw(unrealizedPnl)} · 실현 ${formatKrw(realizedPnl)}` : undefined}
       />
-      <StatCard label="예수금" value={formatKrw(deposit)} mono />
+      <StatCard
+        label="예수금"
+        value={formatKrw(deposit)}
+        mono
+        note={isMock ? "모의투자는 실현손익 미반영" : undefined}
+      />
       <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
     </div>
   );
