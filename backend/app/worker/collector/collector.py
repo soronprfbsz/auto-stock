@@ -5,7 +5,6 @@ from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.collector.handlers import MessageHandler
@@ -52,11 +51,8 @@ class DataCollector:
         mode = await get_trading_mode(self._redis)
         auth = KisAuth(redis_client=self._redis, mode=mode)
         self._ws_client = KisWebSocketClient(auth)
-        self._sub_manager = SubscriptionManager(self._ws_client, self._db)
+        self._sub_manager = SubscriptionManager(self._ws_client)
         logger.info("Data Collector 시작", mode=mode)
-
-        # DB에서 감시 종목 로드 및 구독
-        await self._sub_manager.sync_from_db()
 
         # 병렬 태스크: WebSocket 수신 + 벌크 저장 + 구독 동기화
         await asyncio.gather(
@@ -109,7 +105,7 @@ class DataCollector:
                 await self._db.rollback()
 
     async def _sync_subscription_loop(self) -> None:
-        """구독 동기화 루프 (60초 주기)"""
+        """구독 동기화 루프 — 스크리너 결과 기반"""
         while self._is_running:
             await asyncio.sleep(SYNC_INTERVAL_SEC)
             try:
@@ -118,32 +114,8 @@ class DataCollector:
                     if candidates:
                         new_codes = {c.stock_code for c in candidates}
                         await self._sub_manager.replace_subscriptions(new_codes)
-                        # 스크리너 결과를 watched_stock에 자동 등록 (종목명 보존용)
-                        await self._upsert_watched_stocks(candidates)
-                else:
-                    await self._sub_manager.sync_from_db()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
-
-    async def _upsert_watched_stocks(self, candidates: list) -> None:
-        """스크리너 결과를 watched_stock에 등록 (이미 있으면 스킵)"""
-        from app.api.stock.model import WatchedStock
-
-        for c in candidates:
-            existing = (await self._db.execute(
-                select(WatchedStock).where(WatchedStock.stock_code == c.stock_code)
-            )).scalar_one_or_none()
-            if not existing:
-                self._db.add(WatchedStock(
-                    stock_code=c.stock_code,
-                    stock_name=c.stock_name,
-                    market="kospi",
-                    is_active=True,
-                ))
-        try:
-            await self._db.commit()
-        except Exception:
-            await self._db.rollback()
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""
