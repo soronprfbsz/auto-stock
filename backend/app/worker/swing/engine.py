@@ -99,7 +99,7 @@ class SwingEngine:
         self._is_running = False
         self._collector = SwingDisclosureCollector(db)
         self._analyzer = SwingAnalyzer()
-        self._portfolio = PortfolioManager(db)
+        self._portfolio = PortfolioManager(db, strategy_type="swing")
         self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
@@ -123,7 +123,7 @@ class SwingEngine:
         mode = await get_trading_mode(self._redis)
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
-        self._order_manager = OrderManager(kis_stock, self._db)
+        self._order_manager = OrderManager(kis_stock, self._db, strategy_type="swing")
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         mode = await get_trading_mode(self._redis)
@@ -132,7 +132,7 @@ class SwingEngine:
 
     async def _restore_partial_done(self) -> None:
         """재시작 시 분할 익절 완료 상태 복구 (현재 포지션 매수 시점 기준)"""
-        holdings = (await self._db.execute(select(Holding))).scalars().all()
+        holdings = await self._portfolio.get_holdings()
         for h in holdings:
             # 현재 포지션의 가장 최근 매수 시점 확인 (체결시각 기준, NULL이면 생성시각 폴백)
             _buy_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
@@ -197,9 +197,10 @@ class SwingEngine:
                     self._entry_attempted_today = today
                     continue
 
-                # 14:00~14:05 — 보유 종목 청산 체크
+                # 14:00~14:05 — 보유 종목 청산 체크 + 비활성 전략 하드 손절
                 if hour == 14 and minute < 5:
                     await self._check_exits()
+                    await self._check_orphan_holdings()
                     await asyncio.sleep(300)
                     continue
 
@@ -441,7 +442,7 @@ class SwingEngine:
         if not self._order_manager:
             return
 
-        holdings = (await self._db.execute(select(Holding))).scalars().all()
+        holdings = await self._portfolio.get_holdings()
 
         stop_loss = self._cfg["stop_loss_pct"]
         take_profit = self._cfg["take_profit_pct"]
@@ -545,3 +546,45 @@ class SwingEngine:
     async def _check_emergency_stop(self) -> None:
         """장 시작 직후 긴급 손절 전용 체크 (손절 조건만 확인)"""
         await self._check_exits(emergency_stop_only=True)
+
+    async def _check_orphan_holdings(self) -> None:
+        """비활성 전략 보유 종목 하드 손절 (-10%) — 전략 전환 시 방치 종목 보호"""
+        if not self._order_manager:
+            return
+        _HARD_STOP_PCT = -0.10
+        result = await self._db.execute(
+            select(Holding).where(Holding.strategy_type != "swing")
+        )
+        orphans = list(result.scalars().all())
+        if not orphans:
+            return
+
+        kis_stock = await self._get_kis_stock()
+        for h in orphans:
+            try:
+                price = await kis_stock.get_price(h.stock_code)
+                pnl_pct = (price.current_price - h.average_buy_price) / h.average_buy_price
+                if pnl_pct <= _HARD_STOP_PCT:
+                    trade = await self._order_manager.execute_sell(
+                        h.stock_code, h.quantity, 0,
+                        estimated_price=price.current_price,
+                        stock_name=h.stock_name,
+                    )
+                    if trade.status in ("filled", "simulated"):
+                        # 비활성 전략 포트폴리오 직접 정리
+                        h.quantity = 0
+                        await self._db.delete(h)
+                        await self._db.commit()
+                        logger.warning(
+                            "비활성 전략 하드 손절",
+                            stock_code=h.stock_code,
+                            strategy=h.strategy_type,
+                            pnl=f"{pnl_pct:.1%}",
+                        )
+                        await send_telegram(
+                            f"[하드 손절] {h.stock_name} ({h.stock_code})\n"
+                            f"  비활성 전략({h.strategy_type}) 보유 종목 -10% 초과\n"
+                            f"  손익: {pnl_pct:.2%}"
+                        )
+            except Exception as e:
+                logger.error("비활성 종목 체크 실패", stock_code=h.stock_code, error=str(e))

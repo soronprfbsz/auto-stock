@@ -3,6 +3,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { portfolioApi } from "@/entities/portfolio/api";
+import { strategyApi } from "@/entities/strategy/api";
 import { formatKrw, formatPercent, formatQuantity } from "@/shared/lib/format-number";
 
 export function Component() {
@@ -26,6 +27,13 @@ export function Component() {
     refetchInterval: 30_000,
     enabled: isBalanceError,
   });
+
+  const { data: strategyConfigs } = useQuery({
+    queryKey: ["strategy-configs"],
+    queryFn: () => strategyApi.getList(),
+  });
+  const activeConfig = strategyConfigs?.find((c) => c.category === "strategy" && c.isActive)?.config;
+  const activeStrategyType = (activeConfig?.strategyType || activeConfig?.strategy_type || "swing") as string;
 
   const isLoading = isBalanceLoading || (isBalanceError && isHoldingsLoading);
   const useBalance = !isBalanceError && !!balanceData;
@@ -104,9 +112,14 @@ export function Component() {
               </thead>
               <tbody>
                 {holdingsData!.items.map((h) => (
-                  <tr key={h.id}>
+                  <tr key={h.id} className={h.strategyType !== activeStrategyType ? "opacity-60" : ""}>
                     <td className="num text-gold text-sm">{h.stockCode}</td>
-                    <td className="font-medium">{h.stockName}</td>
+                    <td className="font-medium">
+                      {h.stockName}
+                      {h.strategyType !== activeStrategyType && (
+                        <Badge variant="warning" className="ml-2">비활성 전략</Badge>
+                      )}
+                    </td>
                     <td className="text-right num">{h.quantity.toLocaleString()}</td>
                     <td className="text-right num">{formatKrw(h.averageBuyPrice)}</td>
                     <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(h.totalInvestAmount)}</td>

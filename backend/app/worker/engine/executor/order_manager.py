@@ -21,9 +21,10 @@ _IS_DEV = settings.app_env == "development"
 class OrderManager:
     """주문 실행 + DB 기록"""
 
-    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession) -> None:
+    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession, strategy_type: str = "swing") -> None:
         self._kis = kis_stock
         self._db = db
+        self._strategy_type = strategy_type
 
     async def _get_stock_name(self, stock_code: str) -> str:
         """종목명 조회: watched_stock → KIS API → stock_code 폴백"""
@@ -97,7 +98,10 @@ class OrderManager:
 
         # 매도 전에 평균 매수가를 조회 (매도 후에는 holding이 삭제될 수 있음)
         holding = (await self._db.execute(
-            select(Holding).where(Holding.stock_code == stock_code)
+            select(Holding).where(
+                Holding.stock_code == stock_code,
+                Holding.strategy_type == self._strategy_type,
+            )
         )).scalar_one_or_none()
         buy_avg = holding.average_buy_price if holding else record_price
         buy_qty = holding.quantity if holding else quantity
@@ -133,8 +137,8 @@ class OrderManager:
 
         return trade
 
-    @staticmethod
     def _build_trade(
+        self,
         stock_code: str, stock_name: str, side: str,
         quantity: int, price: int, ai_decision_id: str | None,
         status: str, kis_order_no: str = "",
@@ -149,6 +153,7 @@ class OrderManager:
             price=price,
             total_amount=price * quantity,
             status=status,
+            strategy_type=self._strategy_type,
             ai_decision_id=ai_decision_id,
             kis_order_no=kis_order_no,
             error_message=error_message,

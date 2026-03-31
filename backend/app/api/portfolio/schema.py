@@ -9,6 +9,7 @@ class HoldingResponse(CamelModel):
     id: str
     stock_code: str
     stock_name: str
+    strategy_type: str
     quantity: int
     average_buy_price: int
     total_invest_amount: int

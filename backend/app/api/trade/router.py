@@ -30,6 +30,7 @@ async def get_trades(
             id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
             side=t.side, order_type=t.order_type, quantity=t.quantity,
             price=t.price, total_amount=t.total_amount, status=t.status,
+            strategy_type=t.strategy_type,
             ai_decision_id=t.ai_decision_id, kis_order_no=t.kis_order_no,
             executed_at=t.executed_at, created_at=t.created_at,
         )

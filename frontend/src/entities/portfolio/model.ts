@@ -2,6 +2,7 @@ export interface Holding {
     id: string;
     stockCode: string;
     stockName: string;
+    strategyType: string;
     quantity: number;
     averageBuyPrice: number;
     totalInvestAmount: number;

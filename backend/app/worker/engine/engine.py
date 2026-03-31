@@ -52,7 +52,7 @@ class TradingEngine:
         # KIS 클라이언트 (start에서 모드 기반으로 초기화)
         self._kis_stock: KisDomesticStock | None = None
         self._order_manager: OrderManager | None = None
-        self._portfolio = PortfolioManager(db)
+        self._portfolio = PortfolioManager(db, strategy_type="scalping")
 
         # AI
         self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
@@ -116,7 +116,7 @@ class TradingEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         rest_client = KisRestClient(auth)
         self._kis_stock = KisDomesticStock(rest_client)
-        self._order_manager = OrderManager(self._kis_stock, self._db)
+        self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type="scalping")
         logger.info("KIS 클라이언트 초기화", mode=mode)
 
     async def start(self) -> None:
@@ -175,11 +175,7 @@ class TradingEngine:
         if current_time < close_time:
             return
 
-        from sqlalchemy import select
-        from app.api.portfolio.model import Holding
-
-        result = await self._db.execute(select(Holding))
-        holdings = list(result.scalars().all())
+        holdings = await self._portfolio.get_holdings()
         if not holdings:
             return
 
