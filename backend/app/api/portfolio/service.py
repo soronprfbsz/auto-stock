@@ -25,10 +25,9 @@ class PortfolioService:
         kis_stock = KisDomesticStock(rest_client)
 
         balance = await kis_stock.get_balance()
-        available_cash = balance.deposit - balance.purchase_amount
         return BalanceResponse(
             deposit=balance.deposit,
-            available_cash=available_cash,
+            available_cash=balance.deposit,  # 예수금 = 매수 가능 현금
             purchase_amount=balance.purchase_amount,
             total_eval_amount=balance.total_eval_amount,
             total_profit_loss=balance.total_profit_loss,

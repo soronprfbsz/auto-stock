@@ -44,7 +44,7 @@ export function Component() {
 
   const summaryText = useBalance
     ? `총 평가금액 ${formatKrw(totalEval)} · 평가손익 ${formatKrw(totalProfitLoss)}`
-    : `총 투자금 ${formatKrw(totalInvest)}`;
+    : `총 투자금액 ${formatKrw(totalInvest)}`;
 
   const itemCount = useBalance
     ? balanceData.items.length
