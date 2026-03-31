@@ -126,6 +126,10 @@ class TradingEngine:
 
         await self._init_kis_client()
         await self._load_config()
+        try:
+            await self._portfolio.sync_with_kis(self._kis_stock)
+        except Exception as e:
+            logger.error("잔고 동기화 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
 
         try:

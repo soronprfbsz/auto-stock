@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.portfolio.model import Holding
+from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
 
@@ -91,3 +92,47 @@ class PortfolioManager:
         """현재 전략의 총 투자 금액"""
         holdings = await self.get_holdings()
         return sum(h.total_invest_amount for h in holdings)
+
+    async def sync_with_kis(self, kis_stock: KisDomesticStock) -> None:
+        """KIS 실제 잔고와 DB 보유 종목을 동기화"""
+        balance = await kis_stock.get_balance()
+        kis_map = {item.stock_code: item for item in balance.items}
+        db_holdings = await self.get_holdings()
+        db_map = {h.stock_code: h for h in db_holdings}
+
+        # DB에만 있고 KIS에 없는 종목 → 삭제
+        for code, holding in db_map.items():
+            if code not in kis_map:
+                await self._db.delete(holding)
+                logger.warning("잔고 동기화: DB 보유 종목 삭제 (KIS 잔고 없음)", stock_code=code)
+
+        # KIS에만 있고 DB에 없는 종목 → 추가
+        for code, item in kis_map.items():
+            if code not in db_map:
+                self._db.add(Holding(
+                    stock_code=item.stock_code,
+                    stock_name=item.stock_name,
+                    strategy_type=self._strategy_type,
+                    quantity=item.quantity,
+                    average_buy_price=item.average_price,
+                    total_invest_amount=item.average_price * item.quantity,
+                ))
+                logger.warning("잔고 동기화: KIS 잔고 추가", stock_code=code, quantity=item.quantity)
+
+        # 양쪽 다 있지만 수량이 다른 종목 → KIS 기준으로 보정
+        for code in db_map.keys() & kis_map.keys():
+            holding = db_map[code]
+            kis_item = kis_map[code]
+            if holding.quantity != kis_item.quantity:
+                logger.warning(
+                    "잔고 동기화: 수량 보정",
+                    stock_code=code,
+                    db_qty=holding.quantity,
+                    kis_qty=kis_item.quantity,
+                )
+                holding.quantity = kis_item.quantity
+                holding.average_buy_price = kis_item.average_price
+                holding.total_invest_amount = kis_item.average_price * kis_item.quantity
+
+        await self._db.commit()
+        logger.info("잔고 동기화 완료", db_only=len(db_map.keys() - kis_map.keys()), kis_only=len(kis_map.keys() - db_map.keys()))

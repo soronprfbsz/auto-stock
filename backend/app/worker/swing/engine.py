@@ -176,6 +176,11 @@ class SwingEngine:
         self._is_running = True
         await self._init_kis()
         await self._load_config()
+        try:
+            kis_stock = await self._get_kis_stock()
+            await self._portfolio.sync_with_kis(kis_stock)
+        except Exception as e:
+            logger.error("잔고 동기화 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
         logger.info("스윙 엔진 시작 (고수익형)")
 
