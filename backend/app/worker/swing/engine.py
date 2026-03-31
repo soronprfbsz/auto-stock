@@ -104,6 +104,7 @@ class SwingEngine:
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
+        self._pm_entry_attempted_today: str = ""
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
         self._cfg = dict(_DEFAULTS)
 
@@ -195,6 +196,12 @@ class SwingEngine:
                     await self._check_emergency_stop()  # 기존 보유 긴급 손절 먼저
                     await self._conditional_entry()
                     self._entry_attempted_today = today
+                    continue
+
+                # 13:00~13:15 — 보조 진입 (오전 미진입 후보 재평가)
+                if hour == 13 and minute < 15 and self._pm_entry_attempted_today != today:
+                    await self._conditional_entry(afternoon=True)
+                    self._pm_entry_attempted_today = today
                     continue
 
                 # 14:00~14:05 — 보유 종목 청산 체크 + 비활성 전략 하드 손절
@@ -332,8 +339,8 @@ class SwingEngine:
 
     # ── 진입 ──────────────────────────────────────────────
 
-    async def _conditional_entry(self) -> None:
-        """조건부 진입: 갭 체크 + 초기 강도 확인"""
+    async def _conditional_entry(self, afternoon: bool = False) -> None:
+        """조건부 진입: 갭 체크 + 초기 강도 확인 (afternoon=True면 보수적 추가 필터)"""
         if not self._order_manager:
             return
 
@@ -371,6 +378,15 @@ class SwingEngine:
                 if not passed:
                     logger.info("진입 품질 차단", stock_code=candidate.stock_code, reason=block_reason)
                     continue
+
+                # 오후 보조 진입: 추가 보수적 필터
+                if afternoon:
+                    pm_passed, pm_reason = await self._afternoon_quality_gate(
+                        candidate, price_data, kis_stock,
+                    )
+                    if not pm_passed:
+                        logger.info("오후 진입 차단", stock_code=candidate.stock_code, reason=pm_reason)
+                        continue
 
                 # final_score 연동 포지션 크기
                 score = candidate.entry_score or candidate.ai_score or 15
@@ -425,8 +441,9 @@ class SwingEngine:
                         position_ratio=position_ratio, event_type=event_type,
                         exit_due=exit_due_str,
                     )
+                    entry_label = "[스윙 매수·오후]" if afternoon else "[스윙 매수]"
                     await send_telegram(
-                        f"[스윙 매수] {candidate.corp_name}({candidate.stock_code})\n"
+                        f"{entry_label} {candidate.corp_name}({candidate.stock_code})\n"
                         f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
                         f"  유형: {event_type} | 점수: {score}/30\n"
                         f"  만기: {exit_due_str} ({max_days}거래일)\n"
@@ -542,6 +559,32 @@ class SwingEngine:
                         )
             except Exception as e:
                 logger.error("스윙 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+
+    async def _afternoon_quality_gate(
+        self, candidate, price_data, kis_stock,
+    ) -> tuple[bool, str]:
+        """오후 보조 진입 추가 필터 — 오전보다 보수적"""
+        current_price = price_data.current_price
+        high_price = price_data.high_price
+
+        # ① 고점 이탈 5% 초과 차단 (오전은 12%)
+        if high_price > 0:
+            high_drop = (high_price - current_price) / high_price
+            if high_drop > 0.05:
+                return False, f"오후 고점이탈 {high_drop:.1%} (한도 5%)"
+
+        # ② 분봉 모멘텀 강화 — 최근 5분봉 중 양봉 3개 이상
+        try:
+            candles = await kis_stock.get_minute_chart(candidate.stock_code, "1")
+            recent = [c for c in candles if c.close_price > 0 and c.open_price > 0][:5]
+            if len(recent) >= 5:
+                up_count = sum(1 for c in recent if c.close_price >= c.open_price)
+                if up_count < 3:
+                    return False, f"오후 분봉 약세 (양봉 {up_count}/5)"
+        except Exception:
+            pass
+
+        return True, ""
 
     async def _check_emergency_stop(self) -> None:
         """장 시작 직후 긴급 손절 전용 체크 (손절 조건만 확인)"""
