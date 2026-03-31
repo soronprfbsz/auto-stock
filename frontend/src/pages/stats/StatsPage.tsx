@@ -189,7 +189,7 @@ export function Component() {
                   <th className="text-right hidden sm:table-cell">매도 평균</th>
                   <th className="text-right">승률</th>
                   <th className="text-right">손익</th>
-                  <th className="min-w-[100px] hidden md:table-cell">승/패</th>
+                  <th className="text-center min-w-[100px] hidden md:table-cell">승/패</th>
                 </tr>
               </thead>
               <tbody>
@@ -219,7 +219,7 @@ export function Component() {
                       <td className={`text-right num font-medium ${profitPositive ? "c-up" : "c-down"}`}>
                         {profitPositive ? "+" : ""}{formatKrw(stock.totalProfit)}
                       </td>
-                      <td className="hidden md:table-cell">
+                      <td className="text-center hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden">
                             <div className="h-full rounded-full" style={{ width: `${winRatio}%`, backgroundColor: winRatio >= 50 ? COLOR_UP : COLOR_DOWN }} />

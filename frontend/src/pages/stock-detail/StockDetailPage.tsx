@@ -178,7 +178,7 @@ export function Component() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-xs text-tx-3 border-b border-border">
-                  <th className="text-left py-2 font-medium">일시</th>
+                  <th className="text-center py-2 font-medium">일시</th>
                   <th className="text-center py-2 font-medium">구분</th>
                   <th className="text-right py-2 font-medium">수량</th>
                   <th className="text-right py-2 font-medium">가격</th>
@@ -189,7 +189,7 @@ export function Component() {
               <tbody>
                 {trades.map((t) => (
                   <tr key={t.id} className="border-b border-border/50 last:border-0">
-                    <td className="py-2 num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
+                    <td className="py-2 text-center num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
                     <td className="py-2 text-center">
                       <Badge variant={t.side === "buy" ? "danger" : "info"}>
                         {t.side === "buy" ? "매수" : "매도"}

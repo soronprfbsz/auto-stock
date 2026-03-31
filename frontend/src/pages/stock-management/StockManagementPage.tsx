@@ -44,8 +44,8 @@ export function Component() {
                 <tr>
                   <th>종목코드</th>
                   <th>종목명</th>
-                  <th className="hidden md:table-cell">시장</th>
-                  <th className="hidden md:table-cell">등록일</th>
+                  <th className="text-center hidden md:table-cell">시장</th>
+                  <th className="text-center hidden md:table-cell">등록일</th>
                   <th></th>
                 </tr>
               </thead>
@@ -58,8 +58,8 @@ export function Component() {
                     <td className="font-medium">
                       <Link to={`/stocks/${s.stockCode}`} className="hover:text-gold transition-colors">{s.stockName}</Link>
                     </td>
-                    <td className="num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
-                    <td className="num text-tx-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
+                    <td className="text-center num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
+                    <td className="text-center num text-tx-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
                     <td>
                       <RemoveStockButton stockCode={s.stockCode} />
                     </td>

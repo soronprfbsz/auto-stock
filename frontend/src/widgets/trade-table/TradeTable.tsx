@@ -32,7 +32,7 @@ export default function TradeTable() {
             <table className="ui-table w-full">
               <thead>
                 <tr>
-                  <th className="whitespace-nowrap">시간</th>
+                  <th className="text-center whitespace-nowrap">시간</th>
                   <th>종목</th>
                   <th className="text-center whitespace-nowrap">구분</th>
                   <th className="text-right whitespace-nowrap hidden sm:table-cell">수량</th>
@@ -44,7 +44,7 @@ export default function TradeTable() {
               <tbody>
                 {data.items.map((t) => (
                   <tr key={t.id}>
-                    <td className="num text-tx-3 text-xs whitespace-nowrap">
+                    <td className="text-center num text-tx-3 text-xs whitespace-nowrap">
                       {formatDateTime(t.createdAt)}
                     </td>
                     <td className="whitespace-nowrap">

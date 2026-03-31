@@ -35,10 +35,10 @@ export function Component() {
               <table className="ui-table">
                 <thead>
                   <tr>
-                    <th>시간</th>
+                    <th className="text-center">시간</th>
                     <th>종목</th>
-                    <th>판단</th>
-                    <th className="hidden md:table-cell">신뢰도</th>
+                    <th className="text-center">판단</th>
+                    <th className="text-right hidden md:table-cell">신뢰도</th>
                     <th className="hidden md:table-cell">모델</th>
                     <th className="hidden md:table-cell">근거</th>
                   </tr>
@@ -46,14 +46,14 @@ export function Component() {
                 <tbody>
                   {data.items.map((d) => (
                     <tr key={d.id}>
-                      <td className="num text-tx-3 text-xs whitespace-nowrap">
+                      <td className="text-center num text-tx-3 text-xs whitespace-nowrap">
                         {formatDateTime(d.decidedAt)}
                       </td>
                       <td className="num text-gold text-sm">{d.stockCode}</td>
-                      <td>
+                      <td className="text-center">
                         <DecisionBadge decision={d.decision} />
                       </td>
-                      <td className="hidden md:table-cell">
+                      <td className="text-right hidden md:table-cell">
                         {d.confidence ? (
                           <span className="num text-gold text-sm">
                             {(d.confidence * 100).toFixed(0)}%
