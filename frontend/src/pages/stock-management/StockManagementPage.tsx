@@ -16,8 +16,8 @@ export function Component() {
   return (
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
-        <h1 className="text-lg md:text-xl font-bold">종목 관리</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">감시 종목 추가 및 관리</p>
+        <h1 className="text-lg md:text-xl font-bold">종목 검색</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">종목 시세 조회 및 차트 확인</p>
       </div>
 
       <div className="ui-card animate-in delay-1 overflow-visible relative z-20">
@@ -31,12 +31,12 @@ export function Component() {
 
       <div className="ui-card animate-in delay-2">
         <div className="px-4 md:px-5 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-tx-2">감시 종목 목록</span>
+          <span className="text-sm font-semibold text-tx-2">저장 종목</span>
         </div>
         {isLoading ? (
           <Spinner />
         ) : !data?.items?.length ? (
-          <EmptyState icon="🔍" message="감시 종목이 없습니다" description="위에서 종목명을 검색하여 추가하세요" />
+          <EmptyState icon="🔍" message="저장된 종목이 없습니다" description="위에서 종목명을 검색하여 추가하세요" />
         ) : (
           <div className="overflow-x-auto">
             <table className="ui-table">

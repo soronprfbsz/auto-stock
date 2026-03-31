@@ -4,7 +4,7 @@ const nav = [
   { to: "/", label: "대시보드", icon: "📊", end: true },
   { to: "/trades", label: "매매 이력", icon: "📋" },
   { to: "/holdings", label: "보유 종목", icon: "💼" },
-  { to: "/stocks", label: "종목 관리", icon: "🔍" },
+  { to: "/stocks", label: "종목 검색", icon: "🔍" },
   { to: "/strategy", label: "전략 설정", icon: "⚙️" },
   { to: "/ai-logs", label: "AI 로그", icon: "🤖" },
   { to: "/stats", label: "매매 통계", icon: "📈" },
