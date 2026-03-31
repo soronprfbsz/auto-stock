@@ -6,7 +6,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.portfolio.model import Holding
-from app.api.stock.model import WatchedStock
 from app.api.trade.model import Trade
 
 # KST = UTC+9
@@ -50,10 +49,3 @@ class DashboardRepository:
             if side in counts:
                 counts[side] = cnt
         return counts
-
-    async def get_watched_stock_count(self) -> int:
-        """활성 감시 종목 수"""
-        result = await self._db.execute(
-            select(func.count()).select_from(WatchedStock).where(WatchedStock.is_active)
-        )
-        return result.scalar() or 0

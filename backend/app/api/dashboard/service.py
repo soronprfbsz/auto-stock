@@ -42,8 +42,6 @@ class DashboardService:
         }
 
     async def get_engine_status(self) -> dict:
-        watched_count = await self._repo.get_watched_stock_count()
-
         # Redis에서 엔진 상태 조회
         engine_status = "unknown"
         if self._redis:
@@ -65,5 +63,4 @@ class DashboardService:
             "is_trading_engine_running": engine_status == "running",
             "is_real_mode": trading_mode == "real",
             "trading_mode": trading_mode,
-            "watched_stock_count": watched_count,
         }

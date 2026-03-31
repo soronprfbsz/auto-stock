@@ -16,4 +16,3 @@ class EngineStatusResponse(CamelModel):
     is_data_collector_running: bool = False
     is_trading_engine_running: bool = False
     is_real_mode: bool = False
-    watched_stock_count: int = 0
