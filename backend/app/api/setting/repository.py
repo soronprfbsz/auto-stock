@@ -21,6 +21,15 @@ class SettingRepository:
         )
         return result.scalar_one_or_none()
 
+    async def find_active_strategy_configs(self, category: str) -> list[StrategyConfig]:
+        """특정 카테고리의 모든 활성 설정 반환"""
+        result = await self._db.execute(
+            select(StrategyConfig)
+            .where(StrategyConfig.category == category, StrategyConfig.is_active)
+            .order_by(StrategyConfig.updated_at.desc())
+        )
+        return list(result.scalars().all())
+
     async def find_strategy_config_by_id(self, config_id: str) -> StrategyConfig | None:
         result = await self._db.execute(select(StrategyConfig).where(StrategyConfig.id == config_id))
         return result.scalar_one_or_none()

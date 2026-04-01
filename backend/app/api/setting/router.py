@@ -9,7 +9,7 @@ from app.api.setting.schema import (
 )
 from app.api.setting.service import SettingService
 from app.common.dependency import get_db
-from app.common.exception import NotFoundError
+from app.common.exception import NotFoundError, ValidationError
 from app.common.seeds import reset_to_defaults
 from app.common.schema import ListResponse
 from app.worker.engine.constants import (
@@ -90,7 +90,14 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
         from app.api.setting.repository import SettingRepository
 
         repo = SettingRepository(db)
-        await repo.deactivate_other_strategy_configs(config_id, config.category)
+        active_configs = await repo.find_active_strategy_configs("strategy")
+        total_alloc = sum(
+            c.config.get("capital_allocation_pct", 0) for c in active_configs
+        )
+        if total_alloc > 1.0:
+            raise ValidationError(
+                f"활성 전략의 자금 배분 합계가 100%를 초과합니다: {total_alloc:.0%}"
+            )
     return StrategyConfigResponse(
         id=config.id,
         name=config.name,
