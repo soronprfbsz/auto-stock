@@ -1,9 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
-import { settingApi } from "@/entities/setting/api";
-import type { StrategyConfig } from "@/entities/strategy/model";
-import type { TradingRule } from "@/entities/setting/model";
+import type { StrategyConfig, TradingRule } from "@/entities/strategy/model";
 import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
@@ -116,12 +114,12 @@ export function Component() {
 
   const { data: rulesData, isLoading: rulesLoading } = useQuery({
     queryKey: ["trading-rules"],
-    queryFn: () => settingApi.getTradingRules().then((r) => r.data),
+    queryFn: () => strategyApi.getTradingRules().then((r) => r.data),
   });
 
   const { data: engineParams } = useQuery({
     queryKey: ["engine-params"],
-    queryFn: () => settingApi.getEngineParams().then((r) => r.data),
+    queryFn: () => strategyApi.getEngineParams().then((r) => r.data),
   });
 
   const activateMutation = useMutation({
@@ -135,12 +133,12 @@ export function Component() {
   });
 
   const toggleRuleMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => settingApi.updateTradingRule(id, { isActive }),
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => strategyApi.updateTradingRule(id, { isActive }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["trading-rules"] }),
   });
 
   const resetMutation = useMutation({
-    mutationFn: () => settingApi.resetDefaults(),
+    mutationFn: () => strategyApi.resetDefaults(),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["trading-rules"] });
       queryClient.invalidateQueries({ queryKey: ["strategy-configs"] });
