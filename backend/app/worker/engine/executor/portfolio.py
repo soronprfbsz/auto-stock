@@ -136,3 +136,12 @@ class PortfolioManager:
 
         await self._db.commit()
         logger.info("잔고 동기화 완료", db_only=len(db_map.keys() - kis_map.keys()), kis_only=len(kis_map.keys() - db_map.keys()))
+
+    async def get_cross_strategy_holdings(self) -> dict[str, int]:
+        """전 전략 합산 보유 금액 (종목코드 → 투자금액)"""
+        result = await self._db.execute(select(Holding))
+        all_holdings = list(result.scalars().all())
+        totals: dict[str, int] = {}
+        for h in all_holdings:
+            totals[h.stock_code] = totals.get(h.stock_code, 0) + h.total_invest_amount
+        return totals
