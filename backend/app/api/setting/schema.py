@@ -24,6 +24,24 @@ class StrategyConfigUpdateRequest(CamelModel):
     is_active: bool | None = None
 
 
+class RsiScanCandidateResponse(CamelModel):
+    stock_code: str
+    corp_name: str
+    rsi: float
+    is_new_crossover: bool
+    momentum_score: float
+    performance_3m: float
+    bb_upper: float | None
+    ai_verdict: str
+    detail: str
+
+
+class RsiScanResponse(CamelModel):
+    count: int
+    market_regime: str
+    candidates: list[RsiScanCandidateResponse]
+
+
 class EngineParamsResponse(CamelModel):
     """엔진 전략 파라미터 (거래 비용, 쿨다운, 시초가 대기시간 등)"""
 

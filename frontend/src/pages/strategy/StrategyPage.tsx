@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
-import type { StrategyConfig } from "@/entities/strategy/model";
+import type { StrategyConfig, RsiScanResult } from "@/entities/strategy/model";
 import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
-import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
+import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch } from "lucide-react";
 import { DisclosureContent } from "./DisclosureContent";
 
 const TABS = [
@@ -80,6 +80,7 @@ function formatRiskValue(key: string, val: unknown): string {
 export function Component() {
   const [tab, setTab] = useState<TabKey>("strategy");
   const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
+  const [rsiScanResult, setRsiScanResult] = useState<RsiScanResult | null>(null);
   const qc = useQueryClient();
 
   const { data: configs, isLoading } = useQuery({ queryKey: ["strategy-configs"], queryFn: strategyApi.getList });
@@ -149,6 +150,7 @@ export function Component() {
                   config={cfg}
                   onToggle={() => toggleMut.mutate({ id: cfg.id, isActive: !cfg.isActive })}
                   onEdit={() => setEditTarget(cfg)}
+                  onRsiScanDone={setRsiScanResult}
                   isToggling={toggleMut.isPending}
                 />
               ))}
@@ -186,6 +188,12 @@ export function Component() {
           <EditForm config={editTarget} onClose={() => setEditTarget(null)} />
         </Modal>
       )}
+
+      {rsiScanResult && (
+        <Modal title="RSI 모멘텀 스캔 결과" onClose={() => setRsiScanResult(null)} size="lg">
+          <RsiScanResultView result={rsiScanResult} />
+        </Modal>
+      )}
     </div>
   );
 }
@@ -216,8 +224,8 @@ function EnvSection({ engineParams }: { engineParams: any }) {
 }
 
 // ── 전략 카드 ────────────────────────────────────────────────────
-function StrategyCard({ config, onToggle, onEdit, isToggling }: {
-  config: StrategyConfig; onToggle: () => void; onEdit: () => void; isToggling: boolean;
+function StrategyCard({ config, onToggle, onEdit, onRsiScanDone, isToggling }: {
+  config: StrategyConfig; onToggle: () => void; onEdit: () => void; onRsiScanDone: (r: RsiScanResult) => void; isToggling: boolean;
 }) {
   const cfg = config.config as Record<string, any>;
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
@@ -249,6 +257,15 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
     }
   };
 
+  const isRsiMomentum = strategyType === "swing_rsi_momentum";
+  const rsiScanMut = useMutation({
+    mutationFn: () => strategyApi.runRsiScan(config.id),
+    onSuccess: (data) => onRsiScanDone(data),
+    onError: (error: any) => {
+      alert(error?.response?.data?.error?.message || "RSI 스캔 실패");
+    },
+  });
+
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
       {config.isActive && <div className="h-px bg-gradient-to-r from-transparent via-gold to-transparent opacity-60" />}
@@ -265,6 +282,16 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {isRsiMomentum && (
+              <button
+                onClick={() => { if (!rsiScanMut.isPending && window.confirm("RSI 모멘텀 종목 스캔을 실행하시겠습니까?\n(80종목 스캔으로 1~2분 소요됩니다)")) rsiScanMut.mutate(); }}
+                disabled={rsiScanMut.isPending}
+                className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-gold hover:bg-gold/10 rounded-lg transition-colors disabled:opacity-50"
+              >
+                <ScanSearch size={12} className={rsiScanMut.isPending ? "animate-spin" : ""} />
+                {rsiScanMut.isPending ? "스캔 중..." : "스캔"}
+              </button>
+            )}
             <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
             <label className={`flex items-center gap-1.5 cursor-pointer select-none ${isToggling ? "opacity-50 pointer-events-none" : ""}`}>
               <div
@@ -412,6 +439,66 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
         <Button variant="secondary" onClick={onClose}>취소</Button>
         <Button onClick={save} disabled={m.isPending}>{m.isPending ? "저장 중..." : "저장"}</Button>
       </div>
+    </div>
+  );
+}
+
+// ── RSI 스캔 결과 ───────────────────────────────────────────────
+function RsiScanResultView({ result }: { result: RsiScanResult }) {
+  const REGIME_LABEL: Record<string, string> = { normal: "정상", elevated: "경계", crisis: "위기" };
+  const REGIME_COLOR: Record<string, string> = { normal: "text-green-500", elevated: "text-yellow-500", crisis: "text-red-500" };
+  const newCandidates = result.candidates.filter((c) => c.aiVerdict !== "already_registered");
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-4">
+        <div className="py-1.5 px-3 rounded-md bg-bg">
+          <p className="text-[10px] text-tx-3">신규 후보</p>
+          <p className="text-lg font-bold num">{result.count}건</p>
+        </div>
+        <div className="py-1.5 px-3 rounded-md bg-bg">
+          <p className="text-[10px] text-tx-3">시장 레짐</p>
+          <p className={`text-lg font-bold ${REGIME_COLOR[result.marketRegime] ?? "text-tx"}`}>
+            {REGIME_LABEL[result.marketRegime] ?? result.marketRegime}
+          </p>
+        </div>
+        <div className="py-1.5 px-3 rounded-md bg-bg">
+          <p className="text-[10px] text-tx-3">전체 스캔</p>
+          <p className="text-lg font-bold num">{result.candidates.length}건</p>
+        </div>
+      </div>
+
+      {result.candidates.length === 0 ? (
+        <p className="text-sm text-tx-3 py-8 text-center">조건에 맞는 종목이 없습니다.</p>
+      ) : (
+        <div className="max-h-[400px] overflow-y-auto space-y-2">
+          {result.candidates.map((c) => (
+            <div key={c.stockCode} className={`px-4 py-3 rounded-lg bg-bg ${c.aiVerdict === "already_registered" ? "opacity-50" : ""}`}>
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold">{c.corpName}</span>
+                  <span className="text-xs text-tx-3 num">{c.stockCode}</span>
+                  {c.isNewCrossover && <Badge variant="info">신규 크로스</Badge>}
+                  {c.aiVerdict === "already_registered" && <Badge variant="default">기등록</Badge>}
+                </div>
+                <span className="text-sm font-bold num">{c.momentumScore.toFixed(0)}점</span>
+              </div>
+              <div className="flex items-center gap-3 text-xs text-tx-2">
+                <span>RSI <span className="num font-medium">{c.rsi.toFixed(1)}</span></span>
+                <span>3M <span className={`num font-medium ${c.performance3m >= 0 ? "text-red-500" : "text-blue-500"}`}>{(c.performance3m * 100).toFixed(1)}%</span></span>
+                {c.bbUpper != null && <span>BB상단 <span className="num font-medium">{c.bbUpper.toLocaleString()}</span></span>}
+                <span className="text-tx-3">AI: {c.aiVerdict}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {newCandidates.length > 0 && (
+        <p className="text-xs text-tx-3">
+          신규 {newCandidates.length}건이 공시 분석 목록에 저장되었습니다. 내일 09:10~09:20에 자동 매수됩니다.
+        </p>
+      )}
     </div>
   );
 }

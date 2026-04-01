@@ -7,6 +7,24 @@ export interface StrategyConfig {
   isActive: boolean;
 }
 
+export interface RsiScanCandidate {
+  stockCode: string;
+  corpName: string;
+  rsi: number;
+  isNewCrossover: boolean;
+  momentumScore: number;
+  performance3m: number;
+  bbUpper: number | null;
+  aiVerdict: string;
+  detail: string;
+}
+
+export interface RsiScanResult {
+  count: number;
+  marketRegime: string;
+  candidates: RsiScanCandidate[];
+}
+
 export interface EngineParams {
   commissionRate: number;
   taxRate: number;

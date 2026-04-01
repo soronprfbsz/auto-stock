@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { StrategyConfig, EngineParams } from "./model";
+import type { StrategyConfig, EngineParams, RsiScanResult } from "./model";
 
 export const strategyApi = {
   // 전략/리스크 설정
@@ -23,4 +23,10 @@ export const strategyApi = {
   // 초기화
   resetDefaults: () =>
     apiClient.post("/settings/reset-defaults"),
+
+  // RSI 모멘텀 수동 스캔
+  runRsiScan: async (id: string): Promise<RsiScanResult> => {
+    const { data } = await apiClient.post<RsiScanResult>(`/settings/strategy-configs/${id}/rsi-scan`);
+    return data;
+  },
 };

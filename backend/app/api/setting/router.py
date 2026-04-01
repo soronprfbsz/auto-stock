@@ -1,14 +1,17 @@
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.schema import (
     EngineParamsResponse,
+    RsiScanResponse,
+    RsiScanCandidateResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
 )
 from app.api.setting.service import SettingService
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.exception import NotFoundError, ValidationError
 from app.common.schema import ListResponse
 from app.common.seeds import reset_to_defaults
@@ -113,3 +116,48 @@ async def reset_settings_to_defaults(db: AsyncSession = Depends(get_db)):
     """전략 설정을 시스템 기본값으로 초기화"""
     await reset_to_defaults(db)
     return {"message": "설정이 시스템 기본값으로 초기화되었습니다."}
+
+
+@router.post(
+    "/strategy-configs/{config_id}/rsi-scan",
+    response_model=RsiScanResponse,
+    summary="RSI 모멘텀 스캔 수동 실행",
+)
+async def run_rsi_momentum_scan(
+    config_id: str,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """swing_rsi_momentum 전략의 종목 선정 스캔을 수동으로 실행합니다.
+    장 마감 후 언제든 실행 가능하며, 결과는 공시 분석 목록에 저장됩니다.
+    """
+    from app.api.setting.repository import SettingRepository
+    config = await SettingRepository(db).find_strategy_config_by_id(config_id)
+    if not config:
+        raise NotFoundError("Strategy config not found")
+    if config.config.get("strategy_type") != "swing_rsi_momentum":
+        raise ValidationError("RSI 모멘텀 전략에만 사용 가능합니다")
+
+    from app.worker.swing.rsi_scan_service import RsiMomentumScanService
+    svc = RsiMomentumScanService(db, redis, config.config)
+    candidates = await svc.run()
+
+    new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
+    return RsiScanResponse(
+        count=len(new_candidates),
+        market_regime=svc._market_regime,
+        candidates=[
+            RsiScanCandidateResponse(
+                stock_code=c.stock_code,
+                corp_name=c.corp_name,
+                rsi=c.rsi,
+                is_new_crossover=c.is_new_crossover,
+                momentum_score=c.momentum_score,
+                performance_3m=c.performance_3m,
+                bb_upper=c.bb_upper,
+                ai_verdict=c.ai_verdict,
+                detail=c.detail,
+            )
+            for c in candidates
+        ],
+    )
