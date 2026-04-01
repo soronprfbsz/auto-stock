@@ -1,9 +1,9 @@
 """틱 데이터 → 1분봉 캔들 변환기"""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
-KST = timezone(timedelta(hours=9))
+from app.common.timezone import KST
 
 
 @dataclass

@@ -4,6 +4,8 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
+from app.common.timezone import KST
+
 import holidays
 import redis.asyncio as aioredis
 import structlog
@@ -28,8 +30,6 @@ from app.worker.swing.analyzer import SwingAnalyzer
 from app.worker.swing.collector import SwingDisclosureCollector
 
 logger = structlog.get_logger()
-
-KST = timezone(timedelta(hours=9))
 
 _DEFAULTS = {
     "max_hold_days": 10,

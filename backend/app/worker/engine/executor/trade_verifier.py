@@ -1,6 +1,6 @@
 """KIS 체결내역과 DB trade 테이블 정합성 검증"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import structlog
 from sqlalchemy import select, func
@@ -10,9 +10,9 @@ from app.api.trade.model import Trade
 from app.common.telegram import send_telegram
 from app.external.kis.domestic_stock import KisDomesticStock
 
-logger = structlog.get_logger()
+from app.common.timezone import KST
 
-KST = timezone(timedelta(hours=9))
+logger = structlog.get_logger()
 
 
 async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock) -> None:

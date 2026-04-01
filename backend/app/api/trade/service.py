@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+from app.common.timezone import KST
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
@@ -78,7 +80,7 @@ class TradeService:
         # 날짜별 그룹핑 (KST 기준)
         daily: dict[str, dict] = {}
         for t in trades:
-            kst_dt = t.created_at + timedelta(hours=9) if t.created_at else None
+            kst_dt = t.created_at.astimezone(KST) if t.created_at else None
             if not kst_dt:
                 continue
             date_str = kst_dt.strftime("%Y-%m-%d")

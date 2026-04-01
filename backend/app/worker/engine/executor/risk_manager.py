@@ -124,9 +124,9 @@ class RiskManager:
 
     def _maybe_reset_daily(self) -> None:
         """날짜 변경 시 일일 카운터 초기화 (KST 기준)"""
-        from datetime import timedelta
+        from app.common.timezone import now_kst as _now_kst
 
-        now_kst = datetime.now(timezone.utc) + timedelta(hours=9)
+        now_kst = _now_kst()
         today = now_kst.strftime("%Y-%m-%d")
         if today != self._last_reset_date:
             self._daily_trade_count = 0

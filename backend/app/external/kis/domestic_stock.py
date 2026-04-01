@@ -228,8 +228,8 @@ class KisDomesticStock:
 
     async def get_executions(self) -> list[ExecutionItem]:
         """당일 체결내역 조회"""
-        from datetime import datetime, timedelta, timezone
-        now_kst = datetime.now(timezone(timedelta(hours=9)))
+        from app.common.timezone import now_kst as _now_kst
+        now_kst = _now_kst()
         today = now_kst.strftime("%Y%m%d")
 
         params = {

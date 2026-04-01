@@ -1,6 +1,6 @@
 """DART 공시 폴링 수집기"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import structlog
 from sqlalchemy import select
@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.disclosure.model import Disclosure
 from app.external.dart.client import DartClient
 
-logger = structlog.get_logger()
+from app.common.timezone import KST
 
-KST = timezone(timedelta(hours=9))
+logger = structlog.get_logger()
 
 POSITIVE_KEYWORDS = [
     "잠정", "영업(잠정)", "매출액또는손익구조",          # 실적

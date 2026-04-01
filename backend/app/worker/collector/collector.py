@@ -123,11 +123,11 @@ class DataCollector:
 
     async def _cleanup_old_prices_loop(self) -> None:
         """시세 데이터 정리 루프 — 일 1회 장 마감 후 90일 이상 된 데이터 삭제"""
-        KST = timezone(timedelta(hours=9))
+        from app.common.timezone import KST as _KST
         cleaned_today = ""
         while self._is_running:
             await asyncio.sleep(300)  # 5분마다 체크
-            now_kst = datetime.now(KST)
+            now_kst = datetime.now(_KST)
             today = now_kst.strftime("%Y-%m-%d")
             # 16:30 이후, 오늘 아직 정리 안 했으면 실행
             if now_kst.hour == 16 and now_kst.minute >= 30 and cleaned_today != today:
@@ -147,9 +147,9 @@ class DataCollector:
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""
-        from datetime import timedelta
+        from app.common.timezone import now_kst as _now_kst
 
-        now_kst = datetime.now(timezone.utc) + timedelta(hours=9)
+        now_kst = _now_kst()
         hour, minute = now_kst.hour, now_kst.minute
         t = hour * 60 + minute
         pre_open = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE

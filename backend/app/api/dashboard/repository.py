@@ -1,14 +1,12 @@
 """대시보드 DB 접근"""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
-
-# KST = UTC+9
-_KST = timezone(timedelta(hours=9))
+from app.common.timezone import KST
 
 
 class DashboardRepository:
@@ -18,7 +16,7 @@ class DashboardRepository:
     @staticmethod
     def _today_start_utc() -> datetime:
         """KST 기준 오늘 자정을 UTC로 반환"""
-        now_kst = datetime.now(_KST)
+        now_kst = datetime.now(KST)
         today_kst_midnight = now_kst.replace(hour=0, minute=0, second=0, microsecond=0)
         return today_kst_midnight.astimezone(timezone.utc)
 

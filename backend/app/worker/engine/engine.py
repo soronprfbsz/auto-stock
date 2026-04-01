@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
@@ -28,6 +28,7 @@ from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.engine.executor.trade_verifier import verify_today_trades
+from app.common.timezone import KST
 from app.worker.engine.candle import CandleAggregator
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
@@ -38,8 +39,6 @@ logger = structlog.get_logger()
 STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
-
-KST = timezone(timedelta(hours=9))
 
 
 class TradingEngine:
