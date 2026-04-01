@@ -13,7 +13,7 @@ import { Pencil, Check, Zap, TrendingUp, Shield, Crosshair, Lock, Info, RotateCc
 // ── 탭 ──────────────────────────────────────────────────────────
 const TABS = [
   { key: "strategy", label: "매매 전략" },
-  { key: "risk", label: "리스크 / 매매 원칙" },
+  { key: "risk", label: "리스크 관리" },
   { key: "env", label: "거래 환경" },
 ] as const;
 
@@ -202,22 +202,28 @@ export function Component() {
             <section className="space-y-3 animate-in">
               {strategies.length === 0 ? (
                 <div className="ui-card"><EmptyState icon="📈" message="전략이 없습니다" /></div>
-              ) : strategies.map((cfg) => (
-                <StrategyCard
-                  key={cfg.id}
-                  config={cfg}
-                  onActivate={() => activateMutation.mutate(cfg.id)}
-                  onEdit={() => setEditTarget(cfg)}
-                  isActivating={activateMutation.isPending}
-                />
-              ))}
+              ) : strategies.map((cfg) => {
+                const st = (cfg.config as Record<string, any>).strategy_type ?? (cfg.config as Record<string, any>).strategyType ?? "";
+                const isScalping = st.includes("scalp") || st === "default";
+                return (
+                  <StrategyCard
+                    key={cfg.id}
+                    config={cfg}
+                    onActivate={() => activateMutation.mutate(cfg.id)}
+                    onEdit={() => setEditTarget(cfg)}
+                    isActivating={activateMutation.isPending}
+                    tradingRules={isScalping ? rulesData?.items : undefined}
+                    onToggleRule={(id, isActive) => toggleRuleMutation.mutate({ id, isActive })}
+                    isTogglingRule={toggleRuleMutation.isPending}
+                  />
+                );
+              })}
             </section>
           )}
 
-          {/* ── 탭 2: 리스크 / 매매 원칙 ────────────────── */}
+          {/* ── 탭 2: 리스크 관리 ───────────────────────── */}
           {tab === "risk" && (
             <section className="space-y-4 animate-in">
-              {/* 리스크 설정 */}
               <div>
                 <h2 className="text-sm font-semibold text-tx-2 mb-3">리스크 관리</h2>
                 <div className="grid gap-3">
@@ -231,42 +237,6 @@ export function Component() {
                     />
                   ))}
                 </div>
-              </div>
-
-              {/* 매매 원칙 */}
-              <div className="ui-card">
-                <div className="px-4 md:px-5 py-3 border-b border-border flex items-center justify-between">
-                  <span className="text-sm font-semibold text-tx-2">매매 원칙</span>
-                  <span className="text-xs text-tx-3">
-                    활성 <span className="num text-tx-2">{rulesData?.items.filter((r) => r.isActive).length ?? 0}</span>
-                    <span className="mx-1 opacity-30">/</span>
-                    전체 <span className="num text-tx-2">{rulesData?.items?.length ?? 0}</span>
-                  </span>
-                </div>
-                {!rulesData?.items?.length ? (
-                  <EmptyState icon="☰" message="매매 원칙이 없습니다" />
-                ) : (
-                  <div className="divide-y divide-border">
-                    {rulesData.items.map((rule) => {
-                      const typeStyle = RULE_TYPE[rule.ruleType] ?? RULE_TYPE.general;
-                      return (
-                        <div key={rule.id} className={`flex items-center gap-4 px-4 md:px-5 py-4 transition-opacity ${!rule.isActive ? "opacity-50" : ""}`}>
-                          <div className="w-6 h-6 rounded-md bg-elevated flex items-center justify-center shrink-0">
-                            <span className="text-[11px] num text-tx-3 font-semibold">{rule.priority}</span>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-medium">{rule.name}</span>
-                              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${typeStyle.color}`}>{typeStyle.label}</span>
-                            </div>
-                            <p className="text-xs text-tx-3 truncate">{buildRuleDescription(rule)}</p>
-                          </div>
-                          <Toggle checked={rule.isActive} onChange={() => toggleRuleMutation.mutate({ id: rule.id, isActive: !rule.isActive })} disabled={toggleRuleMutation.isPending} />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             </section>
           )}
@@ -342,8 +312,9 @@ function EnvSection({ engineParams }: { engineParams: any }) {
 }
 
 // ── 매매 전략 카드 ───────────────────────────────────────────────
-function StrategyCard({ config, onActivate, onEdit, isActivating }: {
+function StrategyCard({ config, onActivate, onEdit, isActivating, tradingRules, onToggleRule, isTogglingRule }: {
   config: StrategyConfig; onActivate: () => void; onEdit: () => void; isActivating: boolean;
+  tradingRules?: TradingRule[]; onToggleRule?: (id: string, isActive: boolean) => void; isTogglingRule?: boolean;
 }) {
   const cfg = config.config as Record<string, any>;
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
@@ -393,6 +364,38 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: {
           <Stat label="홀딩 기준" value={guide.holdTiming} multiline />
           <Stat label="매도 타이밍" value={guide.sellTiming} multiline />
         </div>
+
+        {/* 매매 원칙 (스캘핑 전용) */}
+        {tradingRules && tradingRules.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-border">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-[10px] text-tx-3 uppercase tracking-wider">매매 원칙 (AI 참고용)</p>
+              <span className="text-[10px] text-tx-3">
+                활성 {tradingRules.filter((r) => r.isActive).length}/{tradingRules.length}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {tradingRules.map((rule) => {
+                const typeStyle = RULE_TYPE[rule.ruleType] ?? RULE_TYPE.general;
+                return (
+                  <div key={rule.id} className={`flex items-center gap-3 py-2 px-3 rounded-lg bg-bg transition-opacity ${!rule.isActive ? "opacity-50" : ""}`}>
+                    <span className="text-[10px] num text-tx-3 font-semibold w-4 text-center">{rule.priority}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-medium">{rule.name}</span>
+                        <span className={`text-[9px] font-semibold px-1 py-0.5 rounded ${typeStyle.color}`}>{typeStyle.label}</span>
+                      </div>
+                      <p className="text-[10px] text-tx-3 truncate">{buildRuleDescription(rule)}</p>
+                    </div>
+                    {onToggleRule && (
+                      <Toggle checked={rule.isActive} onChange={() => onToggleRule(rule.id, !rule.isActive)} disabled={isTogglingRule} />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
