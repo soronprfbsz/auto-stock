@@ -120,9 +120,22 @@ class SwingEngine:
                 if k in ("volume_surge_ratio", "breakout_lookback_days", "golden_cross_fast", "golden_cross_slow")
             })
             self._is_momentum = True
+            self._is_rsi_momentum = False
+        elif strategy_type == "swing_rsi_momentum":
+            from app.worker.swing.rsi_momentum_scorer import RsiMomentumScorer
+            rsi_cfg = (strategy_config or {}).get("rsi_momentum", {})
+            self._rsi_scorer = RsiMomentumScorer(
+                min_rsi_threshold=rsi_cfg.get("rsi_threshold", 30.0),
+                min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
+            )
+            self._is_momentum = False
+            self._is_rsi_momentum = True
+            self._rsi_market_regime: str = "normal"  # 당일 캐시
+            self._rsi_regime_date: str = ""
         else:
             self._momentum_analyzer = None
             self._is_momentum = False
+            self._is_rsi_momentum = False
 
         self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
         self._order_manager: OrderManager | None = None
@@ -247,8 +260,10 @@ class SwingEngine:
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
 
-                # 분석 시간: 모멘텀은 15:30, 공시는 16:00
-                if self._is_momentum:
+                # 분석 시간: RSI모멘텀은 15:40, 거래량모멘텀은 15:30, 공시는 16:00
+                if self._is_rsi_momentum:
+                    analysis_hour, analysis_min_start, analysis_min_end = 15, 40, 50
+                elif self._is_momentum:
                     analysis_hour, analysis_min_start, analysis_min_end = 15, 30, 35
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
@@ -258,24 +273,36 @@ class SwingEngine:
                     self._analysis_done_today = today
                     continue
 
-                # 09:45~09:55 — 긴급 손절 체크 + 조건부 진입
-                if hour == 9 and 45 <= minute < 55 and self._entry_attempted_today != today:
-                    await self._check_emergency_stop()  # 기존 보유 긴급 손절 먼저
-                    await self._conditional_entry()
-                    self._entry_attempted_today = today
-                    continue
+                # RSI 모멘텀: 09:10~09:20 진입 (다음날 갭업 반영 후)
+                if self._is_rsi_momentum:
+                    if hour == 9 and 10 <= minute < 20 and self._entry_attempted_today != today:
+                        await self._rsi_momentum_entry()
+                        self._entry_attempted_today = today
+                        continue
+                    # 14:00~14:10 청산 체크
+                    if hour == 14 and minute < 10:
+                        await self._rsi_momentum_check_exits()
+                        await asyncio.sleep(300)
+                        continue
+                else:
+                    # 09:45~09:55 — 긴급 손절 체크 + 조건부 진입
+                    if hour == 9 and 45 <= minute < 55 and self._entry_attempted_today != today:
+                        await self._check_emergency_stop()  # 기존 보유 긴급 손절 먼저
+                        await self._conditional_entry()
+                        self._entry_attempted_today = today
+                        continue
 
-                # 13:00~13:15 — 보조 진입 (오전 미진입 후보 재평가)
-                if hour == 13 and minute < 15 and self._pm_entry_attempted_today != today:
-                    await self._conditional_entry(afternoon=True)
-                    self._pm_entry_attempted_today = today
-                    continue
+                    # 13:00~13:15 — 보조 진입 (오전 미진입 후보 재평가)
+                    if hour == 13 and minute < 15 and self._pm_entry_attempted_today != today:
+                        await self._conditional_entry(afternoon=True)
+                        self._pm_entry_attempted_today = today
+                        continue
 
-                # 14:00~14:05 — 보유 종목 청산 체크
-                if hour == 14 and minute < 5:
-                    await self._check_exits()
-                    await asyncio.sleep(300)
-                    continue
+                    # 14:00~14:05 — 보유 종목 청산 체크
+                    if hour == 14 and minute < 5:
+                        await self._check_exits()
+                        await asyncio.sleep(300)
+                        continue
 
                 await asyncio.sleep(60)
             except asyncio.CancelledError:
@@ -287,6 +314,9 @@ class SwingEngine:
     # ── 분석 ──────────────────────────────────────────────
 
     async def _daily_analysis(self) -> None:
+        if self._is_rsi_momentum:
+            await self._rsi_momentum_scan()
+            return
         if self._is_momentum:
             await self._momentum_scan()
             return
@@ -441,6 +471,396 @@ class SwingEngine:
             await send_telegram(msg)
 
         logger.info("모멘텀 스캔 완료", candidates=len(candidates))
+
+    # ── RSI 모멘텀 스캔/진입/청산 ─────────────────────────
+
+    async def _rsi_momentum_scan(self) -> None:
+        """RSI 과매도 + 모멘텀 스코어 스캔 — 장 마감 후 (15:40~)
+
+        jabberw0ckee 전략:
+          1. 상승 모멘텀 종목(등락률 상위) 대상으로 RSI(14) 일봉 계산
+          2. RSI < 30 신규 크로스오버 + 모멘텀 스코어 ≥ 임계값 종목만 후보 등록
+          3. AI가 시장 레짐 및 negative catalyst 체크
+          4. 다음 날 09:10~09:20 장 초반에 매수
+        """
+        logger.info("RSI 모멘텀 스캔 시작")
+        kis_stock = await self._get_kis_stock()
+
+        # 상승 모멘텀 종목 풀 구성: 등락률 상위 + 거래량 상위 합산
+        rank_items: list = []
+        try:
+            change_rank = await kis_stock.get_change_rank(is_upper=True)
+            rank_items.extend(change_rank)
+        except Exception as e:
+            logger.warning("등락률 상위 조회 실패", error=str(e))
+        try:
+            vol_rank = await kis_stock.get_volume_rank()
+            # 중복 제거
+            seen = {r.stock_code for r in rank_items}
+            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+        except Exception as e:
+            logger.warning("거래량 상위 조회 실패", error=str(e))
+
+        if not rank_items:
+            logger.info("RSI 모멘텀 스캔: 대상 종목 없음")
+            return
+
+        min_score = self._cfg.get("min_rsi_momentum_score", 40)
+        candidates = []
+
+        for item in rank_items[:80]:  # 상위 80종목 스캔
+            stock_code = item.stock_code
+            try:
+                # 일봉 데이터 최대 기간 조회 (6개월 성과 계산을 위해 기간 D)
+                daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
+                if not daily_prices or len(daily_prices) < 20:
+                    continue
+
+                candles = [
+                    {
+                        "open": c.open_price, "high": c.high_price,
+                        "low": c.low_price, "close": c.close_price,
+                        "volume": c.volume,
+                    }
+                    for c in daily_prices
+                ]
+
+                result = self._rsi_scorer.score(stock_code, candles)
+                if result is None or result.momentum_score < min_score:
+                    continue
+
+                # 기존 미진입 후보 중복 체크
+                today_str = datetime.now(KST).strftime("%Y%m%d")
+                existing = (await self._db.execute(
+                    select(Disclosure).where(
+                        Disclosure.stock_code == stock_code,
+                        Disclosure.is_actionable == True,  # noqa: E712
+                        Disclosure.entered_at.is_(None),
+                        Disclosure.rcept_dt == today_str,
+                    )
+                )).scalar_one_or_none()
+                if existing:
+                    continue
+
+                corp_name = item.stock_name or stock_code
+                ai_score = min(30, int(result.momentum_score / 100 * 30))
+
+                # AI negative catalyst 체크 (상위 후보만)
+                stock_verdict = "buy_ok"
+                ai_reasoning = result.detail
+                if result.momentum_score >= 60:
+                    try:
+                        from app.worker.engine.ai_advisor.config import create_ai_advisor
+                        advisor = create_ai_advisor(strategy_type="swing_rsi_momentum")
+                        vkospi = await self._get_vkospi(kis_stock)
+                        assessment = await advisor.safe_assess_rsi_momentum(
+                            stock_code=stock_code,
+                            corp_name=corp_name,
+                            rsi=result.rsi_current,
+                            momentum_score=result.momentum_score,
+                            vkospi=vkospi,
+                        )
+                        stock_verdict = assessment.stock_verdict
+                        self._rsi_market_regime = assessment.market_regime
+                        self._rsi_regime_date = datetime.now(KST).strftime("%Y-%m-%d")
+                        ai_reasoning = f"{result.detail} | AI={assessment.stock_verdict}({assessment.stock_reason[:60]})"
+                    except Exception as e:
+                        logger.warning("RSI 모멘텀 AI 평가 실패", stock_code=stock_code, error=str(e))
+
+                if stock_verdict == "skip":
+                    logger.info("RSI 모멘텀 AI 차단", stock_code=stock_code)
+                    continue
+
+                bb_info = f"BB상단={result.bb_upper:,.0f}" if result.bb_upper else ""
+                cross_tag = "[신규크로스]" if result.is_new_crossover else "[지속]"
+                report_nm = f"[RSI모멘텀{cross_tag}] RSI={result.rsi_current:.1f} {bb_info}"
+
+                disclosure = Disclosure(
+                    stock_code=stock_code,
+                    corp_name=corp_name,
+                    corp_cls="Y",
+                    report_nm=report_nm[:80],
+                    rcept_no=f"rsi_momentum_{stock_code}_{today_str}",
+                    rcept_dt=today_str,
+                    ai_score=ai_score,
+                    ai_sentiment="positive",
+                    ai_reasoning=ai_reasoning[:500],
+                    event_type="other",
+                    entry_score=ai_score,
+                    is_actionable=True,
+                )
+                self._db.add(disclosure)
+                candidates.append((disclosure, result))
+
+                logger.info(
+                    "RSI 모멘텀 매수 후보",
+                    stock_code=stock_code, corp_name=corp_name,
+                    rsi=result.rsi_current, score=result.momentum_score,
+                    is_new=result.is_new_crossover,
+                    perf_3m=f"{result.performance_3m:+.1%}",
+                    bb=result.bb_position,
+                    ai_verdict=stock_verdict,
+                )
+            except Exception as e:
+                logger.error("RSI 모멘텀 스캔 개별 실패", stock_code=stock_code, error=str(e))
+
+        await self._db.commit()
+
+        if candidates:
+            msg = f"📉🔄 RSI 모멘텀 매수 후보 {len(candidates)}건\n"
+            msg += f"시장레짐: {self._rsi_market_regime}\n\n"
+            for d, r in candidates:
+                msg += (
+                    f"• {d.corp_name}({d.stock_code})\n"
+                    f"  RSI={r.rsi_current:.1f}({'신규' if r.is_new_crossover else '지속'}) "
+                    f"3M={r.performance_3m:+.1%} 점수={r.momentum_score:.0f}\n"
+                )
+            await send_telegram(msg)
+
+        logger.info("RSI 모멘텀 스캔 완료", candidates=len(candidates))
+
+    async def _get_vkospi(self, kis_stock: "KisDomesticStock") -> float | None:
+        """VKOSPI(코스피변동성지수) 현재값 조회. 실패 시 None 반환."""
+        try:
+            # VKOSPI: KIS API 지수 종목코드 001S8000
+            price = await kis_stock.get_price("001S8000")
+            return float(price.current_price) if price and price.current_price else None
+        except Exception:
+            return None
+
+    async def _rsi_momentum_entry(self) -> None:
+        """RSI 모멘텀 진입 — 09:10~09:20 (전날 스캔 후보 진입)
+
+        jabberw0ckee 전략 적용:
+          - 시장 레짐이 crisis면 진입 보류
+          - elevated면 포지션 축소(50%)
+          - normal이면 풀 포지션
+        """
+        candidates = (await self._db.execute(
+            select(Disclosure).where(
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.entered_at.is_(None),
+            ).order_by(Disclosure.ai_score.desc())
+        )).scalars().all()
+
+        # RSI 모멘텀 후보만 필터 ([RSI모멘텀] 태그)
+        rsi_candidates = [c for c in candidates if c.report_nm and "[RSI모멘텀" in c.report_nm]
+        if not rsi_candidates:
+            return
+
+        current_holdings = await self._portfolio.get_holdings_count()
+        max_holdings = self._cfg["max_holdings"]
+        if current_holdings >= max_holdings:
+            return
+
+        # 시장 레짐 체크 (당일 캐시 없으면 skip하지 않고 진행)
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        if self._rsi_regime_date != today:
+            # 오늘 레짐 미평가 → 보수적 "elevated" 가정
+            self._rsi_market_regime = "elevated"
+
+        if self._rsi_market_regime == "crisis":
+            logger.info("RSI 모멘텀 진입 보류 — 시장 레짐 crisis")
+            return
+
+        position_multiplier = 0.5 if self._rsi_market_regime == "elevated" else 1.0
+
+        for candidate in rsi_candidates:
+            if current_holdings >= max_holdings:
+                break
+
+            existing = await self._portfolio.get_holding(candidate.stock_code)
+            if existing:
+                continue
+
+            try:
+                kis_stock = await self._get_kis_stock()
+                price_data = await kis_stock.get_price(candidate.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                # RSI 모멘텀 진입 품질 체크: 갭다운(-3% 이상)이면 차단
+                change_price = getattr(price_data, "change_price", 0)
+                prev_close = current_price - change_price
+                if prev_close > 0:
+                    gap_pct = (current_price - prev_close) / prev_close
+                    if gap_pct < -0.03:
+                        logger.info("RSI 모멘텀 갭다운 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
+                        continue
+
+                # 포지션 크기 결정 — 스코어 연동 + 레짐 조정
+                score = candidate.entry_score or candidate.ai_score or 15
+                if score >= 25:
+                    position_ratio = 0.12
+                elif score >= 20:
+                    position_ratio = 0.08
+                else:
+                    position_ratio = 0.05
+                position_ratio *= position_multiplier
+
+                total_asset = await self._portfolio.get_total_asset()
+                if total_asset <= 0:
+                    from app.config import settings as _settings
+                    total_asset = _settings.mock_initial_capital
+                max_amount = int(total_asset * position_ratio)
+                quantity = max(1, max_amount // current_price)
+
+                if self._risk_manager:
+                    is_ok, reason = self._risk_manager.check_can_trade(
+                        candidate.stock_code, current_price * quantity, total_asset, current_holdings,
+                    )
+                    if not is_ok:
+                        logger.warning("RSI 모멘텀 리스크 거부", stock_code=candidate.stock_code, reason=reason)
+                        continue
+
+                trade = await self._execute_buy(
+                    candidate.stock_code, quantity, 0,
+                    estimated_price=current_price,
+                    stock_name=candidate.corp_name,
+                )
+                if trade.status in ("filled", "simulated"):
+                    await self._portfolio.update_after_buy(
+                        candidate.stock_code, candidate.corp_name, quantity, current_price,
+                    )
+                    if self._risk_manager:
+                        self._risk_manager.record_trade(
+                            candidate.stock_code, current_price * quantity, total_asset=total_asset,
+                        )
+                    candidate.entered_at = datetime.now(timezone.utc)
+                    candidate.entered_price = current_price
+                    candidate.exit_due_at = _add_business_days(
+                        datetime.now(timezone.utc), self._cfg.get("max_hold_days", 10),
+                    )
+                    await self._db.commit()
+
+                    regime_tag = f"(레짐:{self._rsi_market_regime})" if self._rsi_market_regime != "normal" else ""
+                    logger.info(
+                        "RSI 모멘텀 매수 체결",
+                        stock_code=candidate.stock_code, name=candidate.corp_name,
+                        quantity=quantity, price=current_price,
+                        position_ratio=position_ratio, regime=self._rsi_market_regime,
+                    )
+                    await send_telegram(
+                        f"[RSI모멘텀 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
+                        f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
+                        f"  점수: {score}/30 | 포지션: {position_ratio:.0%}\n"
+                        f"  {candidate.report_nm[:50]}"
+                    )
+                    current_holdings += 1
+            except Exception as e:
+                logger.error("RSI 모멘텀 매수 실패", stock_code=candidate.stock_code, error=str(e))
+
+    async def _rsi_momentum_check_exits(self) -> None:
+        """RSI 모멘텀 청산 체크 — 매일 14:00~14:10
+
+        청산 우선순위:
+          1. 익절: +take_profit_pct (기본 3%)
+          2. 볼린저 상단 터치 (secondary TP)
+          3. RSI ≥ 70 (평균회귀 완료)
+          4. Soft Stop: -5% 이상 손실
+          5. 최대 보유일 초과
+        """
+        holdings = await self._portfolio.get_holdings()
+        rsi_holdings = []
+        for h in holdings:
+            # RSI 모멘텀 포지션만 필터 (disclosure 태그 확인)
+            disclosure = (await self._db.execute(
+                select(Disclosure).where(
+                    Disclosure.stock_code == h.stock_code,
+                    Disclosure.entered_at.isnot(None),
+                    Disclosure.report_nm.like("%RSI모멘텀%"),
+                ).order_by(Disclosure.entered_at.desc()).limit(1)
+            )).scalar_one_or_none()
+            if disclosure:
+                rsi_holdings.append((h, disclosure))
+
+        take_profit = self._cfg.get("take_profit_pct", 0.03)
+        soft_stop = self._cfg.get("soft_stop_pct", -0.05)
+        max_hold_days = self._cfg.get("max_hold_days", 10)
+
+        for h, disclosure in rsi_holdings:
+            buy_trade = (await self._db.execute(
+                select(Trade).where(
+                    and_(
+                        Trade.stock_code == h.stock_code,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                    )
+                ).order_by(func.coalesce(Trade.executed_at, Trade.created_at).desc()).limit(1)
+            )).scalar_one_or_none()
+            entry_time = _trade_time(buy_trade) if buy_trade else h.created_at
+            days_held = _business_days_between(entry_time, datetime.now(timezone.utc))
+
+            try:
+                kis_stock = await self._get_kis_stock()
+                price_data = await kis_stock.get_price(h.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                pnl_pct = (current_price - h.average_buy_price) / h.average_buy_price
+                sell_reason: str | None = None
+
+                # 1. TP (+3%)
+                if pnl_pct >= take_profit:
+                    sell_reason = f"RSI모멘텀 익절 ({pnl_pct:+.1%})"
+
+                # 2. 볼린저 상단 터치 (secondary TP)
+                if not sell_reason:
+                    try:
+                        daily_prices = await kis_stock.get_daily_price(h.stock_code, period="D")
+                        if daily_prices and len(daily_prices) >= 20:
+                            closes = [float(c.close_price) for c in daily_prices]
+                            from app.worker.engine.indicators.bollinger import BollingerBandIndicator
+                            bb = BollingerBandIndicator(period=20)
+                            bb_result = bb.calculate(closes)
+                            bb_upper = bb_result.get("upper")
+                            if bb_upper and current_price >= bb_upper * 0.99:
+                                sell_reason = f"볼린저 상단 도달 ({pnl_pct:+.1%}, BB상단={bb_upper:,.0f})"
+
+                            # 3. RSI ≥ 70 (평균회귀 완료)
+                            if not sell_reason:
+                                from app.worker.engine.indicators.rsi import RsiIndicator
+                                rsi_ind = RsiIndicator(period=14)
+                                rsi_result = rsi_ind.calculate(closes)
+                                rsi_now = rsi_result.get("rsi")
+                                if rsi_now and rsi_now >= 70 and pnl_pct >= 0:
+                                    sell_reason = f"RSI 평균회귀 완료 ({rsi_now:.1f}, {pnl_pct:+.1%})"
+                    except Exception:
+                        pass  # 일봉 조회 실패 시 skip
+
+                # 4. Soft Stop
+                if not sell_reason and pnl_pct <= soft_stop:
+                    sell_reason = f"RSI모멘텀 손절 ({pnl_pct:+.1%})"
+
+                # 5. 최대 보유일
+                if not sell_reason and days_held >= max_hold_days:
+                    sell_reason = f"RSI모멘텀 기간만료 ({days_held}거래일)"
+
+                if sell_reason:
+                    trade = await self._execute_sell(
+                        h.stock_code, h.quantity, 0,
+                        estimated_price=current_price,
+                        stock_name=h.stock_name,
+                    )
+                    if trade.status in ("filled", "simulated"):
+                        await self._portfolio.update_after_sell(h.stock_code, h.quantity, current_price)
+                        if self._risk_manager:
+                            from app.worker.engine.executor.risk_manager import calculate_net_profit
+                            profit = calculate_net_profit(float(h.average_buy_price), float(current_price), h.quantity)
+                            total_asset = await self._portfolio.get_total_asset()
+                            self._risk_manager.record_trade(h.stock_code, current_price * h.quantity, profit, total_asset)
+                        pnl_sign = "+" if pnl_pct >= 0 else ""
+                        logger.info("RSI 모멘텀 청산", stock_code=h.stock_code, reason=sell_reason, pnl=f"{pnl_pct:.1%}")
+                        await send_telegram(
+                            f"[RSI모멘텀 매도] {h.stock_code}\n"
+                            f"  수량: {h.quantity:,}주 | 가격: {current_price:,}원\n"
+                            f"  수익률: {pnl_sign}{pnl_pct:.2%} | 보유: {days_held}거래일\n"
+                            f"  사유: {sell_reason}"
+                        )
+            except Exception as e:
+                logger.error("RSI 모멘텀 청산 체크 실패", stock_code=h.stock_code, error=str(e))
 
     # ── 진입 품질 검사 ────────────────────────────────────
 

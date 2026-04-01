@@ -97,6 +97,49 @@ SEED_CONFIGS = [
         },
     },
     {
+        "name": "swing_rsi_momentum_strategy",
+        "display_name": "스윙 전략 (RSI 과매도 + 모멘텀)",
+        "category": "strategy",
+        "is_active": False,
+        "config": {
+            "strategy_type": "swing_rsi_momentum",
+            "engine_type": "swing",
+            "capital_allocation_pct": 0.2,
+            "max_hold_days": 10,
+            "take_profit_pct": 0.03,
+            "soft_stop_pct": -0.05,
+            "max_holdings": 5,
+            "min_rsi_momentum_score": 40,
+            "rsi_momentum": {
+                "rsi_threshold": 30.0,
+                "min_3m_performance": 0.0,
+            },
+            "risk": {
+                "max_position_ratio": 0.12,
+                "daily_max_loss_rate": -0.03,
+                "max_consecutive_losses": 3,
+                "daily_max_trades": 10,
+                "daily_max_order_amount": 10000000,
+                "min_order_interval_sec": 600,
+                "max_concurrent_holdings": 5,
+            },
+            "guide": {
+                "summary": (
+                    "jabberw0ckee 전략(Reddit r/swingtrading) 국내 적용. "
+                    "최근 3~12개월 고성과 모멘텀 주식이 RSI(14) < 30 과매도에 진입할 때 매수합니다. "
+                    "Momentum Effect: 고성과주는 과매도 후 반드시 평균회귀합니다."
+                ),
+                "buyTiming": (
+                    "15:40 장 마감 후 등락률/거래량 상위 80종목의 일봉 RSI를 계산합니다. "
+                    "RSI<30 + 3개월 성과 양수 + 모멘텀 점수≥40인 종목을 후보로 등록. "
+                    "다음 날 09:10~09:20에 진입 (VKOSPI 높으면 포지션 50% 축소)."
+                ),
+                "holdTiming": "매일 14:00에 청산 조건(익절/볼린저상단/RSI70/손절/기간만료)을 체크합니다.",
+                "sellTiming": "익절 +3% / 볼린저 상단 도달 / RSI≥70(평균회귀 완료) / Soft Stop -5% / 최대 10거래일",
+            },
+        },
+    },
+    {
         "name": "swing_momentum_strategy",
         "display_name": "스윙 전략 (모멘텀)",
         "category": "strategy",

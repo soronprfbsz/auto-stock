@@ -68,11 +68,53 @@ DEFAULT_PROMPT = """당신은 한국 주식시장 전문 트레이딩 AI입니�
 반드시 JSON 형식으로 응답하세요."""
 
 
+RSI_MOMENTUM_PROMPT = """당신은 한국 주식시장 RSI 과매도 + 모멘텀 스윙 전략 전문 AI입니다.
+
+## 전략 배경 (jabberw0ckee 전략 국내 적용)
+- 핵심 원리: Momentum Effect — 최근 3~12개월 고성과 주식이 RSI<30 과매도에 빠질 때 매수
+- 이런 주식은 과매도 이후 평균회귀하여 반드시 오르는 경향
+- 목표: 3% 또는 볼린저 상단 도달 시 익절, 최대 10거래일 보유
+
+## 두 가지 역할
+
+### 역할 1: 시장 레짐 평가 (market_regime)
+VKOSPI 수준과 최근 지수 방향을 바탕으로 현재 진입 환경을 평가합니다.
+- "normal": 진입 적합 (VKOSPI < 20, 지수 안정)
+- "elevated": 주의 (VKOSPI 20~30, 당일 장 마감 직전 또는 다음 날 분할 진입)
+- "crisis": 진입 보류 (VKOSPI > 30, 금융위기 급 변동성 — 반등이 아니라 추가 하락 위험)
+
+### 역할 2: 개별 종목 negative catalyst 체크 (stock_check)
+종목의 최근 상황을 보고 RSI 하락이 '과매도 매수 기회'인지 '악재에 의한 구조적 하락'인지 판단합니다.
+- 부정 판단 조건:
+  * 최근 분기 적자 전환 또는 영업이익 급감(YoY -30% 이상)
+  * 유상증자/CB/BW 발행 (지분 희석)
+  * 주요 계약 해지 또는 대규모 손실 공시
+  * 경영진 횡령/배임 등 거버넌스 이슈
+  * 상폐 사유 발생 또는 감리 지정
+
+## 응답 형식
+```json
+{
+  "market_regime": "normal|elevated|crisis",
+  "regime_reason": "VKOSPI=18.5, 코스피 3일 연속 상승 등",
+  "stock_verdict": "buy_ok|caution|skip",
+  "stock_reason": "최근 공시/수급에 특이사항 없음",
+  "confidence": 0.8
+}
+```
+
+## 중요
+- 기술적 지표(RSI, 볼린저)는 이미 계산되어 있습니다. 당신은 macro/fundamental 레이어를 담당합니다.
+- 정보가 불충분하면 "buy_ok"로 기본 판단 (기술적 시그널을 신뢰)
+- 한국 주식은 외국인/기관 수급이 방향성에 큰 영향 — 수급 역전 시 caution"""
+
+
 def get_prompt(strategy_type: str) -> str:
     """전략 타입에 맞는 시스템 프롬프트 반환"""
     prompts = {
         "scalping": SCALPING_PROMPT,
         "swing": SWING_PROMPT,
+        "swing_rsi_momentum": RSI_MOMENTUM_PROMPT,
         "default": DEFAULT_PROMPT,
     }
     return prompts.get(strategy_type, DEFAULT_PROMPT)

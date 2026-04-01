@@ -10,6 +10,16 @@ logger = structlog.get_logger()
 
 
 @dataclass
+class RsiMomentumAssessment:
+    """RSI 모멘텀 전략용 AI 평가 결과"""
+    market_regime: str      # "normal" | "elevated" | "crisis"
+    regime_reason: str
+    stock_verdict: str      # "buy_ok" | "caution" | "skip"
+    stock_reason: str
+    confidence: float       # 0.0 ~ 1.0
+
+
+@dataclass
 class AiDecisionResult:
     """스캘핑용 AI 판단 결과"""
     decision: str  # buy | sell | hold
@@ -140,6 +150,80 @@ class AiAdvisorBase(ABC):
         except Exception as e:
             logger.error("AI 판단 실패, hold로 fallback", error=str(e), stock_code=stock_code)
             return AiDecisionResult(decision="hold", confidence=0.0, reasoning=f"AI 프로바이더 오류: {e}")
+
+    async def assess_rsi_momentum(
+        self,
+        stock_code: str,
+        corp_name: str,
+        rsi: float,
+        momentum_score: float,
+        vkospi: float | None,
+        index_trend: str = "",
+        recent_disclosure_summary: str = "",
+    ) -> "RsiMomentumAssessment":
+        """RSI 모멘텀 전략용 시장 레짐 + 종목 negative catalyst 평가.
+
+        프로바이더별 오버라이드 권장. 기본 구현은 advise()를 재사용.
+        """
+        indicators: dict = {
+            "분석_유형": "RSI_모멘텀_레짐_평가",
+            "종목코드": stock_code,
+            "종목명": corp_name,
+            "RSI_현재": rsi,
+            "모멘텀_점수": momentum_score,
+        }
+        if vkospi is not None:
+            indicators["VKOSPI"] = vkospi
+        if index_trend:
+            indicators["지수_추세"] = index_trend
+        if recent_disclosure_summary:
+            indicators["최근_공시_요약"] = recent_disclosure_summary[:800]
+
+        result = await self.safe_advise(stock_code, indicators)
+        # advise() 결과에서 레짐 판단 추론
+        if result.confidence >= 0.7:
+            regime = "normal"
+            verdict = "buy_ok"
+        elif result.confidence >= 0.4:
+            regime = "elevated"
+            verdict = "caution"
+        else:
+            regime = "crisis" if result.decision == "hold" else "elevated"
+            verdict = "skip" if result.decision == "hold" else "caution"
+
+        return RsiMomentumAssessment(
+            market_regime=regime,
+            regime_reason=result.reasoning[:200],
+            stock_verdict=verdict,
+            stock_reason=result.reasoning[:200],
+            confidence=result.confidence,
+        )
+
+    async def safe_assess_rsi_momentum(
+        self,
+        stock_code: str,
+        corp_name: str,
+        rsi: float,
+        momentum_score: float,
+        vkospi: float | None = None,
+        index_trend: str = "",
+        recent_disclosure_summary: str = "",
+    ) -> "RsiMomentumAssessment":
+        """장애 시 normal/buy_ok 반환 (기술적 시그널 우선)"""
+        try:
+            return await self.assess_rsi_momentum(
+                stock_code, corp_name, rsi, momentum_score,
+                vkospi, index_trend, recent_disclosure_summary,
+            )
+        except Exception as e:
+            logger.error("RSI 모멘텀 AI 평가 실패", error=str(e), stock_code=stock_code)
+            return RsiMomentumAssessment(
+                market_regime="normal",
+                regime_reason="AI 오류 — 기술적 시그널 우선 적용",
+                stock_verdict="buy_ok",
+                stock_reason=f"평가 실패: {e}",
+                confidence=0.5,
+            )
 
     async def safe_score_disclosure(
         self, stock_code: str, corp_name: str, report_nm: str,
