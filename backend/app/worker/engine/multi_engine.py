@@ -18,7 +18,6 @@ logger = structlog.get_logger()
 
 ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
     "swing": ("app.worker.swing.engine", "SwingEngine"),
-    "swing_momentum": ("app.worker.swing.engine", "SwingEngine"),
     "swing_rsi_momentum": ("app.worker.swing.engine", "SwingEngine"),
     "scalping": ("app.worker.engine.engine", "TradingEngine"),
     "default": ("app.worker.engine.engine", "TradingEngine"),

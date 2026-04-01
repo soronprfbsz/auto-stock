@@ -139,48 +139,6 @@ SEED_CONFIGS = [
             },
         },
     },
-    {
-        "name": "swing_momentum_strategy",
-        "display_name": "스윙 전략 (모멘텀)",
-        "category": "strategy",
-        "is_active": False,
-        "config": {
-            "strategy_type": "swing_momentum",
-            "engine_type": "swing",
-            "capital_allocation_pct": 0.3,
-            "max_hold_days": 7,
-            "stop_loss_pct": -0.05,
-            "take_profit_pct": 0.10,
-            "partial_take_profit_pct": 0.05,
-            "partial_take_profit_ratio": 0.5,
-            "no_reaction_days": 3,
-            "max_holdings": 5,
-            "momentum": {
-                "volume_surge_ratio": 3.0,
-                "breakout_lookback_days": 20,
-                "golden_cross_fast": 5,
-                "golden_cross_slow": 20,
-                "min_candidates": 3,
-                "scan_time_hour": 15,
-                "scan_time_minute": 30,
-            },
-            "risk": {
-                "max_position_ratio": 0.1,
-                "daily_max_loss_rate": -0.03,
-                "max_consecutive_losses": 3,
-                "daily_max_trades": 10,
-                "daily_max_order_amount": 10000000,
-                "min_order_interval_sec": 600,
-                "max_concurrent_holdings": 5,
-            },
-            "guide": {
-                "summary": "거래량 폭발, 박스권 돌파, 이동평균 골든크로스 등 가격/거래량 기반 모멘텀 시그널로 스윙 매매를 수행합니다.",
-                "buyTiming": "15:30에 당일 모멘텀 시그널을 스캔합니다. 거래량 3배 이상 + 양봉 + 추가 기술적 조건 충족 시 다음 날 09:45에 매수합니다.",
-                "holdTiming": "매일 14시에 보유 종목의 현재가를 확인하여 손절/익절/기간만료 조건을 체크합니다.",
-                "sellTiming": "손절 -5% / 익절 +10% / 최대 보유 7거래일 중 하나에 해당하면 매도합니다.",
-            },
-        },
-    },
 ]
 
 

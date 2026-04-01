@@ -111,17 +111,10 @@ class SwingEngine:
         strategy_type = (strategy_config or {}).get("strategy_type", "swing")
         self._strategy_type = strategy_type
 
-        # Momentum 분석기 (strategy_type == "swing_momentum"일 때 사용)
-        if strategy_type == "swing_momentum":
-            from app.worker.swing.momentum_analyzer import MomentumAnalyzer
-            momentum_cfg = (strategy_config or {}).get("momentum", {})
-            self._momentum_analyzer = MomentumAnalyzer(**{
-                k: v for k, v in momentum_cfg.items()
-                if k in ("volume_surge_ratio", "breakout_lookback_days", "golden_cross_fast", "golden_cross_slow")
-            })
-            self._is_momentum = True
-            self._is_rsi_momentum = False
-        elif strategy_type == "swing_rsi_momentum":
+        self._is_momentum = False  # swing_momentum 전략 제거됨
+        self._momentum_analyzer = None
+
+        if strategy_type == "swing_rsi_momentum":
             from app.worker.swing.rsi_momentum_scorer import RsiMomentumScorer
             rsi_cfg = (strategy_config or {}).get("rsi_momentum", {})
             self._rsi_scorer = RsiMomentumScorer(
@@ -133,8 +126,6 @@ class SwingEngine:
             self._rsi_market_regime: str = "normal"  # 당일 캐시
             self._rsi_regime_date: str = ""
         else:
-            self._momentum_analyzer = None
-            self._is_momentum = False
             self._is_rsi_momentum = False
 
         self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
