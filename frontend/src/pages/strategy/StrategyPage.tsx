@@ -8,9 +8,11 @@ import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
 import { Pencil, Check, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
+import { DisclosureContent } from "./DisclosureContent";
 
 const TABS = [
   { key: "strategy", label: "매매 전략" },
+  { key: "disclosure", label: "공시 분석" },
   { key: "env", label: "거래 환경" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -110,6 +112,12 @@ export function Component() {
               ) : strategies.map((cfg) => (
                 <StrategyCard key={cfg.id} config={cfg} onActivate={() => activateMut.mutate(cfg.id)} onEdit={() => setEditTarget(cfg)} isActivating={activateMut.isPending} />
               ))}
+            </section>
+          )}
+
+          {tab === "disclosure" && (
+            <section className="animate-in">
+              <DisclosureContent />
             </section>
           )}
 

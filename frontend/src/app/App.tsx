@@ -21,14 +21,11 @@ const router = createBrowserRouter([
     element: <Layout />,
     children: [
       { path: "/", lazy: () => import("@/pages/dashboard/DashboardPage") },
+      { path: "/holdings", lazy: () => import("@/pages/holdings/HoldingsPage") },
       { path: "/trades", lazy: () => import("@/pages/trade-history/TradeHistoryPage") },
+      { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage") },
       { path: "/stocks", lazy: () => import("@/pages/stock-management/StockManagementPage") },
       { path: "/stocks/:stockCode", lazy: () => import("@/pages/stock-detail/StockDetailPage") },
-      { path: "/disclosures", lazy: () => import("@/pages/disclosure/DisclosurePage") },
-      { path: "/strategy", lazy: () => import("@/pages/strategy/StrategyPage") },
-      { path: "/holdings", lazy: () => import("@/pages/holdings/HoldingsPage") },
-      { path: "/ai-logs", lazy: () => import("@/pages/ai-log/AiLogPage") },
-      { path: "/stats", lazy: () => import("@/pages/stats/StatsPage") },
     ],
   },
 ]);
