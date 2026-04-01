@@ -95,10 +95,23 @@ export function Component() {
   });
   const resetMut = useMutation({ mutationFn: () => strategyApi.resetDefaults(), onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); qc.invalidateQueries({ queryKey: ["engine-params"] }); } });
 
-  const strategies = configs?.filter((c) => c.category === "strategy") ?? [];
+  const STRATEGY_ORDER: Record<string, number> = {
+    swing: 0,
+    swing_rsi_momentum: 1,
+    scalping: 2,
+    default: 3,
+  };
+  const getAllocPct = (cfg: Record<string, any>) =>
+    (cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0) as number;
+
+  const strategies = (configs?.filter((c) => c.category === "strategy") ?? []).sort((a, b) => {
+    const ta = String((a.config as any).strategy_type ?? (a.config as any).strategyType ?? "");
+    const tb = String((b.config as any).strategy_type ?? (b.config as any).strategyType ?? "");
+    return (STRATEGY_ORDER[ta] ?? 99) - (STRATEGY_ORDER[tb] ?? 99);
+  });
   const totalAllocation = strategies
     .filter((s) => s.isActive)
-    .reduce((sum, s) => sum + (((s.config as any).capitalAllocationPct ?? 0) as number), 0);
+    .reduce((sum, s) => sum + getAllocPct(s.config as any), 0);
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -212,7 +225,6 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
   const params = extractDisplayParams(cfg, strategyType);
   const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
   const risk = cfg.risk || {};
-  const capitalAllocationPct: number = cfg.capitalAllocationPct ?? 0;
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
@@ -228,14 +240,6 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
               {config.isActive ? <Badge variant="info">사용 중</Badge> : <Badge variant="default">미사용</Badge>}
             </div>
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
-            {config.isActive && (
-              <div className="flex items-center gap-1.5 mt-1.5">
-                <span className="text-[10px] text-tx-3">자금 배분:</span>
-                <span className="text-xs font-semibold text-gold num">
-                  {(capitalAllocationPct * 100).toFixed(0)}%
-                </span>
-              </div>
-            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
@@ -289,6 +293,8 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
   const params: { label: string; value: string }[] = [];
   const get = (k1: string, k2: string) => cfg[k1] ?? cfg[k2];
   params.push({ label: "전략 타입", value: strategyType });
+  const allocPct = cfg.capital_allocation_pct ?? cfg.capitalAllocationPct;
+  if (allocPct != null) params.push({ label: "자금 배분", value: `${(Number(allocPct) * 100).toFixed(0)}%` });
 
   if (strategyType.includes("swing")) {
     const sl = get("stopLossPct", "stop_loss_pct"); if (sl != null) params.push({ label: "손절", value: `${(sl * 100).toFixed(1)}%` });
