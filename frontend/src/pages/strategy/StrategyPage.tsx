@@ -7,7 +7,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
-import { Pencil, Check, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
+import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
 import { DisclosureContent } from "./DisclosureContent";
 
 const TABS = [
@@ -85,10 +85,20 @@ export function Component() {
   const { data: configs, isLoading } = useQuery({ queryKey: ["strategy-configs"], queryFn: strategyApi.getList });
   const { data: engineParams } = useQuery({ queryKey: ["engine-params"], queryFn: () => strategyApi.getEngineParams().then((r) => r.data) });
 
-  const activateMut = useMutation({ mutationFn: (id: string) => strategyApi.update(id, { isActive: true }), onSuccess: () => qc.invalidateQueries({ queryKey: ["strategy-configs"] }) });
+  const toggleMut = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      strategyApi.update(id, { isActive }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["strategy-configs"] }),
+    onError: (error: any) => {
+      alert(error?.response?.data?.error?.message || "전략 활성화 실패");
+    },
+  });
   const resetMut = useMutation({ mutationFn: () => strategyApi.resetDefaults(), onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); qc.invalidateQueries({ queryKey: ["engine-params"] }); } });
 
   const strategies = configs?.filter((c) => c.category === "strategy") ?? [];
+  const totalAllocation = strategies
+    .filter((s) => s.isActive)
+    .reduce((sum, s) => sum + (((s.config as any).capitalAllocationPct ?? 0) as number), 0);
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -107,10 +117,27 @@ export function Component() {
         <>
           {tab === "strategy" && (
             <section className="space-y-3 animate-in">
+              {strategies.length > 0 && (
+                <div className="flex items-center gap-2 px-1">
+                  <span className="text-sm text-tx-2">총 자금 배분:</span>
+                  <span className={`text-sm font-bold ${totalAllocation > 1 ? "text-red-500" : "text-green-500"}`}>
+                    {(totalAllocation * 100).toFixed(0)}%
+                  </span>
+                  {totalAllocation > 1 && (
+                    <span className="text-xs text-red-500">⚠ 100% 초과</span>
+                  )}
+                </div>
+              )}
               {strategies.length === 0 ? (
                 <div className="ui-card"><EmptyState icon="📈" message="전략이 없습니다" /></div>
               ) : strategies.map((cfg) => (
-                <StrategyCard key={cfg.id} config={cfg} onActivate={() => activateMut.mutate(cfg.id)} onEdit={() => setEditTarget(cfg)} isActivating={activateMut.isPending} />
+                <StrategyCard
+                  key={cfg.id}
+                  config={cfg}
+                  onToggle={() => toggleMut.mutate({ id: cfg.id, isActive: !cfg.isActive })}
+                  onEdit={() => setEditTarget(cfg)}
+                  isToggling={toggleMut.isPending}
+                />
               ))}
             </section>
           )}
@@ -176,8 +203,8 @@ function EnvSection({ engineParams }: { engineParams: any }) {
 }
 
 // ── 전략 카드 ────────────────────────────────────────────────────
-function StrategyCard({ config, onActivate, onEdit, isActivating }: {
-  config: StrategyConfig; onActivate: () => void; onEdit: () => void; isActivating: boolean;
+function StrategyCard({ config, onToggle, onEdit, isToggling }: {
+  config: StrategyConfig; onToggle: () => void; onEdit: () => void; isToggling: boolean;
 }) {
   const cfg = config.config as Record<string, any>;
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
@@ -185,6 +212,7 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: {
   const params = extractDisplayParams(cfg, strategyType);
   const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
   const risk = cfg.risk || {};
+  const capitalAllocationPct: number = cfg.capitalAllocationPct ?? 0;
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
@@ -200,12 +228,26 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: {
               {config.isActive ? <Badge variant="info">사용 중</Badge> : <Badge variant="default">미사용</Badge>}
             </div>
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
+            {config.isActive && (
+              <div className="flex items-center gap-1.5 mt-1.5">
+                <span className="text-[10px] text-tx-3">자금 배분:</span>
+                <span className="text-xs font-semibold text-gold num">
+                  {(capitalAllocationPct * 100).toFixed(0)}%
+                </span>
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
-            {!config.isActive && (
-              <button onClick={onActivate} disabled={isActivating} className="h-7 px-3 flex items-center gap-1.5 text-xs bg-gold/10 text-gold hover:bg-gold/20 rounded-lg transition-colors disabled:opacity-40 font-medium"><Check size={12} />{isActivating ? "변경 중" : "선택"}</button>
-            )}
+            <label className={`flex items-center gap-1.5 cursor-pointer select-none ${isToggling ? "opacity-50 pointer-events-none" : ""}`}>
+              <div
+                onClick={onToggle}
+                className={`relative w-9 h-5 rounded-full transition-colors ${config.isActive ? "bg-gold" : "bg-border"}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.isActive ? "translate-x-4" : "translate-x-0"}`} />
+              </div>
+              <span className="text-xs text-tx-3">{config.isActive ? "활성" : "비활성"}</span>
+            </label>
           </div>
         </div>
 
