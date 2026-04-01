@@ -1,14 +1,13 @@
 """매매 이력 비즈니스 로직"""
 
-from datetime import datetime, timedelta
-
-from app.common.timezone import KST
+from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
 from app.api.trade.repository import TradeRepository
 from app.common.exception import TradeNotFoundError
+from app.common.timezone import KST
 from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
 

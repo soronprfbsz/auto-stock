@@ -10,8 +10,8 @@ from app.api.setting.schema import (
 from app.api.setting.service import SettingService
 from app.common.dependency import get_db
 from app.common.exception import NotFoundError, ValidationError
-from app.common.seeds import reset_to_defaults
 from app.common.schema import ListResponse
+from app.common.seeds import reset_to_defaults
 from app.worker.engine.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,

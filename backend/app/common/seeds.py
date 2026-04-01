@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.model import StrategyConfig
 
-
 SEED_CONFIGS = [
     {
         "name": "swing_strategy",

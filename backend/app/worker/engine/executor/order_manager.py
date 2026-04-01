@@ -6,11 +6,11 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.portfolio.model import Holding
+from app.api.trade.model import Trade
 from app.common.telegram import notify_trade_complete
 from app.config import settings
 from app.external.kis.domestic_stock import KisDomesticStock
-from app.api.portfolio.model import Holding
-from app.api.trade.model import Trade
 
 logger = structlog.get_logger()
 

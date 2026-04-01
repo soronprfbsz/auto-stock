@@ -1,6 +1,6 @@
-from app.kis_client.models import RankItem
-from app.screener.filters.price_momentum import PriceMomentumFilter
-from app.screener.filters.volume_spike import VolumeSpikeFilter
+from app.external.kis.models import RankItem
+from app.api.screener.filters.price_momentum import PriceMomentumFilter
+from app.api.screener.filters.volume_spike import VolumeSpikeFilter
 
 
 def _make_rank_item(**overrides):

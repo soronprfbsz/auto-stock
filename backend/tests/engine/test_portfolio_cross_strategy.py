@@ -1,6 +1,8 @@
 """PortfolioManager 합산 조회 테스트"""
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
+
 from app.worker.engine.executor.portfolio import PortfolioManager
 
 

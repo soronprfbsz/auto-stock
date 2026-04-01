@@ -80,7 +80,7 @@ class GeminiAdvisor(AiAdvisorBase):
     ) -> SwingScoreResult:
         """스윙용 공시 분석 — Gemini 네이티브 구조화 응답"""
         parts = [
-            f"## 공시 정보",
+            "## 공시 정보",
             f"- 기업명: {corp_name}",
             f"- 종목코드: {stock_code}",
             f"- 시장: {'코스피' if corp_cls == 'Y' else '코스닥'}",

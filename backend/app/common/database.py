@@ -20,8 +20,8 @@ class Base(DeclarativeBase):
 def import_models() -> None:
     """모든 SQLAlchemy 모델 import (Alembic autogenerate용)"""
     import app.api.ai_log.model  # noqa: F401
+    import app.api.disclosure.model  # noqa: F401
     import app.api.portfolio.model  # noqa: F401
     import app.api.setting.model  # noqa: F401
     import app.api.stock.model  # noqa: F401
-    import app.api.disclosure.model  # noqa: F401
     import app.api.trade.model  # noqa: F401

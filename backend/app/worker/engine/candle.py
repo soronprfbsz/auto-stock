@@ -1,6 +1,6 @@
 """틱 데이터 → 1분봉 캔들 변환기"""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 
 from app.common.timezone import KST

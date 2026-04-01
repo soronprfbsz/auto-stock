@@ -13,23 +13,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.ai_log.model import AiDecision
 from app.api.setting.repository import SettingRepository
 from app.api.trade.model import Trade as TradeModel
+from app.common.timezone import KST
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.engine.ai_advisor.config import create_ai_advisor
+from app.worker.engine.candle import CandleAggregator
 from app.worker.engine.constants import (
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
     MARKET_CLOSE_EXIT_MIN,
-    MARKET_OPEN_BUFFER_MIN,
 )
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.engine.executor.trade_verifier import verify_today_trades
-from app.common.timezone import KST
-from app.worker.engine.candle import CandleAggregator
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
 from app.worker.engine.strategies.registry import create_strategy

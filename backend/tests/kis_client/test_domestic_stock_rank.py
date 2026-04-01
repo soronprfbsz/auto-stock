@@ -3,9 +3,8 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-from app.kis_client.domestic_stock import KisDomesticStock
-from app.kis_client.models import RankItem
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.models import RankItem
 
 
 @pytest.fixture

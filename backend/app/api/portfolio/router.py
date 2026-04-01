@@ -2,10 +2,10 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_db, get_redis
-from app.common.schema import ListResponse
 from app.api.portfolio.schema import BalanceResponse, HoldingDetailResponse, HoldingResponse, TodayTradesSummaryResponse
 from app.api.portfolio.service import PortfolioService
+from app.common.dependency import get_db, get_redis
+from app.common.schema import ListResponse
 
 router = APIRouter()
 

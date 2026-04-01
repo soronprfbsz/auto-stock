@@ -3,14 +3,13 @@
 from datetime import datetime, timezone
 
 import structlog
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
 from app.common.telegram import send_telegram
-from app.external.kis.domestic_stock import KisDomesticStock
-
 from app.common.timezone import KST
+from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
 
