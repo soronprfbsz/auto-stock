@@ -19,7 +19,7 @@ class Holding(Base):
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False)
     stock_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    strategy_type: Mapped[str] = mapped_column(String(16), nullable=False, default="swing")
+    strategy_type: Mapped[str] = mapped_column(String(32), nullable=False, default="swing")
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     average_buy_price: Mapped[int] = mapped_column(BigInteger, nullable=False)
     total_invest_amount: Mapped[int] = mapped_column(BigInteger, nullable=False)

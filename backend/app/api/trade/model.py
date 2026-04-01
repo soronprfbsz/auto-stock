@@ -23,7 +23,7 @@ class Trade(Base):
     total_amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
     ai_decision_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), ForeignKey("ai_decision.id"))
-    strategy_type: Mapped[str | None] = mapped_column(String(16))
+    strategy_type: Mapped[str | None] = mapped_column(String(32))
     kis_order_no: Mapped[str | None] = mapped_column(String(32))
     error_message: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
