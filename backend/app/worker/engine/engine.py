@@ -101,9 +101,13 @@ class TradingEngine:
             self._exit_manager = ExitManager()
             logger.info("기본 전략 사용 (DB 설정 없음)")
 
-        # 리스크 설정
-        risk_cfg = await repo.find_active_strategy_config("risk")
-        risk_config = risk_cfg.config if risk_cfg else {}
+        # 리스크 설정: 전략 config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
+        risk_config = {}
+        if strategy_cfg and strategy_cfg.config.get("risk"):
+            risk_config = strategy_cfg.config["risk"]
+        else:
+            risk_cfg = await repo.find_active_strategy_config("risk")
+            risk_config = risk_cfg.config if risk_cfg else {}
         self._risk_manager = RiskManager(risk_config)
 
     async def _init_kis_client(self) -> None:

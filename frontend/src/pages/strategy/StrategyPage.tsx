@@ -6,14 +6,11 @@ import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { Toggle } from "@/shared/ui/Toggle";
 import { Button } from "@/shared/ui/Button";
-import { Pencil, Check, Zap, TrendingUp, Shield, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
+import { Pencil, Check, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw } from "lucide-react";
 
-// ── 탭 ──────────────────────────────────────────────────────────
 const TABS = [
   { key: "strategy", label: "매매 전략" },
-  { key: "risk", label: "리스크 관리" },
   { key: "env", label: "거래 환경" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -23,42 +20,36 @@ type StrategyGuide = { summary: string; buyTiming: string; holdTiming: string; s
 
 function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   const cfg = config.config as Record<string, any>;
-  const strategyType = String(cfg.strategyType || cfg.strategy_type || "default");
+  const st = String(cfg.strategyType || cfg.strategy_type || "default");
   const guide = cfg.guide || {};
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
 
-  let fallback: StrategyGuide;
-  if (strategyType.includes("swing")) {
+  let fb: StrategyGuide;
+  if (st.includes("swing")) {
     const sl = cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
     const tp = cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
     const md = cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
-    fallback = {
+    fb = {
       summary: "DART 공시를 AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다.",
       buyTiming: `16시에 공시 수집 → AI 30점 만점 점수화 → ${cfg.minAiScore ?? cfg.min_ai_score ?? 18}점 이상 다음 날 09:45에 매수`,
       holdTiming: "매일 14시에 보유 종목의 손절/익절/기간만료 조건 체크",
       sellTiming: `손절 ${(sl * 100).toFixed(0)}% / 익절 +${(tp * 100).toFixed(0)}% / 최대 ${md}거래일`,
     };
-  } else if (strategyType.includes("scalp")) {
+  } else if (st.includes("scalp")) {
     const tpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct;
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
-    fallback = {
-      summary: `1분봉 기반 단기 스캘핑. 2개 이상 지표 동의 시 진입.`,
+    fb = {
+      summary: "1분봉 기반 단기 스캘핑. 2개 이상 지표 동의 시 진입.",
       buyTiming: "RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수",
       holdTiming: "손절/익절/트레일링 청산 규칙을 우선 적용",
       sellTiming: `익절 ${tpPct ? `${(tpPct * 100).toFixed(1)}%` : "-"} / 최대 보유 ${maxMin ?? "-"}분`,
     };
   } else {
-    fallback = { summary: "추세 추종 전략.", buyTiming: "다중 지표 매수 방향 확인 시 진입", holdTiming: "규칙 기반 청산", sellTiming: "손절/익절/장마감 청산" };
+    fb = { summary: "추세 추종 전략.", buyTiming: "다중 지표 확인 시 진입", holdTiming: "규칙 기반 청산", sellTiming: "손절/익절/장마감 청산" };
   }
-  return {
-    summary: guide.summary || fallback.summary,
-    buyTiming: guide.buyTiming || fallback.buyTiming,
-    holdTiming: guide.holdTiming || fallback.holdTiming,
-    sellTiming: guide.sellTiming || fallback.sellTiming,
-  };
+  return { summary: guide.summary || fb.summary, buyTiming: guide.buyTiming || fb.buyTiming, holdTiming: guide.holdTiming || fb.holdTiming, sellTiming: guide.sellTiming || fb.sellTiming };
 }
 
-// ── 아이콘 ───────────────────────────────────────────────────────
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   const cls = active ? "text-gold" : "text-tx-3";
   if (type.includes("scalp")) return <Zap size={15} className={cls} />;
@@ -73,7 +64,6 @@ const RISK_LABELS: Record<string, string> = {
   daily_max_order_amount: "일일 주문 한도", min_order_interval_sec: "동일 종목 간격",
   max_concurrent_holdings: "최대 보유 종목",
 };
-
 function formatRiskValue(key: string, val: unknown): string {
   if (key.includes("ratio") || key.includes("rate")) return `${(Number(val) * 100).toFixed(1)}%`;
   if (key.includes("amount")) return `${(Number(val) / 10000).toLocaleString()}만원`;
@@ -88,26 +78,15 @@ function formatRiskValue(key: string, val: unknown): string {
 export function Component() {
   const [tab, setTab] = useState<TabKey>("strategy");
   const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
-  const queryClient = useQueryClient();
+  const qc = useQueryClient();
 
   const { data: configs, isLoading } = useQuery({ queryKey: ["strategy-configs"], queryFn: strategyApi.getList });
   const { data: engineParams } = useQuery({ queryKey: ["engine-params"], queryFn: () => strategyApi.getEngineParams().then((r) => r.data) });
 
-  const activateMutation = useMutation({
-    mutationFn: (id: string) => strategyApi.update(id, { isActive: true }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
-  });
-  const toggleRiskMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => strategyApi.update(id, { isActive }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
-  });
-  const resetMutation = useMutation({
-    mutationFn: () => strategyApi.resetDefaults(),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }); queryClient.invalidateQueries({ queryKey: ["engine-params"] }); },
-  });
+  const activateMut = useMutation({ mutationFn: (id: string) => strategyApi.update(id, { isActive: true }), onSuccess: () => qc.invalidateQueries({ queryKey: ["strategy-configs"] }) });
+  const resetMut = useMutation({ mutationFn: () => strategyApi.resetDefaults(), onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); qc.invalidateQueries({ queryKey: ["engine-params"] }); } });
 
   const strategies = configs?.filter((c) => c.category === "strategy") ?? [];
-  const risks = configs?.filter((c) => c.category === "risk") ?? [];
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -129,19 +108,8 @@ export function Component() {
               {strategies.length === 0 ? (
                 <div className="ui-card"><EmptyState icon="📈" message="전략이 없습니다" /></div>
               ) : strategies.map((cfg) => (
-                <StrategyCard key={cfg.id} config={cfg} onActivate={() => activateMutation.mutate(cfg.id)} onEdit={() => setEditTarget(cfg)} isActivating={activateMutation.isPending} />
+                <StrategyCard key={cfg.id} config={cfg} onActivate={() => activateMut.mutate(cfg.id)} onEdit={() => setEditTarget(cfg)} isActivating={activateMut.isPending} />
               ))}
-            </section>
-          )}
-
-          {tab === "risk" && (
-            <section className="space-y-4 animate-in">
-              <h2 className="text-sm font-semibold text-tx-2">리스크 관리</h2>
-              <div className="grid gap-3">
-                {risks.map((cfg) => (
-                  <RiskCard key={cfg.id} config={cfg} onToggle={() => toggleRiskMutation.mutate({ id: cfg.id, isActive: !cfg.isActive })} onEdit={() => setEditTarget(cfg)} isToggling={toggleRiskMutation.isPending} />
-                ))}
-              </div>
             </section>
           )}
 
@@ -152,11 +120,11 @@ export function Component() {
                 <div className="px-4 md:px-5 py-3 border-b border-border"><span className="text-sm font-semibold text-tx-2">초기화</span></div>
                 <div className="px-4 md:px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div>
-                    <p className="text-sm text-tx-2">전략 + 리스크 기본값 복원</p>
-                    <p className="text-xs text-tx-3 mt-1">모든 전략/리스크 설정을 서버 기본값으로 되돌립니다.</p>
+                    <p className="text-sm text-tx-2">전략 기본값 복원</p>
+                    <p className="text-xs text-tx-3 mt-1">모든 전략 설정(리스크 포함)을 서버 기본값으로 되돌립니다.</p>
                   </div>
-                  <Button variant="ghost" size="sm" disabled={resetMutation.isPending} onClick={() => { if (window.confirm("모든 설정을 기본값으로 복원하시겠습니까?")) resetMutation.mutate(); }}>
-                    <RotateCcw size={13} />{resetMutation.isPending ? "초기화 중..." : "기본값 복원"}
+                  <Button variant="ghost" size="sm" disabled={resetMut.isPending} onClick={() => { if (window.confirm("모든 설정을 기본값으로 복원하시겠습니까?")) resetMut.mutate(); }}>
+                    <RotateCcw size={13} />{resetMut.isPending ? "초기화 중..." : "기본값 복원"}
                   </Button>
                 </div>
               </div>
@@ -208,6 +176,7 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: {
   const guide = getStrategyGuide(config);
   const params = extractDisplayParams(cfg, strategyType);
   const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
+  const risk = cfg.risk || {};
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
@@ -244,9 +213,18 @@ function StrategyCard({ config, onActivate, onEdit, isActivating }: {
           <Stat label="매도 타이밍" value={guide.sellTiming} multiline />
         </div>
 
-        {/* AI 프롬프트 */}
-        {aiPrompt && (
+        {/* 리스크 관리 */}
+        {Object.keys(risk).length > 0 && (
           <div className="pt-3 border-t border-border">
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">리스크 관리</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+              {Object.entries(risk).map(([key, val]) => <Stat key={key} label={RISK_LABELS[key] ?? key} value={formatRiskValue(key, val)} />)}
+            </div>
+          </div>
+        )}
+
+        {aiPrompt && (
+          <div className="pt-3 mt-3 border-t border-border">
             <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">AI 시스템 프롬프트</p>
             <pre className="text-[11px] text-tx-2 leading-relaxed bg-bg rounded-lg p-3 max-h-40 overflow-y-auto whitespace-pre-wrap">{aiPrompt}</pre>
           </div>
@@ -290,28 +268,6 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
   return params;
 }
 
-// ── 리스크 카드 ──────────────────────────────────────────────────
-function RiskCard({ config, onToggle, onEdit, isToggling }: { config: StrategyConfig; onToggle: () => void; onEdit: () => void; isToggling: boolean }) {
-  const cfg = config.config as Record<string, any>;
-  return (
-    <div className="ui-card p-5">
-      <div className="flex items-center gap-3">
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-green/10" : "bg-elevated"}`}><Shield size={15} className={config.isActive ? "text-green" : "text-tx-3"} /></div>
-        <div className="flex-1"><h3 className="font-semibold text-sm">{config.displayName}</h3></div>
-        <div className="flex items-center gap-3 shrink-0">
-          <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
-          <Toggle checked={config.isActive} onChange={onToggle} disabled={isToggling} />
-        </div>
-      </div>
-      {Object.keys(cfg).length > 0 && (
-        <div className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-1.5">
-          {Object.entries(cfg).map(([key, val]) => <Stat key={key} label={RISK_LABELS[key] ?? key} value={formatRiskValue(key, val)} />)}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── Stat 셀 ──────────────────────────────────────────────────────
 function Stat({ label, value, multiline = false }: { label: string; value: string | number; multiline?: boolean }) {
   return (
@@ -322,7 +278,7 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
-// ── JSON + AI 프롬프트 편집 폼 ───────────────────────────────────
+// ── 편집 폼 ──────────────────────────────────────────────────────
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
   const cfg = config.config as Record<string, any>;
   const isStrategy = config.category === "strategy";
@@ -334,11 +290,8 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
   const [sellTiming, setSellTiming] = useState(initialGuide?.sellTiming ?? "");
   const [aiPrompt, setAiPrompt] = useState(cfg.ai_prompt || cfg.aiPrompt || "");
 
-  // JSON에서 guide, ai_prompt 제외한 나머지만 표시
   const jsonObj = { ...cfg };
-  delete jsonObj.guide;
-  delete jsonObj.ai_prompt;
-  delete jsonObj.aiPrompt;
+  delete jsonObj.guide; delete jsonObj.ai_prompt; delete jsonObj.aiPrompt;
   const [json, setJson] = useState(JSON.stringify(jsonObj, null, 2));
   const [err, setErr] = useState("");
 
@@ -371,13 +324,13 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
           </div>
           <div>
             <p className="text-sm font-medium mb-1">AI 시스템 프롬프트</p>
-            <p className="text-[11px] text-tx-3 mb-2">AI가 매매 판단 시 사용하는 시스템 프롬프트입니다. 비워두면 기본 프롬프트가 사용됩니다.</p>
+            <p className="text-[11px] text-tx-3 mb-2">비워두면 기본 프롬프트가 사용됩니다.</p>
             <textarea className="ui-input h-48 font-mono text-xs resize-y" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} spellCheck={false} placeholder="비워두면 기본 프롬프트 사용" />
           </div>
         </>
       )}
       <div>
-        <p className="text-sm font-medium mb-1">설정 JSON</p>
+        <p className="text-sm font-medium mb-1">설정 JSON <span className="text-[11px] text-tx-3 font-normal">(리스크 포함)</span></p>
         <textarea className="ui-input h-64 font-mono text-xs resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
       </div>
       {err && <p className="text-sm text-red">{err}</p>}
