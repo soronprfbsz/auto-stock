@@ -1,0 +1,107 @@
+"""공시 기반 스윙 스캔 서비스 — SwingEngine과 API 엔드포인트에서 공유"""
+
+from dataclasses import dataclass
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.worker.swing.collector import SwingDisclosureCollector
+from app.worker.swing.analyzer import SwingAnalyzer
+
+logger = structlog.get_logger()
+
+
+@dataclass
+class DisclosureScanCandidate:
+    stock_code: str
+    corp_name: str
+    report_nm: str
+    ai_score: int
+    event_type: str
+    sentiment: str
+    reasoning: str
+    is_actionable: bool
+
+
+class DisclosureScanService:
+    """공시 기반 스윙 스캔 — 공시 수집 → AI 분석 → 후보 선정"""
+
+    def __init__(self, db: AsyncSession, strategy_config: dict) -> None:
+        self._db = db
+        self._cfg = strategy_config
+        self._collector = SwingDisclosureCollector(db)
+
+        custom_prompt = strategy_config.get("ai_prompt")
+        if custom_prompt:
+            from app.worker.engine.ai_advisor.config import create_ai_advisor
+            ai = create_ai_advisor(strategy_type="swing", custom_prompt=custom_prompt)
+            self._analyzer = SwingAnalyzer(ai=ai)
+        else:
+            self._analyzer = SwingAnalyzer()
+
+    async def run(self) -> list[DisclosureScanCandidate]:
+        """스캔 실행 — DART 공시 수집 + AI 분석 + 후보 선정"""
+        import json as _json
+
+        logger.info("공시 스캔 시작 (수동/자동)")
+        new_disclosures = await self._collector.collect_today()
+        if not new_disclosures:
+            logger.info("오늘 신규 공시 없음")
+            return []
+
+        positive = [
+            d for d in new_disclosures
+            if not d.exclude_reason
+            and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
+        ]
+        logger.info("긍정 공시 필터링", total=len(new_disclosures), positive=len(positive))
+        if not positive:
+            return []
+
+        min_score = self._cfg.get("min_ai_score", 18)
+        candidates: list[DisclosureScanCandidate] = []
+
+        for d in positive:
+            result = await self._analyzer.analyze(d)
+            d.ai_score = result.final_score
+            d.ai_sentiment = result.sentiment
+            d.ai_reasoning = result.reasoning
+            d.event_type = result.event_type
+            d.risk_flags = _json.dumps(result.risk_flags) if result.risk_flags else None
+            d.entry_score = result.final_score
+            d.is_actionable = result.final_score >= min_score and not result.risk_flags
+
+            candidates.append(DisclosureScanCandidate(
+                stock_code=d.stock_code,
+                corp_name=d.corp_name,
+                report_nm=d.report_nm,
+                ai_score=result.final_score,
+                event_type=result.event_type,
+                sentiment=result.sentiment,
+                reasoning=result.reasoning[:300],
+                is_actionable=d.is_actionable,
+            ))
+
+            if d.is_actionable:
+                logger.info(
+                    "스윙 매수 후보",
+                    stock_code=d.stock_code, corp_name=d.corp_name,
+                    score=d.ai_score, event_type=d.event_type,
+                )
+
+        await self._db.commit()
+
+        from app.common.telegram import send_telegram
+        actionable = [c for c in candidates if c.is_actionable]
+        if actionable:
+            msg = f"📋 스윙 매수 후보 {len(actionable)}건\n\n"
+            for c in actionable:
+                msg += (
+                    f"• {c.corp_name}({c.stock_code})\n"
+                    f"  {c.report_nm[:35]}\n"
+                    f"  점수: {c.ai_score}/30 | 유형: {c.event_type}\n"
+                )
+            await send_telegram(msg)
+
+        logger.info("공시 스캔 완료", total=len(candidates), actionable=len(actionable))
+        return candidates

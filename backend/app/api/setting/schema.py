@@ -24,22 +24,20 @@ class StrategyConfigUpdateRequest(CamelModel):
     is_active: bool | None = None
 
 
-class RsiScanCandidateResponse(CamelModel):
+class ScanCandidateResponse(CamelModel):
     stock_code: str
     corp_name: str
-    rsi: float
-    is_new_crossover: bool
-    momentum_score: float
-    performance_3m: float
-    bb_upper: float | None
-    ai_verdict: str
+    score: int
+    headline: str
     detail: str
+    tags: list[str]
+    is_actionable: bool
 
 
-class RsiScanResponse(CamelModel):
+class ScanResponse(CamelModel):
+    strategy_type: str
     count: int
-    market_regime: str
-    candidates: list[RsiScanCandidateResponse]
+    candidates: list[ScanCandidateResponse]
 
 
 class EngineParamsResponse(CamelModel):

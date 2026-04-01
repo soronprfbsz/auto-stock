@@ -311,55 +311,9 @@ class SwingEngine:
         if self._is_momentum:
             await self._momentum_scan()
             return
-        logger.info("스윙 일일 분석 시작")
-        new_disclosures = await self._collector.collect_today()
-        if not new_disclosures:
-            logger.info("오늘 신규 공시 없음")
-            return
 
-        positive = [
-            d for d in new_disclosures
-            if not d.exclude_reason and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
-        ]
-        logger.info("긍정 공시 필터링", total=len(new_disclosures), positive=len(positive))
-        if not positive:
-            return
-
-        min_score = self._cfg["min_ai_score"]
-        candidates = []
-        for d in positive:
-            result = await self._analyzer.analyze(d)
-            d.ai_score = result.final_score  # quant_bonus 포함 최종 점수
-            d.ai_sentiment = result.sentiment
-            d.ai_reasoning = result.reasoning
-            d.event_type = result.event_type
-            d.risk_flags = json.dumps(result.risk_flags) if result.risk_flags else None
-            d.entry_score = result.final_score
-            d.is_actionable = result.final_score >= min_score and not result.risk_flags
-
-            if d.is_actionable:
-                candidates.append(d)
-                logger.info(
-                    "스윙 매수 후보",
-                    stock_code=d.stock_code, corp_name=d.corp_name,
-                    score=d.ai_score, quant_bonus=result.quant_bonus,
-                    event_type=d.event_type,
-                    contract_ratio=result.contract_ratio,
-                    yoy_growth=result.yoy_growth,
-                    buyback_ratio=result.buyback_ratio,
-                )
-
-        await self._db.commit()
-
-        if candidates:
-            msg = f"📋 스윙 매수 후보 {len(candidates)}건\n\n"
-            for c in candidates:
-                msg += (
-                    f"• {c.corp_name}({c.stock_code})\n"
-                    f"  {c.report_nm[:35]}\n"
-                    f"  점수: {c.ai_score}/30 | 유형: {c.event_type}\n"
-                )
-            await send_telegram(msg)
+        from app.worker.swing.disclosure_scan_service import DisclosureScanService
+        await DisclosureScanService(self._db, self._cfg).run()
 
     async def _momentum_scan(self) -> None:
         """모멘텀 시그널 스캔 — 장 마감 후 일봉 기반 후보 선정"""

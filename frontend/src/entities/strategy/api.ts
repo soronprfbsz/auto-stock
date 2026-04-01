@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { StrategyConfig, EngineParams, RsiScanResult } from "./model";
+import type { StrategyConfig, EngineParams, ScanResult } from "./model";
 
 export const strategyApi = {
   // 전략/리스크 설정
@@ -24,9 +24,9 @@ export const strategyApi = {
   resetDefaults: () =>
     apiClient.post("/settings/reset-defaults"),
 
-  // RSI 모멘텀 수동 스캔
-  runRsiScan: async (id: string): Promise<RsiScanResult> => {
-    const { data } = await apiClient.post<RsiScanResult>(`/settings/strategy-configs/${id}/rsi-scan`);
+  // 전략 종목 스캔 (공시/RSI 등 strategy_type에 따라 자동 분기)
+  runScan: async (id: string): Promise<ScanResult> => {
+    const { data } = await apiClient.post<ScanResult>(`/settings/strategy-configs/${id}/scan`);
     return data;
   },
 };

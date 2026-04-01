@@ -4,8 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.schema import (
     EngineParamsResponse,
-    RsiScanResponse,
-    RsiScanCandidateResponse,
+    ScanCandidateResponse,
+    ScanResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
@@ -119,44 +119,85 @@ async def reset_settings_to_defaults(db: AsyncSession = Depends(get_db)):
 
 
 @router.post(
-    "/strategy-configs/{config_id}/rsi-scan",
-    response_model=RsiScanResponse,
-    summary="RSI 모멘텀 스캔 수동 실행",
+    "/strategy-configs/{config_id}/scan",
+    response_model=ScanResponse,
+    summary="전략 종목 스캔 수동 실행",
 )
-async def run_rsi_momentum_scan(
+async def run_strategy_scan(
     config_id: str,
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """swing_rsi_momentum 전략의 종목 선정 스캔을 수동으로 실행합니다.
+    """전략의 종목 선정 스캔을 수동으로 실행합니다.
     장 마감 후 언제든 실행 가능하며, 결과는 공시 분석 목록에 저장됩니다.
+    strategy_type에 따라 공시 스캔 또는 RSI 모멘텀 스캔이 실행됩니다.
     """
     from app.api.setting.repository import SettingRepository
     config = await SettingRepository(db).find_strategy_config_by_id(config_id)
     if not config:
         raise NotFoundError("Strategy config not found")
-    if config.config.get("strategy_type") != "swing_rsi_momentum":
-        raise ValidationError("RSI 모멘텀 전략에만 사용 가능합니다")
 
+    strategy_type = config.config.get("strategy_type", "")
+
+    if strategy_type == "swing_rsi_momentum":
+        return await _run_rsi_scan(db, redis, config.config)
+    elif strategy_type == "swing":
+        return await _run_disclosure_scan(db, config.config)
+    else:
+        raise ValidationError(f"스캔을 지원하지 않는 전략입니다: {strategy_type}")
+
+
+async def _run_rsi_scan(
+    db: AsyncSession, redis: aioredis.Redis, cfg: dict,
+) -> ScanResponse:
     from app.worker.swing.rsi_scan_service import RsiMomentumScanService
-    svc = RsiMomentumScanService(db, redis, config.config)
+    svc = RsiMomentumScanService(db, redis, cfg)
     candidates = await svc.run()
 
-    new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
-    return RsiScanResponse(
-        count=len(new_candidates),
-        market_regime=svc._market_regime,
+    return ScanResponse(
+        strategy_type="swing_rsi_momentum",
+        count=len([c for c in candidates if c.ai_verdict != "already_registered"]),
         candidates=[
-            RsiScanCandidateResponse(
+            ScanCandidateResponse(
                 stock_code=c.stock_code,
                 corp_name=c.corp_name,
-                rsi=c.rsi,
-                is_new_crossover=c.is_new_crossover,
-                momentum_score=c.momentum_score,
-                performance_3m=c.performance_3m,
-                bb_upper=c.bb_upper,
-                ai_verdict=c.ai_verdict,
+                score=int(c.momentum_score),
+                headline=f"RSI={c.rsi:.1f} {'BB상단=' + f'{c.bb_upper:,.0f}' if c.bb_upper else ''}",
                 detail=c.detail,
+                tags=[
+                    *(["신규 크로스"] if c.is_new_crossover else ["지속"]),
+                    f"3M {c.performance_3m:+.1%}",
+                    *(["기등록"] if c.ai_verdict == "already_registered" else []),
+                    *(["AI차단"] if c.ai_verdict == "skip" else []),
+                ],
+                is_actionable=c.ai_verdict not in ("already_registered", "skip"),
+            )
+            for c in candidates
+        ],
+    )
+
+
+async def _run_disclosure_scan(db: AsyncSession, cfg: dict) -> ScanResponse:
+    from app.worker.swing.disclosure_scan_service import DisclosureScanService
+    svc = DisclosureScanService(db, cfg)
+    candidates = await svc.run()
+
+    return ScanResponse(
+        strategy_type="swing",
+        count=len([c for c in candidates if c.is_actionable]),
+        candidates=[
+            ScanCandidateResponse(
+                stock_code=c.stock_code,
+                corp_name=c.corp_name,
+                score=c.ai_score,
+                headline=c.report_nm[:60],
+                detail=c.reasoning,
+                tags=[
+                    c.event_type,
+                    c.sentiment,
+                    *(["매수후보"] if c.is_actionable else ["미달"]),
+                ],
+                is_actionable=c.is_actionable,
             )
             for c in candidates
         ],
