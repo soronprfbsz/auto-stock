@@ -36,7 +36,7 @@ const EVENT_LABELS: Record<string, string> = {
 };
 
 export function Component() {
-  const { data: details, isLoading: isDetailLoading, isError } = useQuery({
+  const { data: details, isLoading: isDetailLoading } = useQuery({
     queryKey: ["portfolio", "holdings-detail"],
     queryFn: () => apiClient.get<HoldingDetail[]>("/portfolios/holdings-detail").then((r) => r.data),
     refetchInterval: 30_000,

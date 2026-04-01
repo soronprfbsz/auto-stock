@@ -36,12 +36,6 @@ const EVENT_LABELS: Record<string, string> = {
   other: "기타",
 };
 
-const SENTIMENT_VARIANT: Record<string, "success" | "danger" | "default"> = {
-  positive: "success",
-  negative: "danger",
-  neutral: "default",
-};
-
 export function Component() {
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
@@ -122,7 +116,7 @@ export function Component() {
                         {d.enteredAt ? (
                           <Badge variant="success">진입</Badge>
                         ) : d.excludeReason ? (
-                          <Badge variant="default" title={d.excludeReason}>제외</Badge>
+                          <span title={d.excludeReason ?? undefined}><Badge variant="default">제외</Badge></span>
                         ) : d.isActionable ? (
                           <Badge variant="warning">대기</Badge>
                         ) : (
