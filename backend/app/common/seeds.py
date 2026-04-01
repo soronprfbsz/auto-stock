@@ -14,7 +14,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.4,
+            "capital_allocation_pct": 0.5,
             "max_hold_days": 10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.10,
@@ -104,7 +104,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing_rsi_momentum",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.2,
+            "capital_allocation_pct": 0.5,
             "max_hold_days": 10,
             "take_profit_pct": 0.03,
             "soft_stop_pct": -0.05,

@@ -226,6 +226,29 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
   const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
   const risk = cfg.risk || {};
 
+  const qc = useQueryClient();
+  const currentAllocPct = Math.round(((cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0) as number) * 100);
+  const [allocInput, setAllocInput] = useState(String(currentAllocPct));
+
+  const allocMut = useMutation({
+    mutationFn: (pct: number) =>
+      strategyApi.update(config.id, { config: { ...cfg, capital_allocation_pct: pct } as any }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["strategy-configs"] }),
+    onError: (error: any) => {
+      alert(error?.response?.data?.error?.message || "자금 배분 저장 실패");
+      setAllocInput(String(currentAllocPct));
+    },
+  });
+
+  const saveAlloc = () => {
+    const val = Number(allocInput);
+    if (isNaN(val) || val < 0 || val > 100) { setAllocInput(String(currentAllocPct)); return; }
+    const newPct = val / 100;
+    if (Math.abs(newPct - (cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0)) > 0.0001) {
+      allocMut.mutate(newPct);
+    }
+  };
+
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
       {config.isActive && <div className="h-px bg-gradient-to-r from-transparent via-gold to-transparent opacity-60" />}
@@ -253,6 +276,27 @@ function StrategyCard({ config, onToggle, onEdit, isToggling }: {
               <span className="text-xs text-tx-3">{config.isActive ? "활성" : "비활성"}</span>
             </label>
           </div>
+        </div>
+
+        {/* 자금 배분 인라인 편집 */}
+        <div className="flex items-center gap-2 mb-3 px-0.5">
+          <span className="text-xs text-tx-3">자금 배분</span>
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              value={allocInput}
+              onChange={(e) => setAllocInput(e.target.value)}
+              onBlur={saveAlloc}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
+              disabled={allocMut.isPending}
+              className="w-16 h-7 px-2 text-xs text-right num bg-bg border border-border rounded-md focus:outline-none focus:border-gold transition-colors disabled:opacity-50"
+            />
+            <span className="text-xs text-tx-3">%</span>
+          </div>
+          {allocMut.isPending && <span className="text-[10px] text-tx-3">저장 중...</span>}
         </div>
 
         {params.length > 0 && (
@@ -293,8 +337,6 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
   const params: { label: string; value: string }[] = [];
   const get = (k1: string, k2: string) => cfg[k1] ?? cfg[k2];
   params.push({ label: "전략 타입", value: strategyType });
-  const allocPct = cfg.capital_allocation_pct ?? cfg.capitalAllocationPct;
-  if (allocPct != null) params.push({ label: "자금 배분", value: `${(Number(allocPct) * 100).toFixed(0)}%` });
 
   if (strategyType.includes("swing")) {
     const sl = get("stopLossPct", "stop_loss_pct"); if (sl != null) params.push({ label: "손절", value: `${(sl * 100).toFixed(1)}%` });
