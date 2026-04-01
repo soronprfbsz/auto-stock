@@ -73,6 +73,27 @@ function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   return <Crosshair size={15} className={cls} />;
 }
 
+// ── 리스크 한글 라벨 ─────────────────────────────────────────────
+const RISK_LABELS: Record<string, string> = {
+  max_position_ratio: "종목당 최대 비율",
+  daily_max_loss_rate: "일일 손실 한도",
+  max_consecutive_losses: "연속 손실 한도",
+  daily_max_trades: "일일 최대 거래",
+  daily_max_order_amount: "일일 주문 한도",
+  min_order_interval_sec: "동일 종목 간격",
+  max_concurrent_holdings: "최대 보유 종목",
+};
+
+function formatRiskValue(key: string, val: unknown): string {
+  if (key.includes("ratio") || key.includes("rate")) return `${(Number(val) * 100).toFixed(1)}%`;
+  if (key.includes("amount")) return `${(Number(val) / 10000).toLocaleString()}만원`;
+  if (key.includes("sec")) return `${val}초`;
+  if (key.includes("holdings")) return `${val}개`;
+  if (key.includes("trades")) return `${val}건`;
+  if (key.includes("losses")) return `${val}회`;
+  return String(val);
+}
+
 // ── 매매 원칙 설명 ───────────────────────────────────────────────
 const RULE_TYPE: Record<string, { label: string; color: string }> = {
   risk:      { label: "리스크", color: "text-red bg-red/10" },
@@ -253,7 +274,7 @@ export function Component() {
           {/* ── 탭 3: 거래 환경 ─────────────────────────── */}
           {tab === "env" && (
             <section className="space-y-4 animate-in">
-              <EnvSection engineParams={engineParams} riskConfig={riskConfig} />
+              <EnvSection engineParams={engineParams} />
               {/* 초기화 */}
               <div className="ui-card">
                 <div className="px-4 md:px-5 py-3 border-b border-border">
@@ -286,30 +307,19 @@ export function Component() {
   );
 }
 
-// ── 거래 환경 섹션 ───────────────────────────────────────────────
-function EnvSection({ engineParams, riskConfig }: { engineParams: any; riskConfig?: Record<string, any> }) {
+// ── 거래 환경 섹션 (전략 무관한 시장/법정 규정만) ──────────────────
+function EnvSection({ engineParams }: { engineParams: any }) {
   const items = [
-    { label: "전략 평가 쿨다운", value: `${engineParams?.evalCooldownSec ?? 30}초`, desc: "동일 종목 전략 평가 최소 간격" },
-    { label: "시초가 대기", value: `${engineParams?.marketOpenBufferMin ?? 30}분`, desc: "장 시작 후 신규 진입 대기" },
-    { label: "AI 최소 신뢰도", value: `${(((engineParams as any)?.minConfidence ?? 0.5) * 100).toFixed(0)}%`, desc: "이하면 매매 신호 무시" },
-    { label: "매매 수수료", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향" },
-    { label: "매도 세금", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세" },
+    { label: "매매 수수료", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향 (증권사 수수료)" },
+    { label: "매도 세금", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 (2026년 기준)" },
+    { label: "장 마감 시간", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이 시간 이후 신규 진입 차단" },
   ];
-  if (riskConfig) {
-    items.push(
-      { label: "최대 보유 종목", value: `${riskConfig.maxConcurrentHoldings ?? riskConfig.max_concurrent_holdings ?? "-"}개`, desc: "동시 보유 가능 최대 종목 수" },
-      { label: "일일 최대 거래", value: `${riskConfig.dailyMaxTrades ?? riskConfig.daily_max_trades ?? "-"}건`, desc: "하루 최대 거래 건수" },
-      { label: "일일 주문 한도", value: `${(((riskConfig.dailyMaxOrderAmount ?? riskConfig.daily_max_order_amount ?? 0) as number) / 10000).toLocaleString()}만원`, desc: "하루 최대 주문 금액" },
-      { label: "일일 손실률 한도", value: `${(((riskConfig.dailyMaxLossRate ?? riskConfig.daily_max_loss_rate ?? 0) as number) * 100).toFixed(1)}%`, desc: "일일 최대 허용 손실률" },
-      { label: "동일 종목 간격", value: `${riskConfig.minOrderIntervalSec ?? riskConfig.min_order_interval_sec ?? "-"}초`, desc: "같은 종목 재주문 최소 대기" },
-    );
-  }
 
   return (
     <div className="ui-card">
       <div className="px-4 md:px-5 py-3 border-b border-border flex items-center justify-between">
         <span className="text-sm font-semibold text-tx-2">거래 환경</span>
-        <span className="flex items-center gap-1 text-[11px] text-tx-3"><Lock size={11} />읽기 전용</span>
+        <span className="flex items-center gap-1 text-[11px] text-tx-3"><Lock size={11} />시장/법정 규정</span>
       </div>
       <div className="divide-y divide-border">
         {items.map((item) => (
@@ -421,6 +431,11 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "최대 손절", value: `${(maxSl * 100).toFixed(1)}%` });
     const trail = exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled; if (trail != null) params.push({ label: "트레일링", value: trail ? "ON" : "OFF" });
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes; if (maxMin != null) params.push({ label: "최대 보유", value: `${maxMin}분` });
+
+    // 스캘핑 전용 엔진 파라미터
+    params.push({ label: "평가 쿨다운", value: "30초" });
+    params.push({ label: "시초가 대기", value: "30분" });
+    params.push({ label: "AI 차단 신뢰도", value: "70%" });
   }
 
   return params;
@@ -447,7 +462,7 @@ function RiskCard({ config, onToggle, onEdit, isToggling }: {
       </div>
       {Object.keys(cfg).length > 0 && (
         <div className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-1.5">
-          {Object.entries(cfg).map(([key, val]) => <Stat key={key} label={key.replace(/_/g, " ")} value={String(val)} />)}
+          {Object.entries(cfg).map(([key, val]) => <Stat key={key} label={RISK_LABELS[key] ?? key} value={formatRiskValue(key, val)} />)}
         </div>
       )}
     </div>
