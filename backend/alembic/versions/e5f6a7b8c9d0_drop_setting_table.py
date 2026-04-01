@@ -17,7 +17,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.drop_table("setting")
+    op.execute("DROP TABLE IF EXISTS setting")
 
 
 def downgrade() -> None:
