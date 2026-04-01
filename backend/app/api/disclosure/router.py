@@ -1,12 +1,20 @@
 """공시 분석 API"""
 
+import json
+
+import structlog
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.repository import DisclosureRepository
-from app.api.disclosure.schema import DisclosureResponse
+from app.api.disclosure.schema import CollectResultResponse, DisclosureResponse
+from app.api.setting.repository import SettingRepository
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse
+from app.worker.swing.analyzer import SwingAnalyzer
+from app.worker.swing.collector import SwingDisclosureCollector
+
+logger = structlog.get_logger()
 
 router = APIRouter()
 
@@ -22,7 +30,7 @@ async def get_disclosures(
     """공시 목록 조회 (AI 점수 포함)"""
     repo = DisclosureRepository(db)
     items, total = await repo.find_paginated(page, per_page, stock_code, scored_only)
-    return PaginatedResponse(
+    return PaginatedResponse[DisclosureResponse](
         items=[
             DisclosureResponse(
                 id=d.id,
@@ -47,4 +55,60 @@ async def get_disclosures(
             for d in items
         ],
         pagination={"page": page, "per_page": per_page, "total_count": total, "total_pages": (total + per_page - 1) // per_page},
+    )
+
+
+@router.post("/collect", response_model=CollectResultResponse)
+async def collect_and_analyze(db: AsyncSession = Depends(get_db)):
+    """수동 공시 수집 + AI 분석 트리거"""
+    # 1. DART 공시 수집
+    collector = SwingDisclosureCollector(db)
+    new_disclosures = await collector.collect_today()
+
+    if not new_disclosures:
+        return CollectResultResponse(
+            collected=0, analyzed=0, actionable=0, message="오늘 신규 공시가 없습니다.",
+        )
+
+    # 2. 긍정 공시 필터링
+    positive = [
+        d for d in new_disclosures
+        if not d.exclude_reason and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
+    ]
+
+    if not positive:
+        return CollectResultResponse(
+            collected=len(new_disclosures), analyzed=0, actionable=0,
+            message=f"{len(new_disclosures)}건 수집, 긍정 공시 없음.",
+        )
+
+    # 3. AI 분석 + 점수 부여
+    repo = SettingRepository(db)
+    strategy_cfg = await repo.find_active_strategy_config("strategy")
+    min_score = (strategy_cfg.config if strategy_cfg else {}).get("min_ai_score", 20)
+
+    analyzer = SwingAnalyzer()
+    actionable_count = 0
+    for d in positive:
+        try:
+            result = await analyzer.analyze(d)
+            d.ai_score = result.final_score
+            d.ai_sentiment = result.sentiment
+            d.ai_reasoning = result.reasoning
+            d.event_type = result.event_type
+            d.risk_flags = json.dumps(result.risk_flags) if result.risk_flags else None
+            d.entry_score = result.final_score
+            d.is_actionable = result.final_score >= min_score and not result.risk_flags
+            if d.is_actionable:
+                actionable_count += 1
+        except Exception as e:
+            logger.error("공시 AI 분석 실패", rcept_no=d.rcept_no, error=str(e))
+
+    await db.commit()
+
+    return CollectResultResponse(
+        collected=len(new_disclosures),
+        analyzed=len(positive),
+        actionable=actionable_count,
+        message=f"{len(new_disclosures)}건 수집, {len(positive)}건 분석, {actionable_count}건 매수 후보.",
     )

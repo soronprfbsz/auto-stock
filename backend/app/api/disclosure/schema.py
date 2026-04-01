@@ -5,6 +5,13 @@ from datetime import datetime
 from app.common.schema import CamelModel
 
 
+class CollectResultResponse(CamelModel):
+    collected: int = 0
+    analyzed: int = 0
+    actionable: int = 0
+    message: str = ""
+
+
 class DisclosureResponse(CamelModel):
     id: str
     rcept_no: str

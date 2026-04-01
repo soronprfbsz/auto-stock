@@ -1,8 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { RefreshCw } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
+import { Button } from "@/shared/ui/Button";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
@@ -36,8 +38,23 @@ const EVENT_LABELS: Record<string, string> = {
   other: "기타",
 };
 
+interface CollectResult {
+  collected: number;
+  analyzed: number;
+  actionable: number;
+  message: string;
+}
+
 export function Component() {
+  const queryClient = useQueryClient();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
+
+  const collectMutation = useMutation({
+    mutationFn: () => apiClient.post<CollectResult>("/disclosures/collect").then((r) => r.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["disclosures"] });
+    },
+  });
 
   const { data, isLoading } = useQuery({
     queryKey: ["disclosures", page],
@@ -52,10 +69,29 @@ export function Component() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <div className="animate-in">
-        <h1 className="text-lg md:text-xl font-bold">공시 분석</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">DART 공시 수집 및 AI 점수 분석 결과</p>
+      <div className="animate-in flex items-center justify-between">
+        <div>
+          <h1 className="text-lg md:text-xl font-bold">공시 분석</h1>
+          <p className="text-xs md:text-sm text-tx-3 mt-0.5">DART 공시 수집 및 AI 점수 분석 결과</p>
+        </div>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={collectMutation.isPending}
+          onClick={() => collectMutation.mutate()}
+        >
+          <RefreshCw size={13} className={collectMutation.isPending ? "animate-spin" : ""} />
+          {collectMutation.isPending ? "수집 중..." : "공시 수집"}
+        </Button>
       </div>
+
+      {collectMutation.data && (
+        <div className={`animate-in text-sm px-4 py-2.5 rounded-lg ${
+          collectMutation.data.actionable > 0 ? "bg-gold/10 text-gold" : "bg-bg text-tx-2"
+        }`}>
+          {collectMutation.data.message}
+        </div>
+      )}
 
       <div className="ui-card animate-in delay-1">
         <div className="px-4 md:px-5 py-3 border-b border-border">
