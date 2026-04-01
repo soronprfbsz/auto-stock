@@ -25,11 +25,16 @@ async def get_disclosures(
     per_page: int = Query(20, alias="perPage", ge=1, le=100),
     stock_code: str = Query(None, alias="stockCode"),
     scored_only: bool = Query(False, alias="scoredOnly"),
+    strategy_type: str = Query(None, alias="strategyType"),
+    status: str = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """공시 목록 조회 (AI 점수 포함)"""
+    """매수 대상 목록 조회 (전략별, 상태별 필터 지원)"""
     repo = DisclosureRepository(db)
-    items, total = await repo.find_paginated(page, per_page, stock_code, scored_only)
+    items, total = await repo.find_paginated(
+        page, per_page, stock_code, scored_only,
+        strategy_type=strategy_type, status=status,
+    )
     return PaginatedResponse[DisclosureResponse](
         items=[
             DisclosureResponse(
