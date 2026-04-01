@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger()
 
@@ -136,3 +138,52 @@ class ExitManager:
         self._high_watermarks.pop(stock_code, None)
         self._entry_times.pop(stock_code, None)
         self._partial_done.discard(stock_code)
+
+    async def restore_state(self, db: AsyncSession, strategy_type: str) -> None:
+        """재시작 시 보유 종목의 진입 시점/분할 익절 상태를 DB에서 복구"""
+        from sqlalchemy import func
+
+        from app.api.portfolio.model import Holding
+        from app.api.trade.model import Trade
+
+        holdings = (await db.execute(
+            select(Holding).where(Holding.strategy_type == strategy_type)
+        )).scalars().all()
+
+        for h in holdings:
+            # 가장 최근 매수 체결 시각 복구
+            buy_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
+            latest_buy = (await db.execute(
+                select(Trade).where(
+                    Trade.stock_code == h.stock_code,
+                    Trade.strategy_type == strategy_type,
+                    Trade.side == "buy",
+                    Trade.status.in_(["filled", "simulated"]),
+                ).order_by(buy_time_col.desc()).limit(1)
+            )).scalar_one_or_none()
+
+            if latest_buy:
+                entry_time = latest_buy.executed_at or latest_buy.created_at
+                self._entry_times[h.stock_code] = entry_time
+                # high watermark: 매수가로 초기화 (틱 수신하면 갱신됨)
+                self._high_watermarks[h.stock_code] = float(h.average_buy_price)
+
+                # 분할 익절 완료 여부: 매수 이후 매도가 있으면 완료로 간주
+                sell_count = (await db.execute(
+                    select(func.count()).select_from(Trade).where(
+                        Trade.stock_code == h.stock_code,
+                        Trade.strategy_type == strategy_type,
+                        Trade.side == "sell",
+                        Trade.status.in_(["filled", "simulated"]),
+                        buy_time_col > entry_time,
+                    )
+                )).scalar() or 0
+                if sell_count > 0:
+                    self._partial_done.add(h.stock_code)
+
+                logger.info(
+                    "청산 상태 복구",
+                    stock_code=h.stock_code,
+                    entry_time=entry_time.isoformat(),
+                    partial_done=h.stock_code in self._partial_done,
+                )

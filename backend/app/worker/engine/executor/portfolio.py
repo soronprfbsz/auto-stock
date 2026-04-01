@@ -94,11 +94,24 @@ class PortfolioManager:
         return sum(h.total_invest_amount for h in holdings)
 
     async def sync_with_kis(self, kis_stock: KisDomesticStock) -> None:
-        """KIS 실제 잔고와 DB 보유 종목을 동기화"""
+        """KIS 실제 잔고와 DB 보유 종목을 동기화.
+
+        멀티전략 환경에서 다른 전략이 보유한 종목은 건너뛴다.
+        KIS 계좌 잔고는 전략 구분이 없으므로, DB에 이미 다른 전략으로
+        등록된 종목은 현재 전략에 중복 추가하지 않는다.
+        """
         balance = await kis_stock.get_balance()
         kis_map = {item.stock_code: item for item in balance.items}
         db_holdings = await self.get_holdings()
         db_map = {h.stock_code: h for h in db_holdings}
+
+        # 다른 전략이 보유 중인 종목 코드 수집 (중복 등록 방지)
+        other_strategy_codes: set[str] = set()
+        all_holdings = (await self._db.execute(
+            select(Holding).where(Holding.strategy_type != self._strategy_type)
+        )).scalars().all()
+        for h in all_holdings:
+            other_strategy_codes.add(h.stock_code)
 
         # DB에만 있고 KIS에 없는 종목 → 삭제
         for code, holding in db_map.items():
@@ -106,9 +119,15 @@ class PortfolioManager:
                 await self._db.delete(holding)
                 logger.warning("잔고 동기화: DB 보유 종목 삭제 (KIS 잔고 없음)", stock_code=code)
 
-        # KIS에만 있고 DB에 없는 종목 → 추가
+        # KIS에만 있고 DB에 없는 종목 → 추가 (단, 다른 전략 보유 종목 제외)
         for code, item in kis_map.items():
             if code not in db_map:
+                if code in other_strategy_codes:
+                    logger.info(
+                        "잔고 동기화: 다른 전략 보유 종목 스킵",
+                        stock_code=code, strategy=self._strategy_type,
+                    )
+                    continue
                 self._db.add(Holding(
                     stock_code=item.stock_code,
                     stock_name=item.stock_name,

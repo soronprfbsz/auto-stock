@@ -154,6 +154,8 @@ class TradingEngine:
         try:
             await self._portfolio.sync_with_kis(self._kis_stock)
             await verify_today_trades(self._db, self._kis_stock)
+            if self._exit_manager:
+                await self._exit_manager.restore_state(self._db, self._strategy_type)
         except Exception as e:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
@@ -285,7 +287,7 @@ class TradingEngine:
                     sell_qty,
                     current_price,
                 )
-                if trade.status == "filled":
+                if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_sell(stock_code, sell_qty, current_price)
                     profit = calculate_net_profit(
                         float(holding.average_buy_price), float(current_price), sell_qty
@@ -389,33 +391,24 @@ class TradingEngine:
             logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
             return
 
-        # 6. 주문 실행 (지정가 주문: 현재가 기준)
+        # 6. 주문 실행 — buy 신호만 처리 (미보유 상태이므로 sell은 무시)
+        if signal.action != "buy":
+            logger.debug("미보유 종목 sell 신호 무시", stock_code=stock_code)
+            return
+
         try:
-            if signal.action == "buy":
-                trade = await self._execute_buy(
-                    stock_code,
-                    quantity,
-                    current_price,
-                    ai_decision_id=ai_decision.id,
-                    estimated_price=current_price,
-                )
-                if trade.status in ("filled", "simulated"):
-                    await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
-                    self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
-                    if self._exit_manager:
-                        self._exit_manager.record_entry(stock_code)
-            elif signal.action == "sell":
-                sell_quantity = holding.quantity if holding else quantity
-                trade = await self._execute_sell(
-                    stock_code,
-                    sell_quantity,
-                    current_price,
-                    ai_decision_id=ai_decision.id,
-                    estimated_price=current_price,
-                )
-                if trade.status == "filled":
-                    await self._portfolio.update_after_sell(stock_code, sell_quantity, current_price)
-                    self._risk_manager.record_trade(stock_code, current_price * sell_quantity, total_asset=total_asset)
+            trade = await self._execute_buy(
+                stock_code,
+                quantity,
+                current_price,
+                ai_decision_id=ai_decision.id,
+                estimated_price=current_price,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
+                self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+                if self._exit_manager:
+                    self._exit_manager.record_entry(stock_code)
         except Exception as e:
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
             await self._db.rollback()

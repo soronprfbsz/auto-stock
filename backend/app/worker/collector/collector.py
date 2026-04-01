@@ -115,9 +115,8 @@ class DataCollector:
             try:
                 if self._screener and self._is_market_hours():
                     candidates = await self._screener.screen_once()
-                    if candidates:
-                        new_codes = {c.stock_code for c in candidates}
-                        await self._sub_manager.replace_subscriptions(new_codes)
+                    new_codes = {c.stock_code for c in candidates} if candidates else set()
+                    await self._sub_manager.replace_subscriptions(new_codes)
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
 
