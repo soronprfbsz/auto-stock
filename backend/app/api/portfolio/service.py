@@ -1,13 +1,18 @@
+from datetime import datetime, timedelta, timezone
+
 import redis.asyncio as aioredis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.disclosure.model import Disclosure
+from app.api.setting.repository import SettingRepository
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.api.portfolio.model import Holding
 from app.api.portfolio.repository import PortfolioRepository
-from app.api.portfolio.schema import BalanceItemResponse, BalanceResponse, TodayTradesSummaryResponse
+from app.api.portfolio.schema import BalanceItemResponse, BalanceResponse, HoldingDetailResponse, TodayTradesSummaryResponse
 
 
 class PortfolioService:
@@ -79,3 +84,67 @@ class PortfolioService:
             sell_amount=sell_amount,
             total_count=buy_count + sell_count,
         )
+
+    @staticmethod
+    async def get_holdings_detail(
+        db: AsyncSession, redis_client: aioredis.Redis,
+    ) -> list[HoldingDetailResponse]:
+        """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
+        mode = await get_trading_mode(redis_client)
+        auth = KisAuth(redis_client=redis_client, mode=mode)
+        kis_stock = KisDomesticStock(KisRestClient(auth))
+        balance = await kis_stock.get_balance()
+
+        if not balance.items:
+            return []
+
+        # 전략 설정에서 손절/익절 비율 로드
+        repo = SettingRepository(db)
+        strategy_cfg = await repo.find_active_strategy_config("strategy")
+        cfg = strategy_cfg.config if strategy_cfg else {}
+        stop_loss_pct = cfg.get("stop_loss_pct", -0.05)
+        take_profit_pct = cfg.get("take_profit_pct", 0.10)
+
+        # 종목별 공시 조회
+        stock_codes = [item.stock_code for item in balance.items]
+        disclosures_result = await db.execute(
+            select(Disclosure).where(
+                Disclosure.stock_code.in_(stock_codes),
+                Disclosure.entered_at.isnot(None),
+            ).order_by(Disclosure.entered_at.desc())
+        )
+        disc_map: dict[str, Disclosure] = {}
+        for d in disclosures_result.scalars().all():
+            if d.stock_code not in disc_map:
+                disc_map[d.stock_code] = d
+
+        now = datetime.now(timezone.utc)
+        result = []
+        for item in balance.items:
+            disc = disc_map.get(item.stock_code)
+            days_held = 0
+            if disc and disc.entered_at:
+                days_held = (now - disc.entered_at).days
+
+            stop_price = int(item.average_price * (1 + stop_loss_pct))
+            tp_price = int(item.average_price * (1 + take_profit_pct))
+
+            result.append(HoldingDetailResponse(
+                stock_code=item.stock_code,
+                stock_name=item.stock_name,
+                quantity=item.quantity,
+                average_price=item.average_price,
+                current_price=item.current_price,
+                eval_amount=item.eval_amount,
+                profit_loss=item.profit_loss,
+                profit_rate=item.profit_rate,
+                days_held=days_held,
+                exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
+                stop_loss_price=stop_price,
+                take_profit_price=tp_price,
+                event_type=disc.event_type if disc else None,
+                report_nm=disc.report_nm if disc else None,
+                ai_score=disc.ai_score if disc else None,
+                entered_at=disc.entered_at.isoformat() if disc and disc.entered_at else None,
+            ))
+        return result

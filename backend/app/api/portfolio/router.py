@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
-from app.api.portfolio.schema import BalanceResponse, HoldingResponse, TodayTradesSummaryResponse
+from app.api.portfolio.schema import BalanceResponse, HoldingDetailResponse, HoldingResponse, TodayTradesSummaryResponse
 from app.api.portfolio.service import PortfolioService
 
 router = APIRouter()
@@ -33,6 +33,15 @@ async def get_balance(
 ):
     """계좌 잔고 조회"""
     return await PortfolioService.get_balance(redis_client)
+
+
+@router.get("/holdings-detail", response_model=list[HoldingDetailResponse])
+async def get_holdings_detail(
+    db: AsyncSession = Depends(get_db),
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """보유종목 상세 (KIS 잔고 + 공시/청산 조건)"""
+    return await PortfolioService.get_holdings_detail(db, redis_client)
 
 
 @router.get("/today-trades", response_model=TodayTradesSummaryResponse)

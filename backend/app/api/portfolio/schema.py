@@ -28,6 +28,28 @@ class BalanceItemResponse(CamelModel):
     profit_rate: float
 
 
+class HoldingDetailResponse(CamelModel):
+    """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
+    stock_code: str
+    stock_name: str
+    quantity: int
+    average_price: int
+    current_price: int
+    eval_amount: int
+    profit_loss: int
+    profit_rate: float
+    # 청산 조건
+    days_held: int = 0
+    exit_due_at: str | None = None
+    stop_loss_price: int = 0
+    take_profit_price: int = 0
+    # 공시 정보
+    event_type: str | None = None
+    report_nm: str | None = None
+    ai_score: float | None = None
+    entered_at: str | None = None
+
+
 class TodayTradesSummaryResponse(CamelModel):
     buy_count: int = 0
     sell_count: int = 0
