@@ -244,6 +244,7 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const sl = get("stopLossPct", "stop_loss_pct"); if (sl != null) params.push({ label: "손절", value: `${(sl * 100).toFixed(1)}%` });
     const tp = get("takeProfitPct", "take_profit_pct"); if (tp != null) params.push({ label: "익절", value: `+${(tp * 100).toFixed(1)}%` });
     const ptp = get("partialTakeProfitPct", "partial_take_profit_pct"); if (ptp != null) params.push({ label: "분할 익절", value: `+${(ptp * 100).toFixed(1)}%` });
+    const ptr = get("partialTakeProfitRatio", "partial_take_profit_ratio"); if (ptr != null) params.push({ label: "분할 비율", value: `${(ptr * 100).toFixed(0)}%` });
     const md = get("maxHoldDays", "max_hold_days"); if (md != null) params.push({ label: "최대 보유", value: `${md}거래일` });
     const nrd = get("noReactionDays", "no_reaction_days"); if (nrd != null) params.push({ label: "무반응 정리", value: `${nrd}거래일` });
     const mh = get("maxHoldings", "max_holdings"); if (mh != null) params.push({ label: "최대 보유종목", value: `${mh}개` });
@@ -258,12 +259,15 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const exitRules = cfg.exitRules || cfg.exit_rules || {};
     const slAtr = exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier; if (slAtr != null) params.push({ label: "손절 ATR", value: `×${slAtr}` });
     const etpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct; if (etpPct != null) params.push({ label: "익절", value: `+${(etpPct * 100).toFixed(1)}%` });
+    const ptp = exitRules.partialTakeProfitPct ?? exitRules.partial_take_profit_pct; if (ptp != null) params.push({ label: "분할 익절", value: `+${(ptp * 100).toFixed(1)}%` });
+    const ptr = exitRules.partialTakeProfitRatio ?? exitRules.partial_take_profit_ratio; if (ptr != null) params.push({ label: "분할 비율", value: `${(ptr * 100).toFixed(0)}%` });
     const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "최대 손절", value: `${(maxSl * 100).toFixed(1)}%` });
     const trail = exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled; if (trail != null) params.push({ label: "트레일링", value: trail ? "ON" : "OFF" });
+    const trailAtr = exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier; if (trailAtr != null) params.push({ label: "트레일링 ATR", value: `×${trailAtr}` });
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes; if (maxMin != null) params.push({ label: "최대 보유", value: `${maxMin}분` });
-    params.push({ label: "평가 쿨다운", value: "30초" });
-    params.push({ label: "시초가 대기", value: "30분" });
-    params.push({ label: "AI 차단 신뢰도", value: "70%" });
+    params.push({ label: "평가 쿨다운 🔒", value: "30초" });
+    params.push({ label: "시초가 대기 🔒", value: "30분" });
+    params.push({ label: "AI 차단 신뢰도 🔒", value: "70%" });
   }
   return params;
 }
@@ -278,42 +282,9 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
-// ── 리스크 필드 정의 ─────────────────────────────────────────────
-const RISK_FIELDS: { key: string; label: string; type: string; step?: number; unit?: string }[] = [
-  { key: "max_position_ratio", label: "종목당 최대 비율", type: "percent", step: 0.01 },
-  { key: "daily_max_loss_rate", label: "일일 손실 한도", type: "percent", step: 0.01 },
-  { key: "max_consecutive_losses", label: "연속 손실 한도", type: "int", unit: "회" },
-  { key: "daily_max_trades", label: "일일 최대 거래", type: "int", unit: "건" },
-  { key: "daily_max_order_amount", label: "일일 주문 한도", type: "money" },
-  { key: "min_order_interval_sec", label: "동일 종목 간격", type: "int", unit: "초" },
-  { key: "max_concurrent_holdings", label: "최대 보유 종목", type: "int", unit: "개" },
-];
-
-// ── 편집 폼 ──────────────────────────────────────────────────────
+// ── 편집 폼 (전체 JSON 편집) ─────────────────────────────────────
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
-  const cfg = config.config as Record<string, any>;
-  const isStrategy = config.category === "strategy";
-  const initialGuide = isStrategy ? getStrategyGuide(config) : null;
-
-  const [summary, setSummary] = useState(initialGuide?.summary ?? "");
-  const [buyTiming, setBuyTiming] = useState(initialGuide?.buyTiming ?? "");
-  const [holdTiming, setHoldTiming] = useState(initialGuide?.holdTiming ?? "");
-  const [sellTiming, setSellTiming] = useState(initialGuide?.sellTiming ?? "");
-  const [aiPrompt, setAiPrompt] = useState(cfg.ai_prompt || cfg.aiPrompt || "");
-
-  // 리스크 필드를 별도 state로 관리
-  const initialRisk = cfg.risk || {};
-  const [risk, setRisk] = useState<Record<string, number>>(() => {
-    const r: Record<string, number> = {};
-    for (const f of RISK_FIELDS) r[f.key] = initialRisk[f.key] ?? 0;
-    return r;
-  });
-  const updateRisk = (key: string, val: number) => setRisk((prev) => ({ ...prev, [key]: val }));
-
-  // JSON에서 guide, ai_prompt, risk 제외
-  const jsonObj = { ...cfg };
-  delete jsonObj.guide; delete jsonObj.ai_prompt; delete jsonObj.aiPrompt; delete jsonObj.risk;
-  const [json, setJson] = useState(JSON.stringify(jsonObj, null, 2));
+  const [json, setJson] = useState(JSON.stringify(config.config, null, 2));
   const [err, setErr] = useState("");
 
   const qc = useQueryClient();
@@ -324,69 +295,20 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
 
   const save = () => {
     try {
-      const parsed = JSON.parse(json) as Record<string, unknown>;
-      if (isStrategy) {
-        parsed.guide = { summary, buyTiming, holdTiming, sellTiming };
-        if (aiPrompt.trim()) parsed.ai_prompt = aiPrompt;
-        parsed.risk = risk;
-      }
+      const parsed = JSON.parse(json);
       setErr(""); m.mutate(parsed);
     } catch { setErr("유효한 JSON 형식이 아닙니다."); }
   };
 
   return (
     <div className="space-y-4">
-      {isStrategy && (
-        <>
-          <div className="grid gap-3">
-            <div><p className="text-sm font-medium mb-1">전략 개요</p><textarea className="ui-input min-h-14 resize-y" value={summary} onChange={(e) => setSummary(e.target.value)} /></div>
-            <div><p className="text-sm font-medium mb-1">매수 타이밍</p><textarea className="ui-input min-h-14 resize-y" value={buyTiming} onChange={(e) => setBuyTiming(e.target.value)} /></div>
-            <div><p className="text-sm font-medium mb-1">홀딩 기준</p><textarea className="ui-input min-h-14 resize-y" value={holdTiming} onChange={(e) => setHoldTiming(e.target.value)} /></div>
-            <div><p className="text-sm font-medium mb-1">매도 타이밍</p><textarea className="ui-input min-h-14 resize-y" value={sellTiming} onChange={(e) => setSellTiming(e.target.value)} /></div>
-          </div>
-
-          {/* 리스크 관리 폼 */}
-          <div>
-            <p className="text-sm font-medium mb-2">리스크 관리</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {RISK_FIELDS.map((f) => {
-                const raw = risk[f.key] ?? 0;
-                const displayVal = f.type === "percent" ? (raw * 100).toFixed(1) : f.type === "money" ? (raw / 10000).toString() : String(raw);
-                return (
-                  <div key={f.key}>
-                    <label className="text-xs text-tx-3 mb-1 block">{f.label}</label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        step={f.step ?? 1}
-                        className="ui-input flex-1 text-sm num"
-                        value={displayVal}
-                        onChange={(e) => {
-                          const v = parseFloat(e.target.value) || 0;
-                          updateRisk(f.key, f.type === "percent" ? v / 100 : f.type === "money" ? v * 10000 : v);
-                        }}
-                      />
-                      <span className="text-xs text-tx-3 shrink-0 w-10">
-                        {f.type === "percent" ? "%" : f.type === "money" ? "만원" : f.unit ?? ""}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-sm font-medium mb-1">AI 시스템 프롬프트</p>
-            <p className="text-[11px] text-tx-3 mb-2">비워두면 기본 프롬프트가 사용됩니다.</p>
-            <textarea className="ui-input h-48 font-mono text-xs resize-y" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} spellCheck={false} placeholder="비워두면 기본 프롬프트 사용" />
-          </div>
-        </>
-      )}
-      <div>
-        <p className="text-sm font-medium mb-1">전략 설정 JSON</p>
-        <textarea className="ui-input h-64 font-mono text-xs resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
-      </div>
+      <p className="text-xs text-tx-3">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
+      <textarea
+        className="ui-input h-[500px] font-mono text-xs resize-y"
+        value={json}
+        onChange={(e) => setJson(e.target.value)}
+        spellCheck={false}
+      />
       {err && <p className="text-sm text-red">{err}</p>}
       <div className="flex gap-2 justify-end">
         <Button variant="secondary" onClick={onClose}>취소</Button>
