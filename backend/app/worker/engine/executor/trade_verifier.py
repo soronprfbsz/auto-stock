@@ -57,7 +57,11 @@ async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock) -> 
     if db_only:
         for t in db_trades:
             if t.kis_order_no in db_only:
-                warnings.append(f"  DB에만 존재: {t.stock_name}({t.stock_code}) {t.side} {t.quantity}주 @{t.price:,}원 주문번호={t.kis_order_no}")
+                warnings.append(
+                    f"  DB에만 존재: {t.stock_name}({t.stock_code}) "
+                    f"[{t.strategy_type}] {t.side} {t.quantity}주 @{t.price:,}원 "
+                    f"주문번호={t.kis_order_no}"
+                )
 
     warning_text = "\n".join(warnings)
     logger.warning(
