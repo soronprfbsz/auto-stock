@@ -28,6 +28,7 @@ class ScalpingStrategy(StrategyBase):
         cfg = params or {}
         self._min_signal_count: int = cfg.get("min_signal_count", 2)
         self._min_data_length: int = cfg.get("min_data_length", 15)
+        self._skip_ai: bool = cfg.get("skip_ai", False)
 
     async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
         if len(price_history) < self._min_data_length:
@@ -62,32 +63,33 @@ class ScalpingStrategy(StrategyBase):
             signals=[s["indicator"] for s in signals],
         )
 
-        # AI 예외 차단 필터: 명확히 위험한 상황만 거부
-        ai_result = await self._ai.safe_advise(
-            stock_code=stock_code,
-            indicators=indicator_values,
-            recent_trades=tick_data.get("recent_trades"),
-        )
+        # AI 예외 차단 필터: 명확히 위험한 상황만 거부 (skip_ai=True면 생략)
+        if not self._skip_ai:
+            ai_result = await self._ai.safe_advise(
+                stock_code=stock_code,
+                indicators=indicator_values,
+                recent_trades=tick_data.get("recent_trades"),
+            )
 
-        # AI가 반대 방향을 높은 확신으로 제시 → 차단
-        if ai_result.decision != "hold" and ai_result.decision != primary_direction:
-            if ai_result.confidence >= AI_BLOCK_MIN_CONFIDENCE:
+            # AI가 반대 방향을 높은 확신으로 제시 → 차단
+            if ai_result.decision != "hold" and ai_result.decision != primary_direction:
+                if ai_result.confidence >= AI_BLOCK_MIN_CONFIDENCE:
+                    logger.info(
+                        "AI 예외 차단",
+                        stock_code=stock_code,
+                        indicator=primary_direction,
+                        ai=ai_result.decision,
+                        confidence=ai_result.confidence,
+                        reason=ai_result.reasoning,
+                    )
+                    return None
+                # 확신 낮으면 지표를 따름
                 logger.info(
-                    "AI 예외 차단",
+                    "AI 불일치이지만 확신 낮아 지표 우선",
                     stock_code=stock_code,
-                    indicator=primary_direction,
                     ai=ai_result.decision,
                     confidence=ai_result.confidence,
-                    reason=ai_result.reasoning,
                 )
-                return None
-            # 확신 낮으면 지표를 따름
-            logger.info(
-                "AI 불일치이지만 확신 낮아 지표 우선",
-                stock_code=stock_code,
-                ai=ai_result.decision,
-                confidence=ai_result.confidence,
-            )
 
         return Signal(
             stock_code=stock_code,

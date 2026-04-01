@@ -389,17 +389,17 @@ class TradingEngine:
             logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
             return
 
-        # 6. 주문 실행 (시장가 주문: price=0)
+        # 6. 주문 실행 (지정가 주문: 현재가 기준)
         try:
             if signal.action == "buy":
                 trade = await self._execute_buy(
                     stock_code,
                     quantity,
-                    0,
+                    current_price,
                     ai_decision_id=ai_decision.id,
                     estimated_price=current_price,
                 )
-                if trade.status == "filled":
+                if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
                     self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
                     if self._exit_manager:
@@ -409,7 +409,7 @@ class TradingEngine:
                 trade = await self._execute_sell(
                     stock_code,
                     sell_quantity,
-                    0,
+                    current_price,
                     ai_decision_id=ai_decision.id,
                     estimated_price=current_price,
                 )

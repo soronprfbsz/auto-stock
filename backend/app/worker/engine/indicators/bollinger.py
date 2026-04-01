@@ -18,8 +18,10 @@ class BollingerBandIndicator(IndicatorBase):
 
     def calculate(self, prices: list[float], **kwargs) -> dict:
         if len(prices) < self._period:
-            return {"upper": None, "middle": None, "lower": None, "bandwidth": None}
+            return {"upper": None, "middle": None, "lower": None, "bandwidth": None, "current": None}
 
+        # prices[0] = 최신가 (CandleAggregator 규약)
+        current = prices[0]
         reversed_prices = list(reversed(prices))
         recent = reversed_prices[-self._period:]
         middle = sum(recent) / self._period
@@ -35,9 +37,18 @@ class BollingerBandIndicator(IndicatorBase):
             "middle": round(middle, 2),
             "lower": round(lower, 2),
             "bandwidth": round(bandwidth, 2),
+            "current": current,
         }
 
     def has_signal(self, result: dict) -> str | None:
-        """현재가가 하단 근접: buy, 상단 근접: sell"""
-        # 현재가 정보가 없으므로 별도 판단 필요 (engine에서 처리)
+        """현재가가 하단 이하: buy, 상단 이상: sell"""
+        current = result.get("current")
+        lower = result.get("lower")
+        upper = result.get("upper")
+        if current is None or lower is None or upper is None:
+            return None
+        if current <= lower:
+            return "buy"
+        if current >= upper:
+            return "sell"
         return None
