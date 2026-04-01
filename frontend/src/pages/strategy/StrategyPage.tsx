@@ -279,7 +279,7 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
 }
 
 // ── 리스크 필드 정의 ─────────────────────────────────────────────
-const RISK_FIELDS = [
+const RISK_FIELDS: { key: string; label: string; type: string; step?: number; unit?: string }[] = [
   { key: "max_position_ratio", label: "종목당 최대 비율", type: "percent", step: 0.01 },
   { key: "daily_max_loss_rate", label: "일일 손실 한도", type: "percent", step: 0.01 },
   { key: "max_consecutive_losses", label: "연속 손실 한도", type: "int", unit: "회" },
@@ -287,7 +287,7 @@ const RISK_FIELDS = [
   { key: "daily_max_order_amount", label: "일일 주문 한도", type: "money" },
   { key: "min_order_interval_sec", label: "동일 종목 간격", type: "int", unit: "초" },
   { key: "max_concurrent_holdings", label: "최대 보유 종목", type: "int", unit: "개" },
-] as const;
+];
 
 // ── 편집 폼 ──────────────────────────────────────────────────────
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
