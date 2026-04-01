@@ -7,16 +7,6 @@ export interface StrategyConfig {
   isActive: boolean;
 }
 
-export interface TradingRule {
-  id: string;
-  name: string;
-  description: string | null;
-  ruleType: string;
-  ruleConfig: Record<string, any>;
-  priority: number;
-  isActive: boolean;
-}
-
 export interface EngineParams {
   commissionRate: number;
   taxRate: number;

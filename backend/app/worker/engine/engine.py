@@ -81,12 +81,11 @@ class TradingEngine:
         if strategy_cfg:
             config = strategy_cfg.config
             strategy_type = config.get("strategy_type", "default")
-            self._ai_advisor = create_ai_advisor(strategy_type=strategy_type)
+            self._ai_advisor = create_ai_advisor(strategy_type=strategy_type, custom_prompt=config.get("ai_prompt"))
             self._strategy = create_strategy(
                 strategy_type=strategy_type,
                 indicator_config=config.get("indicators", {}),
                 ai_advisor=self._ai_advisor,
-                trading_rules=await self._load_trading_rules(repo),
                 strategy_params=config,
             )
             exit_config = config.get("exit_rules", {})
@@ -98,7 +97,7 @@ class TradingEngine:
 
             self._ai_advisor = create_ai_advisor(strategy_type="default")
             registry = create_default_registry()
-            self._strategy = DefaultStrategy(registry, self._ai_advisor, [])
+            self._strategy = DefaultStrategy(registry, self._ai_advisor)
             self._exit_manager = ExitManager()
             logger.info("기본 전략 사용 (DB 설정 없음)")
 
@@ -106,10 +105,6 @@ class TradingEngine:
         risk_cfg = await repo.find_active_strategy_config("risk")
         risk_config = risk_cfg.config if risk_cfg else {}
         self._risk_manager = RiskManager(risk_config)
-
-    async def _load_trading_rules(self, repo: SettingRepository) -> list[dict]:
-        rules = await repo.find_active_rules()
-        return [{"name": r.name, "type": r.rule_type, "config": r.rule_config} for r in rules]
 
     async def _init_kis_client(self) -> None:
         """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""

@@ -16,16 +16,6 @@ class SettingUpdateRequest(CamelModel):
     description: str | None = None
 
 
-class TradingRuleResponse(CamelModel):
-    id: str
-    name: str
-    description: str | None = None
-    rule_type: str
-    rule_config: dict
-    priority: int
-    is_active: bool
-
-
 class StrategyConfigResponse(CamelModel):
     id: str
     name: str
@@ -41,10 +31,6 @@ class StrategyConfigCreateRequest(CamelModel):
     category: str
     config: dict
     is_active: bool = False
-
-
-class TradingRuleUpdateRequest(CamelModel):
-    is_active: bool | None = None
 
 
 class StrategyConfigUpdateRequest(CamelModel):

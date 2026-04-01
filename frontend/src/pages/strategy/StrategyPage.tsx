@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
-import type { StrategyConfig, TradingRule } from "@/entities/strategy/model";
+import type { StrategyConfig } from "@/entities/strategy/model";
 import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
@@ -16,7 +16,6 @@ const TABS = [
   { key: "risk", label: "리스크 관리" },
   { key: "env", label: "거래 환경" },
 ] as const;
-
 type TabKey = (typeof TABS)[number]["key"];
 
 // ── 전략 가이드 ──────────────────────────────────────────────────
@@ -40,22 +39,16 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
       sellTiming: `손절 ${(sl * 100).toFixed(0)}% / 익절 +${(tp * 100).toFixed(0)}% / 최대 ${md}거래일`,
     };
   } else if (strategyType.includes("scalp")) {
-    const minSig = cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
     const tpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct;
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
     fallback = {
-      summary: `1분봉 기반 단기 스캘핑. ${minSig}개 이상 지표 동의 시 진입.`,
-      buyTiming: `RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수`,
+      summary: `1분봉 기반 단기 스캘핑. 2개 이상 지표 동의 시 진입.`,
+      buyTiming: "RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수",
       holdTiming: "손절/익절/트레일링 청산 규칙을 우선 적용",
       sellTiming: `익절 ${tpPct ? `${(tpPct * 100).toFixed(1)}%` : "-"} / 최대 보유 ${maxMin ?? "-"}분`,
     };
   } else {
-    fallback = {
-      summary: "추세 추종 전략. 여러 지표가 같은 방향일 때 진입.",
-      buyTiming: "다중 지표 매수 방향 확인 시 진입",
-      holdTiming: "규칙 기반 청산을 우선 적용",
-      sellTiming: "손절/익절/장마감 청산 규칙에 따라 매도",
-    };
+    fallback = { summary: "추세 추종 전략.", buyTiming: "다중 지표 매수 방향 확인 시 진입", holdTiming: "규칙 기반 청산", sellTiming: "손절/익절/장마감 청산" };
   }
   return {
     summary: guide.summary || fallback.summary,
@@ -65,7 +58,7 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   };
 }
 
-// ── 타입 아이콘 ──────────────────────────────────────────────────
+// ── 아이콘 ───────────────────────────────────────────────────────
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   const cls = active ? "text-gold" : "text-tx-3";
   if (type.includes("scalp")) return <Zap size={15} className={cls} />;
@@ -73,14 +66,11 @@ function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
   return <Crosshair size={15} className={cls} />;
 }
 
-// ── 리스크 한글 라벨 ─────────────────────────────────────────────
+// ── 리스크 라벨 ──────────────────────────────────────────────────
 const RISK_LABELS: Record<string, string> = {
-  max_position_ratio: "종목당 최대 비율",
-  daily_max_loss_rate: "일일 손실 한도",
-  max_consecutive_losses: "연속 손실 한도",
-  daily_max_trades: "일일 최대 거래",
-  daily_max_order_amount: "일일 주문 한도",
-  min_order_interval_sec: "동일 종목 간격",
+  max_position_ratio: "종목당 최대 비율", daily_max_loss_rate: "일일 손실 한도",
+  max_consecutive_losses: "연속 손실 한도", daily_max_trades: "일일 최대 거래",
+  daily_max_order_amount: "일일 주문 한도", min_order_interval_sec: "동일 종목 간격",
   max_concurrent_holdings: "최대 보유 종목",
 };
 
@@ -94,172 +84,79 @@ function formatRiskValue(key: string, val: unknown): string {
   return String(val);
 }
 
-// ── 매매 원칙 설명 ───────────────────────────────────────────────
-const RULE_TYPE: Record<string, { label: string; color: string }> = {
-  risk:      { label: "리스크", color: "text-red bg-red/10" },
-  position:  { label: "포지션", color: "text-amber bg-amber/10" },
-  indicator: { label: "지표",   color: "text-gold bg-gold/10" },
-  general:   { label: "일반",   color: "text-tx-3 bg-elevated" },
-};
-
-function buildRuleDescription(rule: TradingRule): string {
-  const cfg = rule.ruleConfig;
-  switch (rule.name) {
-    case "기본 손절 규칙":
-      return `ATR×${cfg.stop_loss_atr_multiplier ?? cfg.stopLossAtrMultiplier} 기반 동적 손절. 최대 ${(((cfg.max_stop_loss_pct ?? cfg.maxStopLossPct) as number) * 100).toFixed(1)}% 제한.`;
-    case "일일 거래 제한":
-      return `일일 최대 ${cfg.daily_max_trades ?? cfg.dailyMaxTrades}건, 최대 주문금액 ${(((cfg.daily_max_order_amount ?? cfg.dailyMaxOrderAmount) as number) / 10000).toLocaleString()}만원 제한.`;
-    case "포지션 크기 제한":
-      return `종목당 최대 총자산의 ${(((cfg.max_position_ratio ?? cfg.maxPositionRatio) as number) * 100).toFixed(0)}% 투자. 연속 손실 ${cfg.max_consecutive_losses ?? cfg.maxConsecutiveLosses}회 시 거래 중단.`;
-    case "RSI 과매수/과매도":
-      return `RSI ${cfg.period}기간, 과매도 ${cfg.oversold} 매수, 과매수 ${cfg.overbought} 매도 신호.`;
-    case "거래량 급증 감지":
-      return `${cfg.ma_period ?? cfg.maPeriod}일 평균 대비 ${cfg.threshold}배 이상 급증 시 매수 신호.`;
-    default:
-      return rule.description ?? "";
-  }
-}
-
-// ══════════════════════════════════════════════════════════════════
-//  메인 페이지
 // ══════════════════════════════════════════════════════════════════
 export function Component() {
   const [tab, setTab] = useState<TabKey>("strategy");
   const [editTarget, setEditTarget] = useState<StrategyConfig | null>(null);
   const queryClient = useQueryClient();
 
-  const { data: configs, isLoading: configLoading } = useQuery({
-    queryKey: ["strategy-configs"],
-    queryFn: strategyApi.getList,
-  });
-
-  const { data: rulesData, isLoading: rulesLoading } = useQuery({
-    queryKey: ["trading-rules"],
-    queryFn: () => strategyApi.getTradingRules().then((r) => r.data),
-  });
-
-  const { data: engineParams } = useQuery({
-    queryKey: ["engine-params"],
-    queryFn: () => strategyApi.getEngineParams().then((r) => r.data),
-  });
+  const { data: configs, isLoading } = useQuery({ queryKey: ["strategy-configs"], queryFn: strategyApi.getList });
+  const { data: engineParams } = useQuery({ queryKey: ["engine-params"], queryFn: () => strategyApi.getEngineParams().then((r) => r.data) });
 
   const activateMutation = useMutation({
     mutationFn: (id: string) => strategyApi.update(id, { isActive: true }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
   });
-
   const toggleRiskMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => strategyApi.update(id, { isActive }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }),
   });
-
-  const toggleRuleMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => strategyApi.updateTradingRule(id, { isActive }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["trading-rules"] }),
-  });
-
   const resetMutation = useMutation({
     mutationFn: () => strategyApi.resetDefaults(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["trading-rules"] });
-      queryClient.invalidateQueries({ queryKey: ["strategy-configs"] });
-      queryClient.invalidateQueries({ queryKey: ["engine-params"] });
-    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["strategy-configs"] }); queryClient.invalidateQueries({ queryKey: ["engine-params"] }); },
   });
 
   const strategies = configs?.filter((c) => c.category === "strategy") ?? [];
   const risks = configs?.filter((c) => c.category === "risk") ?? [];
-  const riskConfig = risks.find((c) => c.isActive)?.config as Record<string, any> | undefined;
-
-  const isLoading = configLoading || rulesLoading;
 
   return (
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">전략 설정</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">매매 전략, 리스크, 매매 원칙을 한 곳에서 관리</p>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">매매 전략과 리스크를 한 곳에서 관리</p>
       </div>
 
-      {/* 탭 바 */}
       <div className="flex gap-1 bg-bg rounded-lg p-1 animate-in delay-1">
         {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
-              tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
-            }`}
-          >
-            {t.label}
-          </button>
+          <button key={t.key} onClick={() => setTab(t.key)} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>{t.label}</button>
         ))}
       </div>
 
       {isLoading ? <Spinner size="lg" /> : (
         <>
-          {/* ── 탭 1: 매매 전략 ─────────────────────────── */}
           {tab === "strategy" && (
             <section className="space-y-3 animate-in">
               {strategies.length === 0 ? (
                 <div className="ui-card"><EmptyState icon="📈" message="전략이 없습니다" /></div>
-              ) : strategies.map((cfg) => {
-                const st = (cfg.config as Record<string, any>).strategy_type ?? (cfg.config as Record<string, any>).strategyType ?? "";
-                const isScalping = st.includes("scalp") || st === "default";
-                return (
-                  <StrategyCard
-                    key={cfg.id}
-                    config={cfg}
-                    onActivate={() => activateMutation.mutate(cfg.id)}
-                    onEdit={() => setEditTarget(cfg)}
-                    isActivating={activateMutation.isPending}
-                    tradingRules={isScalping ? rulesData?.items : undefined}
-                    onToggleRule={(id, isActive) => toggleRuleMutation.mutate({ id, isActive })}
-                    isTogglingRule={toggleRuleMutation.isPending}
-                  />
-                );
-              })}
+              ) : strategies.map((cfg) => (
+                <StrategyCard key={cfg.id} config={cfg} onActivate={() => activateMutation.mutate(cfg.id)} onEdit={() => setEditTarget(cfg)} isActivating={activateMutation.isPending} />
+              ))}
             </section>
           )}
 
-          {/* ── 탭 2: 리스크 관리 ───────────────────────── */}
           {tab === "risk" && (
             <section className="space-y-4 animate-in">
-              <div>
-                <h2 className="text-sm font-semibold text-tx-2 mb-3">리스크 관리</h2>
-                <div className="grid gap-3">
-                  {risks.map((cfg) => (
-                    <RiskCard
-                      key={cfg.id}
-                      config={cfg}
-                      onToggle={() => toggleRiskMutation.mutate({ id: cfg.id, isActive: !cfg.isActive })}
-                      onEdit={() => setEditTarget(cfg)}
-                      isToggling={toggleRiskMutation.isPending}
-                    />
-                  ))}
-                </div>
+              <h2 className="text-sm font-semibold text-tx-2">리스크 관리</h2>
+              <div className="grid gap-3">
+                {risks.map((cfg) => (
+                  <RiskCard key={cfg.id} config={cfg} onToggle={() => toggleRiskMutation.mutate({ id: cfg.id, isActive: !cfg.isActive })} onEdit={() => setEditTarget(cfg)} isToggling={toggleRiskMutation.isPending} />
+                ))}
               </div>
             </section>
           )}
 
-          {/* ── 탭 3: 거래 환경 ─────────────────────────── */}
           {tab === "env" && (
             <section className="space-y-4 animate-in">
               <EnvSection engineParams={engineParams} />
-              {/* 초기화 */}
               <div className="ui-card">
-                <div className="px-4 md:px-5 py-3 border-b border-border">
-                  <span className="text-sm font-semibold text-tx-2">초기화</span>
-                </div>
+                <div className="px-4 md:px-5 py-3 border-b border-border"><span className="text-sm font-semibold text-tx-2">초기화</span></div>
                 <div className="px-4 md:px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div>
-                    <p className="text-sm text-tx-2">전략 + 리스크 + 매매 원칙 기본값 복원</p>
-                    <p className="text-xs text-tx-3 mt-1">모든 전략/리스크 설정과 매매 원칙을 서버 기본값으로 되돌립니다.</p>
+                    <p className="text-sm text-tx-2">전략 + 리스크 기본값 복원</p>
+                    <p className="text-xs text-tx-3 mt-1">모든 전략/리스크 설정을 서버 기본값으로 되돌립니다.</p>
                   </div>
-                  <Button variant="ghost" size="sm" disabled={resetMutation.isPending} onClick={() => {
-                    if (window.confirm("모든 설정을 기본값으로 복원하시겠습니까?")) resetMutation.mutate();
-                  }}>
-                    <RotateCcw size={13} />
-                    {resetMutation.isPending ? "초기화 중..." : "기본값 복원"}
+                  <Button variant="ghost" size="sm" disabled={resetMutation.isPending} onClick={() => { if (window.confirm("모든 설정을 기본값으로 복원하시겠습니까?")) resetMutation.mutate(); }}>
+                    <RotateCcw size={13} />{resetMutation.isPending ? "초기화 중..." : "기본값 복원"}
                   </Button>
                 </div>
               </div>
@@ -277,14 +174,13 @@ export function Component() {
   );
 }
 
-// ── 거래 환경 섹션 (전략 무관한 시장/법정 규정만) ──────────────────
+// ── 거래 환경 ────────────────────────────────────────────────────
 function EnvSection({ engineParams }: { engineParams: any }) {
   const items = [
-    { label: "매매 수수료", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향 (증권사 수수료)" },
-    { label: "매도 세금", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 (2026년 기준)" },
-    { label: "장 마감 시간", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이 시간 이후 신규 진입 차단" },
+    { label: "매매 수수료", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향" },
+    { label: "매도 세금", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 (2026년)" },
+    { label: "장 마감 시간", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이후 신규 진입 차단" },
   ];
-
   return (
     <div className="ui-card">
       <div className="px-4 md:px-5 py-3 border-b border-border flex items-center justify-between">
@@ -294,15 +190,7 @@ function EnvSection({ engineParams }: { engineParams: any }) {
       <div className="divide-y divide-border">
         {items.map((item) => (
           <div key={item.label} className="flex items-center gap-4 px-4 md:px-5 py-3 opacity-80">
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-tx-2">{item.label}</span>
-                <div className="group relative">
-                  <Info size={12} className="text-tx-3 cursor-help" />
-                  <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1.5 text-[11px] text-tx-2 bg-elevated border border-border rounded-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-10">{item.desc}</div>
-                </div>
-              </div>
-            </div>
+            <div className="flex-1"><div className="flex items-center gap-2"><span className="text-sm text-tx-2">{item.label}</span><div className="group relative"><Info size={12} className="text-tx-3 cursor-help" /><div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2.5 py-1.5 text-[11px] text-tx-2 bg-elevated border border-border rounded-lg whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-10">{item.desc}</div></div></div></div>
             <span className="num text-sm font-medium text-tx-2">{item.value}</span>
           </div>
         ))}
@@ -311,23 +199,20 @@ function EnvSection({ engineParams }: { engineParams: any }) {
   );
 }
 
-// ── 매매 전략 카드 ───────────────────────────────────────────────
-function StrategyCard({ config, onActivate, onEdit, isActivating, tradingRules, onToggleRule, isTogglingRule }: {
+// ── 전략 카드 ────────────────────────────────────────────────────
+function StrategyCard({ config, onActivate, onEdit, isActivating }: {
   config: StrategyConfig; onActivate: () => void; onEdit: () => void; isActivating: boolean;
-  tradingRules?: TradingRule[]; onToggleRule?: (id: string, isActive: boolean) => void; isTogglingRule?: boolean;
 }) {
   const cfg = config.config as Record<string, any>;
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
   const guide = getStrategyGuide(config);
-
-  // 공통 파라미터 추출
   const params = extractDisplayParams(cfg, strategyType);
+  const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
 
   return (
     <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
       {config.isActive && <div className="h-px bg-gradient-to-r from-transparent via-gold to-transparent opacity-60" />}
       <div className="p-5">
-        {/* Header */}
         <div className="flex items-start gap-3 mb-4">
           <div className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-gold/10" : "bg-elevated"}`}>
             <StrategyTypeIcon type={strategyType} active={config.isActive} />
@@ -340,60 +225,30 @@ function StrategyCard({ config, onActivate, onEdit, isActivating, tradingRules, 
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors">
-              <Pencil size={12} />수정
-            </button>
+            <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
             {!config.isActive && (
-              <button onClick={onActivate} disabled={isActivating} className="h-7 px-3 flex items-center gap-1.5 text-xs bg-gold/10 text-gold hover:bg-gold/20 rounded-lg transition-colors disabled:opacity-40 font-medium">
-                <Check size={12} />{isActivating ? "변경 중" : "선택"}
-              </button>
+              <button onClick={onActivate} disabled={isActivating} className="h-7 px-3 flex items-center gap-1.5 text-xs bg-gold/10 text-gold hover:bg-gold/20 rounded-lg transition-colors disabled:opacity-40 font-medium"><Check size={12} />{isActivating ? "변경 중" : "선택"}</button>
             )}
           </div>
         </div>
 
-        {/* 파라미터 그리드 */}
         {params.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 mb-4">
             {params.map((p) => <Stat key={p.label} label={p.label} value={p.value} />)}
           </div>
         )}
 
-        {/* 전략 설명 */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 mb-4">
           <Stat label="매수 타이밍" value={guide.buyTiming} multiline />
           <Stat label="홀딩 기준" value={guide.holdTiming} multiline />
           <Stat label="매도 타이밍" value={guide.sellTiming} multiline />
         </div>
 
-        {/* 매매 원칙 (스캘핑 전용) */}
-        {tradingRules && tradingRules.length > 0 && (
-          <div className="mt-4 pt-4 border-t border-border">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-[10px] text-tx-3 uppercase tracking-wider">매매 원칙 (AI 참고용)</p>
-              <span className="text-[10px] text-tx-3">
-                활성 {tradingRules.filter((r) => r.isActive).length}/{tradingRules.length}
-              </span>
-            </div>
-            <div className="space-y-1.5">
-              {tradingRules.map((rule) => {
-                const typeStyle = RULE_TYPE[rule.ruleType] ?? RULE_TYPE.general;
-                return (
-                  <div key={rule.id} className={`flex items-center gap-3 py-2 px-3 rounded-lg bg-bg transition-opacity ${!rule.isActive ? "opacity-50" : ""}`}>
-                    <span className="text-[10px] num text-tx-3 font-semibold w-4 text-center">{rule.priority}</span>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-medium">{rule.name}</span>
-                        <span className={`text-[9px] font-semibold px-1 py-0.5 rounded ${typeStyle.color}`}>{typeStyle.label}</span>
-                      </div>
-                      <p className="text-[10px] text-tx-3 truncate">{buildRuleDescription(rule)}</p>
-                    </div>
-                    {onToggleRule && (
-                      <Toggle checked={rule.isActive} onChange={() => onToggleRule(rule.id, !rule.isActive)} disabled={isTogglingRule} />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+        {/* AI 프롬프트 */}
+        {aiPrompt && (
+          <div className="pt-3 border-t border-border">
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">AI 시스템 프롬프트</p>
+            <pre className="text-[11px] text-tx-2 leading-relaxed bg-bg rounded-lg p-3 max-h-40 overflow-y-auto whitespace-pre-wrap">{aiPrompt}</pre>
           </div>
         )}
       </div>
@@ -401,16 +256,13 @@ function StrategyCard({ config, onActivate, onEdit, isActivating, tradingRules, 
   );
 }
 
-// ── 전략별 파라미터 추출 ─────────────────────────────────────────
+// ── 파라미터 추출 ────────────────────────────────────────────────
 function extractDisplayParams(cfg: Record<string, any>, strategyType: string): { label: string; value: string }[] {
   const params: { label: string; value: string }[] = [];
   const get = (k1: string, k2: string) => cfg[k1] ?? cfg[k2];
-
-  // 공통
   params.push({ label: "전략 타입", value: strategyType });
 
   if (strategyType.includes("swing")) {
-    // 스윙 전용
     const sl = get("stopLossPct", "stop_loss_pct"); if (sl != null) params.push({ label: "손절", value: `${(sl * 100).toFixed(1)}%` });
     const tp = get("takeProfitPct", "take_profit_pct"); if (tp != null) params.push({ label: "익절", value: `+${(tp * 100).toFixed(1)}%` });
     const ptp = get("partialTakeProfitPct", "partial_take_profit_pct"); if (ptp != null) params.push({ label: "분할 익절", value: `+${(ptp * 100).toFixed(1)}%` });
@@ -421,43 +273,31 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const gl = get("gapLimitPct", "gap_limit_pct"); if (gl != null) params.push({ label: "갭 한도", value: `${(gl * 100).toFixed(0)}%` });
     const pr = get("positionRatio", "position_ratio"); if (pr != null) params.push({ label: "투자 비율", value: `${(pr * 100).toFixed(0)}%` });
   } else {
-    // 스캘핑/기타
     const minSig = get("minSignalCount", "min_signal_count"); if (minSig != null) params.push({ label: "최소 신호", value: `${minSig}개` });
     const minData = get("minDataLength", "min_data_length"); if (minData != null) params.push({ label: "최소 데이터", value: `${minData}개` });
-
     const indicators = cfg.indicators || {};
     if (Object.keys(indicators).length > 0) params.push({ label: "지표", value: Object.keys(indicators).join(", ") });
-
     const exitRules = cfg.exitRules || cfg.exit_rules || {};
     const slAtr = exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier; if (slAtr != null) params.push({ label: "손절 ATR", value: `×${slAtr}` });
     const etpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct; if (etpPct != null) params.push({ label: "익절", value: `+${(etpPct * 100).toFixed(1)}%` });
     const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "최대 손절", value: `${(maxSl * 100).toFixed(1)}%` });
     const trail = exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled; if (trail != null) params.push({ label: "트레일링", value: trail ? "ON" : "OFF" });
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes; if (maxMin != null) params.push({ label: "최대 보유", value: `${maxMin}분` });
-
-    // 스캘핑 전용 엔진 파라미터
     params.push({ label: "평가 쿨다운", value: "30초" });
     params.push({ label: "시초가 대기", value: "30분" });
     params.push({ label: "AI 차단 신뢰도", value: "70%" });
   }
-
   return params;
 }
 
 // ── 리스크 카드 ──────────────────────────────────────────────────
-function RiskCard({ config, onToggle, onEdit, isToggling }: {
-  config: StrategyConfig; onToggle: () => void; onEdit: () => void; isToggling: boolean;
-}) {
+function RiskCard({ config, onToggle, onEdit, isToggling }: { config: StrategyConfig; onToggle: () => void; onEdit: () => void; isToggling: boolean }) {
   const cfg = config.config as Record<string, any>;
   return (
     <div className="ui-card p-5">
       <div className="flex items-center gap-3">
-        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-green/10" : "bg-elevated"}`}>
-          <Shield size={15} className={config.isActive ? "text-green" : "text-tx-3"} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-sm">{config.displayName}</h3>
-        </div>
+        <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-green/10" : "bg-elevated"}`}><Shield size={15} className={config.isActive ? "text-green" : "text-tx-3"} /></div>
+        <div className="flex-1"><h3 className="font-semibold text-sm">{config.displayName}</h3></div>
         <div className="flex items-center gap-3 shrink-0">
           <button onClick={onEdit} className="h-7 px-2.5 flex items-center gap-1.5 text-xs text-tx-3 hover:text-tx hover:bg-elevated rounded-lg transition-colors"><Pencil size={12} />수정</button>
           <Toggle checked={config.isActive} onChange={onToggle} disabled={isToggling} />
@@ -482,41 +322,63 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
-// ── JSON 편집 폼 ─────────────────────────────────────────────────
+// ── JSON + AI 프롬프트 편집 폼 ───────────────────────────────────
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
-  const [json, setJson] = useState(JSON.stringify(config.config, null, 2));
-  const [err, setErr] = useState("");
+  const cfg = config.config as Record<string, any>;
   const isStrategy = config.category === "strategy";
   const initialGuide = isStrategy ? getStrategyGuide(config) : null;
+
   const [summary, setSummary] = useState(initialGuide?.summary ?? "");
   const [buyTiming, setBuyTiming] = useState(initialGuide?.buyTiming ?? "");
   const [holdTiming, setHoldTiming] = useState(initialGuide?.holdTiming ?? "");
   const [sellTiming, setSellTiming] = useState(initialGuide?.sellTiming ?? "");
+  const [aiPrompt, setAiPrompt] = useState(cfg.ai_prompt || cfg.aiPrompt || "");
+
+  // JSON에서 guide, ai_prompt 제외한 나머지만 표시
+  const jsonObj = { ...cfg };
+  delete jsonObj.guide;
+  delete jsonObj.ai_prompt;
+  delete jsonObj.aiPrompt;
+  const [json, setJson] = useState(JSON.stringify(jsonObj, null, 2));
+  const [err, setErr] = useState("");
+
   const qc = useQueryClient();
   const m = useMutation({
     mutationFn: (c: Record<string, unknown>) => strategyApi.update(config.id, { config: c as any }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); onClose(); },
   });
+
   const save = () => {
     try {
       const parsed = JSON.parse(json) as Record<string, unknown>;
-      if (isStrategy) parsed.guide = { summary, buyTiming, holdTiming, sellTiming };
+      if (isStrategy) {
+        parsed.guide = { summary, buyTiming, holdTiming, sellTiming };
+        if (aiPrompt.trim()) parsed.ai_prompt = aiPrompt;
+      }
       setErr(""); m.mutate(parsed);
     } catch { setErr("유효한 JSON 형식이 아닙니다."); }
   };
+
   return (
     <div className="space-y-4">
       {isStrategy && (
-        <div className="grid gap-3">
-          <div><p className="text-sm font-medium mb-1">전략 개요</p><textarea className="ui-input min-h-16 resize-y" value={summary} onChange={(e) => setSummary(e.target.value)} /></div>
-          <div><p className="text-sm font-medium mb-1">매수 타이밍</p><textarea className="ui-input min-h-16 resize-y" value={buyTiming} onChange={(e) => setBuyTiming(e.target.value)} /></div>
-          <div><p className="text-sm font-medium mb-1">홀딩 기준</p><textarea className="ui-input min-h-16 resize-y" value={holdTiming} onChange={(e) => setHoldTiming(e.target.value)} /></div>
-          <div><p className="text-sm font-medium mb-1">매도 타이밍</p><textarea className="ui-input min-h-16 resize-y" value={sellTiming} onChange={(e) => setSellTiming(e.target.value)} /></div>
-        </div>
+        <>
+          <div className="grid gap-3">
+            <div><p className="text-sm font-medium mb-1">전략 개요</p><textarea className="ui-input min-h-14 resize-y" value={summary} onChange={(e) => setSummary(e.target.value)} /></div>
+            <div><p className="text-sm font-medium mb-1">매수 타이밍</p><textarea className="ui-input min-h-14 resize-y" value={buyTiming} onChange={(e) => setBuyTiming(e.target.value)} /></div>
+            <div><p className="text-sm font-medium mb-1">홀딩 기준</p><textarea className="ui-input min-h-14 resize-y" value={holdTiming} onChange={(e) => setHoldTiming(e.target.value)} /></div>
+            <div><p className="text-sm font-medium mb-1">매도 타이밍</p><textarea className="ui-input min-h-14 resize-y" value={sellTiming} onChange={(e) => setSellTiming(e.target.value)} /></div>
+          </div>
+          <div>
+            <p className="text-sm font-medium mb-1">AI 시스템 프롬프트</p>
+            <p className="text-[11px] text-tx-3 mb-2">AI가 매매 판단 시 사용하는 시스템 프롬프트입니다. 비워두면 기본 프롬프트가 사용됩니다.</p>
+            <textarea className="ui-input h-48 font-mono text-xs resize-y" value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} spellCheck={false} placeholder="비워두면 기본 프롬프트 사용" />
+          </div>
+        </>
       )}
       <div>
         <p className="text-sm font-medium mb-1">설정 JSON</p>
-        <textarea className="ui-input h-80 font-mono text-xs resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
+        <textarea className="ui-input h-64 font-mono text-xs resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
       </div>
       {err && <p className="text-sm text-red">{err}</p>}
       <div className="flex gap-2 justify-end">

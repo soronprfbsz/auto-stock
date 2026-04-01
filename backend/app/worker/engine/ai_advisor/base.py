@@ -104,7 +104,7 @@ class AiAdvisorBase(ABC):
     @abstractmethod
     async def advise(
         self, stock_code: str, indicators: dict,
-        trading_rules: list[dict], recent_trades: list[dict] | None = None,
+        recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
         """스캘핑용 매매 판단"""
         ...
@@ -123,7 +123,7 @@ class AiAdvisorBase(ABC):
         }
         if body_summary:
             indicators["공시_본문_요약"] = body_summary[:1500]
-        result = await self.safe_advise(stock_code, indicators, [])
+        result = await self.safe_advise(stock_code, indicators)
         base = min(5, max(1, round(result.confidence * 5)))
         return SwingScoreResult(
             positivity=base, persistence=base, earnings_impact=base,
@@ -132,11 +132,11 @@ class AiAdvisorBase(ABC):
 
     async def safe_advise(
         self, stock_code: str, indicators: dict,
-        trading_rules: list[dict], recent_trades: list[dict] | None = None,
+        recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
         """장애 시 hold를 반환하는 안전한 판단"""
         try:
-            return await self.advise(stock_code, indicators, trading_rules, recent_trades)
+            return await self.advise(stock_code, indicators, recent_trades)
         except Exception as e:
             logger.error("AI 판단 실패, hold로 fallback", error=str(e), stock_code=stock_code)
             return AiDecisionResult(decision="hold", confidence=0.0, reasoning=f"AI 프로바이더 오류: {e}")
@@ -155,7 +155,6 @@ class AiAdvisorBase(ABC):
     @staticmethod
     def build_prompt(
         stock_code: str, indicators: dict,
-        trading_rules: list[dict] | None = None,
         recent_trades: list[dict] | None = None,
     ) -> str:
         """전략 공통 프롬프트 빌더"""
@@ -163,8 +162,6 @@ class AiAdvisorBase(ABC):
             f"## 종목: {stock_code}",
             f"\n## 기술적 지표\n```json\n{json.dumps(indicators, ensure_ascii=False, indent=2)}\n```",
         ]
-        if trading_rules:
-            parts.append(f"\n## 매매 원칙\n```json\n{json.dumps(trading_rules, ensure_ascii=False, indent=2)}\n```")
         if recent_trades:
             parts.append(f"\n## 최근 거래 이력\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
         parts.append("\n위 정보를 바탕으로 매매 판단을 해주세요.")

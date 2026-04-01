@@ -17,10 +17,9 @@ MIN_CONFIDENCE = 0.5
 class DefaultStrategy(StrategyBase):
     """규칙 기반 + LLM 보조 기본 전략"""
 
-    def __init__(self, registry: IndicatorRegistry, ai_advisor: AiAdvisorBase, trading_rules: list[dict]) -> None:
+    def __init__(self, registry: IndicatorRegistry, ai_advisor: AiAdvisorBase) -> None:
         self._registry = registry
         self._ai = ai_advisor
-        self._rules = trading_rules
 
     async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
         if len(price_history) < 60:
@@ -47,7 +46,6 @@ class DefaultStrategy(StrategyBase):
         ai_result = await self._ai.safe_advise(
             stock_code=stock_code,
             indicators=indicator_values,
-            trading_rules=self._rules,
             recent_trades=tick_data.get("recent_trades"),
         )
 

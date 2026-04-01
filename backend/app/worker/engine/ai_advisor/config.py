@@ -7,10 +7,10 @@ from app.worker.engine.ai_advisor.gemini_advisor import GeminiAdvisor
 from app.worker.engine.ai_advisor.openai_advisor import OpenAiAdvisor
 
 
-def create_ai_advisor(strategy_type: str = "scalping") -> AiAdvisorBase:
-    """환경변수 기반 AI Advisor 생성. strategy_type으로 프롬프트 결정."""
+def create_ai_advisor(strategy_type: str = "scalping", custom_prompt: str | None = None) -> AiAdvisorBase:
+    """환경변수 기반 AI Advisor 생성. custom_prompt가 있으면 우선 사용."""
     if settings.ai_provider == "openai":
-        return OpenAiAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type)
+        return OpenAiAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type, custom_prompt=custom_prompt)
     if settings.ai_provider == "gemini":
-        return GeminiAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type)
-    return ClaudeAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type)
+        return GeminiAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type, custom_prompt=custom_prompt)
+    return ClaudeAdvisor(api_key=settings.ai_api_key, model=settings.ai_model, strategy_type=strategy_type, custom_prompt=custom_prompt)

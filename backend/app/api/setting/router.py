@@ -7,8 +7,6 @@ from app.api.setting.schema import (
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
-    TradingRuleResponse,
-    TradingRuleUpdateRequest,
 )
 from app.api.setting.service import SettingService
 from app.common.dependency import get_db
@@ -40,25 +38,6 @@ async def get_settings(db: AsyncSession = Depends(get_db)):
     return ListResponse(items=items)
 
 
-@router.get("/trading-rules", response_model=ListResponse[TradingRuleResponse])
-async def get_trading_rules(db: AsyncSession = Depends(get_db)):
-    service = SettingService(db)
-    rules = await service.get_all_rules()
-    items = [
-        TradingRuleResponse(
-            id=r.id,
-            name=r.name,
-            description=r.description,
-            rule_type=r.rule_type,
-            rule_config=r.rule_config,
-            priority=r.priority,
-            is_active=r.is_active,
-        )
-        for r in rules
-    ]
-    return ListResponse(items=items)
-
-
 @router.get("/strategy-configs", response_model=ListResponse[StrategyConfigResponse])
 async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
     service = SettingService(db)
@@ -79,7 +58,7 @@ async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
 
 @router.get("/engine-params", response_model=EngineParamsResponse)
 async def get_engine_params():
-    """엔진 전략 파라미터 (거래 비용, 쿨다운, 시초가 대기시간) 조회"""
+    """엔진 파라미터 (거래 비용, 장 마감 시간) 조회"""
     return EngineParamsResponse(
         commission_rate=COMMISSION_RATE,
         tax_rate=TAX_RATE,
@@ -110,20 +89,6 @@ async def create_strategy_config(body: StrategyConfigCreateRequest, db: AsyncSes
     )
 
 
-@router.patch("/trading-rules/{rule_id}", response_model=TradingRuleResponse)
-async def update_trading_rule(rule_id: str, body: TradingRuleUpdateRequest, db: AsyncSession = Depends(get_db)):
-    service = SettingService(db)
-    updates = body.model_dump(exclude_none=True)
-    rule = await service.update_trading_rule(rule_id, **updates)
-    if not rule:
-        raise HTTPException(status_code=404, detail="Trading rule not found")
-    return TradingRuleResponse(
-        id=rule.id, name=rule.name, description=rule.description,
-        rule_type=rule.rule_type, rule_config=rule.rule_config,
-        priority=rule.priority, is_active=rule.is_active,
-    )
-
-
 @router.patch("/strategy-configs/{config_id}", response_model=StrategyConfigResponse)
 async def update_strategy_config(config_id: str, body: StrategyConfigUpdateRequest, db: AsyncSession = Depends(get_db)):
     service = SettingService(db)
@@ -148,6 +113,6 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
 
 @router.post("/reset-defaults", status_code=200)
 async def reset_settings_to_defaults(db: AsyncSession = Depends(get_db)):
-    """전략 설정과 매매 원칙을 시스템 기본값으로 초기화"""
+    """전략 설정을 시스템 기본값으로 초기화"""
     await reset_to_defaults(db)
     return {"message": "설정이 시스템 기본값으로 초기화되었습니다."}

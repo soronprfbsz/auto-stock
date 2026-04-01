@@ -23,6 +23,7 @@ from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.engine.executor.trade_verifier import verify_today_trades
+from app.worker.engine.ai_advisor.config import create_ai_advisor
 from app.worker.swing.analyzer import SwingAnalyzer
 from app.worker.swing.collector import SwingDisclosureCollector
 
@@ -117,6 +118,11 @@ class SwingEngine:
                 val = strategy_cfg.config.get(key)
                 if val is not None:
                     self._cfg[key] = val
+            # DB에 커스텀 AI 프롬프트가 있으면 적용
+            custom_prompt = strategy_cfg.config.get("ai_prompt")
+            if custom_prompt:
+                ai = create_ai_advisor(strategy_type="swing", custom_prompt=custom_prompt)
+                self._analyzer = SwingAnalyzer(ai=ai)
             logger.info("스윙 설정 로드", config=self._cfg)
         risk_cfg = await repo.find_active_strategy_config("risk")
         self._risk_manager = RiskManager(risk_cfg.config if risk_cfg else {})

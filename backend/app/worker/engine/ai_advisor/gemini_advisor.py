@@ -39,18 +39,18 @@ class _SwingScoreSchema(BaseModel):
 class GeminiAdvisor(AiAdvisorBase):
     """Google Gemini API Advisor"""
 
-    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", strategy_type: str = "scalping") -> None:
+    def __init__(self, api_key: str, model: str = "gemini-2.5-flash", strategy_type: str = "scalping", custom_prompt: str | None = None) -> None:
         self._client = genai.Client(api_key=api_key)
         self._model = model
-        self._system_prompt = get_prompt(strategy_type)
+        self._system_prompt = custom_prompt or get_prompt(strategy_type)
         self._strategy_type = strategy_type
 
     async def advise(
         self, stock_code: str, indicators: dict,
-        trading_rules: list[dict], recent_trades: list[dict] | None = None,
+        recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
         """스캘핑용 판단"""
-        user_message = self.build_prompt(stock_code, indicators, trading_rules, recent_trades)
+        user_message = self.build_prompt(stock_code, indicators, recent_trades)
 
         response = await self._client.aio.models.generate_content(
             model=self._model,

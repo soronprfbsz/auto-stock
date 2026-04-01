@@ -54,16 +54,16 @@ _SWING_SCORE_SCHEMA = {
 class OpenAiAdvisor(AiAdvisorBase):
     """OpenAI API Advisor (Structured Output via response_format)"""
 
-    def __init__(self, api_key: str, model: str = "gpt-4o-mini", strategy_type: str = "scalping") -> None:
+    def __init__(self, api_key: str, model: str = "gpt-4o-mini", strategy_type: str = "scalping", custom_prompt: str | None = None) -> None:
         self._client = openai.AsyncOpenAI(api_key=api_key)
         self._model = model
-        self._system_prompt = get_prompt(strategy_type)
+        self._system_prompt = custom_prompt or get_prompt(strategy_type)
 
     async def advise(
         self, stock_code: str, indicators: dict,
-        trading_rules: list[dict], recent_trades: list[dict] | None = None,
+        recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
-        user_message = self.build_prompt(stock_code, indicators, trading_rules, recent_trades)
+        user_message = self.build_prompt(stock_code, indicators, recent_trades)
         response = await self._client.chat.completions.create(
             model=self._model, max_tokens=500, response_format=_DECISION_SCHEMA,
             messages=[

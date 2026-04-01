@@ -34,16 +34,16 @@ _SWING_SCORE_TOOL = {
 class ClaudeAdvisor(AiAdvisorBase):
     """Claude API Advisor (Structured Output via tool_use)"""
 
-    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", strategy_type: str = "scalping") -> None:
+    def __init__(self, api_key: str, model: str = "claude-haiku-4-5-20251001", strategy_type: str = "scalping", custom_prompt: str | None = None) -> None:
         self._client = anthropic.AsyncAnthropic(api_key=api_key)
         self._model = model
-        self._system_prompt = get_prompt(strategy_type)
+        self._system_prompt = custom_prompt or get_prompt(strategy_type)
 
     async def advise(
         self, stock_code: str, indicators: dict,
-        trading_rules: list[dict], recent_trades: list[dict] | None = None,
+        recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
-        user_message = self.build_prompt(stock_code, indicators, trading_rules, recent_trades)
+        user_message = self.build_prompt(stock_code, indicators, recent_trades)
         tools = [{
             "name": "make_trading_decision",
             "description": "매매 판단 결과를 반환합니다",

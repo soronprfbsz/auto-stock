@@ -21,12 +21,10 @@ class ScalpingStrategy(StrategyBase):
         self,
         registry: IndicatorRegistry,
         ai_advisor: AiAdvisorBase,
-        trading_rules: list[dict],
         params: dict | None = None,
     ) -> None:
         self._registry = registry
         self._ai = ai_advisor
-        self._rules = trading_rules
         cfg = params or {}
         self._min_signal_count: int = cfg.get("min_signal_count", 2)
         self._min_data_length: int = cfg.get("min_data_length", 15)
@@ -68,7 +66,6 @@ class ScalpingStrategy(StrategyBase):
         ai_result = await self._ai.safe_advise(
             stock_code=stock_code,
             indicators=indicator_values,
-            trading_rules=self._rules,
             recent_trades=tick_data.get("recent_trades"),
         )
 
