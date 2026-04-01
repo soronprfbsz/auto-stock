@@ -68,7 +68,7 @@ export function Sidebar() {
 
       {/* Mobile bottom tab bar (<md) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50 flex">
-        {nav.filter(n => !n.mobileHidden).map((item) => (
+        {nav.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
