@@ -1,4 +1,4 @@
-import { Outlet, RouterProvider, createBrowserRouter } from "react-router-dom";
+import { Navigate, Outlet, RouterProvider, createBrowserRouter } from "react-router-dom";
 import Providers from "./providers";
 import { Sidebar } from "@/widgets/sidebar/Sidebar";
 
@@ -29,7 +29,7 @@ const router = createBrowserRouter([
       { path: "/holdings", lazy: () => import("@/pages/holdings/HoldingsPage") },
       { path: "/ai-logs", lazy: () => import("@/pages/ai-log/AiLogPage") },
       { path: "/stats", lazy: () => import("@/pages/stats/StatsPage") },
-      { path: "/settings", lazy: () => import("@/pages/setting/SettingPage") },
+      { path: "/settings", element: <Navigate to="/strategy" replace /> },
     ],
   },
 ]);

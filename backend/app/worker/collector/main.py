@@ -14,10 +14,9 @@ from app.external.kis.rest_client import KisRestClient
 from app.api.screener.screener import StockScreener
 from app.api.setting.repository import SettingRepository
 
-logger = structlog.get_logger()
+from app.worker.engine.main import TICK_BASED_STRATEGIES
 
-# 틱 기반 데이터 수집이 필요한 전략 타입
-TICK_BASED_STRATEGIES = {"scalping", "default"}
+logger = structlog.get_logger()
 
 
 async def run() -> None:

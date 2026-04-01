@@ -1,4 +1,4 @@
-"""Trading Engine 프로세스 진입점 — 활성 전략에 따라 스캘핑/스윙 엔진 선택 실행"""
+"""Trading Engine 프로세스 진입점 — 활성 전략에 따라 엔진 선택 실행"""
 
 import asyncio
 
@@ -11,6 +11,32 @@ from app.config import settings
 from app.middleware.logging import setup_logging
 
 logger = structlog.get_logger()
+
+# ── 엔진 레지스트리 ──────────────────────────────────────────────
+# strategy_type → (엔진 import 경로, 클래스명)
+# 새 전략 추가 시 여기에 등록만 하면 됨
+
+ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
+    "swing": ("app.worker.swing.engine", "SwingEngine"),
+    "scalping": ("app.worker.engine.engine", "TradingEngine"),
+    "default": ("app.worker.engine.engine", "TradingEngine"),
+}
+
+# 실시간 틱 수집이 필요한 전략 타입
+TICK_BASED_STRATEGIES = {"scalping", "default"}
+
+
+def _load_engine_class(strategy_type: str):
+    """레지스트리에서 엔진 클래스를 동적 로드"""
+    entry = ENGINE_REGISTRY.get(strategy_type)
+    if not entry:
+        logger.warning("미등록 전략, 기본 엔진 사용", strategy_type=strategy_type)
+        entry = ENGINE_REGISTRY["swing"]
+
+    module_path, class_name = entry
+    import importlib
+    module = importlib.import_module(module_path)
+    return getattr(module, class_name)
 
 
 async def run() -> None:
@@ -30,14 +56,10 @@ async def run() -> None:
 
         logger.info("활성 전략 확인", strategy_type=strategy_type)
 
-        if strategy_type == "swing":
-            from app.worker.swing.engine import SwingEngine
-            engine = SwingEngine(db, redis_client)
-            logger.info("스윙 엔진 시작")
-        else:
-            from app.worker.engine.engine import TradingEngine
-            engine = TradingEngine(db, redis_client)
-            logger.info("스캘핑 엔진 시작")
+        # 레지스트리에서 엔진 클래스 로드
+        engine_cls = _load_engine_class(strategy_type)
+        engine = engine_cls(db, redis_client)
+        logger.info("엔진 시작", engine=engine_cls.__name__, strategy_type=strategy_type)
 
         try:
             await engine.start()
