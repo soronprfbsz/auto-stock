@@ -1,6 +1,6 @@
 import pytest
 
-from app.trading_engine.exit_manager import ExitManager
+from app.worker.engine.exit_manager import ExitManager
 
 
 @pytest.fixture

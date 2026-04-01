@@ -4,20 +4,13 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 
 from app.api.system.schema import TradingModeRequest
+from app.common.dependency import get_redis
 from app.config import settings
 
 router = APIRouter()
 
 ENGINE_STATUS_KEY = "engine:status"
 TRADING_MODE_KEY = "system:trading_mode"
-
-
-async def get_redis() -> aioredis.Redis:
-    client = aioredis.from_url(settings.redis_url, decode_responses=True)
-    try:
-        yield client
-    finally:
-        await client.aclose()
 
 
 @router.get("/health")
@@ -41,9 +34,9 @@ async def set_trading_mode(
     """거래 모드 변경 — 엔진 자동 중지 후 전환"""
     new_mode = request.mode
     if new_mode not in ("real", "mock"):
-        from fastapi import HTTPException
+        from app.common.exception import ValidationError
 
-        raise HTTPException(status_code=400, detail="mode는 'real' 또는 'mock'만 가능합니다.")
+        raise ValidationError("mode는 'real' 또는 'mock'만 가능합니다.")
 
     # 1. 엔진 중지
     await redis.set(ENGINE_STATUS_KEY, "stopped")

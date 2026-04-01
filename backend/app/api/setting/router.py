@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.schema import (
@@ -9,6 +9,7 @@ from app.api.setting.schema import (
 )
 from app.api.setting.service import SettingService
 from app.common.dependency import get_db
+from app.common.exception import NotFoundError
 from app.common.seeds import reset_to_defaults
 from app.common.schema import ListResponse
 from app.worker.engine.constants import (
@@ -84,7 +85,7 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
     updates = body.model_dump(exclude_none=True)
     config = await service.update_strategy_config(config_id, **updates)
     if not config:
-        raise HTTPException(status_code=404, detail="Strategy config not found")
+        raise NotFoundError("Strategy config not found")
     if updates.get("is_active") is True and config.category == "strategy":
         from app.api.setting.repository import SettingRepository
 

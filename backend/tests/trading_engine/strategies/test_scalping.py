@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.trading_engine.ai_advisor.base import AiDecisionResult
-from app.trading_engine.indicators.registry import create_registry_from_config
-from app.trading_engine.strategies.scalping import ScalpingStrategy
+from app.worker.engine.ai_advisor.base import AiDecisionResult
+from app.worker.engine.indicators.registry import create_registry_from_config
+from app.worker.engine.strategies.scalping import ScalpingStrategy
 
 
 @pytest.fixture
@@ -22,7 +22,6 @@ def strategy(ai_advisor):
     return ScalpingStrategy(
         registry=registry,
         ai_advisor=ai_advisor,
-        trading_rules=[],
         params={"min_signal_count": 1, "min_data_length": 15},
     )
 

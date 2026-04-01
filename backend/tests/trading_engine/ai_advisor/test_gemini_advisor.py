@@ -1,44 +1,49 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import BaseModel
 
 from app.worker.engine.ai_advisor.gemini_advisor import GeminiAdvisor
 
 
-def test_extract_result_prefers_parsed_payload():
+class _FakeSchema(BaseModel):
+    decision: str
+    confidence: float
+    reasoning: str
+
+
+def test_parse_prefers_parsed_payload():
+    reasoning_text = "volume increased"
     response = SimpleNamespace(
-        parsed={"decision": "buy", "confidence": 0.82, "reasoning": "거래량 증가"},
+        parsed=_FakeSchema(decision="buy", confidence=0.82, reasoning=reasoning_text),
         text='{"decision":"hold","confidence":0.1,"reasoning":"ignore"}',
-        candidates=[],
     )
 
-    result = GeminiAdvisor._extract_result(response)
+    result = GeminiAdvisor._parse(response, _FakeSchema)
 
     assert result.decision == "buy"
     assert result.confidence == 0.82
-    assert result.reasoning == "거래량 증가"
+    assert result.reasoning == reasoning_text
 
 
-def test_extract_result_parses_json_code_block():
+def test_parse_parses_json_code_block():
     response = SimpleNamespace(
         parsed=None,
         text='```json\n{"decision":"sell","confidence":0.61,"reasoning":"이탈 신호"}\n```',
-        candidates=[],
     )
 
-    result = GeminiAdvisor._extract_result(response)
+    result = GeminiAdvisor._parse(response, _FakeSchema)
 
     assert result.decision == "sell"
     assert result.confidence == 0.61
     assert result.reasoning == "이탈 신호"
 
 
-def test_extract_result_raises_on_truncated_json():
+def test_parse_raises_on_truncated_json():
     response = SimpleNamespace(
         parsed=None,
         text='{"decision": "hold",',
-        candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")],
     )
 
     with pytest.raises(Exception):
-        GeminiAdvisor._extract_result(response)
+        GeminiAdvisor._parse(response, _FakeSchema)

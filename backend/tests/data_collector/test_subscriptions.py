@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.data_collector.subscriptions import SubscriptionManager
+from app.worker.collector.subscriptions import SubscriptionManager
 
 
 @pytest.fixture
@@ -12,8 +12,7 @@ def manager():
     ws_client = MagicMock()
     ws_client.subscribe = AsyncMock(return_value=True)
     ws_client.unsubscribe = AsyncMock()
-    db = AsyncMock()
-    mgr = SubscriptionManager(ws_client, db)
+    mgr = SubscriptionManager(ws_client)
     mgr._subscribed = {"005930", "000660", "035720"}
     return mgr
 

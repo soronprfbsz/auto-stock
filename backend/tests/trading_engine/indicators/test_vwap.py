@@ -1,6 +1,6 @@
 """VwapIndicator 테스트"""
 
-from app.trading_engine.indicators.vwap import VwapIndicator
+from app.worker.engine.indicators.vwap import VwapIndicator
 
 
 class TestVwapIndicatorName:

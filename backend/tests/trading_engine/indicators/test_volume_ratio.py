@@ -1,6 +1,6 @@
 """VolumeRatioIndicator 테스트"""
 
-from app.trading_engine.indicators.volume_ratio import VolumeRatioIndicator
+from app.worker.engine.indicators.volume_ratio import VolumeRatioIndicator
 
 
 class TestVolumeRatioIndicatorName:
