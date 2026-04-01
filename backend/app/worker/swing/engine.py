@@ -13,7 +13,6 @@ from sqlalchemy import func, select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
-from app.api.portfolio.model import Holding
 from app.api.setting.repository import SettingRepository
 from app.api.trade.model import Trade
 from app.common.telegram import send_telegram
@@ -95,13 +94,24 @@ def _business_days_between(start: datetime, end: datetime) -> int:
 class SwingEngine:
     """고수익형 공시 기반 스윙 매매 엔진"""
 
-    def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
+    def __init__(
+        self, db: AsyncSession, redis_client: aioredis.Redis,
+        strategy_config: dict | None = None,
+        order_gateway: "SharedOrderGateway | None" = None,
+    ) -> None:
         self._db = db
         self._redis = redis_client
         self._is_running = False
+
+        # 외부 주입 (MultiStrategyEngine에서 사용)
+        self._injected_config = strategy_config
+        self._order_gateway = order_gateway
+
         self._collector = SwingDisclosureCollector(db)
         self._analyzer = SwingAnalyzer()
-        self._portfolio = PortfolioManager(db, strategy_type="swing")
+        strategy_type = (strategy_config or {}).get("strategy_type", "swing")
+        self._strategy_type = strategy_type
+        self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
         self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
@@ -112,22 +122,29 @@ class SwingEngine:
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
-        strategy_cfg = await repo.find_active_strategy_config("strategy")
-        if strategy_cfg and strategy_cfg.config:
+
+        if self._injected_config:
+            config = self._injected_config
+        else:
+            strategy_cfg = await repo.find_active_strategy_config("strategy")
+            config = strategy_cfg.config if strategy_cfg else None
+
+        if config:
             for key in _DEFAULTS:
-                val = strategy_cfg.config.get(key)
+                val = config.get(key)
                 if val is not None:
                     self._cfg[key] = val
-            # DB에 커스텀 AI 프롬프트가 있으면 적용
-            custom_prompt = strategy_cfg.config.get("ai_prompt")
+            # 커스텀 AI 프롬프트가 있으면 적용
+            custom_prompt = config.get("ai_prompt")
             if custom_prompt:
                 ai = create_ai_advisor(strategy_type="swing", custom_prompt=custom_prompt)
                 self._analyzer = SwingAnalyzer(ai=ai)
             logger.info("스윙 설정 로드", config=self._cfg)
-        # 리스크 설정: 전략 config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
+
+        # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
         risk_config = {}
-        if strategy_cfg and strategy_cfg.config.get("risk"):
-            risk_config = strategy_cfg.config["risk"]
+        if config and config.get("risk"):
+            risk_config = config["risk"]
         else:
             risk_cfg = await repo.find_active_strategy_config("risk")
             risk_config = risk_cfg.config if risk_cfg else {}
@@ -137,7 +154,20 @@ class SwingEngine:
         mode = await get_trading_mode(self._redis)
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
-        self._order_manager = OrderManager(kis_stock, self._db, strategy_type="swing")
+        if not self._order_gateway:
+            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type)
+
+    async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
+        """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
+
+    async def _execute_sell(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
+        """매도 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         mode = await get_trading_mode(self._redis)
@@ -223,10 +253,9 @@ class SwingEngine:
                     self._pm_entry_attempted_today = today
                     continue
 
-                # 14:00~14:05 — 보유 종목 청산 체크 + 비활성 전략 하드 손절
+                # 14:00~14:05 — 보유 종목 청산 체크
                 if hour == 14 and minute < 5:
                     await self._check_exits()
-                    await self._check_orphan_holdings()
                     await asyncio.sleep(300)
                     continue
 
@@ -432,7 +461,7 @@ class SwingEngine:
                         logger.warning("스윙 리스크 거부", stock_code=candidate.stock_code, reason=reason)
                         continue
 
-                trade = await self._order_manager.execute_buy(
+                trade = await self._execute_buy(
                     candidate.stock_code, quantity, 0,
                     estimated_price=current_price,
                     stock_name=candidate.corp_name,
@@ -554,7 +583,7 @@ class SwingEngine:
 
                 if sell_reason:
                     sell_qty = max(1, int(h.quantity * sell_ratio))
-                    trade = await self._order_manager.execute_sell(
+                    trade = await self._execute_sell(
                         h.stock_code, sell_qty, 0,
                         estimated_price=current_price,
                         stock_name=h.stock_name,
@@ -609,44 +638,3 @@ class SwingEngine:
         """장 시작 직후 긴급 손절 전용 체크 (손절 조건만 확인)"""
         await self._check_exits(emergency_stop_only=True)
 
-    async def _check_orphan_holdings(self) -> None:
-        """비활성 전략 보유 종목 하드 손절 (-10%) — 전략 전환 시 방치 종목 보호"""
-        if not self._order_manager:
-            return
-        _HARD_STOP_PCT = -0.10
-        result = await self._db.execute(
-            select(Holding).where(Holding.strategy_type != "swing")
-        )
-        orphans = list(result.scalars().all())
-        if not orphans:
-            return
-
-        kis_stock = await self._get_kis_stock()
-        for h in orphans:
-            try:
-                price = await kis_stock.get_price(h.stock_code)
-                pnl_pct = (price.current_price - h.average_buy_price) / h.average_buy_price
-                if pnl_pct <= _HARD_STOP_PCT:
-                    trade = await self._order_manager.execute_sell(
-                        h.stock_code, h.quantity, 0,
-                        estimated_price=price.current_price,
-                        stock_name=h.stock_name,
-                    )
-                    if trade.status in ("filled", "simulated"):
-                        # 비활성 전략 포트폴리오 직접 정리
-                        h.quantity = 0
-                        await self._db.delete(h)
-                        await self._db.commit()
-                        logger.warning(
-                            "비활성 전략 하드 손절",
-                            stock_code=h.stock_code,
-                            strategy=h.strategy_type,
-                            pnl=f"{pnl_pct:.1%}",
-                        )
-                        await send_telegram(
-                            f"[하드 손절] {h.stock_name} ({h.stock_code})\n"
-                            f"  비활성 전략({h.strategy_type}) 보유 종목 -10% 초과\n"
-                            f"  손익: {pnl_pct:.2%}"
-                        )
-            except Exception as e:
-                logger.error("비활성 종목 체크 실패", stock_code=h.stock_code, error=str(e))

@@ -44,15 +44,25 @@ CONSUMER_NAME = "engine-1"
 class TradingEngine:
     """매매 판단 + 주문 실행 엔진"""
 
-    def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
+    def __init__(
+        self, db: AsyncSession, redis_client: aioredis.Redis,
+        strategy_config: dict | None = None,
+        order_gateway: "SharedOrderGateway | None" = None,
+    ) -> None:
         self._db = db
         self._redis = redis_client
         self._is_running = False
 
+        # 외부 주입 (MultiStrategyEngine에서 사용)
+        self._injected_config = strategy_config
+        self._order_gateway = order_gateway
+
         # KIS 클라이언트 (start에서 모드 기반으로 초기화)
         self._kis_stock: KisDomesticStock | None = None
         self._order_manager: OrderManager | None = None
-        self._portfolio = PortfolioManager(db, strategy_type="scalping")
+        strategy_type = (strategy_config or {}).get("strategy_type", "scalping")
+        self._strategy_type = strategy_type
+        self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
 
         # AI
         self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
@@ -72,13 +82,17 @@ class TradingEngine:
         self._last_eval: dict[str, float] = {}
 
     async def _load_config(self) -> None:
-        """DB에서 활성 전략/리스크/청산 설정 로드"""
+        """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
         repo = SettingRepository(self._db)
 
+        if self._injected_config:
+            config = self._injected_config
+        else:
+            strategy_cfg = await repo.find_active_strategy_config("strategy")
+            config = strategy_cfg.config if strategy_cfg else None
+
         # 전략 설정
-        strategy_cfg = await repo.find_active_strategy_config("strategy")
-        if strategy_cfg:
-            config = strategy_cfg.config
+        if config:
             strategy_type = config.get("strategy_type", "default")
             self._ai_advisor = create_ai_advisor(strategy_type=strategy_type, custom_prompt=config.get("ai_prompt"))
             self._strategy = create_strategy(
@@ -89,7 +103,7 @@ class TradingEngine:
             )
             exit_config = config.get("exit_rules", {})
             self._exit_manager = ExitManager(exit_config)
-            logger.info("전략 설정 로드", name=strategy_cfg.name, type=config.get("strategy_type"))
+            logger.info("전략 설정 로드", type=config.get("strategy_type"))
         else:
             from app.worker.engine.indicators.registry import create_default_registry
             from app.worker.engine.strategies.default import DefaultStrategy
@@ -100,10 +114,10 @@ class TradingEngine:
             self._exit_manager = ExitManager()
             logger.info("기본 전략 사용 (DB 설정 없음)")
 
-        # 리스크 설정: 전략 config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
+        # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
         risk_config = {}
-        if strategy_cfg and strategy_cfg.config.get("risk"):
-            risk_config = strategy_cfg.config["risk"]
+        if config and config.get("risk"):
+            risk_config = config["risk"]
         else:
             risk_cfg = await repo.find_active_strategy_config("risk")
             risk_config = risk_cfg.config if risk_cfg else {}
@@ -115,8 +129,21 @@ class TradingEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         rest_client = KisRestClient(auth)
         self._kis_stock = KisDomesticStock(rest_client)
-        self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type="scalping")
+        if not self._order_gateway:
+            self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type)
         logger.info("KIS 클라이언트 초기화", mode=mode)
+
+    async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
+        """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
+
+    async def _execute_sell(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
+        """매도 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
 
     async def start(self) -> None:
         """엔진 시작"""
@@ -185,7 +212,7 @@ class TradingEngine:
 
         for h in holdings:
             logger.warning("장마감 일괄 청산", stock_code=h.stock_code, quantity=h.quantity)
-            trade = await self._order_manager.execute_sell(
+            trade = await self._execute_sell(
                 h.stock_code,
                 h.quantity, 0, estimated_price=h.average_buy_price,
             )
@@ -224,7 +251,7 @@ class TradingEngine:
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
             logger.info("장마감 강제 청산", stock_code=stock_code)
-            trade = await self._order_manager.execute_sell(
+            trade = await self._execute_sell(
                 stock_code,
                 holding.quantity, 0, estimated_price=current_price,
             )
@@ -254,7 +281,7 @@ class TradingEngine:
             )
             if exit_signal:
                 sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
-                trade = await self._order_manager.execute_sell(
+                trade = await self._execute_sell(
                     stock_code,
                     sell_qty,
                     current_price,
@@ -366,7 +393,7 @@ class TradingEngine:
         # 6. 주문 실행 (시장가 주문: price=0)
         try:
             if signal.action == "buy":
-                trade = await self._order_manager.execute_buy(
+                trade = await self._execute_buy(
                     stock_code,
                     quantity,
                     0,
@@ -380,7 +407,7 @@ class TradingEngine:
                         self._exit_manager.record_entry(stock_code)
             elif signal.action == "sell":
                 sell_quantity = holding.quantity if holding else quantity
-                trade = await self._order_manager.execute_sell(
+                trade = await self._execute_sell(
                     stock_code,
                     sell_quantity,
                     0,
