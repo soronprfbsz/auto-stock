@@ -73,9 +73,12 @@ class StockService:
         kis_stock = KisDomesticStock(rest_client)
 
         price = await kis_stock.get_price(stock_code)
+        stock_name = price.stock_name
+        if not stock_name:
+            stock_name = await master_loader.get_stock_name(stock_code) or stock_code
         return StockPriceResponse(
             stock_code=price.stock_code,
-            stock_name=price.stock_name,
+            stock_name=stock_name,
             current_price=price.current_price,
             change_price=price.change_price,
             change_rate=price.change_rate,

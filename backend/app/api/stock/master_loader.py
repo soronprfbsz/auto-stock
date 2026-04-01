@@ -57,6 +57,15 @@ async def load_stock_master() -> list[dict[str, str]]:
     return unique
 
 
+async def get_stock_name(stock_code: str) -> str:
+    """종목코드로 종목명 조회 (마스터 파일 기반)"""
+    master = await load_stock_master()
+    for s in master:
+        if s["code"] == stock_code:
+            return s["name"]
+    return ""
+
+
 async def search_stocks(query: str) -> list[dict[str, str]]:
     """종목명/코드로 검색 (최대 15건)"""
     master = await load_stock_master()
