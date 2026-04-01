@@ -10,20 +10,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.common.database import Base
 
 
-class Setting(Base):
-    __tablename__ = "setting"
-
-    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
-    category: Mapped[str] = mapped_column(String(32), nullable=False)
-    key: Mapped[str] = mapped_column(String(64), nullable=False)
-    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    description: Mapped[str | None] = mapped_column(String(256))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-
-    __table_args__ = ({"comment": "시스템 설정 (key-value)"},)
-
-
-
 class StrategyConfig(Base):
     __tablename__ = "strategy_config"
 

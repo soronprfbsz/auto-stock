@@ -1,4 +1,4 @@
-"""drop trading_rule table
+"""drop trading_rule and setting tables
 
 Revision ID: d4e5f6a7b8c9
 Revises: c3d4e5f6a7b8
@@ -18,9 +18,19 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.drop_table("trading_rule")
+    op.drop_table("setting")
 
 
 def downgrade() -> None:
+    op.create_table(
+        "setting",
+        sa.Column("id", UUID(as_uuid=False), primary_key=True),
+        sa.Column("category", sa.String(32), nullable=False),
+        sa.Column("key", sa.String(64), nullable=False),
+        sa.Column("value", JSONB, nullable=False),
+        sa.Column("description", sa.String(256)),
+        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+    )
     op.create_table(
         "trading_rule",
         sa.Column("id", UUID(as_uuid=False), primary_key=True),

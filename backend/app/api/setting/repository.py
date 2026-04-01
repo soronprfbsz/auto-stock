@@ -1,16 +1,12 @@
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.setting.model import Setting, StrategyConfig
+from app.api.setting.model import StrategyConfig
 
 
 class SettingRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
-
-    async def find_all_settings(self) -> list[Setting]:
-        result = await self._db.execute(select(Setting).order_by(Setting.category, Setting.key))
-        return list(result.scalars().all())
 
     async def find_all_strategy_configs(self) -> list[StrategyConfig]:
         result = await self._db.execute(select(StrategyConfig).order_by(StrategyConfig.category, StrategyConfig.name))

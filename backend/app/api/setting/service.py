@@ -7,9 +7,6 @@ class SettingService:
     def __init__(self, db: AsyncSession) -> None:
         self._repo = SettingRepository(db)
 
-    async def get_all_settings(self):
-        return await self._repo.find_all_settings()
-
     async def get_all_strategy_configs(self):
         return await self._repo.find_all_strategy_configs()
 

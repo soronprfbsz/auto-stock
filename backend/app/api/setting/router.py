@@ -3,7 +3,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.schema import (
     EngineParamsResponse,
-    SettingResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
@@ -26,16 +25,6 @@ from app.worker.engine.executor.risk_manager import (
 
 router = APIRouter()
 
-
-@router.get("", response_model=ListResponse[SettingResponse])
-async def get_settings(db: AsyncSession = Depends(get_db)):
-    service = SettingService(db)
-    settings_list = await service.get_all_settings()
-    items = [
-        SettingResponse(id=s.id, category=s.category, key=s.key, value=s.value, description=s.description)
-        for s in settings_list
-    ]
-    return ListResponse(items=items)
 
 
 @router.get("/strategy-configs", response_model=ListResponse[StrategyConfigResponse])

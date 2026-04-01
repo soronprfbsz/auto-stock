@@ -1,21 +1,6 @@
 from app.common.schema import CamelModel
 
 
-class SettingResponse(CamelModel):
-    id: str
-    category: str
-    key: str
-    value: dict
-    description: str | None = None
-
-
-class SettingUpdateRequest(CamelModel):
-    category: str
-    key: str
-    value: dict
-    description: str | None = None
-
-
 class StrategyConfigResponse(CamelModel):
     id: str
     name: str
