@@ -278,6 +278,17 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
+// ── 리스크 필드 정의 ─────────────────────────────────────────────
+const RISK_FIELDS = [
+  { key: "max_position_ratio", label: "종목당 최대 비율", type: "percent", step: 0.01 },
+  { key: "daily_max_loss_rate", label: "일일 손실 한도", type: "percent", step: 0.01 },
+  { key: "max_consecutive_losses", label: "연속 손실 한도", type: "int", unit: "회" },
+  { key: "daily_max_trades", label: "일일 최대 거래", type: "int", unit: "건" },
+  { key: "daily_max_order_amount", label: "일일 주문 한도", type: "money" },
+  { key: "min_order_interval_sec", label: "동일 종목 간격", type: "int", unit: "초" },
+  { key: "max_concurrent_holdings", label: "최대 보유 종목", type: "int", unit: "개" },
+] as const;
+
 // ── 편집 폼 ──────────────────────────────────────────────────────
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
   const cfg = config.config as Record<string, any>;
@@ -290,8 +301,18 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
   const [sellTiming, setSellTiming] = useState(initialGuide?.sellTiming ?? "");
   const [aiPrompt, setAiPrompt] = useState(cfg.ai_prompt || cfg.aiPrompt || "");
 
+  // 리스크 필드를 별도 state로 관리
+  const initialRisk = cfg.risk || {};
+  const [risk, setRisk] = useState<Record<string, number>>(() => {
+    const r: Record<string, number> = {};
+    for (const f of RISK_FIELDS) r[f.key] = initialRisk[f.key] ?? 0;
+    return r;
+  });
+  const updateRisk = (key: string, val: number) => setRisk((prev) => ({ ...prev, [key]: val }));
+
+  // JSON에서 guide, ai_prompt, risk 제외
   const jsonObj = { ...cfg };
-  delete jsonObj.guide; delete jsonObj.ai_prompt; delete jsonObj.aiPrompt;
+  delete jsonObj.guide; delete jsonObj.ai_prompt; delete jsonObj.aiPrompt; delete jsonObj.risk;
   const [json, setJson] = useState(JSON.stringify(jsonObj, null, 2));
   const [err, setErr] = useState("");
 
@@ -307,6 +328,7 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
       if (isStrategy) {
         parsed.guide = { summary, buyTiming, holdTiming, sellTiming };
         if (aiPrompt.trim()) parsed.ai_prompt = aiPrompt;
+        parsed.risk = risk;
       }
       setErr(""); m.mutate(parsed);
     } catch { setErr("유효한 JSON 형식이 아닙니다."); }
@@ -322,6 +344,38 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
             <div><p className="text-sm font-medium mb-1">홀딩 기준</p><textarea className="ui-input min-h-14 resize-y" value={holdTiming} onChange={(e) => setHoldTiming(e.target.value)} /></div>
             <div><p className="text-sm font-medium mb-1">매도 타이밍</p><textarea className="ui-input min-h-14 resize-y" value={sellTiming} onChange={(e) => setSellTiming(e.target.value)} /></div>
           </div>
+
+          {/* 리스크 관리 폼 */}
+          <div>
+            <p className="text-sm font-medium mb-2">리스크 관리</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {RISK_FIELDS.map((f) => {
+                const raw = risk[f.key] ?? 0;
+                const displayVal = f.type === "percent" ? (raw * 100).toFixed(1) : f.type === "money" ? (raw / 10000).toString() : String(raw);
+                return (
+                  <div key={f.key}>
+                    <label className="text-xs text-tx-3 mb-1 block">{f.label}</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        step={f.step ?? 1}
+                        className="ui-input flex-1 text-sm num"
+                        value={displayVal}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value) || 0;
+                          updateRisk(f.key, f.type === "percent" ? v / 100 : f.type === "money" ? v * 10000 : v);
+                        }}
+                      />
+                      <span className="text-xs text-tx-3 shrink-0 w-10">
+                        {f.type === "percent" ? "%" : f.type === "money" ? "만원" : f.unit ?? ""}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <p className="text-sm font-medium mb-1">AI 시스템 프롬프트</p>
             <p className="text-[11px] text-tx-3 mb-2">비워두면 기본 프롬프트가 사용됩니다.</p>
@@ -330,7 +384,7 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
         </>
       )}
       <div>
-        <p className="text-sm font-medium mb-1">설정 JSON <span className="text-[11px] text-tx-3 font-normal">(리스크 포함)</span></p>
+        <p className="text-sm font-medium mb-1">전략 설정 JSON</p>
         <textarea className="ui-input h-64 font-mono text-xs resize-none" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
       </div>
       {err && <p className="text-sm text-red">{err}</p>}
