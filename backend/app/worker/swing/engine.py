@@ -111,6 +111,20 @@ class SwingEngine:
         self._analyzer = SwingAnalyzer()
         strategy_type = (strategy_config or {}).get("strategy_type", "swing")
         self._strategy_type = strategy_type
+
+        # Momentum 분석기 (strategy_type == "swing_momentum"일 때 사용)
+        if strategy_type == "swing_momentum":
+            from app.worker.swing.momentum_analyzer import MomentumAnalyzer
+            momentum_cfg = (strategy_config or {}).get("momentum", {})
+            self._momentum_analyzer = MomentumAnalyzer(**{
+                k: v for k, v in momentum_cfg.items()
+                if k in ("volume_surge_ratio", "breakout_lookback_days", "golden_cross_fast", "golden_cross_slow")
+            })
+            self._is_momentum = True
+        else:
+            self._momentum_analyzer = None
+            self._is_momentum = False
+
         self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
         self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
@@ -234,8 +248,13 @@ class SwingEngine:
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
 
-                # 16:00~16:05 — 공시 수집 + AI 분석
-                if hour == 16 and minute < 5 and self._analysis_done_today != today:
+                # 분석 시간: 모멘텀은 15:30, 공시는 16:00
+                if self._is_momentum:
+                    analysis_hour, analysis_min_start, analysis_min_end = 15, 30, 35
+                else:
+                    analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
+
+                if hour == analysis_hour and analysis_min_start <= minute < analysis_min_end and self._analysis_done_today != today:
                     await self._daily_analysis()
                     self._analysis_done_today = today
                     continue
@@ -269,6 +288,9 @@ class SwingEngine:
     # ── 분석 ──────────────────────────────────────────────
 
     async def _daily_analysis(self) -> None:
+        if self._is_momentum:
+            await self._momentum_scan()
+            return
         logger.info("스윙 일일 분석 시작")
         new_disclosures = await self._collector.collect_today()
         if not new_disclosures:
@@ -318,6 +340,108 @@ class SwingEngine:
                     f"  점수: {c.ai_score}/30 | 유형: {c.event_type}\n"
                 )
             await send_telegram(msg)
+
+    async def _momentum_scan(self) -> None:
+        """모멘텀 시그널 스캔 — 장 마감 후 일봉 기반 후보 선정"""
+        logger.info("모멘텀 스캔 시작")
+
+        kis_stock = await self._get_kis_stock()
+
+        # 거래량 상위 종목 조회 (KIS 거래량순위 API)
+        try:
+            rank_items = await kis_stock.get_volume_rank()
+        except Exception as e:
+            logger.error("거래량 순위 조회 실패", error=str(e))
+            return
+
+        if not rank_items:
+            logger.info("모멘텀 스캔: 대상 종목 없음")
+            return
+
+        min_score = self._cfg.get("min_ai_score", 15)  # 모멘텀은 기본 15점
+        candidates = []
+
+        for item in rank_items[:30]:  # 상위 30종목
+            stock_code = item.stock_code
+            try:
+                # 일봉 데이터 조회 (최근 30일)
+                daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
+                if not daily_prices or len(daily_prices) < 10:
+                    continue
+
+                candles = [
+                    {
+                        "open": c.open_price, "high": c.high_price,
+                        "low": c.low_price, "close": c.close_price,
+                        "volume": c.volume,
+                    }
+                    for c in daily_prices
+                ]
+
+                signals = self._momentum_analyzer.detect_signals(candles, stock_code=stock_code)
+                if not signals:
+                    continue
+
+                # 시그널 강도 → AI 점수로 환산 (최대 30점)
+                total_strength = sum(s.strength for s in signals)
+                ai_score = min(30, int(total_strength * 20) + len(signals) * 5)
+
+                if ai_score < min_score:
+                    continue
+
+                # Disclosure 레코드로 후보 저장 (모멘텀도 같은 진입/청산 로직 재사용)
+                signal_detail = " + ".join(s.detail for s in signals)
+
+                # 기존 미진입 후보 중복 체크
+                existing = (await self._db.execute(
+                    select(Disclosure).where(
+                        Disclosure.stock_code == stock_code,
+                        Disclosure.is_actionable == True,  # noqa: E712
+                        Disclosure.entered_at.is_(None),
+                    )
+                )).scalar_one_or_none()
+
+                if existing:
+                    continue
+
+                # 종목명: rank_items에서 가져오거나 현재가 조회
+                corp_name = item.stock_name or stock_code
+
+                disclosure = Disclosure(
+                    stock_code=stock_code,
+                    corp_name=corp_name,
+                    corp_cls="Y",  # 기본 코스피
+                    report_nm=f"[모멘텀] {signal_detail[:80]}",
+                    rcept_no=f"momentum_{stock_code}_{datetime.now(KST).strftime('%Y%m%d')}",
+                    rcept_dt=datetime.now(KST).strftime("%Y%m%d"),
+                    ai_score=ai_score,
+                    ai_sentiment="positive",
+                    ai_reasoning=signal_detail,
+                    event_type="other",
+                    entry_score=ai_score,
+                    is_actionable=True,
+                )
+                self._db.add(disclosure)
+                candidates.append(disclosure)
+
+                logger.info(
+                    "모멘텀 매수 후보",
+                    stock_code=stock_code, corp_name=corp_name,
+                    score=ai_score,
+                    signals=[s.signal_type for s in signals],
+                )
+            except Exception as e:
+                logger.error("모멘텀 스캔 개별 실패", stock_code=stock_code, error=str(e))
+
+        await self._db.commit()
+
+        if candidates:
+            msg = f"📈 모멘텀 매수 후보 {len(candidates)}건\n\n"
+            for c in candidates:
+                msg += f"• {c.corp_name}({c.stock_code}) 점수: {c.ai_score}/30\n  {c.report_nm[:50]}\n"
+            await send_telegram(msg)
+
+        logger.info("모멘텀 스캔 완료", candidates=len(candidates))
 
     # ── 진입 품질 검사 ────────────────────────────────────
 
