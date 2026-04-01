@@ -1,7 +1,7 @@
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.setting.model import Setting, StrategyConfig, TradingRule
+from app.api.setting.model import Setting, StrategyConfig
 
 
 class SettingRepository:
@@ -11,29 +11,6 @@ class SettingRepository:
     async def find_all_settings(self) -> list[Setting]:
         result = await self._db.execute(select(Setting).order_by(Setting.category, Setting.key))
         return list(result.scalars().all())
-
-    async def find_all_rules(self) -> list[TradingRule]:
-        result = await self._db.execute(select(TradingRule).order_by(TradingRule.priority))
-        return list(result.scalars().all())
-
-    async def find_active_rules(self) -> list[TradingRule]:
-        result = await self._db.execute(select(TradingRule).where(TradingRule.is_active).order_by(TradingRule.priority))
-        return list(result.scalars().all())
-
-    async def find_rule_by_id(self, rule_id: str) -> TradingRule | None:
-        result = await self._db.execute(select(TradingRule).where(TradingRule.id == rule_id))
-        return result.scalar_one_or_none()
-
-    async def update_trading_rule(self, rule_id: str, **kwargs) -> TradingRule | None:
-        rule = await self.find_rule_by_id(rule_id)
-        if not rule:
-            return None
-        for key, value in kwargs.items():
-            if value is not None:
-                setattr(rule, key, value)
-        await self._db.commit()
-        await self._db.refresh(rule)
-        return rule
 
     async def find_all_strategy_configs(self) -> list[StrategyConfig]:
         result = await self._db.execute(select(StrategyConfig).order_by(StrategyConfig.category, StrategyConfig.name))

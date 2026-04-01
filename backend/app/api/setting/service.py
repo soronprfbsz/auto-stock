@@ -10,9 +10,6 @@ class SettingService:
     async def get_all_settings(self):
         return await self._repo.find_all_settings()
 
-    async def get_all_rules(self):
-        return await self._repo.find_all_rules()
-
     async def get_all_strategy_configs(self):
         return await self._repo.find_all_strategy_configs()
 
@@ -26,6 +23,3 @@ class SettingService:
 
     async def update_strategy_config(self, config_id, **kwargs):
         return await self._repo.update_strategy_config(config_id, **kwargs)
-
-    async def update_trading_rule(self, rule_id: str, **kwargs):
-        return await self._repo.update_trading_rule(rule_id, **kwargs)
