@@ -21,6 +21,7 @@ from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.closing_price.breakout_scanner import BreakoutScanner
 from app.worker.closing_price.scanner import ClosingPriceScanner
+from app.worker.engine.defaults import DEFAULT_INITIAL_CAPITAL
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
@@ -259,8 +260,7 @@ class ClosingPriceEngine:
 
                 total_asset = await self._portfolio.get_total_asset()
                 if total_asset <= 0:
-                    from app.config import settings
-                    total_asset = settings.mock_initial_capital
+                    total_asset = DEFAULT_INITIAL_CAPITAL
 
                 position_ratio = self._cfg["position_ratio"]
                 max_amount = int(total_asset * position_ratio)

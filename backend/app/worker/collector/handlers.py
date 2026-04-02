@@ -5,10 +5,9 @@ from datetime import datetime, timezone
 import redis.asyncio as aioredis
 import structlog
 
-logger = structlog.get_logger()
+from app.worker.engine.defaults import STREAM_KEY, STREAM_MAXLEN
 
-STREAM_KEY = "stream:market:tick"
-STREAM_MAXLEN = 10000  # 스트림 최대 길이
+logger = structlog.get_logger()
 
 
 class MessageHandler:
