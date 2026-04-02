@@ -183,38 +183,71 @@ class MultiStrategyEngine:
             await pubsub.aclose()
 
     async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
-        """전체 holding을 KIS 잔고와 동기화 — 전략 구분 없이 유령 holding 정리.
+        """전체 holding을 KIS 잔고와 동기화.
 
-        KIS 계좌에 없는 종목이 DB holding에 남아있으면 삭제.
-        엔진 시작 전에 1회 실행하여 깨끗한 상태에서 시작.
+        - KIS에 없는 holding → 삭제
+        - KIS에 있지만 DB에 없는 holding → Trade 이력에서 strategy_type을 찾아 추가
+        - 수량/가격 불일치 → KIS 값으로 보정
         """
         from sqlalchemy import select
 
         from app.api.portfolio.model import Holding
+        from app.api.trade.model import Trade
 
         try:
             balance = await kis_stock.get_balance()
-            kis_codes = {item.stock_code for item in balance.items}
+            kis_map = {item.stock_code: item for item in balance.items}
 
             all_holdings = (await self._db.execute(select(Holding))).scalars().all()
-            removed = 0
-            for h in all_holdings:
-                if h.stock_code not in kis_codes:
-                    await self._db.delete(h)
-                    removed += 1
-                    logger.warning(
-                        "글로벌 잔고 동기화: 유령 holding 삭제",
-                        stock_code=h.stock_code,
-                        strategy_type=h.strategy_type,
-                    )
+            db_map = {h.stock_code: h for h in all_holdings}
 
-            if removed:
+            changed = 0
+
+            # DB에만 있고 KIS에 없음 → 삭제
+            for code, h in db_map.items():
+                if code not in kis_map:
+                    await self._db.delete(h)
+                    changed += 1
+                    logger.warning("글로벌 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
+
+            # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
+            for code, item in kis_map.items():
+                h = db_map.get(code)
+                if h:
+                    # 수량/가격 불일치 → KIS 값으로 보정
+                    if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                        h.quantity = item.quantity
+                        h.average_buy_price = item.average_price
+                        h.stock_name = item.stock_name or h.stock_name
+                        changed += 1
+                else:
+                    # DB에 없음 → Trade 이력에서 strategy_type 찾기
+                    latest_trade = (await self._db.execute(
+                        select(Trade).where(
+                            Trade.stock_code == code,
+                            Trade.side == "buy",
+                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.strategy_type.isnot(None),
+                        ).order_by(Trade.created_at.desc()).limit(1)
+                    )).scalar_one_or_none()
+                    strategy = latest_trade.strategy_type if latest_trade else "swing"
+                    self._db.add(Holding(
+                        stock_code=code,
+                        stock_name=item.stock_name,
+                        strategy_type=strategy,
+                        quantity=item.quantity,
+                        average_buy_price=item.average_price,
+                    ))
+                    changed += 1
+                    logger.info("글로벌 동기화: KIS 잔고 추가", stock_code=code, strategy=strategy)
+
+            if changed:
                 await self._db.commit()
             logger.info(
                 "글로벌 잔고 동기화 완료",
-                kis_holdings=len(kis_codes),
+                kis_holdings=len(kis_map),
                 db_holdings=len(all_holdings),
-                removed=removed,
+                changed=changed,
             )
         except Exception as e:
             logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
@@ -228,6 +261,7 @@ class MultiStrategyEngine:
         from sqlalchemy import select
 
         from app.api.portfolio.model import Holding
+        from app.api.trade.model import Trade
 
         while True:
             await asyncio.sleep(60)
@@ -246,16 +280,34 @@ class MultiStrategyEngine:
                         changed += 1
                         logger.info("KIS 동기화: 유령 holding 삭제", stock_code=code)
 
-                # KIS에 있는 종목 → 수량/가격을 KIS 값으로 덮어쓰기
                 for code, item in kis_map.items():
                     h = db_map.get(code)
                     if h:
+                        # 수량/가격 보정
                         if h.quantity != item.quantity or h.average_buy_price != item.average_price:
                             h.quantity = item.quantity
                             h.average_buy_price = item.average_price
                             changed += 1
-                    # KIS에만 있고 DB에 없음 → strategy_type 불명이므로 추가하지 않음
-                    # (엔진의 update_after_buy가 strategy_type을 설정)
+                    else:
+                        # KIS에만 있고 DB에 없음 → Trade에서 strategy_type 찾아 추가
+                        latest_trade = (await self._db.execute(
+                            select(Trade).where(
+                                Trade.stock_code == code,
+                                Trade.side == "buy",
+                                Trade.status.in_(["filled", "simulated"]),
+                                Trade.strategy_type.isnot(None),
+                            ).order_by(Trade.created_at.desc()).limit(1)
+                        )).scalar_one_or_none()
+                        strategy = latest_trade.strategy_type if latest_trade else "unknown"
+                        self._db.add(Holding(
+                            stock_code=code,
+                            stock_name=item.stock_name,
+                            strategy_type=strategy,
+                            quantity=item.quantity,
+                            average_buy_price=item.average_price,
+                        ))
+                        changed += 1
+                        logger.info("KIS 동기화: 누락 holding 추가", stock_code=code, strategy=strategy)
 
                 if changed:
                     await self._db.commit()
