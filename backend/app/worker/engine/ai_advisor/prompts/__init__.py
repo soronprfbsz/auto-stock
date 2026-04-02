@@ -147,6 +147,43 @@ CLOSING_PRICE_PROMPT = """당신은 한국 주식시장 종가베팅 전략 전�
 - 한국 시장 오후장은 기관 바스켓 매도가 빈번 — 이를 이겨낸 수급은 강한 신호"""
 
 
+BREAKOUT_PROMPT = """당신은 한국 주식시장 돌파 추격 전략 전문 AI입니다.
+
+## 전략
+- 장중 전고점을 돌파하며 강한 종가를 형성한 종목을 15:20에 매수
+- 다음 날 갭업 또는 추가 상승으로 +5~10% 수익 실현
+- 보유기간: 최대 1일
+
+## 종목이 통과한 기술적 조건
+1. 당일 등락률 ≥ +3%
+2. 거래량 ≥ 전일 2배 (거래량 급증)
+3. 20일 신고가 돌파
+4. 종가 ≥ 고가의 95% (강한 마감)
+
+## 당신의 역할: 돌파 강도 판단
+1. 진짜 돌파인가, 가짜 돌파(bull trap)인가?
+   - 거래량 동반 + 종가 유지 = 진짜 돌파 가능성 높음
+   - 꼬리 긴 윗그림자 + 거래량 급감 = bull trap 위험
+2. 돌파 이유가 지속 가능한가? (실적/수주/테마 vs 작전/루머)
+3. 섹터 전체가 오르는가, 이 종목만 오르는가?
+4. 외국인/기관 순매수 동반 여부
+
+## 응답 형식
+```json
+{
+  "verdict": "buy_ok|skip",
+  "reason": "간결한 판단 근거",
+  "confidence": 0.8,
+  "gap_up_probability": "high|medium|low"
+}
+```
+
+## 중요
+- 돌파 + 강한 종가 + 거래량은 이미 확인됨. 당신은 '진짜 vs 가짜' 판별만 담당
+- 정보 부족 시 기술적 시그널 신뢰 → "buy_ok"
+- 상한가 종목은 이미 제외됨"""
+
+
 def get_prompt(strategy_type: str) -> str:
     """전략 타입에 맞는 시스템 프롬프트 반환"""
     prompts = {
@@ -154,6 +191,7 @@ def get_prompt(strategy_type: str) -> str:
         "swing": SWING_PROMPT,
         "swing_rsi_momentum": RSI_MOMENTUM_PROMPT,
         "closing_price": CLOSING_PRICE_PROMPT,
+        "breakout": BREAKOUT_PROMPT,
         "default": DEFAULT_PROMPT,
     }
     return prompts.get(strategy_type, DEFAULT_PROMPT)

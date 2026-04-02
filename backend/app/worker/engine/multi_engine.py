@@ -21,6 +21,7 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
     "swing": ("app.worker.swing.engine", "SwingEngine"),
     "swing_rsi_momentum": ("app.worker.swing.engine", "SwingEngine"),
     "closing_price": ("app.worker.closing_price.engine", "ClosingPriceEngine"),
+    "breakout": ("app.worker.closing_price.engine", "ClosingPriceEngine"),
     "scalping": ("app.worker.engine.engine", "TradingEngine"),
     "default": ("app.worker.engine.engine", "TradingEngine"),
 }

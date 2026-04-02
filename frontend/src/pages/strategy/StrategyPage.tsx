@@ -100,8 +100,9 @@ export function Component() {
     swing: 0,
     swing_rsi_momentum: 1,
     closing_price: 2,
-    scalping: 3,
-    default: 4,
+    breakout: 3,
+    scalping: 4,
+    default: 5,
   };
   const getAllocPct = (cfg: Record<string, any>) =>
     (cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0) as number;

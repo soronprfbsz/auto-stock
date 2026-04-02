@@ -188,6 +188,54 @@ SEED_CONFIGS = [
             },
         },
     },
+    {
+        "name": "breakout_strategy",
+        "display_name": "돌파 추격 (종가 돌파)",
+        "category": "strategy",
+        "is_active": False,
+        "config": {
+            "strategy_type": "breakout",
+            "engine_type": "breakout",
+            "capital_allocation_pct": 0.0,
+            "stop_loss_pct": -0.03,
+            "take_profit_pct": 0.07,
+            "morning_exit_hour": 10,
+            "morning_exit_minute": 0,
+            "position_ratio": 0.10,
+            "max_holdings": 5,
+            "scanner": {
+                "min_change_rate": 0.03,
+                "max_change_rate": 0.25,
+                "volume_ratio_min": 2.0,
+                "close_vs_high_min": 0.95,
+                "close_vs_high_exclude": 0.90,
+                "high_lookback": 20,
+                "min_trading_value": 500000000,
+                "max_candidates": 10,
+            },
+            "risk": {
+                "max_position_ratio": 0.1,
+                "daily_max_loss_rate": -0.03,
+                "max_consecutive_losses": 3,
+                "daily_max_trades": 10,
+                "daily_max_order_amount": 10000000,
+                "min_order_interval_sec": 60,
+                "max_concurrent_holdings": 5,
+            },
+            "guide": {
+                "summary": (
+                    "장중 전고점을 돌파하며 강한 종가를 형성한 종목을 15:20에 매수, "
+                    "다음 날 갭업 수익을 실현. 보유 최대 1일."
+                ),
+                "buyTiming": (
+                    "14:30 등락률/거래량 상위에서 전고점 돌파+강한 종가 스캔. "
+                    "AI가 돌파 강도 판단 후 15:20~15:30 매수."
+                ),
+                "holdTiming": "다음 날 09:00부터 손절(-3%)/익절(+5~10%) 체크",
+                "sellTiming": "손절 -3% / 익절 +5~10% / 10:00 미상승 시 전량 매도",
+            },
+        },
+    },
 ]
 
 

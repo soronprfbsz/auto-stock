@@ -1,0 +1,176 @@
+"""돌파 추격 종목 스캐너 — 전고점 돌파 + 강한 종가 + 거래량 급증"""
+
+from dataclasses import dataclass
+
+import structlog
+
+from app.external.kis.domestic_stock import KisDomesticStock
+
+logger = structlog.get_logger()
+
+
+@dataclass
+class BreakoutCandidate:
+    stock_code: str
+    stock_name: str
+    current_price: int
+    prev_close: int
+    today_high: int
+    today_volume: int
+    prev_volume: int
+    volume_ratio: float          # 당일/전일 거래량 비율
+    change_rate: float           # 당일 등락률
+    high_20d: int                # 20일 최고가
+    close_vs_high: float         # 종가/고가 비율
+    trading_value: int
+    score: float = 0.0
+    detail: str = ""
+
+
+class BreakoutScanner:
+    """돌파 추격 종목 스캔
+
+    조건:
+    1. 당일 등락률 ≥ +3% (상승 모멘텀)
+    2. 거래량 ≥ 전일 × 2.0 (거래량 급증)
+    3. 20일 신고가 돌파 (전고점 돌파)
+    4. 종가 ≥ 고가 × 95% (강한 마감)
+    5. 거래대금 ≥ 5억 (유동성)
+
+    제외:
+    - 등락률 +25% 이상 (과도한 급등)
+    - 종가 < 고가 × 90% (약한 종가)
+    """
+
+    def __init__(self, config: dict | None = None) -> None:
+        cfg = config or {}
+        self._min_change_rate: float = cfg.get("min_change_rate", 0.03)
+        self._max_change_rate: float = cfg.get("max_change_rate", 0.25)
+        self._volume_ratio_min: float = cfg.get("volume_ratio_min", 2.0)
+        self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.95)
+        self._close_vs_high_exclude: float = cfg.get("close_vs_high_exclude", 0.90)
+        self._high_lookback: int = cfg.get("high_lookback", 20)
+        self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
+        self._max_candidates: int = cfg.get("max_candidates", 10)
+
+    async def scan(self, kis_stock: KisDomesticStock) -> list[BreakoutCandidate]:
+        """돌파 추격 후보 스캔"""
+        logger.info("돌파 추격 스캔 시작")
+
+        # 등락률 상위 + 거래량 상위 종목 풀
+        rank_items = []
+        try:
+            change_rank = await kis_stock.get_change_rank(is_upper=True)
+            rank_items.extend(change_rank)
+        except Exception as e:
+            logger.warning("등락률 순위 조회 실패", error=str(e))
+        try:
+            vol_rank = await kis_stock.get_volume_rank()
+            seen = {r.stock_code for r in rank_items}
+            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+        except Exception as e:
+            logger.warning("거래량 순위 조회 실패", error=str(e))
+
+        candidates: list[BreakoutCandidate] = []
+
+        for item in rank_items[:50]:
+            try:
+                candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
+                if candidate:
+                    candidates.append(candidate)
+            except Exception as e:
+                logger.debug("돌파 추격 개별 평가 실패", stock_code=item.stock_code, error=str(e))
+
+        candidates.sort(key=lambda c: c.score, reverse=True)
+        result = candidates[:self._max_candidates]
+        logger.info("돌파 추격 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        return result
+
+    async def _evaluate(
+        self, kis_stock: KisDomesticStock, stock_code: str, stock_name: str,
+    ) -> BreakoutCandidate | None:
+        """단일 종목 평가"""
+        daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
+        if not daily_prices or len(daily_prices) < self._high_lookback:
+            return None
+
+        price_data = await kis_stock.get_price(stock_code)
+        current_price = price_data.current_price
+        today_high = price_data.high_price
+        today_volume = price_data.volume
+        trading_value = price_data.trading_value
+
+        if current_price <= 0 or today_high <= 0:
+            return None
+
+        prev = daily_prices[0]
+        prev_close = prev.close_price
+        prev_volume = prev.volume
+
+        if prev_close <= 0 or prev_volume <= 0:
+            return None
+
+        # === 필터 ===
+
+        # 1. 거래대금 ≥ 5억
+        if trading_value < self._min_trading_value:
+            return None
+
+        # 2. 등락률 체크
+        change_rate = (current_price - prev_close) / prev_close
+        if change_rate < self._min_change_rate:
+            return None
+        if change_rate >= self._max_change_rate:
+            return None
+
+        # 3. 거래량 급증 (전일 대비 2배 이상)
+        volume_ratio = today_volume / prev_volume if prev_volume > 0 else 0
+        if volume_ratio < self._volume_ratio_min:
+            return None
+
+        # 4. 20일 신고가 돌파
+        high_20d = max(p.high_price for p in daily_prices[:self._high_lookback])
+        if today_high < high_20d:
+            return None
+
+        # 5. 종가가 고가의 95% 이상 (강한 마감)
+        close_vs_high = current_price / today_high if today_high > 0 else 0
+        if close_vs_high < self._close_vs_high_min:
+            return None
+
+        # 제외: 약한 종가 (90% 미만)
+        if close_vs_high < self._close_vs_high_exclude:
+            return None
+
+        # === 점수 ===
+        # 등락률 기여 (3%→0, 15%→40)
+        change_score = min(40, (change_rate - self._min_change_rate) / 0.12 * 40)
+        # 거래량 급증 (2배→0, 5배→30)
+        vol_score = min(30, (volume_ratio - self._volume_ratio_min) / 3.0 * 30)
+        # 종가 강도 (95%→0, 100%→30)
+        close_score = (close_vs_high - self._close_vs_high_min) / 0.05 * 30
+
+        score = change_score + vol_score + close_score
+
+        detail = (
+            f"등락률={change_rate:+.1%} 거래량비={volume_ratio:.1f}배 "
+            f"20일고가={high_20d:,} 종가/고가={close_vs_high:.1%} "
+            f"거래대금={trading_value / 1e8:.1f}억"
+        )
+
+        return BreakoutCandidate(
+            stock_code=stock_code,
+            stock_name=stock_name,
+            current_price=current_price,
+            prev_close=prev_close,
+            today_high=today_high,
+            today_volume=today_volume,
+            prev_volume=prev_volume,
+            volume_ratio=volume_ratio,
+            change_rate=change_rate,
+            high_20d=high_20d,
+            close_vs_high=close_vs_high,
+            trading_value=trading_value,
+            score=score,
+            detail=detail,
+        )

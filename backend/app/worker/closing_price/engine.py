@@ -19,6 +19,7 @@ from app.common.timezone import KST
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
+from app.worker.closing_price.breakout_scanner import BreakoutScanner
 from app.worker.closing_price.scanner import ClosingPriceScanner
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
@@ -49,7 +50,7 @@ class ClosingPriceEngine:
         self._is_running = False
         self._injected_config = strategy_config
         self._order_gateway = order_gateway
-        self._strategy_type = "closing_price"
+        self._strategy_type = (strategy_config or {}).get("strategy_type", "closing_price")
 
         self._portfolio = PortfolioManager(db, strategy_type=self._strategy_type)
         self._order_manager: OrderManager | None = None
@@ -109,7 +110,8 @@ class ClosingPriceEngine:
         except Exception as e:
             logger.error("종가베팅 시작 시 동기화 실패", error=str(e))
 
-        logger.info("엔진 시작", strategy_type=self._strategy_type, label="종가베팅")
+        _label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label=_label)
 
         while self._is_running:
             try:
@@ -166,10 +168,14 @@ class ClosingPriceEngine:
 
     async def _scan_candidates(self) -> None:
         """14:30 종목 스캔 — AI 필터 포함"""
-        logger.info("종가베팅 스캔 시작")
+        label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
+        logger.info(f"{label} 스캔 시작")
         kis_stock = await self._get_kis_stock()
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
-        scanner = ClosingPriceScanner(scanner_cfg)
+        if self._strategy_type == "breakout":
+            scanner = BreakoutScanner(scanner_cfg)
+        else:
+            scanner = ClosingPriceScanner(scanner_cfg)
         raw_candidates = await scanner.scan(kis_stock)
 
         if not raw_candidates:
@@ -182,7 +188,7 @@ class ClosingPriceEngine:
         for c in raw_candidates[:10]:
             try:
                 from app.worker.engine.ai_advisor.config import create_ai_advisor
-                advisor = create_ai_advisor(strategy_type="closing_price")
+                advisor = create_ai_advisor(strategy_type=self._strategy_type)
                 assessment = await advisor.safe_assess_closing_price(
                     c.stock_code, c.stock_name, c.detail,
                 )
@@ -200,13 +206,15 @@ class ClosingPriceEngine:
 
         # Disclosure에 후보 저장
         today_str = datetime.now(KST).strftime("%Y%m%d")
+        tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
+        prefix = "breakout" if self._strategy_type == "breakout" else "closing"
         for c in self._candidates:
             self._db.add(Disclosure(
                 stock_code=c.stock_code,
                 corp_name=c.stock_name,
                 corp_cls="Y",
-                report_nm=f"[종가베팅] {c.detail[:60]}",
-                rcept_no=f"closing_{c.stock_code}_{today_str}",
+                report_nm=f"{tag} {c.detail[:60]}",
+                rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
                 rcept_dt=today_str,
                 ai_score=min(30, int(c.score)),
                 ai_sentiment="positive",
@@ -218,7 +226,8 @@ class ClosingPriceEngine:
         await self._db.commit()
 
         if self._candidates:
-            msg = f"🌅 종가베팅 매수 후보 {len(self._candidates)}건\n\n"
+            emoji = "🚀" if self._strategy_type == "breakout" else "🌅"
+            msg = f"{emoji} {label} 매수 후보 {len(self._candidates)}건\n\n"
             for c in self._candidates:
                 msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
             await send_telegram(msg)
