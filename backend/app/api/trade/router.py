@@ -2,12 +2,13 @@
 
 from datetime import datetime
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.schema import DailyPnlResponse, StockStatsResponse, TradeResponse, TradeStatsResponse
 from app.api.trade.service import TradeService
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
 
 router = APIRouter()
@@ -76,6 +77,56 @@ async def get_stats_by_stock(
     service = TradeService(db)
     data = await service.get_stats_by_stock(stock_code)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
+
+
+@router.post("/fix-stock-names", summary="종목명 누락 일괄 수정")
+async def fix_stock_names(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """stock_name이 stock_code와 동일한 거래 레코드의 종목명을 KIS API로 일괄 수정"""
+    import re
+
+    from sqlalchemy import select, update
+
+    from app.api.trade.model import Trade
+    from app.external.kis.auth import KisAuth, get_trading_mode
+    from app.external.kis.domestic_stock import KisDomesticStock
+    from app.external.kis.rest_client import KisRestClient
+
+    # stock_name이 숫자 6자리(= stock_code)인 레코드 찾기
+    result = await db.execute(
+        select(Trade.stock_code).where(
+            Trade.stock_name.regexp_match(r"^\d{6}$")
+        ).distinct()
+    )
+    bad_codes = [row.stock_code for row in result.all()]
+
+    if not bad_codes:
+        return {"fixed": 0, "message": "수정할 레코드 없음"}
+
+    mode = await get_trading_mode(redis)
+    auth = KisAuth(redis_client=redis, mode=mode)
+    kis = KisDomesticStock(KisRestClient(auth))
+
+    fixed = 0
+    for code in bad_codes:
+        try:
+            price = await kis.get_price(code)
+            name = price.stock_name
+            if name and name != code:
+                await db.execute(
+                    update(Trade).where(
+                        Trade.stock_code == code,
+                        Trade.stock_name == code,
+                    ).values(stock_name=name)
+                )
+                fixed += 1
+        except Exception:
+            pass
+
+    await db.commit()
+    return {"fixed": fixed, "codes": bad_codes, "message": f"{fixed}개 종목 수정 완료"}
 
 
 @router.get("/{trade_id}", response_model=TradeResponse)

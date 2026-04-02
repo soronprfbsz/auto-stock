@@ -269,8 +269,10 @@ class TradingEngine:
                         stock_code=h.stock_code, reason=exit_signal.reason,
                         price=current_price, buy_price=h.average_buy_price,
                     )
+                    stock_name = await self._resolve_stock_name(h.stock_code)
                     trade = await self._execute_sell(
                         h.stock_code, sell_qty, current_price,
+                        stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
                         await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
@@ -310,10 +312,12 @@ class TradingEngine:
             return
 
         for h in holdings:
-            logger.warning("장마감 일괄 청산", stock_code=h.stock_code, quantity=h.quantity)
+            stock_name = await self._resolve_stock_name(h.stock_code)
+            logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
             trade = await self._execute_sell(
                 h.stock_code,
                 h.quantity, 0, estimated_price=h.average_buy_price,
+                stock_name=stock_name,
             )
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
@@ -364,10 +368,12 @@ class TradingEngine:
         market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
-            logger.info("장마감 강제 청산", stock_code=stock_code)
+            s_name = await self._resolve_stock_name(stock_code)
+            logger.info("장마감 강제 청산", stock_code=stock_code, stock_name=s_name)
             trade = await self._execute_sell(
                 stock_code,
                 holding.quantity, 0, estimated_price=current_price,
+                stock_name=s_name,
             )
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
@@ -395,10 +401,12 @@ class TradingEngine:
             )
             if exit_signal:
                 sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
+                stock_name = await self._resolve_stock_name(stock_code)
                 trade = await self._execute_sell(
                     stock_code,
                     sell_qty,
                     current_price,
+                    stock_name=stock_name,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_sell(stock_code, sell_qty, current_price)
