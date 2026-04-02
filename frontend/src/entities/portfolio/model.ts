@@ -15,6 +15,18 @@ export interface Balance {
     deposit: number;
 }
 
+export interface Execution {
+    orderNo: string;
+    stockCode: string;
+    stockName: string;
+    strategyType: string | null;
+    side: string;
+    quantity: number;
+    price: number;
+    totalAmount: number;
+    orderTime: string;
+}
+
 export interface BalanceItem {
     stockCode: string;
     stockName: string;

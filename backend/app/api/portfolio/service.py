@@ -151,6 +151,92 @@ class PortfolioService:
         return TodayTradesSummaryResponse()
 
     @staticmethod
+    async def get_recent_executions(
+        redis_client: aioredis.Redis, db: AsyncSession | None = None,
+    ) -> list["ExecutionResponse"]:
+        """KIS 당일 체결 내역 + DB 전략 정보. KIS 없으면 DB 폴백."""
+        from app.api.portfolio.schema import ExecutionResponse
+        from app.api.trade.model import Trade
+
+        items: list[ExecutionResponse] = []
+
+        # 1. KIS API 시도
+        try:
+            mode = await get_trading_mode(redis_client)
+            auth = KisAuth(redis_client=redis_client, mode=mode)
+            kis_stock = KisDomesticStock(KisRestClient(auth))
+            executions = await kis_stock.get_executions()
+
+            if executions:
+                # DB Trade에서 kis_order_no → strategy_type 매핑
+                order_nos = [e.order_no for e in executions if e.order_no]
+                strategy_map: dict[str, str] = {}
+                if order_nos and db:
+                    result = await db.execute(
+                        select(Trade.kis_order_no, Trade.strategy_type).where(
+                            Trade.kis_order_no.in_(order_nos),
+                            Trade.strategy_type.isnot(None),
+                        )
+                    )
+                    strategy_map = {r.kis_order_no: r.strategy_type for r in result.all()}
+
+                # stock_code → strategy_type 폴백 (order_no 매칭 실패 시)
+                stock_strategy_map: dict[str, str] = {}
+                if db:
+                    stock_codes = {e.stock_code for e in executions}
+                    result = await db.execute(
+                        select(Trade.stock_code, Trade.strategy_type).where(
+                            Trade.stock_code.in_(stock_codes),
+                            Trade.strategy_type.isnot(None),
+                        ).order_by(Trade.created_at.desc())
+                    )
+                    for r in result.all():
+                        if r.stock_code not in stock_strategy_map:
+                            stock_strategy_map[r.stock_code] = r.strategy_type
+
+                for e in executions:
+                    st = strategy_map.get(e.order_no) or stock_strategy_map.get(e.stock_code)
+                    items.append(ExecutionResponse(
+                        order_no=e.order_no,
+                        stock_code=e.stock_code,
+                        stock_name=e.stock_name,
+                        strategy_type=st,
+                        side=e.side,
+                        quantity=e.quantity,
+                        price=e.price,
+                        total_amount=e.total_amount,
+                        order_time=e.order_time,
+                    ))
+                return items
+        except Exception:
+            pass
+
+        # 2. DB 폴백
+        if db:
+            from app.common.timezone import KST as _KST
+            today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+            result = await db.execute(
+                select(Trade).where(
+                    Trade.status.in_(["filled", "simulated"]),
+                    Trade.created_at >= today_start,
+                ).order_by(Trade.created_at.desc())
+            )
+            for t in result.scalars().all():
+                items.append(ExecutionResponse(
+                    order_no=t.kis_order_no or "",
+                    stock_code=t.stock_code,
+                    stock_name=t.stock_name,
+                    strategy_type=t.strategy_type,
+                    side=t.side,
+                    quantity=t.quantity,
+                    price=t.price,
+                    total_amount=t.total_amount,
+                    order_time=t.executed_at.strftime("%H%M%S") if t.executed_at else "",
+                ))
+
+        return items
+
+    @staticmethod
     async def _calc_realized_profit_from_db(db: AsyncSession) -> int:
         """DB에서 오늘 매도 건의 실현손익 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
         from app.api.trade.model import Trade

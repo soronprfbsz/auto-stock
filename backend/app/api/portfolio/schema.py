@@ -60,6 +60,19 @@ class TodayTradesSummaryResponse(CamelModel):
     realized_profit: int = 0
 
 
+class ExecutionResponse(CamelModel):
+    """KIS 체결 내역 + DB 전략 정보"""
+    order_no: str
+    stock_code: str
+    stock_name: str
+    strategy_type: str | None = None
+    side: str
+    quantity: int
+    price: int
+    total_amount: int
+    order_time: str
+
+
 class BalanceResponse(CamelModel):
     initial_capital: int = 0
     deposit: int = 0

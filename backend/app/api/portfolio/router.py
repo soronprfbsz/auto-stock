@@ -2,7 +2,7 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.schema import BalanceResponse, HoldingDetailResponse, HoldingResponse, TodayTradesSummaryResponse
+from app.api.portfolio.schema import BalanceResponse, ExecutionResponse, HoldingDetailResponse, HoldingResponse, TodayTradesSummaryResponse
 from app.api.portfolio.service import PortfolioService
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
@@ -52,3 +52,12 @@ async def get_today_trades(
 ):
     """당일 체결 요약 (DB 기반, simulated 포함)"""
     return await PortfolioService.get_today_trades(redis_client, db)
+
+
+@router.get("/executions", response_model=list[ExecutionResponse])
+async def get_recent_executions(
+    db: AsyncSession = Depends(get_db),
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """당일 체결 내역 (KIS 우선 + 전략 정보)"""
+    return await PortfolioService.get_recent_executions(redis_client, db)
