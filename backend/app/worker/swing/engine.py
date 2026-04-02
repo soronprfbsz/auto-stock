@@ -1,7 +1,6 @@
 """스윙 매매 엔진 — 공시 기반 / RSI 모멘텀 전략 공용"""
 
 import asyncio
-import json
 from datetime import datetime, timedelta, timezone
 
 import holidays
@@ -111,9 +110,6 @@ class SwingEngine:
         strategy_type = (strategy_config or {}).get("strategy_type", "swing")
         self._strategy_type = strategy_type
 
-        self._is_momentum = False  # swing_momentum 전략 제거됨
-        self._momentum_analyzer = None
-
         if strategy_type == "swing_rsi_momentum":
             from app.worker.swing.rsi_momentum_scorer import RsiMomentumScorer
             rsi_cfg = (strategy_config or {}).get("rsi_momentum", {})
@@ -121,7 +117,6 @@ class SwingEngine:
                 min_rsi_threshold=rsi_cfg.get("rsi_threshold", 30.0),
                 min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
             )
-            self._is_momentum = False
             self._is_rsi_momentum = True
             self._rsi_market_regime: str = "normal"  # 당일 캐시
             self._rsi_regime_date: str = ""
@@ -268,8 +263,6 @@ class SwingEngine:
                 # 분석 시간: RSI모멘텀은 15:40, 거래량모멘텀은 15:30, 공시는 16:00
                 if self._is_rsi_momentum:
                     analysis_hour, analysis_min_start, analysis_min_end = 15, 40, 50
-                elif self._is_momentum:
-                    analysis_hour, analysis_min_start, analysis_min_end = 15, 30, 35
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
 
@@ -322,114 +315,9 @@ class SwingEngine:
         if self._is_rsi_momentum:
             await self._rsi_momentum_scan()
             return
-        if self._is_momentum:
-            await self._momentum_scan()
-            return
 
         from app.worker.swing.disclosure_scan_service import DisclosureScanService
         await DisclosureScanService(self._db, self._cfg).run()
-
-    async def _momentum_scan(self) -> None:
-        """모멘텀 시그널 스캔 — 장 마감 후 일봉 기반 후보 선정"""
-        logger.info("모멘텀 스캔 시작")
-
-        kis_stock = await self._get_kis_stock()
-
-        # 거래량 상위 종목 조회 (KIS 거래량순위 API)
-        try:
-            rank_items = await kis_stock.get_volume_rank()
-        except Exception as e:
-            logger.error("거래량 순위 조회 실패", error=str(e))
-            return
-
-        if not rank_items:
-            logger.info("모멘텀 스캔: 대상 종목 없음")
-            return
-
-        min_score = self._cfg.get("min_ai_score", 15)  # 모멘텀은 기본 15점
-        candidates = []
-
-        for item in rank_items[:30]:  # 상위 30종목
-            stock_code = item.stock_code
-            try:
-                # 일봉 데이터 조회 (최근 30일)
-                daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
-                if not daily_prices or len(daily_prices) < 10:
-                    continue
-
-                candles = [
-                    {
-                        "open": c.open_price, "high": c.high_price,
-                        "low": c.low_price, "close": c.close_price,
-                        "volume": c.volume,
-                    }
-                    for c in daily_prices
-                ]
-
-                signals = self._momentum_analyzer.detect_signals(candles, stock_code=stock_code)
-                if not signals:
-                    continue
-
-                # 시그널 강도 → AI 점수로 환산 (최대 30점)
-                total_strength = sum(s.strength for s in signals)
-                ai_score = min(30, int(total_strength * 20) + len(signals) * 5)
-
-                if ai_score < min_score:
-                    continue
-
-                # Disclosure 레코드로 후보 저장 (모멘텀도 같은 진입/청산 로직 재사용)
-                signal_detail = " + ".join(s.detail for s in signals)
-
-                # 기존 미진입 후보 중복 체크
-                existing = (await self._db.execute(
-                    select(Disclosure).where(
-                        Disclosure.stock_code == stock_code,
-                        Disclosure.is_actionable == True,  # noqa: E712
-                        Disclosure.entered_at.is_(None),
-                    )
-                )).scalar_one_or_none()
-
-                if existing:
-                    continue
-
-                # 종목명: rank_items에서 가져오거나 현재가 조회
-                corp_name = item.stock_name or stock_code
-
-                disclosure = Disclosure(
-                    stock_code=stock_code,
-                    corp_name=corp_name,
-                    corp_cls="Y",  # 기본 코스피
-                    report_nm=f"[모멘텀] {signal_detail[:80]}",
-                    rcept_no=f"momentum_{stock_code}_{datetime.now(KST).strftime('%Y%m%d')}",
-                    rcept_dt=datetime.now(KST).strftime("%Y%m%d"),
-                    ai_score=ai_score,
-                    ai_sentiment="positive",
-                    ai_reasoning=signal_detail,
-                    event_type="other",
-                    entry_score=ai_score,
-                    is_actionable=True,
-                )
-                self._db.add(disclosure)
-                candidates.append(disclosure)
-
-                logger.info(
-                    "모멘텀 매수 후보",
-                    stock_code=stock_code, corp_name=corp_name,
-                    score=ai_score,
-                    signals=[s.signal_type for s in signals],
-                )
-            except Exception as e:
-                logger.error("모멘텀 스캔 개별 실패", stock_code=stock_code, error=str(e))
-
-        await self._db.commit()
-
-        if candidates:
-            msg = f"📈 모멘텀 매수 후보 {len(candidates)}건\n\n"
-            for c in candidates:
-                msg += f"• {c.corp_name}({c.stock_code}) 점수: {c.ai_score}/30\n  {c.report_nm[:50]}\n"
-            await send_telegram(msg)
-
-        logger.info("모멘텀 스캔 완료", candidates=len(candidates))
 
     # ── RSI 모멘텀 스캔/진입/청산 ─────────────────────────
 
