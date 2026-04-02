@@ -199,8 +199,11 @@ class TradingEngine:
                 # 보유 종목 청산 체크 (30초마다, 틱 미수신 종목 대비)
                 now_mono = time.monotonic()
                 if now_mono - _last_holding_check >= 30:
-                    await self._check_held_positions()
-                    _last_holding_check = now_mono
+                    _last_holding_check = now_mono  # 에러 시에도 갱신 (무한 루프 방지)
+                    try:
+                        await self._check_held_positions()
+                    except Exception as e:
+                        logger.error("보유종목 주기 체크 실패", error=str(e))
 
                 messages = await self._redis.xreadgroup(
                     CONSUMER_GROUP,
@@ -280,6 +283,16 @@ class TradingEngine:
                         )
                         if exit_signal.sell_ratio >= 1.0:
                             self._exit_manager.clear(h.stock_code)
+                    elif trade.status == "rejected":
+                        # KIS 잔고에 없는 유령 holding → DB에서 제거
+                        logger.warning(
+                            "유령 보유종목 정리 (KIS 잔고 없음)",
+                            stock_code=h.stock_code, error=trade.error_message,
+                        )
+                        await self._portfolio.update_after_sell(
+                            h.stock_code, h.quantity, current_price,
+                        )
+                        self._exit_manager.clear(h.stock_code)
             except Exception as e:
                 logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
 
