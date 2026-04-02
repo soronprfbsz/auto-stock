@@ -20,6 +20,7 @@ class HoldingResponse(CamelModel):
 class BalanceItemResponse(CamelModel):
     stock_code: str
     stock_name: str
+    strategy_type: str | None = None
     quantity: int
     average_price: int
     current_price: int
@@ -32,6 +33,7 @@ class HoldingDetailResponse(CamelModel):
     """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
     stock_code: str
     stock_name: str
+    strategy_type: str | None = None
     quantity: int
     average_price: int
     current_price: int

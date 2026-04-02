@@ -8,12 +8,7 @@ import { tradeApi } from "@/entities/trade/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import usePagination from "@/shared/hooks/usePagination";
-
-const STRATEGY_LABELS: Record<string, string> = {
-  swing: "공시",
-  swing_rsi_momentum: "RSI",
-  scalping: "스캘핑",
-};
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 export default function TradeTable() {
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
@@ -62,7 +57,7 @@ export default function TradeTable() {
                       </Link>
                     </td>
                     <td className="text-center whitespace-nowrap hidden sm:table-cell">
-                      {t.strategyType && <Badge variant="default">{STRATEGY_LABELS[t.strategyType] ?? t.strategyType}</Badge>}
+                      {t.strategyType && <Badge variant="default">{getStrategyLabel(t.strategyType)}</Badge>}
                     </td>
                     <td className="text-center whitespace-nowrap">
                       <span className={`text-xs font-semibold ${t.side === "buy" ? "c-up" : "c-down"}`}>

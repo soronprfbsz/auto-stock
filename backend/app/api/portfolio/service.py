@@ -28,7 +28,7 @@ class PortfolioService:
         return await self._repo.find_all()
 
     @staticmethod
-    async def get_balance(redis_client: aioredis.Redis) -> BalanceResponse:
+    async def get_balance(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> BalanceResponse:
         """KIS API를 통해 계좌 잔고 조회 (현재 거래 모드 기반)"""
         mode = await get_trading_mode(redis_client)
         auth = KisAuth(redis_client=redis_client, mode=mode)
@@ -40,6 +40,14 @@ class PortfolioService:
             settings.real_initial_capital if mode == "real"
             else settings.mock_initial_capital
         )
+
+        # Holding 테이블에서 strategy_type 매핑
+        holding_strategy_map: dict[str, str] = {}
+        if db:
+            holdings_result = await db.execute(select(Holding))
+            for h in holdings_result.scalars().all():
+                holding_strategy_map[h.stock_code] = h.strategy_type
+
         return BalanceResponse(
             initial_capital=initial_capital,
             deposit=balance.deposit,
@@ -51,6 +59,7 @@ class PortfolioService:
                 BalanceItemResponse(
                     stock_code=item.stock_code,
                     stock_name=item.stock_name,
+                    strategy_type=holding_strategy_map.get(item.stock_code),
                     quantity=item.quantity,
                     average_price=item.average_price,
                     current_price=item.current_price,
@@ -110,6 +119,12 @@ class PortfolioService:
         stop_loss_pct = cfg.get("stop_loss_pct", -0.05)
         take_profit_pct = cfg.get("take_profit_pct", 0.10)
 
+        # Holding 테이블에서 전략 매핑
+        holding_strategy_map: dict[str, str] = {}
+        holdings_result = await db.execute(select(Holding))
+        for h in holdings_result.scalars().all():
+            holding_strategy_map[h.stock_code] = h.strategy_type
+
         # 종목별 공시 조회
         stock_codes = [item.stock_code for item in balance.items]
         disclosures_result = await db.execute(
@@ -137,6 +152,7 @@ class PortfolioService:
             result.append(HoldingDetailResponse(
                 stock_code=item.stock_code,
                 stock_name=item.stock_name,
+                strategy_type=holding_strategy_map.get(item.stock_code),
                 quantity=item.quantity,
                 average_price=item.average_price,
                 current_price=item.current_price,

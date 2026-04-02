@@ -13,6 +13,7 @@ import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatQuantity, formatPercent } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -179,6 +180,7 @@ export function Component() {
               <thead>
                 <tr className="text-xs text-tx-3 border-b border-border">
                   <th className="text-center py-2 font-medium">일시</th>
+                  <th className="text-center py-2 font-medium">전략</th>
                   <th className="text-center py-2 font-medium">구분</th>
                   <th className="text-right py-2 font-medium">수량</th>
                   <th className="text-right py-2 font-medium">가격</th>
@@ -190,6 +192,9 @@ export function Component() {
                 {trades.map((t) => (
                   <tr key={t.id} className="border-b border-border/50 last:border-0">
                     <td className="py-2 text-center num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
+                    <td className="py-2 text-center">
+                      {t.strategyType && <Badge variant="default">{getStrategyLabel(t.strategyType)}</Badge>}
+                    </td>
                     <td className="py-2 text-center">
                       <Badge variant={t.side === "buy" ? "danger" : "info"}>
                         {t.side === "buy" ? "매수" : "매도"}

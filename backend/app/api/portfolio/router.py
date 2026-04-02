@@ -18,6 +18,7 @@ async def get_portfolio(db: AsyncSession = Depends(get_db)):
     items = [
         HoldingResponse(
             id=h.id, stock_code=h.stock_code, stock_name=h.stock_name,
+            strategy_type=h.strategy_type,
             quantity=h.quantity, average_buy_price=h.average_buy_price,
             total_invest_amount=h.total_invest_amount,
             created_at=h.created_at, updated_at=h.updated_at,
@@ -29,10 +30,11 @@ async def get_portfolio(db: AsyncSession = Depends(get_db)):
 
 @router.get("/balance", response_model=BalanceResponse)
 async def get_balance(
+    db: AsyncSession = Depends(get_db),
     redis_client: aioredis.Redis = Depends(get_redis),
 ):
     """계좌 잔고 조회"""
-    return await PortfolioService.get_balance(redis_client)
+    return await PortfolioService.get_balance(redis_client, db)
 
 
 @router.get("/holdings-detail", response_model=list[HoldingDetailResponse])

@@ -19,6 +19,7 @@ export interface Balance {
 export interface BalanceItem {
     stockCode: string;
     stockName: string;
+    strategyType: string | null;
     quantity: number;
     averagePrice: number;
     currentPrice: number;

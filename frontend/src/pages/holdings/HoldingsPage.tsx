@@ -7,10 +7,12 @@ import { apiClient } from "@/shared/api/client";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 interface HoldingDetail {
   stockCode: string;
   stockName: string;
+  strategyType: string | null;
   quantity: number;
   averagePrice: number;
   currentPrice: number;
@@ -77,6 +79,7 @@ export function Component() {
                 <tr>
                   <th>종목</th>
                   <th className="text-right">수량</th>
+                  <th className="text-center">전략</th>
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
                   <th className="text-right">수익률</th>
@@ -105,6 +108,9 @@ export function Component() {
                             {h.reportNm}
                           </p>
                         )}
+                      </td>
+                      <td className="text-center">
+                        {h.strategyType && <Badge variant="default">{getStrategyLabel(h.strategyType)}</Badge>}
                       </td>
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>
