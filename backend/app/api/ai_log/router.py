@@ -1,27 +1,12 @@
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.schema import AiLogResponse
 from app.api.ai_log.service import AiLogService
-from app.api.trade.model import Trade
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse, Pagination
 
 router = APIRouter()
-
-
-async def _build_strategy_map(db: AsyncSession, decision_ids: list[str]) -> dict[str, str]:
-    """ai_decision_id → strategy_type 매핑"""
-    if not decision_ids:
-        return {}
-    result = await db.execute(
-        select(Trade.ai_decision_id, Trade.strategy_type).where(
-            Trade.ai_decision_id.in_(decision_ids),
-            Trade.strategy_type.isnot(None),
-        )
-    )
-    return {row.ai_decision_id: row.strategy_type for row in result.all()}
 
 
 @router.get("", response_model=PaginatedResponse[AiLogResponse])
@@ -33,11 +18,10 @@ async def get_ai_logs(
 ):
     service = AiLogService(db)
     decisions, total = await service.get_paginated(page, per_page, stock_code)
-    strategy_map = await _build_strategy_map(db, [d.id for d in decisions])
     items = [
         AiLogResponse(
             id=d.id, stock_code=d.stock_code,
-            strategy_type=strategy_map.get(d.id),
+            strategy_type=d.strategy_type,
             decision=d.decision,
             confidence=float(d.confidence) if d.confidence else None,
             indicator_snapshot=d.indicator_snapshot, prompt_text=d.prompt_text,

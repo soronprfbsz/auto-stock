@@ -15,6 +15,7 @@ class AiDecision(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    strategy_type: Mapped[str | None] = mapped_column(String(32))
     decision: Mapped[str] = mapped_column(String(8), nullable=False)  # buy|sell|hold
     confidence: Mapped[float | None] = mapped_column(Numeric(5, 4))
     indicator_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False)

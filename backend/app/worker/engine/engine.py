@@ -465,6 +465,7 @@ class TradingEngine:
         # AI 판단 결과 DB 저장
         ai_decision = AiDecision(
             stock_code=stock_code,
+            strategy_type=self._strategy_type,
             decision=signal.action,
             confidence=signal.confidence,
             indicator_snapshot=signal.indicators if signal.indicators else {},
