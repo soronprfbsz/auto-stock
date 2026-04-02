@@ -1,12 +1,19 @@
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.schema import AiLogResponse
 from app.api.ai_log.service import AiLogService
+from app.api.stock.model import Stock
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse, Pagination
 
 router = APIRouter()
+
+
+async def _load_stock_names(db: AsyncSession) -> dict[str, str]:
+    result = await db.execute(select(Stock.stock_code, Stock.stock_name))
+    return {row.stock_code: row.stock_name for row in result.all()}
 
 
 @router.get("", response_model=PaginatedResponse[AiLogResponse])
@@ -18,9 +25,11 @@ async def get_ai_logs(
 ):
     service = AiLogService(db)
     decisions, total = await service.get_paginated(page, per_page, stock_code)
+    name_map = await _load_stock_names(db)
     items = [
         AiLogResponse(
             id=d.id, stock_code=d.stock_code,
+            stock_name=name_map.get(d.stock_code),
             strategy_type=d.strategy_type,
             decision=d.decision,
             confidence=float(d.confidence) if d.confidence else None,

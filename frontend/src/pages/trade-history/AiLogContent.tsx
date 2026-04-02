@@ -88,7 +88,13 @@ export function AiLogContent() {
                         {tradeData.items.map((d) => (
                           <tr key={d.id}>
                             <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{formatDateTime(d.decidedAt)}</td>
-                            <td className="num text-gold text-sm">{d.stockCode}</td>
+                            <td className="whitespace-nowrap">
+                              {d.stockName ? (
+                                <><span className="font-medium text-sm">{d.stockName}</span><span className="text-tx-3 text-xs ml-1 num">{d.stockCode}</span></>
+                              ) : (
+                                <span className="num text-gold text-sm">{d.stockCode}</span>
+                              )}
+                            </td>
                             <td className="text-center">{d.strategyType && <Badge variant="default">{getStrategyLabel(d.strategyType)}</Badge>}</td>
                             <td className="text-center"><DecisionBadge decision={d.decision} /></td>
                             <td className="text-right hidden md:table-cell">

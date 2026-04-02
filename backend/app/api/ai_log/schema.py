@@ -6,6 +6,7 @@ from app.common.schema import CamelModel
 class AiLogResponse(CamelModel):
     id: str
     stock_code: str
+    stock_name: str | None = None
     strategy_type: str | None = None
     decision: str
     confidence: float | None = None

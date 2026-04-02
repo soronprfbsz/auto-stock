@@ -20,21 +20,10 @@ async def resolve_stock_name(
     stock_code: str,
     kis_stock: object | None = None,
 ) -> str:
-    """종목명 조회. 캐시 → DB → KIS API 순서로 폴백.
-
-    Args:
-        db: AsyncSession
-        stock_code: 종목코드 (6자리)
-        kis_stock: KisDomesticStock 인스턴스 (KIS API 폴백용, 없으면 DB만 사용)
-
-    Returns:
-        종목명 (조회 실패 시 stock_code 반환)
-    """
-    # 1. 인메모리 캐시
+    """종목명 조회. 캐시 → DB → KIS API 순서로 폴백."""
     if stock_code in _cache:
         return _cache[stock_code]
 
-    # 2. DB stock 테이블
     row = (await db.execute(
         select(Stock).where(Stock.stock_code == stock_code)
     )).scalar_one_or_none()
@@ -42,7 +31,6 @@ async def resolve_stock_name(
         _cache[stock_code] = row.stock_name
         return row.stock_name
 
-    # 3. KIS API → DB 저장
     name = stock_code
     if kis_stock:
         try:
@@ -52,16 +40,39 @@ async def resolve_stock_name(
         except Exception:
             pass
 
-    # DB에 upsert
     if name != stock_code:
-        db.add(Stock(stock_code=stock_code, stock_name=name))
-        try:
-            await db.commit()
-        except Exception:
-            await db.rollback()
+        await _ensure_stock(db, stock_code, name)
 
     _cache[stock_code] = name
     return name
+
+
+async def ensure_stock_registered(db: AsyncSession, stock_code: str, stock_name: str) -> None:
+    """stock 테이블에 종목이 없으면 등록 (매수 시 호출)"""
+    if stock_code in _cache:
+        return
+    await _ensure_stock(db, stock_code, stock_name)
+    _cache[stock_code] = stock_name
+
+
+async def _ensure_stock(db: AsyncSession, stock_code: str, stock_name: str) -> None:
+    """stock 테이블에 upsert"""
+    existing = (await db.execute(
+        select(Stock).where(Stock.stock_code == stock_code)
+    )).scalar_one_or_none()
+    if existing:
+        if existing.stock_name != stock_name and stock_name != stock_code:
+            existing.stock_name = stock_name
+            try:
+                await db.commit()
+            except Exception:
+                await db.rollback()
+        return
+    db.add(Stock(stock_code=stock_code, stock_name=stock_name))
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
 
 
 async def bulk_resolve(

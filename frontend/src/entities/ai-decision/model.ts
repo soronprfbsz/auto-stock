@@ -1,6 +1,7 @@
 export interface AiDecision {
     id: string;
     stockCode: string;
+    stockName: string | null;
     strategyType: string | null;
     decision: "buy" | "sell" | "hold";
     confidence: number | null;

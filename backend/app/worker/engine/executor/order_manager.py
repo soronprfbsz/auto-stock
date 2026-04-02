@@ -44,6 +44,11 @@ class OrderManager:
         if not stock_name:
             stock_name = await self._get_stock_name(stock_code)
 
+        # stock 테이블에 종목 등록 (없으면 INSERT)
+        from app.common.stock_resolver import ensure_stock_registered
+        if stock_name and stock_name != stock_code:
+            await ensure_stock_registered(self._db, stock_code, stock_name)
+
         if _IS_DEV:
             logger.info("매수 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
             trade = self._build_trade(
