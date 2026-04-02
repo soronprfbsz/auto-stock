@@ -55,124 +55,107 @@ export function EngineStatus() {
 
   const modeMutation = useMutation({
     mutationFn: (mode: string) => apiClient.post("/systems/trading-mode", { mode }),
-    onSuccess: () => {
-      // 모드 변경 시 모든 쿼리 캐시 무효화 — 모든 데이터가 모드에 맞게 재조회
-      queryClient.invalidateQueries();
-    },
+    onSuccess: () => queryClient.invalidateQueries(),
   });
 
   const isRunning = engineStatus?.status === "running";
   const isReal = modeData?.isReal ?? data?.isRealMode ?? false;
 
   const handleModeSwitch = (targetMode: string) => {
-    if (targetMode === "real") {
-      const confirmed = window.confirm(
-        "⚠️ 실전 모드로 전환하시겠습니까?\n\n" +
-        "실제 자금으로 거래가 실행됩니다."
-      );
-      if (confirmed) modeMutation.mutate("real");
-    } else {
-      const confirmed = window.confirm(
-        "모의투자 모드로 전환하시겠습니까?\n\n" +
-        "가상 자금으로 거래가 실행됩니다."
-      );
-      if (confirmed) modeMutation.mutate("mock");
-    }
+    const msg = targetMode === "real"
+      ? "실전 모드로 전환하시겠습니까?\n\n실제 자금으로 거래가 실행됩니다."
+      : "모의투자 모드로 전환하시겠습니까?\n\n가상 자금으로 거래가 실행됩니다.";
+    if (window.confirm(msg)) modeMutation.mutate(targetMode);
   };
 
   const { data: strategyConfigs } = useQuery({
     queryKey: ["strategy-configs"],
     queryFn: strategyApi.getList,
   });
-  const activeStrategy = strategyConfigs?.find((c) => c.category === "strategy" && c.isActive);
-  const strategyLabel = activeStrategy?.displayName ?? "미설정";
 
-  const pills = [
-    { label: "전략", value: strategyLabel, variant: "info" as const },
-    { label: "데이터 수집", value: data?.isDataCollectorRunning ? "실행 중" : "중지", variant: data?.isDataCollectorRunning ? "live" as const : "default" as const },
-    { label: "매매 엔진", value: isRunning ? "실행 중" : "중지", variant: isRunning ? "live" as const : "default" as const },
-  ];
+  const activeStrategies = (strategyConfigs ?? [])
+    .filter((c) => c.category === "strategy" && c.isActive)
+    .map((c) => {
+      const cfg = c.config as Record<string, any>;
+      const st = cfg.strategy_type ?? cfg.strategyType ?? "";
+      const alloc = cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0;
+      return { name: c.displayName, type: st, alloc: Math.round(Number(alloc) * 100) };
+    });
 
   return (
     <div className={`ui-card ${isReal ? "!border-red/40" : ""}`}>
-      <div className="px-4 md:px-5 py-3 space-y-2.5 md:space-y-0">
-        {/* 데스크톱: 한 줄 / 모바일: 첫째 줄 - 타이틀 + 모드 + 버튼 */}
-        <div className="flex items-center gap-3">
-          {/* 타이틀 */}
+      <div className="px-4 md:px-5 py-3 space-y-2.5">
+        {/* 첫째 줄: 엔진 상태 + 모드 + 서비스 상태 + 버튼 */}
+        <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 shrink-0">
             <Activity size={14} className={isReal ? "text-red" : "text-tx-3"} />
             <span className="text-sm font-semibold text-tx-2">엔진 상태</span>
           </div>
 
-          {/* 구분선 */}
           <div className="hidden md:block w-px h-4 bg-border shrink-0" />
 
-          {/* 모드 전환 세그먼트 버튼 */}
+          {/* 모드 전환 */}
           <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
             <button
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                !isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"
-              }`}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${!isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"}`}
               onClick={() => handleModeSwitch("mock")}
               disabled={!isReal || modeMutation.isPending}
-            >
-              모의투자
-            </button>
+            >모의투자</button>
             <button
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"
-              }`}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"}`}
               onClick={() => handleModeSwitch("real")}
               disabled={isReal || modeMutation.isPending}
-            >
-              실전투자
-            </button>
+            >실전투자</button>
           </div>
 
-          {/* 구분선 (데스크톱) */}
           <div className="hidden md:block w-px h-4 bg-border shrink-0" />
 
-          {/* 상태 Pills (데스크톱에서만 인라인) */}
-          <div className="hidden md:flex items-center gap-2 flex-1">
-            {pills.map((p) => (
-              <div key={p.label} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
-                <span className="text-[11px] text-tx-3">{p.label}</span>
-                <Badge variant={p.variant}>{p.value}</Badge>
-              </div>
-            ))}
+          {/* 서비스 상태 (데스크톱) */}
+          <div className="hidden md:flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+              <span className="text-[11px] text-tx-3">데이터 수집</span>
+              <Badge variant={data?.isDataCollectorRunning ? "live" : "default"}>{data?.isDataCollectorRunning ? "실행 중" : "중지"}</Badge>
+            </div>
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+              <span className="text-[11px] text-tx-3">매매 엔진</span>
+              <Badge variant={isRunning ? "live" : "default"}>{isRunning ? "실행 중" : "중지"}</Badge>
+            </div>
           </div>
 
           {/* 시작/중지 버튼 */}
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto md:ml-0">
-            <Button
-              size="sm"
-              variant={isRunning ? "secondary" : "primary"}
-              onClick={() => startMutation.mutate()}
-              disabled={startMutation.isPending || isRunning}
-            >
-              <Play size={12} />
-              시작
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <Button size="sm" variant={isRunning ? "secondary" : "primary"} onClick={() => startMutation.mutate()} disabled={startMutation.isPending || isRunning}>
+              <Play size={12} />시작
             </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={() => stopMutation.mutate()}
-              disabled={stopMutation.isPending || !isRunning}
-            >
-              <Square size={12} />
-              중지
+            <Button size="sm" variant="danger" onClick={() => stopMutation.mutate()} disabled={stopMutation.isPending || !isRunning}>
+              <Square size={12} />중지
             </Button>
           </div>
         </div>
 
-        {/* 모바일: 둘째 줄 - 상태 Pills 가로 배치 */}
+        {/* 둘째 줄: 활성 전략 목록 */}
+        {activeStrategies.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] text-tx-3 shrink-0">활성 전략</span>
+            {activeStrategies.map((s) => (
+              <div key={s.type} className="flex items-center gap-1 px-2 py-1 rounded-md bg-bg">
+                <span className="text-xs font-medium text-tx-2">{s.name}</span>
+                <span className="text-[10px] text-tx-3 num">{s.alloc}%</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* 모바일: 서비스 상태 */}
         <div className="flex md:hidden items-center gap-2">
-          {pills.map((p) => (
-            <div key={p.label} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
-              <span className="text-[11px] text-tx-3">{p.label}</span>
-              <Badge variant={p.variant}>{p.value}</Badge>
-            </div>
-          ))}
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+            <span className="text-[11px] text-tx-3">데이터 수집</span>
+            <Badge variant={data?.isDataCollectorRunning ? "live" : "default"}>{data?.isDataCollectorRunning ? "실행 중" : "중지"}</Badge>
+          </div>
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+            <span className="text-[11px] text-tx-3">매매 엔진</span>
+            <Badge variant={isRunning ? "live" : "default"}>{isRunning ? "실행 중" : "중지"}</Badge>
+          </div>
         </div>
       </div>
     </div>
