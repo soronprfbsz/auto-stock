@@ -16,9 +16,7 @@ from app.api.stock.schema import (
     StockSearchResult,
 )
 from app.common.exception import StockAlreadyExistsError, StockNotFoundError
-from app.external.kis.auth import KisAuth, get_trading_mode
-from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
+from app.common.kis_factory import create_kis_stock
 
 # 기간별 일수 매핑
 _PERIOD_DAYS: dict[ChartPeriod, int] = {
@@ -67,10 +65,7 @@ class StockService:
         stock_code: str, redis_client: aioredis.Redis,
     ) -> StockPriceResponse:
         """KIS API를 통해 현재가 조회"""
-        mode = await get_trading_mode(redis_client)
-        auth = KisAuth(redis_client=redis_client, mode=mode)
-        rest_client = KisRestClient(auth)
-        kis_stock = KisDomesticStock(rest_client)
+        kis_stock = await create_kis_stock(redis_client)
 
         price = await kis_stock.get_price(stock_code)
         stock_name = price.stock_name
@@ -93,10 +88,7 @@ class StockService:
         stock_code: str, period: ChartPeriod, redis_client: aioredis.Redis,
     ) -> list[ChartPointResponse]:
         """KIS API를 통해 차트 데이터 조회"""
-        mode = await get_trading_mode(redis_client)
-        auth = KisAuth(redis_client=redis_client, mode=mode)
-        rest_client = KisRestClient(auth)
-        kis_stock = KisDomesticStock(rest_client)
+        kis_stock = await create_kis_stock(redis_client)
 
         if period == ChartPeriod.ONE_DAY:
             # 분봉 데이터

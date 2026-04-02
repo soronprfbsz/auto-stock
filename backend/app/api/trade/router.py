@@ -88,10 +88,8 @@ async def fix_stock_names(
     from sqlalchemy import select, update
 
     from app.api.trade.model import Trade
+    from app.common.kis_factory import create_kis_stock
     from app.common.stock_resolver import resolve_stock_name
-    from app.external.kis.auth import KisAuth, get_trading_mode
-    from app.external.kis.domestic_stock import KisDomesticStock
-    from app.external.kis.rest_client import KisRestClient
 
     result = await db.execute(
         select(Trade.stock_code).where(
@@ -103,9 +101,7 @@ async def fix_stock_names(
     if not bad_codes:
         return {"fixed": 0, "message": "수정할 레코드 없음"}
 
-    mode = await get_trading_mode(redis)
-    auth = KisAuth(redis_client=redis, mode=mode)
-    kis = KisDomesticStock(KisRestClient(auth))
+    kis = await create_kis_stock(redis)
 
     fixed = 0
     for code in bad_codes:

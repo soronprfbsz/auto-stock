@@ -14,10 +14,9 @@ from app.api.portfolio.schema import (
     TodayTradesSummaryResponse,
 )
 from app.api.setting.repository import SettingRepository
+from app.common.kis_factory import create_kis_stock
 from app.config import settings
-from app.external.kis.auth import KisAuth, get_trading_mode
-from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
+from app.external.kis.auth import get_trading_mode
 
 
 class PortfolioService:
@@ -31,9 +30,7 @@ class PortfolioService:
     async def get_balance(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> BalanceResponse:
         """KIS API를 통해 계좌 잔고 조회 (현재 거래 모드 기반)"""
         mode = await get_trading_mode(redis_client)
-        auth = KisAuth(redis_client=redis_client, mode=mode)
-        rest_client = KisRestClient(auth)
-        kis_stock = KisDomesticStock(rest_client)
+        kis_stock = await create_kis_stock(redis_client)
 
         balance = await kis_stock.get_balance()
         initial_capital = (
@@ -76,9 +73,7 @@ class PortfolioService:
         """당일 체결 요약 — KIS API 우선, 결과 없으면 DB 폴백"""
         # 1. KIS API 시도
         try:
-            mode = await get_trading_mode(redis_client)
-            auth = KisAuth(redis_client=redis_client, mode=mode)
-            kis_stock = KisDomesticStock(KisRestClient(auth))
+            kis_stock = await create_kis_stock(redis_client)
             summary = await kis_stock.get_execution_summary()
 
             if summary.total_count > 0:
@@ -162,9 +157,7 @@ class PortfolioService:
 
         # 1. KIS API 시도
         try:
-            mode = await get_trading_mode(redis_client)
-            auth = KisAuth(redis_client=redis_client, mode=mode)
-            kis_stock = KisDomesticStock(KisRestClient(auth))
+            kis_stock = await create_kis_stock(redis_client)
             executions = await kis_stock.get_executions()
 
             if executions:
@@ -281,9 +274,7 @@ class PortfolioService:
         db: AsyncSession, redis_client: aioredis.Redis,
     ) -> list[HoldingDetailResponse]:
         """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
-        mode = await get_trading_mode(redis_client)
-        auth = KisAuth(redis_client=redis_client, mode=mode)
-        kis_stock = KisDomesticStock(KisRestClient(auth))
+        kis_stock = await create_kis_stock(redis_client)
         balance = await kis_stock.get_balance()
 
         if not balance.items:
