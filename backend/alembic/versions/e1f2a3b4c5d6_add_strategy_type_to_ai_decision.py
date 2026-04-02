@@ -22,7 +22,7 @@ def upgrade() -> None:
         UPDATE ai_decision ad
         SET strategy_type = t.strategy_type
         FROM trade t
-        WHERE t.ai_decision_id = ad.id::text
+        WHERE t.ai_decision_id = ad.id
           AND t.strategy_type IS NOT NULL
     """)
 
