@@ -11,7 +11,7 @@ import usePagination from "@/shared/hooks/usePagination";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 export default function TradeTable() {
-  const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
+  const { page, perPage, handleNextPage, handlePrevPage } = usePagination(10);
 
   const { data, isLoading } = useQuery({
     queryKey: ["trades", page, perPage],
