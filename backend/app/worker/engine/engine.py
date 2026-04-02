@@ -184,6 +184,7 @@ class TradingEngine:
         except Exception:
             pass
 
+        _last_holding_check: float = 0.0
         while self._is_running:
             try:
                 # Redis 플래그로 엔진 일시 정지 제어
@@ -194,6 +195,12 @@ class TradingEngine:
 
                 # 장마감 시 전 보유 종목 일괄 청산 (틱 미수신 대비)
                 await self._force_close_all_if_market_closed()
+
+                # 보유 종목 청산 체크 (30초마다, 틱 미수신 종목 대비)
+                now_mono = time.monotonic()
+                if now_mono - _last_holding_check >= 30:
+                    await self._check_held_positions()
+                    _last_holding_check = now_mono
 
                 messages = await self._redis.xreadgroup(
                     CONSUMER_GROUP,
@@ -216,6 +223,65 @@ class TradingEngine:
 
     async def stop(self) -> None:
         self._is_running = False
+
+    async def _check_held_positions(self) -> None:
+        """보유 종목의 청산 조건을 틱 없이도 주기적으로 체크.
+
+        스크리너에서 종목이 빠져 틱이 안 들어와도 시간초과/손절이 작동하도록 보장.
+        """
+        if not self._exit_manager:
+            return
+
+        holdings = await self._portfolio.get_holdings()
+        if not holdings:
+            return
+
+        for h in holdings:
+            try:
+                price_data = await self._kis_stock.get_price(h.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                # 트레일링 갱신
+                self._exit_manager.update_trailing(h.stock_code, float(current_price))
+
+                # ATR 계산 (캔들이 있으면 사용, 없으면 0)
+                atr_value = 0.0
+                agg = self._candles.get(h.stock_code)
+                if agg and len(agg.get_closes()) >= 15:
+                    atr_indicator = AtrIndicator(period=14)
+                    atr_data = atr_indicator.calculate(
+                        agg.get_closes(), highs=agg.get_highs(), lows=agg.get_lows(),
+                    )
+                    atr_value = atr_data.get("atr", 0) or 0
+
+                exit_signal = self._exit_manager.check_exit(
+                    h.stock_code, float(current_price), float(h.average_buy_price), atr_value,
+                )
+                if exit_signal:
+                    sell_qty = max(1, int(h.quantity * exit_signal.sell_ratio))
+                    logger.info(
+                        "보유종목 청산 (주기 체크)",
+                        stock_code=h.stock_code, reason=exit_signal.reason,
+                        price=current_price, buy_price=h.average_buy_price,
+                    )
+                    trade = await self._execute_sell(
+                        h.stock_code, sell_qty, current_price,
+                    )
+                    if trade.status in ("filled", "simulated"):
+                        await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
+                        profit = calculate_net_profit(
+                            float(h.average_buy_price), float(current_price), sell_qty,
+                        )
+                        total_asset = await self._portfolio.get_total_asset()
+                        self._risk_manager.record_trade(
+                            h.stock_code, current_price * sell_qty, profit, total_asset,
+                        )
+                        if exit_signal.sell_ratio >= 1.0:
+                            self._exit_manager.clear(h.stock_code)
+            except Exception as e:
+                logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
 
     async def _force_close_all_if_market_closed(self) -> None:
         """장마감 후 보유 종목이 있으면 전량 시장가 청산"""
