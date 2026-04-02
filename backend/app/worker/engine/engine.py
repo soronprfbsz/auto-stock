@@ -80,6 +80,9 @@ class TradingEngine:
         # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
         self._last_eval: dict[str, float] = {}
 
+        # 종목명 캐시 (stock_code → stock_name)
+        self._stock_name_cache: dict[str, str] = {}
+
         # 상태 로그용 카운터
         self._tick_count: int = 0
         self._last_status_log: float = 0.0
@@ -135,6 +138,18 @@ class TradingEngine:
         if not self._order_gateway:
             self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type)
         logger.info("KIS 클라이언트 초기화", mode=mode)
+
+    async def _resolve_stock_name(self, stock_code: str) -> str:
+        """종목명 조회 (캐시 우선, 없으면 KIS API 1회 호출)"""
+        if stock_code in self._stock_name_cache:
+            return self._stock_name_cache[stock_code]
+        try:
+            price_data = await self._kis_stock.get_price(stock_code)
+            name = price_data.stock_name or stock_code
+        except Exception:
+            name = stock_code
+        self._stock_name_cache[stock_code] = name
+        return name
 
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
@@ -416,12 +431,14 @@ class TradingEngine:
             return
 
         try:
+            stock_name = await self._resolve_stock_name(stock_code)
             trade = await self._execute_buy(
                 stock_code,
                 quantity,
                 current_price,
                 ai_decision_id=ai_decision.id,
                 estimated_price=current_price,
+                stock_name=stock_name,
             )
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
