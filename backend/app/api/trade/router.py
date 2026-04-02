@@ -84,17 +84,15 @@ async def fix_stock_names(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """stock_name이 stock_code와 동일한 거래 레코드의 종목명을 KIS API로 일괄 수정"""
-    import re
-
+    """stock_name이 stock_code와 동일한 거래 레코드를 stock 테이블 + KIS API로 일괄 수정"""
     from sqlalchemy import select, update
 
     from app.api.trade.model import Trade
+    from app.common.stock_resolver import resolve_stock_name
     from app.external.kis.auth import KisAuth, get_trading_mode
     from app.external.kis.domestic_stock import KisDomesticStock
     from app.external.kis.rest_client import KisRestClient
 
-    # stock_name이 숫자 6자리(= stock_code)인 레코드 찾기
     result = await db.execute(
         select(Trade.stock_code).where(
             Trade.stock_name.regexp_match(r"^\d{6}$")
@@ -111,19 +109,15 @@ async def fix_stock_names(
 
     fixed = 0
     for code in bad_codes:
-        try:
-            price = await kis.get_price(code)
-            name = price.stock_name
-            if name and name != code:
-                await db.execute(
-                    update(Trade).where(
-                        Trade.stock_code == code,
-                        Trade.stock_name == code,
-                    ).values(stock_name=name)
-                )
-                fixed += 1
-        except Exception:
-            pass
+        name = await resolve_stock_name(db, code, kis)
+        if name and name != code:
+            await db.execute(
+                update(Trade).where(
+                    Trade.stock_code == code,
+                    Trade.stock_name == code,
+                ).values(stock_name=name)
+            )
+            fixed += 1
 
     await db.commit()
     return {"fixed": fixed, "codes": bad_codes, "message": f"{fixed}개 종목 수정 완료"}

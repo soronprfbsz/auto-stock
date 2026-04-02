@@ -37,13 +37,8 @@ class SharedOrderGateway:
         return self._stock_locks[stock_code]
 
     async def _get_stock_name(self, stock_code: str) -> str:
-        try:
-            price = await self._kis.get_price(stock_code)
-            if price.stock_name:
-                return price.stock_name
-        except Exception:
-            pass
-        return stock_code
+        from app.common.stock_resolver import resolve_stock_name
+        return await resolve_stock_name(self._db, stock_code, self._kis)
 
     async def execute_buy(
         self,

@@ -26,16 +26,9 @@ class OrderManager:
         self._strategy_type = strategy_type
 
     async def _get_stock_name(self, stock_code: str) -> str:
-        """종목명 조회: KIS API → stock_code 폴백"""
-        try:
-            price = await self._kis.get_price(stock_code)
-            if price.stock_name:
-                return price.stock_name
-        except Exception:
-            logger.warning("종목명 KIS 조회 실패", stock_code=stock_code)
-
-        logger.warning("종목명 확인 불가 — stock_code를 대체 사용", stock_code=stock_code)
-        return stock_code
+        """종목명 조회 (stock 테이블 → KIS API 폴백)"""
+        from app.common.stock_resolver import resolve_stock_name
+        return await resolve_stock_name(self._db, stock_code, self._kis)
 
     async def execute_buy(
         self,
