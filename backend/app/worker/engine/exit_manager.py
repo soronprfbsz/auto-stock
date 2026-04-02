@@ -56,10 +56,10 @@ class ExitManager:
         buy_price: float,
         atr: float,
     ) -> ExitSignal | None:
-        if atr <= 0 or buy_price <= 0:
+        if buy_price <= 0:
             return None
 
-        # 1. 시간 초과 강제 청산
+        # 1. 시간 초과 강제 청산 (ATR 무관)
         if self._max_hold_minutes > 0 and stock_code in self._entry_times:
             elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
             if elapsed >= self._max_hold_minutes * 60:
@@ -69,10 +69,10 @@ class ExitManager:
                     current_price=current_price, target_price=current_price,
                 )
 
-        # 2. Stop loss
-        atr_stop_loss = buy_price - (atr * self._sl_atr_mult)
+        # 2. Stop loss (ATR=0이면 퍼센트 기반만 사용)
+        atr_stop_loss = buy_price - (atr * self._sl_atr_mult) if atr > 0 else 0
         pct_stop_loss = buy_price * (1 + self._max_sl_pct)
-        stop_loss_price = max(atr_stop_loss, pct_stop_loss)
+        stop_loss_price = max(atr_stop_loss, pct_stop_loss) if atr > 0 else pct_stop_loss
         if current_price <= stop_loss_price:
             logger.info("손절", stock_code=stock_code, price=current_price, stop=round(stop_loss_price))
             return ExitSignal(
@@ -107,7 +107,7 @@ class ExitManager:
                     stock_code=stock_code, reason="take_profit",
                     current_price=current_price, target_price=pct_target,
                 )
-        else:
+        elif atr > 0:
             take_profit_price = buy_price + (atr * self._tp_atr_mult)
             if current_price >= take_profit_price:
                 logger.info("ATR 익절", stock_code=stock_code, price=current_price, target=round(take_profit_price))
@@ -116,8 +116,8 @@ class ExitManager:
                     current_price=current_price, target_price=take_profit_price,
                 )
 
-        # 5. Trailing stop (분할 익절 후 나머지에 적용)
-        if self._trailing_enabled and stock_code in self._high_watermarks:
+        # 5. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
+        if self._trailing_enabled and atr > 0 and stock_code in self._high_watermarks:
             high = self._high_watermarks[stock_code]
             trailing_stop_price = high - (atr * self._trailing_atr_mult)
             if current_price <= trailing_stop_price and current_price > buy_price:
