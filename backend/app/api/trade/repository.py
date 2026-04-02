@@ -62,25 +62,25 @@ class TradeRepository:
         return result.scalar() or 0
 
     async def get_buy_avg_prices(self) -> dict[str, float]:
-        """종목별 buy 평균가 (체결된 buy 전체)"""
+        """종목별 buy 가중평균가 (수량 가중)"""
         result = await self._db.execute(
             select(
                 Trade.stock_code,
-                func.avg(Trade.price).label("avg_buy_price"),
+                (func.sum(Trade.price * Trade.quantity) / func.sum(Trade.quantity)).label("avg_buy_price"),
             )
-            .where(Trade.status == "filled", Trade.side == "buy")
+            .where(Trade.status.in_(["filled", "simulated"]), Trade.side == "buy")
             .group_by(Trade.stock_code)
         )
         return {row.stock_code: float(row.avg_buy_price) for row in result.all()}
 
     async def get_sell_avg_prices(self) -> dict[str, float]:
-        """종목별 sell 평균가"""
+        """종목별 sell 가중평균가 (수량 가중)"""
         result = await self._db.execute(
             select(
                 Trade.stock_code,
-                func.avg(Trade.price).label("avg_sell_price"),
+                (func.sum(Trade.price * Trade.quantity) / func.sum(Trade.quantity)).label("avg_sell_price"),
             )
-            .where(Trade.status == "filled", Trade.side == "sell")
+            .where(Trade.status.in_(["filled", "simulated"]), Trade.side == "sell")
             .group_by(Trade.stock_code)
         )
         return {row.stock_code: float(row.avg_sell_price) for row in result.all()}
