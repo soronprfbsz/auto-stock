@@ -244,7 +244,7 @@ class SwingEngine:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
         strategy_label = "RSI 과매도+모멘텀" if self._is_rsi_momentum else "공시 기반"
-        logger.info("스윙 엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
         while self._is_running:
             try:

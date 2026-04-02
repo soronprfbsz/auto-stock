@@ -147,7 +147,7 @@ class TradingEngine:
     async def start(self) -> None:
         """엔진 시작"""
         self._is_running = True
-        logger.info("스캘핑 엔진 시작", strategy_type=self._strategy_type)
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label="스캘핑")
 
         await self._init_kis_client()
         await self._load_config()
@@ -193,7 +193,7 @@ class TradingEngine:
                 logger.error("Trading Engine 오류", error=str(e))
                 await asyncio.sleep(1)
 
-        logger.info("스캘핑 엔진 종료", strategy_type=self._strategy_type)
+        logger.info("엔진 종료", strategy_type=self._strategy_type, label="스캘핑")
 
     async def stop(self) -> None:
         self._is_running = False
