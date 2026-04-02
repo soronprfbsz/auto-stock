@@ -58,6 +58,7 @@ class TodayTradesSummaryResponse(CamelModel):
     buy_amount: int = 0
     sell_amount: int = 0
     total_count: int = 0
+    realized_profit: int = 0
 
 
 class BalanceResponse(CamelModel):

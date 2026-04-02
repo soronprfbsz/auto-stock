@@ -91,10 +91,24 @@ class PortfolioService:
             sell_count = sum(1 for t in trades if t.side == "sell")
             buy_amount = sum(t.total_amount for t in trades if t.side == "buy")
             sell_amount = sum(t.total_amount for t in trades if t.side == "sell")
+
+            # 오늘 실현손익: 매도 거래별 (매도가 - 매수평균가) × 수량
+            # 매수평균가는 같은 종목 매수 거래에서 계산
+            buy_avg: dict[str, float] = {}
+            for t in trades:
+                if t.side == "buy" and t.quantity > 0:
+                    buy_avg[t.stock_code] = t.price
+            realized_profit = 0
+            for t in trades:
+                if t.side == "sell":
+                    avg = buy_avg.get(t.stock_code, t.price)
+                    realized_profit += (t.price - avg) * t.quantity
+
             return TodayTradesSummaryResponse(
                 buy_count=buy_count, sell_count=sell_count,
                 buy_amount=buy_amount, sell_amount=sell_amount,
                 total_count=buy_count + sell_count,
+                realized_profit=int(realized_profit),
             )
 
         # 폴백: KIS API

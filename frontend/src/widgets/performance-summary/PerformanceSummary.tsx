@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { Card } from "@/shared/ui/Card";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw } from "@/shared/lib/format-number";
 
 function fmtSigned(amount: number): string {
   const formatted = formatKrw(Math.abs(amount));
@@ -15,23 +15,13 @@ export function PerformanceSummary() {
     refetchInterval: 30_000,
   });
 
-  const { data: balanceData } = useQuery({
-    queryKey: ["portfolio", "balance"],
-    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
-    refetchInterval: 30_000,
-  });
-
   const buyCount = todayData?.buyCount ?? 0;
   const sellCount = todayData?.sellCount ?? 0;
   const buyAmount = todayData?.buyAmount ?? 0;
   const sellAmount = todayData?.sellAmount ?? 0;
   const totalCount = todayData?.totalCount ?? 0;
-
-  // 평가손익: KIS 보유종목 평가손익 합계
-  const evalPnl = balanceData?.totalProfitLoss ?? 0;
-  const purchaseAmount = balanceData?.purchaseAmount ?? 0;
-  const evalPnlRate = purchaseAmount > 0 ? (evalPnl / purchaseAmount) * 100 : 0;
-  const evalColor = evalPnl > 0 ? "c-up" : evalPnl < 0 ? "c-down" : "text-tx-2";
+  const realizedProfit = (todayData as any)?.realizedProfit ?? 0;
+  const profitColor = realizedProfit > 0 ? "c-up" : realizedProfit < 0 ? "c-down" : "text-tx-2";
 
   return (
     <Card title="오늘 거래 요약">
@@ -59,17 +49,12 @@ export function PerformanceSummary() {
           <p className="text-base font-bold num c-down">{formatKrw(sellAmount)}</p>
         </div>
 
-        {/* 평가손익 */}
+        {/* 오늘 실현손익 */}
         <div>
-          <p className="text-[11px] text-tx-3 mb-1">평가손익</p>
-          <p className={`text-base font-bold num ${evalColor}`}>
-            {fmtSigned(evalPnl)}
+          <p className="text-[11px] text-tx-3 mb-1">오늘 손익</p>
+          <p className={`text-base font-bold num ${profitColor}`}>
+            {fmtSigned(realizedProfit)}
           </p>
-          {purchaseAmount > 0 && (
-            <p className={`text-[11px] num mt-0.5 ${evalColor}`}>
-              {formatPercent(evalPnlRate)}
-            </p>
-          )}
         </div>
       </div>
     </Card>

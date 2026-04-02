@@ -58,16 +58,16 @@ export function TodaySummary() {
           <div className="space-y-1">
             {pageItems.map((s) => <StockRow key={s.stockCode} s={s} />)}
           </div>
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between text-xs pt-2 mt-2 border-t border-border">
-              <span className="text-tx-3">총 <span className="num text-tx-2">{sorted.length}</span>종목</span>
+          <div className="flex items-center justify-between text-xs pt-2 mt-2 border-t border-border">
+            <span className="text-tx-3">총 <span className="num text-tx-2">{sorted.length}</span>종목</span>
+            {totalPages > 1 && (
               <div className="flex items-center gap-3">
                 <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
                 <span className="num text-tx-2">{page} / {totalPages}</span>
                 <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </>
       )}
     </Card>
