@@ -72,30 +72,43 @@ class PortfolioService:
         )
 
     @staticmethod
-    async def get_today_trades(redis_client: aioredis.Redis) -> TodayTradesSummaryResponse:
-        """KIS API를 통해 당일 체결 요약 조회"""
+    async def get_today_trades(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> TodayTradesSummaryResponse:
+        """당일 체결 요약 — DB 우선, 폴백 KIS API"""
+        from app.api.trade.model import Trade
+        from app.common.timezone import KST as _KST
+
+        # DB에서 오늘 체결 조회 (simulated 포함)
+        if db:
+            today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+            result = await db.execute(
+                select(Trade).where(
+                    Trade.status.in_(["filled", "simulated"]),
+                    Trade.created_at >= today_start,
+                )
+            )
+            trades = result.scalars().all()
+            buy_count = sum(1 for t in trades if t.side == "buy")
+            sell_count = sum(1 for t in trades if t.side == "sell")
+            buy_amount = sum(t.total_amount for t in trades if t.side == "buy")
+            sell_amount = sum(t.total_amount for t in trades if t.side == "sell")
+            return TodayTradesSummaryResponse(
+                buy_count=buy_count, sell_count=sell_count,
+                buy_amount=buy_amount, sell_amount=sell_amount,
+                total_count=buy_count + sell_count,
+            )
+
+        # 폴백: KIS API
         mode = await get_trading_mode(redis_client)
         auth = KisAuth(redis_client=redis_client, mode=mode)
-        rest_client = KisRestClient(auth)
-        kis_stock = KisDomesticStock(rest_client)
-
+        kis_stock = KisDomesticStock(KisRestClient(auth))
         executions = await kis_stock.get_executions()
-        buy_count = 0
-        sell_count = 0
-        buy_amount = 0
-        sell_amount = 0
-        for e in executions:
-            if e.side == "buy":
-                buy_count += 1
-                buy_amount += e.total_amount
-            else:
-                sell_count += 1
-                sell_amount += e.total_amount
+        buy_count = sum(1 for e in executions if e.side == "buy")
+        sell_count = sum(1 for e in executions if e.side == "sell")
+        buy_amount = sum(e.total_amount for e in executions if e.side == "buy")
+        sell_amount = sum(e.total_amount for e in executions if e.side == "sell")
         return TodayTradesSummaryResponse(
-            buy_count=buy_count,
-            sell_count=sell_count,
-            buy_amount=buy_amount,
-            sell_amount=sell_amount,
+            buy_count=buy_count, sell_count=sell_count,
+            buy_amount=buy_amount, sell_amount=sell_amount,
             total_count=buy_count + sell_count,
         )
 

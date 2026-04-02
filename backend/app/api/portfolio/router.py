@@ -48,7 +48,8 @@ async def get_holdings_detail(
 
 @router.get("/today-trades", response_model=TodayTradesSummaryResponse)
 async def get_today_trades(
+    db: AsyncSession = Depends(get_db),
     redis_client: aioredis.Redis = Depends(get_redis),
 ):
-    """당일 체결 요약 (KIS 기반)"""
-    return await PortfolioService.get_today_trades(redis_client)
+    """당일 체결 요약 (DB 기반, simulated 포함)"""
+    return await PortfolioService.get_today_trades(redis_client, db)
