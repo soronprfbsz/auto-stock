@@ -3,10 +3,8 @@
 import re
 from datetime import datetime
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.stock.model import Stock
 from app.api.trade.model import Trade
 from app.api.trade.repository import TradeRepository
 from app.common.exception import TradeNotFoundError
@@ -22,9 +20,8 @@ class TradeService:
         self._db = db
 
     async def _load_stock_name_map(self) -> dict[str, str]:
-        """stock 테이블에서 stock_code → stock_name 매핑 로드"""
-        result = await self._db.execute(select(Stock.stock_code, Stock.stock_name))
-        return {row.stock_code: row.stock_name for row in result.all()}
+        from app.common.stock_resolver import load_stock_name_map
+        return await load_stock_name_map(self._db)
 
     def _fix_name(self, trade_name: str, stock_code: str, name_map: dict[str, str]) -> str:
         """stock_name이 코드(숫자6자리)이면 stock 테이블에서 보정"""

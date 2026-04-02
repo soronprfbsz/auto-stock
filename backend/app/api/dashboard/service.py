@@ -30,5 +30,4 @@ class DashboardService:
             "is_data_collector_running": True,
             "is_trading_engine_running": engine_status == "running",
             "is_real_mode": trading_mode == "real",
-            "trading_mode": trading_mode,
         }

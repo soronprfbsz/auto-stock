@@ -75,6 +75,12 @@ async def _ensure_stock(db: AsyncSession, stock_code: str, stock_name: str) -> N
         await db.rollback()
 
 
+async def load_stock_name_map(db: AsyncSession) -> dict[str, str]:
+    """stock 테이블에서 stock_code→stock_name 전체 매핑 로드"""
+    result = await db.execute(select(Stock.stock_code, Stock.stock_name))
+    return {row.stock_code: row.stock_name for row in result.all()}
+
+
 async def bulk_resolve(
     db: AsyncSession,
     stock_codes: list[str],
