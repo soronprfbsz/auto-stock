@@ -45,6 +45,7 @@ export interface TodayTradesSummary {
     buyAmount: number;
     sellAmount: number;
     totalCount: number;
+    realizedProfit: number;
 }
 
 export interface AccountBalance {

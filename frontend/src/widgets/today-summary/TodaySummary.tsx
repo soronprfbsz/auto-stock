@@ -5,12 +5,13 @@ import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { tradeApi } from "@/entities/trade/api";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 const PER_PAGE = 10;
 
 function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number } }) {
-  const profitClass = s.totalProfit > 0 ? "c-up" : s.totalProfit < 0 ? "c-down" : "text-tx-2";
+  const profitClass = getPnlClass(s.totalProfit, "text-tx-2");
   return (
     <Link
       to={`/stocks/${s.stockCode}`}

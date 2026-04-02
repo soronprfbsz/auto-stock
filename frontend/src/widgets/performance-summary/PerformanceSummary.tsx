@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { Card } from "@/shared/ui/Card";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 
 function fmtSigned(amount: number): string {
   const formatted = formatKrw(Math.abs(amount));
@@ -20,8 +21,8 @@ export function PerformanceSummary() {
   const buyAmount = todayData?.buyAmount ?? 0;
   const sellAmount = todayData?.sellAmount ?? 0;
   const totalCount = todayData?.totalCount ?? 0;
-  const realizedProfit = (todayData as any)?.realizedProfit ?? 0;
-  const profitColor = realizedProfit > 0 ? "c-up" : realizedProfit < 0 ? "c-down" : "text-tx-2";
+  const realizedProfit = todayData?.realizedProfit ?? 0;
+  const profitColor = getPnlClass(realizedProfit, "text-tx-2");
 
   return (
     <Card title="오늘 거래 요약">

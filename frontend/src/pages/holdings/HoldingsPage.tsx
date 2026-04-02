@@ -5,6 +5,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
@@ -86,7 +87,7 @@ export function Component() {
               </thead>
               <tbody>
                 {items.map((h) => {
-                  const plColor = h.profitLoss > 0 ? "c-up" : h.profitLoss < 0 ? "c-down" : "";
+                  const plColor = getPnlClass(h.profitLoss);
                   const nearStopLoss = h.currentPrice <= h.stopLossPrice * 1.02;
                   const nearTakeProfit = h.currentPrice >= h.takeProfitPrice * 0.98;
 

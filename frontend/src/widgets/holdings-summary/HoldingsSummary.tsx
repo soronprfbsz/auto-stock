@@ -4,6 +4,7 @@ import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 export function HoldingsSummary() {
@@ -22,7 +23,7 @@ export function HoldingsSummary() {
       ) : (
         <div className="space-y-1.5">
           {items.slice(0, 5).map((h) => {
-            const plClass = h.profitLoss > 0 ? "c-up" : h.profitLoss < 0 ? "c-down" : "text-tx-3";
+            const plClass = getPnlClass(h.profitLoss, "text-tx-3");
             return (
               <Link key={h.stockCode} to={`/stocks/${h.stockCode}`} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px] hover:bg-elevated transition-colors">
                 <div className="min-w-0">

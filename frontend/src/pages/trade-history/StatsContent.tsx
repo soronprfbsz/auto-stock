@@ -9,6 +9,7 @@ import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
@@ -40,7 +41,7 @@ export function StatsContent() {
   const winRate = stats?.winRate ?? 0;
   const totalProfit = initialCapital > 0 ? netAsset - initialCapital : 0;
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
-  const profitColor = totalProfit > 0 ? "c-up" : totalProfit < 0 ? "c-down" : "text-tx-1";
+  const profitColor = getPnlClass(totalProfit, "text-tx-1");
 
   return (
     <div className="space-y-4">

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getPnlClass } from "@/shared/lib/pnl-color";
 
 export function PortfolioSummary() {
   const { data: balanceData } = useQuery({
@@ -27,8 +28,7 @@ export function PortfolioSummary() {
   const unrealizedPnl = balanceData?.totalProfitLoss ?? 0;
   const realizedPnl = totalPnl - unrealizedPnl;
 
-  const pnlColor =
-    totalPnl > 0 ? "c-up" : totalPnl < 0 ? "c-down" : "";
+  const pnlColor = getPnlClass(totalPnl);
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
