@@ -26,6 +26,14 @@ from app.worker.engine.constants import (
     MARKET_CLOSE_EXIT_MIN,
     MARKET_OPEN_BUFFER_MIN,
 )
+from app.worker.engine.defaults import (
+    ATR_PERIOD,
+    DEFAULT_INITIAL_CAPITAL,
+    HOLDING_CHECK_INTERVAL_SEC,
+    MAX_CANDLES_TRACKED,
+    MIN_CANDLES_FOR_EVAL,
+    STREAM_KEY,
+)
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
 from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
@@ -36,7 +44,6 @@ from app.worker.engine.strategies.registry import create_strategy
 
 logger = structlog.get_logger()
 
-STREAM_KEY = "stream:market:tick"
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
 
@@ -188,7 +195,7 @@ class TradingEngine:
 
                 # 보유 종목 청산 체크 (30초마다, 틱 미수신 종목 대비)
                 now_mono = time.monotonic()
-                if now_mono - _last_holding_check >= 30:
+                if now_mono - _last_holding_check >= HOLDING_CHECK_INTERVAL_SEC:
                     _last_holding_check = now_mono  # 에러 시에도 갱신 (무한 루프 방지)
                     try:
                         await self._check_held_positions()
@@ -242,8 +249,8 @@ class TradingEngine:
                 # ATR 계산 (캔들이 있으면 사용, 없으면 0)
                 atr_value = 0.0
                 agg = self._candles.get(h.stock_code)
-                if agg and len(agg.get_closes()) >= 15:
-                    atr_indicator = AtrIndicator(period=14)
+                if agg and len(agg.get_closes()) >= MIN_CANDLES_FOR_EVAL:
+                    atr_indicator = AtrIndicator(period=ATR_PERIOD)
                     atr_data = atr_indicator.calculate(
                         agg.get_closes(), highs=agg.get_highs(), lows=agg.get_lows(),
                     )
@@ -348,7 +355,7 @@ class TradingEngine:
 
         # 틱 → 1분봉 캔들 집계
         if stock_code not in self._candles:
-            self._candles[stock_code] = CandleAggregator(max_candles=200)
+            self._candles[stock_code] = CandleAggregator(max_candles=MAX_CANDLES_TRACKED)
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
 
@@ -376,8 +383,8 @@ class TradingEngine:
             closes = agg.get_closes()
             highs = agg.get_highs()
             lows = agg.get_lows()
-            if len(closes) >= 15:
-                atr_indicator = AtrIndicator(period=14)
+            if len(closes) >= MIN_CANDLES_FOR_EVAL:
+                atr_indicator = AtrIndicator(period=ATR_PERIOD)
                 atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
                 atr_value = atr_data.get("atr", 0) or 0
 
@@ -435,7 +442,7 @@ class TradingEngine:
 
         # 4. 1분봉 기반 전략 평가
         closes = agg.get_closes()
-        if len(closes) < 15:
+        if len(closes) < MIN_CANDLES_FOR_EVAL:
             return  # 최소 15분봉 필요
 
         recent_result = await self._db.execute(
@@ -490,7 +497,7 @@ class TradingEngine:
         # 5. 리스크 검증 및 수량 계산
         total_asset = await self._portfolio.get_total_asset()
         if total_asset <= 0:
-            total_asset = 10_000_000  # 보유 자산 없을 시 기본 1000만원 가정
+            total_asset = DEFAULT_INITIAL_CAPITAL  # 보유 자산 없을 시 기본 1000만원 가정
 
         max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
         quantity = max(1, max_invest_per_trade // current_price)

@@ -1,0 +1,22 @@
+"""엔진 공통 기본값 — 하드코딩 대신 여기서 관리"""
+
+from app.config import settings
+
+# 캔들 관련
+MIN_CANDLES_FOR_EVAL = 15
+ATR_PERIOD = 14
+MAX_CANDLES_TRACKED = 200
+
+# 포지션
+DEFAULT_INITIAL_CAPITAL = 10_000_000
+
+# 주기 (초)
+HOLDING_CHECK_INTERVAL_SEC = 30
+KIS_SYNC_INTERVAL_SEC = 60
+
+# Redis Streams
+STREAM_KEY = "stream:market:tick"
+STREAM_MAXLEN = 10000
+
+# 환경
+IS_DEV = settings.app_env == "development"

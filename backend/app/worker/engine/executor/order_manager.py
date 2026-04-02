@@ -9,12 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.portfolio.model import Holding
 from app.api.trade.model import Trade
 from app.common.telegram import notify_trade_complete
-from app.config import settings
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.engine.defaults import IS_DEV
 
 logger = structlog.get_logger()
-
-_IS_DEV = settings.app_env == "development"
 
 
 class OrderManager:
@@ -49,7 +47,7 @@ class OrderManager:
         if stock_name and stock_name != stock_code:
             await ensure_stock_registered(self._db, stock_code, stock_name)
 
-        if _IS_DEV:
+        if IS_DEV:
             logger.info("매수 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
             trade = self._build_trade(
                 stock_code, stock_name, "buy", quantity, record_price, ai_decision_id,
@@ -94,7 +92,7 @@ class OrderManager:
         buy_avg = holding.average_buy_price if holding else record_price
         buy_qty = holding.quantity if holding else quantity
 
-        if _IS_DEV:
+        if IS_DEV:
             logger.info("매도 주문 [DRY RUN]", stock_code=stock_code, quantity=quantity, price=record_price)
             trade = self._build_trade(
                 stock_code, stock_name, "sell", quantity, record_price, ai_decision_id,

@@ -10,12 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.portfolio.model import Holding
 from app.api.trade.model import Trade
 from app.common.telegram import notify_trade_complete
-from app.config import settings
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.engine.defaults import IS_DEV
 
 logger = structlog.get_logger()
-
-_IS_DEV = settings.app_env == "development"
 
 
 class SharedOrderGateway:
@@ -60,7 +58,7 @@ class SharedOrderGateway:
             if stock_name and stock_name != stock_code:
                 await ensure_stock_registered(self._db, stock_code, stock_name)
 
-            if _IS_DEV:
+            if IS_DEV:
                 trade = self._build_trade(
                     strategy_type, stock_code, stock_name, "buy",
                     quantity, record_price, ai_decision_id,
@@ -105,7 +103,7 @@ class SharedOrderGateway:
             buy_avg = holding.average_buy_price if holding else record_price
             buy_qty = holding.quantity if holding else quantity
 
-            if _IS_DEV:
+            if IS_DEV:
                 trade = self._build_trade(
                     strategy_type, stock_code, stock_name, "sell",
                     quantity, record_price, ai_decision_id,
