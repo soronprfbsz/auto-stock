@@ -4,7 +4,6 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
-import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
@@ -44,19 +43,14 @@ export function Component() {
     refetchInterval: 30_000,
   });
 
-  const { data: balanceData } = useQuery({
-    queryKey: ["portfolio", "balance"],
-    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
-    refetchInterval: 30_000,
-  });
-
   const isLoading = isDetailLoading;
   const items = details ?? [];
 
-  const totalEval = balanceData?.totalEvalAmount ?? 0;
-  const totalProfitLoss = balanceData?.totalProfitLoss ?? 0;
+  // 보유종목만의 평가금액/손익 (계좌 전체가 아닌 보유종목 합계)
+  const holdingsEval = items.reduce((sum, h) => sum + h.evalAmount, 0);
+  const holdingsPnl = items.reduce((sum, h) => sum + h.profitLoss, 0);
 
-  const summaryText = `총 평가금액 ${formatKrw(totalEval)} · 평가손익 ${formatKrw(totalProfitLoss)}`;
+  const summaryText = `총 평가금액 ${formatKrw(holdingsEval)} · 평가손익 ${holdingsPnl >= 0 ? "+" : ""}${formatKrw(holdingsPnl)}`;
 
   return (
     <div className="space-y-4 md:space-y-5">
