@@ -25,7 +25,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
           {formatKrw(s.avgBuyPrice)}<span className="text-tx-3 mx-0.5">→</span>{formatKrw(s.avgSellPrice)}
         </span>
         <span className={`font-medium ${profitClass}`}>
-          {formatKrw(s.totalProfit)}
+          {s.totalProfit > 0 ? "+" : ""}{formatKrw(s.totalProfit)}
         </span>
       </div>
     </Link>
