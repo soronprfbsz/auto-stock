@@ -83,7 +83,12 @@ async def create_strategy_config(body: StrategyConfigCreateRequest, db: AsyncSes
 
 
 @router.patch("/strategy-configs/{config_id}", response_model=StrategyConfigResponse)
-async def update_strategy_config(config_id: str, body: StrategyConfigUpdateRequest, db: AsyncSession = Depends(get_db)):
+async def update_strategy_config(
+    config_id: str,
+    body: StrategyConfigUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
     service = SettingService(db)
     updates = body.model_dump(exclude_none=True)
     config = await service.update_strategy_config(config_id, **updates)
@@ -101,6 +106,11 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
             raise ValidationError(
                 f"활성 전략의 자금 배분 합계가 100%를 초과합니다: {total_alloc:.0%}"
             )
+
+    # 전략 설정 변경 시 엔진 핫 리로드 신호 발행
+    if config.category == "strategy":
+        await redis.publish("engine:reload", f"config_changed:{config.name}")
+
     return StrategyConfigResponse(
         id=config.id,
         name=config.name,
@@ -112,9 +122,13 @@ async def update_strategy_config(config_id: str, body: StrategyConfigUpdateReque
 
 
 @router.post("/reset-defaults", status_code=200)
-async def reset_settings_to_defaults(db: AsyncSession = Depends(get_db)):
+async def reset_settings_to_defaults(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
     """전략 설정을 시스템 기본값으로 초기화"""
     await reset_to_defaults(db)
+    await redis.publish("engine:reload", "reset_defaults")
     return {"message": "설정이 시스템 기본값으로 초기화되었습니다."}
 
 

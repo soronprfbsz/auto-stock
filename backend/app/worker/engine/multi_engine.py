@@ -1,4 +1,4 @@
-"""멀티 전략 오케스트레이터 — 복수 전략을 asyncio task로 동시 실행"""
+"""멀티 전략 오케스트레이터 — 복수 전략을 asyncio task로 동시 실행 + 핫 리로드"""
 
 import asyncio
 import importlib
@@ -25,6 +25,8 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
 
 TICK_BASED_STRATEGIES = {"scalping", "default"}
 
+RELOAD_CHANNEL = "engine:reload"
+
 
 def _load_engine_class(strategy_type: str):
     entry = ENGINE_REGISTRY.get(strategy_type)
@@ -37,22 +39,32 @@ def _load_engine_class(strategy_type: str):
 
 
 class MultiStrategyEngine:
-    """멀티 전략 오케스트레이터"""
+    """멀티 전략 오케스트레이터 — 핫 리로드 지원"""
 
     def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
         self._db = db
         self._redis = redis_client
         self._tasks: list[asyncio.Task] = []
+        self._reload_requested = False
 
     async def start(self) -> None:
+        while True:
+            self._reload_requested = False
+            await self._run_cycle()
+            if not self._reload_requested:
+                break
+            logger.info("전략 설정 변경 감지 — 엔진 재로드 시작")
+
+    async def _run_cycle(self) -> None:
+        """활성 전략을 로드하고 실행. reload 신호 시 전부 중지 후 반환."""
         # 1. 활성 전략 목록 로드
         repo = SettingRepository(self._db)
         active_configs = await repo.find_active_strategy_configs("strategy")
 
         if not active_configs:
-            logger.warning("활성 전략 없음, 대기 모드")
-            while True:
-                await asyncio.sleep(3600)
+            logger.warning("활성 전략 없음, reload 대기")
+            await self._wait_for_reload()
+            return
 
         # 2. 자금 배분 계산
         allocations = {}
@@ -79,6 +91,7 @@ class MultiStrategyEngine:
             allocations=allocations,
         )
 
+        self._tasks = []
         for cfg in active_configs:
             strategy_type = cfg.config.get("strategy_type", "swing")
             engine_cls = _load_engine_class(strategy_type)
@@ -94,7 +107,57 @@ class MultiStrategyEngine:
             )
             self._tasks.append(task)
 
-        await asyncio.gather(*self._tasks, return_exceptions=True)
+        # reload 감시 task 추가
+        reload_task = asyncio.create_task(
+            self._watch_reload(), name="reload-watcher",
+        )
+
+        # 엔진 tasks + reload watcher 동시 실행
+        all_tasks = self._tasks + [reload_task]
+        done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
+
+        # reload가 트리거됐으면 모든 엔진 정지
+        if self._reload_requested:
+            logger.info("전략 엔진 전부 중지 중...")
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        else:
+            # 엔진 하나가 비정상 종료한 경우
+            reload_task.cancel()
+            for t in pending:
+                await t
+
+    async def _watch_reload(self) -> None:
+        """Redis Pub/Sub으로 reload 신호를 대기"""
+        pubsub = self._redis.pubsub()
+        await pubsub.subscribe(RELOAD_CHANNEL)
+        try:
+            async for message in pubsub.listen():
+                if message["type"] == "message":
+                    logger.info("전략 리로드 신호 수신", data=message["data"])
+                    self._reload_requested = True
+                    return
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(RELOAD_CHANNEL)
+            await pubsub.aclose()
+
+    async def _wait_for_reload(self) -> None:
+        """활성 전략 없을 때 reload 신호만 대기"""
+        pubsub = self._redis.pubsub()
+        await pubsub.subscribe(RELOAD_CHANNEL)
+        try:
+            async for message in pubsub.listen():
+                if message["type"] == "message":
+                    self._reload_requested = True
+                    return
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(RELOAD_CHANNEL)
+            await pubsub.aclose()
 
     async def _run_engine(self, engine, strategy_type: str) -> None:
         try:
