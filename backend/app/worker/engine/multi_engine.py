@@ -66,7 +66,7 @@ class MultiStrategyEngine:
 
         if not active_configs:
             logger.warning("활성 전략 없음, reload 대기")
-            await self._wait_for_reload()
+            await self._watch_reload()
             return
 
         # 2. 자금 배분 계산
@@ -167,155 +167,82 @@ class MultiStrategyEngine:
             await pubsub.unsubscribe(RELOAD_CHANNEL)
             await pubsub.aclose()
 
-    async def _wait_for_reload(self) -> None:
-        """활성 전략 없을 때 reload 신호만 대기"""
-        pubsub = self._redis.pubsub()
-        await pubsub.subscribe(RELOAD_CHANNEL)
-        try:
-            async for message in pubsub.listen():
-                if message["type"] == "message":
-                    self._reload_requested = True
-                    return
-        except asyncio.CancelledError:
-            pass
-        finally:
-            await pubsub.unsubscribe(RELOAD_CHANNEL)
-            await pubsub.aclose()
-
-    async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
-        """전체 holding을 KIS 잔고와 동기화.
-
-        - KIS에 없는 holding → 삭제
-        - KIS에 있지만 DB에 없는 holding → Trade 이력에서 strategy_type을 찾아 추가
-        - 수량/가격 불일치 → KIS 값으로 보정
-        """
+    async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock) -> int:
+        """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
         from sqlalchemy import select
 
         from app.api.portfolio.model import Holding
         from app.api.trade.model import Trade
 
+        balance = await kis_stock.get_balance()
+        kis_map = {item.stock_code: item for item in balance.items}
+        all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+        db_map = {h.stock_code: h for h in all_holdings}
+        changed = 0
+
+        # DB에만 있고 KIS에 없음 → 삭제
+        for code, h in db_map.items():
+            if code not in kis_map:
+                await self._db.delete(h)
+                changed += 1
+                logger.warning("KIS 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
+
+        # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
+        for code, item in kis_map.items():
+            h = db_map.get(code)
+            if h:
+                if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                    h.quantity = item.quantity
+                    h.average_buy_price = item.average_price
+                    h.stock_name = item.stock_name or h.stock_name
+                    changed += 1
+            else:
+                # Trade 이력에서 strategy_type 찾기
+                latest_trade = (await self._db.execute(
+                    select(Trade).where(
+                        Trade.stock_code == code,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.strategy_type.isnot(None),
+                    ).order_by(Trade.created_at.desc()).limit(1)
+                )).scalar_one_or_none()
+                strategy = latest_trade.strategy_type if latest_trade else "unknown"
+                self._db.add(Holding(
+                    stock_code=code,
+                    stock_name=item.stock_name,
+                    strategy_type=strategy,
+                    quantity=item.quantity,
+                    average_buy_price=item.average_price,
+                ))
+                changed += 1
+                logger.info("KIS 동기화: holding 추가", stock_code=code, strategy=strategy)
+
+        if changed:
+            await self._db.commit()
+        return changed
+
+    async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
+        """엔진 시작 시 전체 holding을 KIS 잔고와 동기화."""
         try:
-            balance = await kis_stock.get_balance()
-            kis_map = {item.stock_code: item for item in balance.items}
-
-            all_holdings = (await self._db.execute(select(Holding))).scalars().all()
-            db_map = {h.stock_code: h for h in all_holdings}
-
-            changed = 0
-
-            # DB에만 있고 KIS에 없음 → 삭제
-            for code, h in db_map.items():
-                if code not in kis_map:
-                    await self._db.delete(h)
-                    changed += 1
-                    logger.warning("글로벌 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
-
-            # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
-            for code, item in kis_map.items():
-                h = db_map.get(code)
-                if h:
-                    # 수량/가격 불일치 → KIS 값으로 보정
-                    if h.quantity != item.quantity or h.average_buy_price != item.average_price:
-                        h.quantity = item.quantity
-                        h.average_buy_price = item.average_price
-                        h.stock_name = item.stock_name or h.stock_name
-                        changed += 1
-                else:
-                    # DB에 없음 → Trade 이력에서 strategy_type 찾기
-                    latest_trade = (await self._db.execute(
-                        select(Trade).where(
-                            Trade.stock_code == code,
-                            Trade.side == "buy",
-                            Trade.status.in_(["filled", "simulated"]),
-                            Trade.strategy_type.isnot(None),
-                        ).order_by(Trade.created_at.desc()).limit(1)
-                    )).scalar_one_or_none()
-                    strategy = latest_trade.strategy_type if latest_trade else "swing"
-                    self._db.add(Holding(
-                        stock_code=code,
-                        stock_name=item.stock_name,
-                        strategy_type=strategy,
-                        quantity=item.quantity,
-                        average_buy_price=item.average_price,
-                    ))
-                    changed += 1
-                    logger.info("글로벌 동기화: KIS 잔고 추가", stock_code=code, strategy=strategy)
-
-            if changed:
-                await self._db.commit()
-            logger.info(
-                "글로벌 잔고 동기화 완료",
-                kis_holdings=len(kis_map),
-                db_holdings=len(all_holdings),
-                changed=changed,
-            )
+            changed = await self._sync_holdings_with_kis(kis_stock)
+            logger.info("글로벌 잔고 동기화 완료", changed=changed)
         except Exception as e:
             logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
 
     async def _periodic_kis_sync(self, kis_stock: KisDomesticStock) -> None:
-        """장중 60초마다 KIS 잔고와 DB Holding을 동기화.
-
-        KIS가 source of truth — 수량/평균가를 KIS 값으로 덮어씀.
-        유령 holding 삭제, 누락 holding 추가.
-        """
-        from sqlalchemy import select
-
-        from app.api.portfolio.model import Holding
-        from app.api.trade.model import Trade
+        """장중 주기적으로 KIS 잔고와 DB Holding을 동기화."""
+        from app.worker.engine.defaults import KIS_SYNC_INTERVAL_SEC
 
         while True:
-            await asyncio.sleep(60)
+            await asyncio.sleep(KIS_SYNC_INTERVAL_SEC)
             try:
-                balance = await kis_stock.get_balance()
-                kis_map = {item.stock_code: item for item in balance.items}
-                all_holdings = (await self._db.execute(select(Holding))).scalars().all()
-                db_map = {h.stock_code: h for h in all_holdings}
-
-                changed = 0
-
-                # DB에만 있고 KIS에 없음 → 삭제
-                for code, h in db_map.items():
-                    if code not in kis_map:
-                        await self._db.delete(h)
-                        changed += 1
-                        logger.info("KIS 동기화: 유령 holding 삭제", stock_code=code)
-
-                for code, item in kis_map.items():
-                    h = db_map.get(code)
-                    if h:
-                        # 수량/가격 보정
-                        if h.quantity != item.quantity or h.average_buy_price != item.average_price:
-                            h.quantity = item.quantity
-                            h.average_buy_price = item.average_price
-                            changed += 1
-                    else:
-                        # KIS에만 있고 DB에 없음 → Trade에서 strategy_type 찾아 추가
-                        latest_trade = (await self._db.execute(
-                            select(Trade).where(
-                                Trade.stock_code == code,
-                                Trade.side == "buy",
-                                Trade.status.in_(["filled", "simulated"]),
-                                Trade.strategy_type.isnot(None),
-                            ).order_by(Trade.created_at.desc()).limit(1)
-                        )).scalar_one_or_none()
-                        strategy = latest_trade.strategy_type if latest_trade else "unknown"
-                        self._db.add(Holding(
-                            stock_code=code,
-                            stock_name=item.stock_name,
-                            strategy_type=strategy,
-                            quantity=item.quantity,
-                            average_buy_price=item.average_price,
-                        ))
-                        changed += 1
-                        logger.info("KIS 동기화: 누락 holding 추가", stock_code=code, strategy=strategy)
-
+                changed = await self._sync_holdings_with_kis(kis_stock)
                 if changed:
-                    await self._db.commit()
                     logger.info("KIS 주기 동기화 완료", changed=changed)
             except asyncio.CancelledError:
                 return
             except Exception as e:
-                logger.debug("KIS 주기 동기화 실패 (무시)", error=str(e))
+                logger.debug("KIS 주기 동기화 실패", error=str(e))
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
