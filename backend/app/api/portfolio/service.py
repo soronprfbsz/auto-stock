@@ -92,17 +92,12 @@ class PortfolioService:
             buy_amount = sum(t.total_amount for t in trades if t.side == "buy")
             sell_amount = sum(t.total_amount for t in trades if t.side == "sell")
 
-            # 오늘 실현손익: 매도 거래별 (매도가 - 매수평균가) × 수량
-            # 매수평균가는 같은 종목 매수 거래에서 계산
-            buy_avg: dict[str, float] = {}
-            for t in trades:
-                if t.side == "buy" and t.quantity > 0:
-                    buy_avg[t.stock_code] = t.price
-            realized_profit = 0
-            for t in trades:
-                if t.side == "sell":
-                    avg = buy_avg.get(t.stock_code, t.price)
-                    realized_profit += (t.price - avg) * t.quantity
+            # 오늘 실현손익: 매도금 - 매수금 - 거래비용
+            from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
+            buy_commission = int(buy_amount * COMMISSION_RATE)
+            sell_commission = int(sell_amount * COMMISSION_RATE)
+            sell_tax = int(sell_amount * TAX_RATE)
+            realized_profit = sell_amount - buy_amount - buy_commission - sell_commission - sell_tax
 
             return TodayTradesSummaryResponse(
                 buy_count=buy_count, sell_count=sell_count,
