@@ -8,6 +8,7 @@ import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 
 const CATEGORIES = [
@@ -79,7 +80,7 @@ export function AiLogContent() {
                   <div className="overflow-x-auto">
                     <table className="ui-table">
                       <thead><tr>
-                        <th className="text-center">시간</th><th>종목</th><th className="text-center">판단</th>
+                        <th className="text-center">시간</th><th>종목</th><th className="text-center">전략</th><th className="text-center">판단</th>
                         <th className="text-right hidden md:table-cell">신뢰도</th>
                         <th className="hidden md:table-cell">모델</th><th className="hidden md:table-cell">근거</th>
                       </tr></thead>
@@ -88,6 +89,7 @@ export function AiLogContent() {
                           <tr key={d.id}>
                             <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{formatDateTime(d.decidedAt)}</td>
                             <td className="num text-gold text-sm">{d.stockCode}</td>
+                            <td className="text-center">{d.strategyType && <Badge variant="default">{getStrategyLabel(d.strategyType)}</Badge>}</td>
                             <td className="text-center"><DecisionBadge decision={d.decision} /></td>
                             <td className="text-right hidden md:table-cell">
                               {d.confidence ? <span className="num text-gold text-sm">{(d.confidence * 100).toFixed(0)}%</span> : <span className="text-tx-3">-</span>}

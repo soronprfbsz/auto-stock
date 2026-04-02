@@ -5,8 +5,9 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { tradeApi } from "@/entities/trade/api";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
-function StockRow({ s }: { s: { stockCode: string; stockName: string; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number } }) {
+function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number } }) {
   const profitClass = s.totalProfit > 0 ? "c-up" : s.totalProfit < 0 ? "c-down" : "text-tx-2";
   return (
     <Link
@@ -16,6 +17,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; totalTrade
       <div className="min-w-0">
         <span className="font-medium">{s.stockName}</span>
         <span className="text-tx-3 text-xs ml-1.5 num">{s.stockCode}</span>
+        {s.strategyType && <span className="text-[10px] text-tx-3 ml-1.5">{getStrategyLabel(s.strategyType)}</span>}
       </div>
       <div className="flex items-center gap-2 num text-xs shrink-0 ml-2">
         <span className="text-tx-3">{s.totalTrades}건</span>

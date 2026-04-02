@@ -1,6 +1,7 @@
 export interface AiDecision {
     id: string;
     stockCode: string;
+    strategyType: string | null;
     decision: "buy" | "sell" | "hold";
     confidence: number | null;
     indicatorSnapshot: Record<string, unknown>;

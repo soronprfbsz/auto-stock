@@ -110,11 +110,13 @@ class TradeService:
 
         # 종목별 집계
         stocks: dict[str, dict] = {}
+        strategy_counts: dict[str, dict[str, int]] = {}  # stock_code → {strategy → count}
         for t in trades:
             if t.stock_code not in stocks:
                 stocks[t.stock_code] = {
                     "stock_code": t.stock_code,
                     "stock_name": t.stock_name,
+                    "strategy_type": None,
                     "total_orders": 0,
                     "buy_count": 0,
                     "sell_count": 0,
@@ -122,8 +124,12 @@ class TradeService:
                     "loss_count": 0,
                     "total_profit": 0,
                 }
+                strategy_counts[t.stock_code] = {}
             entry = stocks[t.stock_code]
             entry["total_orders"] += 1
+            if t.strategy_type:
+                sc = strategy_counts[t.stock_code]
+                sc[t.strategy_type] = sc.get(t.strategy_type, 0) + 1
 
             if t.side == "buy":
                 entry["buy_count"] += 1
@@ -149,6 +155,10 @@ class TradeService:
             )
             entry["avg_buy_price"] = int(buy_avg_map.get(code, 0))
             entry["avg_sell_price"] = int(sell_avg_map.get(code, 0))
+            # 가장 빈번한 전략
+            sc = strategy_counts.get(code, {})
+            if sc:
+                entry["strategy_type"] = max(sc, key=sc.get)
             result_list.append(entry)
 
         result_list = sorted(result_list, key=lambda x: x["total_profit"], reverse=True)

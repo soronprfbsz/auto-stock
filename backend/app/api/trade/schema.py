@@ -46,6 +46,7 @@ class DailyPnlResponse(CamelModel):
 class StockStatsResponse(CamelModel):
     stock_code: str
     stock_name: str
+    strategy_type: str | None = None
     total_trades: int = 0
     total_orders: int = 0
     buy_count: int = 0

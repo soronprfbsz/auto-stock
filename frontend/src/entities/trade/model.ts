@@ -26,6 +26,7 @@ export interface DailyPnl {
 export interface StockStats {
     stockCode: string;
     stockName: string;
+    strategyType: string | null;
     totalTrades: number;
     totalOrders: number;
     buyCount: number;

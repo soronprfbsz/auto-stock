@@ -10,6 +10,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
+import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 const COLOR_UP = "#EF4444";
 const COLOR_DOWN = "#3B82F6";
@@ -96,7 +97,7 @@ export function StatsContent() {
           <div className="overflow-x-auto">
             <table className="ui-table w-full">
               <thead><tr>
-                <th>종목</th><th className="text-right">거래</th>
+                <th>종목</th><th className="text-center">전략</th><th className="text-right">거래</th>
                 <th className="text-right hidden sm:table-cell">매수 평균</th><th className="text-right hidden sm:table-cell">매도 평균</th>
                 <th className="text-right">승률</th><th className="text-right">손익</th>
                 <th className="text-center min-w-[100px] hidden md:table-cell">승/패</th>
@@ -109,6 +110,7 @@ export function StatsContent() {
                   return (
                     <tr key={stock.stockCode}>
                       <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
+                      <td className="text-center">{stock.strategyType && <Badge variant="default">{getStrategyLabel(stock.strategyType)}</Badge>}</td>
                       <td className="text-right num text-tx-2">{stock.totalTrades}<span className="text-[10px] text-tx-3 ml-0.5">건</span></td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
