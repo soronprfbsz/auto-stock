@@ -246,11 +246,25 @@ class SwingEngine:
         strategy_label = "RSI 과매도+모멘텀" if self._is_rsi_momentum else "공시 기반"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
+        _status_counter = 0
         while self._is_running:
             try:
                 now = datetime.now(KST)
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
+
+                # 상태 로그 (10분마다)
+                _status_counter += 1
+                if _status_counter % 10 == 1:
+                    holdings_count = await self._portfolio.get_holdings_count()
+                    logger.info(
+                        "엔진 상태",
+                        strategy_type=self._strategy_type,
+                        time=f"{hour:02d}:{minute:02d}",
+                        holdings=holdings_count,
+                        analysis_done=self._analysis_done_today == today,
+                        entry_done=self._entry_attempted_today == today,
+                    )
 
                 # 분석 시간: RSI모멘텀은 15:40, 거래량모멘텀은 15:30, 공시는 16:00
                 if self._is_rsi_momentum:

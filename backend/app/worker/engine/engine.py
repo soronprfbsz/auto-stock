@@ -80,6 +80,10 @@ class TradingEngine:
         # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
         self._last_eval: dict[str, float] = {}
 
+        # 상태 로그용 카운터
+        self._tick_count: int = 0
+        self._last_status_log: float = 0.0
+
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
         repo = SettingRepository(self._db)
@@ -230,6 +234,21 @@ class TradingEngine:
 
         if not stock_code or current_price <= 0:
             return
+
+        # 주기적 상태 로그 (60초마다)
+        self._tick_count += 1
+        now_mono = time.monotonic()
+        if now_mono - self._last_status_log >= 60:
+            candle_counts = {code: len(agg.get_closes()) for code, agg in self._candles.items()}
+            holdings_count = await self._portfolio.get_holdings_count()
+            logger.info(
+                "스캘핑 상태",
+                ticks_processed=self._tick_count,
+                stocks_tracking=len(self._candles),
+                candles=candle_counts,
+                holdings=holdings_count,
+            )
+            self._last_status_log = now_mono
 
         # 누적 거래량 → 구간 거래량 변환
         prev_acc = self._prev_acc_volume.get(stock_code, 0)
