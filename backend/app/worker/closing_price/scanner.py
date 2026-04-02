@@ -1,0 +1,176 @@
+"""종가베팅 종목 스캐너 — 단테 Core 전략 조건 필터"""
+
+import math
+from dataclasses import dataclass
+
+import structlog
+
+from app.external.kis.domestic_stock import KisDomesticStock
+
+logger = structlog.get_logger()
+
+
+@dataclass
+class ClosingPriceCandidate:
+    stock_code: str
+    stock_name: str
+    current_price: int
+    prev_close: int
+    today_high: int
+    today_volume: int
+    prev_volume: int
+    volume_ratio: float          # 당일/전일 거래량 비율
+    high_change_pct: float       # 당일고가/전일종가 변동률
+    ma120: float                 # 120일 이평선
+    bb_lower: float              # 볼린저 하단
+    trading_value: int           # 거래대금
+    score: float = 0.0           # 종합 점수
+    detail: str = ""
+
+
+class ClosingPriceScanner:
+    """종가베팅 종목 스캔
+
+    조건:
+    1. 당일 거래량 ≤ 전일 50% (수급 소진 확인)
+    2. 당일 고가 ≥ 전일종가 +10% (장중 급등 이력, 원래 20% 기준 완화)
+    3. 현재가 > 120일 이평선 (대세 상승 추세)
+    4. 볼린저 하단 근접 (눌림목)
+    5. 거래대금 ≥ 5억 (유동성)
+    """
+
+    def __init__(self, config: dict | None = None) -> None:
+        cfg = config or {}
+        self._volume_ratio_max: float = cfg.get("volume_ratio_max", 0.5)
+        self._high_change_min: float = cfg.get("high_change_min", 0.10)
+        self._ma_period: int = cfg.get("ma_period", 120)
+        self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
+        self._bb_period: int = cfg.get("bb_period", 20)
+        self._bb_num_std: float = cfg.get("bb_num_std", 2.0)
+        self._max_candidates: int = cfg.get("max_candidates", 10)
+
+    async def scan(self, kis_stock: KisDomesticStock) -> list[ClosingPriceCandidate]:
+        """종가베팅 후보 스캔"""
+        logger.info("종가베팅 스캔 시작")
+
+        # 1. 거래량 상위 종목 풀
+        try:
+            rank_items = await kis_stock.get_volume_rank()
+        except Exception as e:
+            logger.error("거래량 순위 조회 실패", error=str(e))
+            return []
+
+        candidates: list[ClosingPriceCandidate] = []
+
+        for item in rank_items[:50]:
+            try:
+                candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
+                if candidate:
+                    candidates.append(candidate)
+            except Exception as e:
+                logger.debug("종가베팅 개별 평가 실패", stock_code=item.stock_code, error=str(e))
+
+        # 점수순 정렬
+        candidates.sort(key=lambda c: c.score, reverse=True)
+        result = candidates[:self._max_candidates]
+
+        logger.info("종가베팅 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        return result
+
+    async def _evaluate(
+        self, kis_stock: KisDomesticStock, stock_code: str, stock_name: str,
+    ) -> ClosingPriceCandidate | None:
+        """단일 종목 평가"""
+        # 일봉 데이터 (120일선 계산에 최소 120개 필요)
+        daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
+        if not daily_prices or len(daily_prices) < self._ma_period:
+            return None
+
+        # 현재가 조회
+        price_data = await kis_stock.get_price(stock_code)
+        current_price = price_data.current_price
+        today_high = price_data.high_price
+        today_volume = price_data.volume
+        trading_value = price_data.trading_value
+
+        if current_price <= 0:
+            return None
+
+        # 전일 데이터 (daily_prices[0]이 최신 = 오늘 또는 어제)
+        prev = daily_prices[0]
+        prev_close = prev.close_price
+        prev_volume = prev.volume
+
+        if prev_close <= 0 or prev_volume <= 0:
+            return None
+
+        # === 필터 조건 ===
+
+        # 1. 거래대금 ≥ 5억
+        if trading_value < self._min_trading_value:
+            return None
+
+        # 2. 거래량 비율: 당일/전일 ≤ 50%
+        volume_ratio = today_volume / prev_volume
+        if volume_ratio > self._volume_ratio_max:
+            return None
+
+        # 3. 당일 고가 ≥ 전일종가 +10%
+        high_change_pct = (today_high - prev_close) / prev_close
+        if high_change_pct < self._high_change_min:
+            return None
+
+        # 4. 120일 이평선 위
+        closes = [p.close_price for p in daily_prices[:self._ma_period]]
+        ma120 = sum(closes) / len(closes)
+        if current_price <= ma120:
+            return None
+
+        # 5. 볼린저 밴드 하단 근접 (20일 기준)
+        bb_closes = [p.close_price for p in daily_prices[:self._bb_period]]
+        if len(bb_closes) < self._bb_period:
+            return None
+        bb_middle = sum(bb_closes) / self._bb_period
+        bb_std = math.sqrt(sum((c - bb_middle) ** 2 for c in bb_closes) / self._bb_period)
+        bb_lower = bb_middle - self._bb_num_std * bb_std
+
+        # 볼린저 하단 근접도 (0~1, 하단에 가까울수록 높음)
+        bb_width = (bb_middle - bb_lower) if bb_middle > bb_lower else 1
+        bb_proximity = max(0, 1 - (current_price - bb_lower) / bb_width) if bb_width > 0 else 0
+
+        # === 제외 조건 ===
+        # 과도한 급등 (당일 변동률 +25% 이상)
+        if high_change_pct >= 0.25:
+            return None
+
+        # === 점수 계산 ===
+        # 거래량 감소가 클수록 좋음 (0.5→50점, 0.1→90점)
+        volume_score = max(0, (self._volume_ratio_max - volume_ratio) / self._volume_ratio_max * 40)
+        # 급등폭이 클수록 좋음 (+10%→0점, +20%→30점)
+        high_score = min(30, (high_change_pct - self._high_change_min) / 0.10 * 30)
+        # 볼린저 하단 근접도
+        bb_score = bb_proximity * 30
+
+        score = volume_score + high_score + bb_score
+
+        detail = (
+            f"거래량비={volume_ratio:.1%} 고가변동={high_change_pct:+.1%} "
+            f"MA120={ma120:,.0f} BB하단={bb_lower:,.0f} 거래대금={trading_value/1e8:.1f}억"
+        )
+
+        return ClosingPriceCandidate(
+            stock_code=stock_code,
+            stock_name=stock_name,
+            current_price=current_price,
+            prev_close=prev_close,
+            today_high=today_high,
+            today_volume=today_volume,
+            prev_volume=prev_volume,
+            volume_ratio=volume_ratio,
+            high_change_pct=high_change_pct,
+            ma120=ma120,
+            bb_lower=bb_lower,
+            trading_value=trading_value,
+            score=score,
+            detail=detail,
+        )

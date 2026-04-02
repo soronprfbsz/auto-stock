@@ -30,11 +30,14 @@ class DisclosureRepository:
             query = query.where(Disclosure.ai_score.isnot(None))
             count_query = count_query.where(Disclosure.ai_score.isnot(None))
         if strategy_type == "swing":
-            query = query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"))
-            count_query = count_query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"))
+            query = query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"), Disclosure.report_nm.not_like("%[종가베팅%"))
+            count_query = count_query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"), Disclosure.report_nm.not_like("%[종가베팅%"))
         elif strategy_type == "swing_rsi_momentum":
             query = query.where(Disclosure.report_nm.like("%[RSI모멘텀%"))
             count_query = count_query.where(Disclosure.report_nm.like("%[RSI모멘텀%"))
+        elif strategy_type == "closing_price":
+            query = query.where(Disclosure.report_nm.like("%[종가베팅%"))
+            count_query = count_query.where(Disclosure.report_nm.like("%[종가베팅%"))
         if status == "actionable":
             query = query.where(Disclosure.is_actionable == True, Disclosure.entered_at.is_(None))  # noqa: E712
             count_query = count_query.where(Disclosure.is_actionable == True, Disclosure.entered_at.is_(None))  # noqa: E712

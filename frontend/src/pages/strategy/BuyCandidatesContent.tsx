@@ -17,13 +17,14 @@ interface Disclosure {
   enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum";
+type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price";
 type StatusFilter = "all" | "actionable" | "entered" | "excluded";
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "all", label: "전체" },
   { key: "swing", label: "공시 기반" },
   { key: "swing_rsi_momentum", label: "RSI 모멘텀" },
+  { key: "closing_price", label: "종가베팅" },
 ];
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "all", label: "전체" },
@@ -34,8 +35,9 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
 
-function getStrategySource(reportNm: string): { type: "swing" | "swing_rsi_momentum"; label: string; color: string } {
+function getStrategySource(reportNm: string): { type: string; label: string; color: string } {
   if (reportNm.includes("[RSI모멘텀")) return { type: "swing_rsi_momentum", label: "RSI 모멘텀", color: "text-purple-400" };
+  if (reportNm.includes("[종가베팅")) return { type: "closing_price", label: "종가베팅", color: "text-orange-400" };
   return { type: "swing", label: "공시 기반", color: "text-blue-400" };
 }
 

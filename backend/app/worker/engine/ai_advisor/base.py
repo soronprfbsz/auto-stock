@@ -10,6 +10,15 @@ logger = structlog.get_logger()
 
 
 @dataclass
+class ClosingPriceAssessment:
+    """종가베팅 전략용 AI 평가 결과"""
+    verdict: str            # "buy_ok" | "skip"
+    reason: str
+    confidence: float       # 0.0 ~ 1.0
+    gap_up_probability: str  # "high" | "medium" | "low"
+
+
+@dataclass
 class RsiMomentumAssessment:
     """RSI 모멘텀 전략용 AI 평가 결과"""
     market_regime: str      # "normal" | "elevated" | "crisis"
@@ -235,6 +244,55 @@ class AiAdvisorBase(ABC):
         except Exception as e:
             logger.error("공시 분석 실패", error=str(e), stock_code=stock_code)
             return SwingScoreResult(reasoning=f"분석 실패: {e}")
+
+    async def assess_closing_price(
+        self,
+        stock_code: str,
+        corp_name: str,
+        detail: str,
+    ) -> "ClosingPriceAssessment":
+        """종가베팅 종목 AI 평가"""
+        prompt = (
+            f"## 종목: {corp_name}({stock_code})\n"
+            f"## 기술적 스캔 결과\n{detail}\n\n"
+            "위 종목이 종가베팅(15:20 매수, 다음날 오전 매도)에 적합한지 평가하세요."
+        )
+        result = await self.advise(
+            stock_code=stock_code,
+            indicators={"scan_detail": detail},
+        )
+        verdict = "buy_ok"
+        gap_up = "medium"
+        if result.decision == "sell" or (result.decision == "hold" and result.confidence >= 0.7):
+            verdict = "skip"
+            gap_up = "low"
+        elif result.confidence >= 0.8:
+            gap_up = "high"
+
+        return ClosingPriceAssessment(
+            verdict=verdict,
+            reason=result.reasoning[:200],
+            confidence=result.confidence,
+            gap_up_probability=gap_up,
+        )
+
+    async def safe_assess_closing_price(
+        self,
+        stock_code: str,
+        corp_name: str,
+        detail: str,
+    ) -> "ClosingPriceAssessment":
+        """장애 시 buy_ok 반환 (기술적 시그널 우선)"""
+        try:
+            return await self.assess_closing_price(stock_code, corp_name, detail)
+        except Exception as e:
+            logger.error("종가베팅 AI 평가 실패", error=str(e), stock_code=stock_code)
+            return ClosingPriceAssessment(
+                verdict="buy_ok",
+                reason=f"평가 실패: {e}",
+                confidence=0.5,
+                gap_up_probability="medium",
+            )
 
     @staticmethod
     def build_prompt(

@@ -1,0 +1,341 @@
+"""종가베팅 엔진 — 단테 Core 전략
+
+15:20~15:30 종가 매수, 다음 날 오전 매도
+"""
+
+import asyncio
+from datetime import datetime, timezone
+
+import redis.asyncio as aioredis
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.disclosure.model import Disclosure
+from app.api.setting.repository import SettingRepository
+from app.common.stock_resolver import resolve_stock_name
+from app.common.telegram import send_telegram
+from app.common.timezone import KST
+from app.external.kis.auth import KisAuth, get_trading_mode
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.rest_client import KisRestClient
+from app.worker.closing_price.scanner import ClosingPriceScanner
+from app.worker.engine.executor.order_manager import OrderManager
+from app.worker.engine.executor.portfolio import PortfolioManager
+from app.worker.engine.executor.risk_manager import RiskManager, calculate_net_profit
+
+logger = structlog.get_logger()
+
+_DEFAULTS = {
+    "stop_loss_pct": -0.05,
+    "take_profit_pct": 0.05,
+    "morning_exit_hour": 10,
+    "morning_exit_minute": 0,
+    "max_holdings": 5,
+    "position_ratio": 0.10,
+}
+
+
+class ClosingPriceEngine:
+    """종가베팅 엔진 (단테 Core)"""
+
+    def __init__(
+        self, db: AsyncSession, redis_client: aioredis.Redis,
+        strategy_config: dict | None = None,
+        order_gateway: "SharedOrderGateway | None" = None,
+    ) -> None:
+        self._db = db
+        self._redis = redis_client
+        self._is_running = False
+        self._injected_config = strategy_config
+        self._order_gateway = order_gateway
+        self._strategy_type = "closing_price"
+
+        self._portfolio = PortfolioManager(db, strategy_type=self._strategy_type)
+        self._order_manager: OrderManager | None = None
+        self._risk_manager: RiskManager | None = None
+
+        self._cfg = dict(_DEFAULTS)
+        self._scan_done_today: str = ""
+        self._entry_done_today: str = ""
+        self._exit_done_today: str = ""
+        self._candidates: list = []
+
+    async def _load_config(self) -> None:
+        repo = SettingRepository(self._db)
+        config = self._injected_config
+        if not config:
+            cfg_obj = await repo.find_active_strategy_config("strategy")
+            config = cfg_obj.config if cfg_obj else None
+
+        if config:
+            for key in _DEFAULTS:
+                val = config.get(key)
+                if val is not None:
+                    self._cfg[key] = val
+
+        risk_config = config.get("risk", {}) if config else {}
+        self._risk_manager = RiskManager(risk_config)
+        logger.info("종가베팅 설정 로드", config=self._cfg)
+
+    async def _init_kis(self) -> None:
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        kis_stock = KisDomesticStock(KisRestClient(auth))
+        if not self._order_gateway:
+            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type)
+
+    async def _get_kis_stock(self) -> KisDomesticStock:
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        return KisDomesticStock(KisRestClient(auth))
+
+    async def _execute_buy(self, stock_code, quantity, price, **kwargs):
+        if self._order_gateway:
+            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
+
+    async def _execute_sell(self, stock_code, quantity, price, **kwargs):
+        if self._order_gateway:
+            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
+
+    async def start(self) -> None:
+        self._is_running = True
+        await self._init_kis()
+        await self._load_config()
+        try:
+            await self._portfolio.sync_with_kis(await self._get_kis_stock())
+        except Exception as e:
+            logger.error("종가베팅 시작 시 동기화 실패", error=str(e))
+
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label="종가베팅")
+
+        while self._is_running:
+            try:
+                now = datetime.now(KST)
+                today = now.strftime("%Y-%m-%d")
+                hour, minute = now.hour, now.minute
+
+                # 14:30~14:40 — 종목 스캔 + AI 필터
+                if hour == 14 and 30 <= minute < 40 and self._scan_done_today != today:
+                    await self._scan_candidates()
+                    self._scan_done_today = today
+                    continue
+
+                # 15:20~15:30 — 종가 매수
+                if hour == 15 and 20 <= minute < 30 and self._entry_done_today != today:
+                    await self._closing_price_entry()
+                    self._entry_done_today = today
+                    continue
+
+                # 09:00~10:00 — 다음 날 오전 매도
+                if 9 <= hour < self._cfg["morning_exit_hour"] or (
+                    hour == self._cfg["morning_exit_hour"] and minute <= self._cfg["morning_exit_minute"]
+                ):
+                    if self._exit_done_today != today:
+                        await self._morning_exit()
+                        # 10:00까지 반복 체크 (09:00에 한번, 이후 1분마다)
+                        if hour == self._cfg["morning_exit_hour"] and minute >= self._cfg["morning_exit_minute"]:
+                            self._exit_done_today = today
+
+                # 10분마다 상태 로그
+                if minute % 10 == 0:
+                    holdings = await self._portfolio.get_holdings_count()
+                    logger.info(
+                        "엔진 상태",
+                        strategy_type=self._strategy_type,
+                        time=f"{hour:02d}:{minute:02d}",
+                        holdings=holdings,
+                        scan_done=self._scan_done_today == today,
+                        entry_done=self._entry_done_today == today,
+                        candidates=len(self._candidates),
+                    )
+
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error("종가베팅 엔진 오류", error=str(e))
+                await asyncio.sleep(60)
+
+    async def stop(self) -> None:
+        self._is_running = False
+
+    # ── 스캔 ─────────────────────────────────────────────
+
+    async def _scan_candidates(self) -> None:
+        """14:30 종목 스캔 — AI 필터 포함"""
+        logger.info("종가베팅 스캔 시작")
+        kis_stock = await self._get_kis_stock()
+        scanner_cfg = (self._injected_config or {}).get("scanner", {})
+        scanner = ClosingPriceScanner(scanner_cfg)
+        raw_candidates = await scanner.scan(kis_stock)
+
+        if not raw_candidates:
+            logger.info("종가베팅: 조건 충족 종목 없음")
+            self._candidates = []
+            return
+
+        # AI 필터
+        filtered = []
+        for c in raw_candidates[:10]:
+            try:
+                from app.worker.engine.ai_advisor.config import create_ai_advisor
+                advisor = create_ai_advisor(strategy_type="closing_price")
+                assessment = await advisor.safe_assess_closing_price(
+                    c.stock_code, c.stock_name, c.detail,
+                )
+                if assessment.verdict == "skip":
+                    logger.info("종가베팅 AI 차단", stock_code=c.stock_code, reason=assessment.reason)
+                    continue
+                c.score += assessment.confidence * 10
+                c.detail += f" | AI={assessment.verdict}({assessment.reason[:40]})"
+                filtered.append(c)
+            except Exception as e:
+                logger.warning("종가베팅 AI 평가 실패", stock_code=c.stock_code, error=str(e))
+                filtered.append(c)  # AI 실패 시 기술적 시그널 우선
+
+        self._candidates = filtered[:self._cfg["max_holdings"]]
+
+        # Disclosure에 후보 저장
+        today_str = datetime.now(KST).strftime("%Y%m%d")
+        for c in self._candidates:
+            self._db.add(Disclosure(
+                stock_code=c.stock_code,
+                corp_name=c.stock_name,
+                corp_cls="Y",
+                report_nm=f"[종가베팅] {c.detail[:60]}",
+                rcept_no=f"closing_{c.stock_code}_{today_str}",
+                rcept_dt=today_str,
+                ai_score=min(30, int(c.score)),
+                ai_sentiment="positive",
+                ai_reasoning=c.detail[:500],
+                event_type="other",
+                entry_score=int(c.score),
+                is_actionable=True,
+            ))
+        await self._db.commit()
+
+        if self._candidates:
+            msg = f"🌅 종가베팅 매수 후보 {len(self._candidates)}건\n\n"
+            for c in self._candidates:
+                msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
+            await send_telegram(msg)
+
+        logger.info("종가베팅 스캔 완료", candidates=len(self._candidates))
+
+    # ── 매수 ─────────────────────────────────────────────
+
+    async def _closing_price_entry(self) -> None:
+        """15:20~15:30 종가 매수"""
+        if not self._candidates:
+            logger.info("종가베팅: 매수 후보 없음")
+            return
+
+        current_holdings = await self._portfolio.get_holdings_count()
+        max_holdings = self._cfg["max_holdings"]
+        kis_stock = await self._get_kis_stock()
+
+        for c in self._candidates:
+            if current_holdings >= max_holdings:
+                break
+
+            existing = await self._portfolio.get_holding(c.stock_code)
+            if existing:
+                continue
+
+            try:
+                price_data = await kis_stock.get_price(c.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                total_asset = await self._portfolio.get_total_asset()
+                if total_asset <= 0:
+                    from app.config import settings
+                    total_asset = settings.mock_initial_capital
+
+                position_ratio = self._cfg["position_ratio"]
+                max_amount = int(total_asset * position_ratio)
+                quantity = max(1, max_amount // current_price)
+
+                if self._risk_manager:
+                    is_ok, reason = self._risk_manager.check_can_trade(
+                        c.stock_code, current_price * quantity, total_asset, current_holdings,
+                    )
+                    if not is_ok:
+                        logger.warning("종가베팅 리스크 거부", stock_code=c.stock_code, reason=reason)
+                        continue
+
+                stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
+                trade = await self._execute_buy(
+                    c.stock_code, quantity, current_price,
+                    estimated_price=current_price, stock_name=stock_name,
+                )
+                if trade.status in ("filled", "simulated"):
+                    await self._portfolio.update_after_buy(
+                        c.stock_code, stock_name, quantity, current_price,
+                    )
+                    if self._risk_manager:
+                        self._risk_manager.record_trade(
+                            c.stock_code, current_price * quantity, total_asset=total_asset,
+                        )
+                    current_holdings += 1
+                    logger.info(
+                        "종가베팅 매수",
+                        stock_code=c.stock_code, stock_name=stock_name,
+                        price=current_price, quantity=quantity,
+                    )
+            except Exception as e:
+                logger.error("종가베팅 매수 실패", stock_code=c.stock_code, error=str(e))
+
+    # ── 매도 ─────────────────────────────────────────────
+
+    async def _morning_exit(self) -> None:
+        """다음 날 오전 매도 — 손절/익절/시간 만료"""
+        holdings = await self._portfolio.get_holdings()
+        if not holdings:
+            return
+
+        kis_stock = await self._get_kis_stock()
+        now = datetime.now(KST)
+        exit_hour = self._cfg["morning_exit_hour"]
+        exit_min = self._cfg["morning_exit_minute"]
+        force_exit = now.hour > exit_hour or (now.hour == exit_hour and now.minute >= exit_min)
+
+        for h in holdings:
+            try:
+                price_data = await kis_stock.get_price(h.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                buy_price = float(h.average_buy_price)
+                pnl_pct = (current_price - buy_price) / buy_price
+
+                reason = None
+                if pnl_pct <= self._cfg["stop_loss_pct"]:
+                    reason = f"손절 {pnl_pct:.1%}"
+                elif pnl_pct >= self._cfg["take_profit_pct"]:
+                    reason = f"익절 {pnl_pct:.1%}"
+                elif force_exit:
+                    reason = f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}"
+
+                if reason:
+                    stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
+                    logger.info("종가베팅 매도", stock_code=h.stock_code, reason=reason)
+                    trade = await self._execute_sell(
+                        h.stock_code, h.quantity, current_price,
+                        stock_name=stock_name,
+                    )
+                    if trade.status in ("filled", "simulated"):
+                        await self._portfolio.update_after_sell(h.stock_code, h.quantity, current_price)
+                        profit = calculate_net_profit(buy_price, float(current_price), h.quantity)
+                        total_asset = await self._portfolio.get_total_asset()
+                        if self._risk_manager:
+                            self._risk_manager.record_trade(
+                                h.stock_code, current_price * h.quantity, profit, total_asset,
+                            )
+            except Exception as e:
+                logger.error("종가베팅 매도 실패", stock_code=h.stock_code, error=str(e))
