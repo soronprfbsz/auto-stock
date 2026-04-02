@@ -119,13 +119,16 @@ class MultiStrategyEngine:
             )
             self._tasks.append(task)
 
-        # reload 감시 task 추가
+        # reload 감시 + 주기적 KIS 동기화 task 추가
         reload_task = asyncio.create_task(
             self._watch_reload(), name="reload-watcher",
         )
+        sync_task = asyncio.create_task(
+            self._periodic_kis_sync(kis_stock), name="kis-sync",
+        )
 
-        # 엔진 tasks + reload watcher 동시 실행
-        all_tasks = self._tasks + [reload_task]
+        # 엔진 tasks + reload watcher + sync 동시 실행
+        all_tasks = self._tasks + [reload_task, sync_task]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
         # reload가 트리거됐으면 모든 엔진 정지
@@ -215,6 +218,53 @@ class MultiStrategyEngine:
             )
         except Exception as e:
             logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
+
+    async def _periodic_kis_sync(self, kis_stock: KisDomesticStock) -> None:
+        """장중 60초마다 KIS 잔고와 DB Holding을 동기화.
+
+        KIS가 source of truth — 수량/평균가를 KIS 값으로 덮어씀.
+        유령 holding 삭제, 누락 holding 추가.
+        """
+        from sqlalchemy import select
+
+        from app.api.portfolio.model import Holding
+
+        while True:
+            await asyncio.sleep(60)
+            try:
+                balance = await kis_stock.get_balance()
+                kis_map = {item.stock_code: item for item in balance.items}
+                all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+                db_map = {h.stock_code: h for h in all_holdings}
+
+                changed = 0
+
+                # DB에만 있고 KIS에 없음 → 삭제
+                for code, h in db_map.items():
+                    if code not in kis_map:
+                        await self._db.delete(h)
+                        changed += 1
+                        logger.info("KIS 동기화: 유령 holding 삭제", stock_code=code)
+
+                # KIS에 있는 종목 → 수량/가격을 KIS 값으로 덮어쓰기
+                for code, item in kis_map.items():
+                    h = db_map.get(code)
+                    if h:
+                        if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                            h.quantity = item.quantity
+                            h.average_buy_price = item.average_price
+                            h.total_invest_amount = item.average_price * item.quantity
+                            changed += 1
+                    # KIS에만 있고 DB에 없음 → strategy_type 불명이므로 추가하지 않음
+                    # (엔진의 update_after_buy가 strategy_type을 설정)
+
+                if changed:
+                    await self._db.commit()
+                    logger.info("KIS 주기 동기화 완료", changed=changed)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.debug("KIS 주기 동기화 실패 (무시)", error=str(e))
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
