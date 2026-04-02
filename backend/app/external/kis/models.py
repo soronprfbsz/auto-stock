@@ -112,6 +112,17 @@ class ExecutionItem(BaseModel):
     order_time: str = ""
 
 
+class ExecutionSummary(BaseModel):
+    """당일 체결 요약 (KIS output2)"""
+    buy_count: int = 0
+    sell_count: int = 0
+    buy_amount: int = 0
+    sell_amount: int = 0
+    total_count: int = 0
+    realized_profit: int = 0
+    items: list[ExecutionItem] = []
+
+
 # 잔고
 class BalanceItem(BaseModel):
     """보유 종목"""

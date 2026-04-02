@@ -73,12 +73,32 @@ class PortfolioService:
 
     @staticmethod
     async def get_today_trades(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> TodayTradesSummaryResponse:
-        """당일 체결 요약 — DB 우선, 폴백 KIS API"""
-        from app.api.trade.model import Trade
-        from app.common.timezone import KST as _KST
+        """당일 체결 요약 — KIS API 우선, 결과 없으면 DB 폴백"""
+        # 1. KIS API 시도
+        try:
+            mode = await get_trading_mode(redis_client)
+            auth = KisAuth(redis_client=redis_client, mode=mode)
+            kis_stock = KisDomesticStock(KisRestClient(auth))
+            summary = await kis_stock.get_execution_summary()
 
-        # DB에서 오늘 체결 조회 (simulated 포함)
+            if summary.total_count > 0:
+                return TodayTradesSummaryResponse(
+                    buy_count=summary.buy_count,
+                    sell_count=summary.sell_count,
+                    buy_amount=summary.buy_amount,
+                    sell_amount=summary.sell_amount,
+                    total_count=summary.total_count,
+                    realized_profit=summary.realized_profit,
+                )
+        except Exception:
+            pass
+
+        # 2. KIS 결과 없음 → DB 폴백 (development simulated 거래)
         if db:
+            from app.api.trade.model import Trade
+            from app.common.timezone import KST as _KST
+            from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
+
             today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
             result = await db.execute(
                 select(Trade).where(
@@ -91,13 +111,10 @@ class PortfolioService:
             sell_count = sum(1 for t in trades if t.side == "sell")
             buy_amount = sum(t.total_amount for t in trades if t.side == "buy")
             sell_amount = sum(t.total_amount for t in trades if t.side == "sell")
-
-            # 오늘 실현손익: 매도금 - 매수금 - 거래비용
-            from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
-            buy_commission = int(buy_amount * COMMISSION_RATE)
-            sell_commission = int(sell_amount * COMMISSION_RATE)
+            buy_comm = int(buy_amount * COMMISSION_RATE)
+            sell_comm = int(sell_amount * COMMISSION_RATE)
             sell_tax = int(sell_amount * TAX_RATE)
-            realized_profit = sell_amount - buy_amount - buy_commission - sell_commission - sell_tax
+            realized_profit = sell_amount - buy_amount - buy_comm - sell_comm - sell_tax
 
             return TodayTradesSummaryResponse(
                 buy_count=buy_count, sell_count=sell_count,
@@ -106,20 +123,7 @@ class PortfolioService:
                 realized_profit=int(realized_profit),
             )
 
-        # 폴백: KIS API
-        mode = await get_trading_mode(redis_client)
-        auth = KisAuth(redis_client=redis_client, mode=mode)
-        kis_stock = KisDomesticStock(KisRestClient(auth))
-        executions = await kis_stock.get_executions()
-        buy_count = sum(1 for e in executions if e.side == "buy")
-        sell_count = sum(1 for e in executions if e.side == "sell")
-        buy_amount = sum(e.total_amount for e in executions if e.side == "buy")
-        sell_amount = sum(e.total_amount for e in executions if e.side == "sell")
-        return TodayTradesSummaryResponse(
-            buy_count=buy_count, sell_count=sell_count,
-            buy_amount=buy_amount, sell_amount=sell_amount,
-            total_count=buy_count + sell_count,
-        )
+        return TodayTradesSummaryResponse()
 
     @staticmethod
     async def get_holdings_detail(

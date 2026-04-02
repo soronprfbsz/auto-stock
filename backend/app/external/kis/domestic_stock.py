@@ -227,7 +227,14 @@ class KisDomesticStock:
         )
 
     async def get_executions(self) -> list[ExecutionItem]:
-        """당일 체결내역 조회"""
+        """당일 체결내역 조회 (개별 건)"""
+        summary = await self.get_execution_summary()
+        return summary.items
+
+    async def get_execution_summary(self) -> "ExecutionSummary":
+        """당일 체결 요약 — output1(개별) + output2(합계)"""
+        from app.external.kis.models import ExecutionSummary
+
         from app.common.timezone import now_kst as _now_kst
         now_kst = _now_kst()
         today = now_kst.strftime("%Y%m%d")
@@ -249,8 +256,10 @@ class KisDomesticStock:
             "CTX_AREA_NK100": "",
         }
         data = await self._client.get(API_PATHS["executions"], "executions", params=params)
-        items = data.get("output1", [])
-        return [
+
+        # output1: 개별 체결 건
+        raw_items = data.get("output1", [])
+        items = [
             ExecutionItem(
                 order_date=item.get("ord_dt", ""),
                 order_no=item.get("odno", ""),
@@ -262,9 +271,33 @@ class KisDomesticStock:
                 total_amount=int(item.get("tot_ccld_amt", 0)),
                 order_time=item.get("ord_tmd", ""),
             )
-            for item in items
+            for item in raw_items
             if int(item.get("tot_ccld_qty", 0)) > 0
         ]
+
+        # output2: 합계 요약 (KIS가 제공하는 정확한 합계)
+        output2 = data.get("output2", {})
+        # output2가 리스트인 경우 첫 번째 요소 사용
+        if isinstance(output2, list):
+            output2 = output2[0] if output2 else {}
+
+        buy_items = [i for i in items if i.side == "buy"]
+        sell_items = [i for i in items if i.side == "sell"]
+
+        # KIS output2 필드 우선, 없으면 output1에서 계산
+        buy_amount = int(output2.get("pchs_amt", 0)) or sum(i.total_amount for i in buy_items)
+        sell_amount = int(output2.get("sll_amt", 0)) or sum(i.total_amount for i in sell_items)
+        realized_profit = int(output2.get("rlzt_pfls", 0))
+
+        return ExecutionSummary(
+            buy_count=len(buy_items),
+            sell_count=len(sell_items),
+            buy_amount=buy_amount,
+            sell_amount=sell_amount,
+            total_count=len(items),
+            realized_profit=realized_profit,
+            items=items,
+        )
 
     async def get_buyable_amount(self, stock_code: str, price: int) -> int:
         """매수 가능 금액 조회"""
