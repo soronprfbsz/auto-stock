@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
@@ -97,24 +97,44 @@ class PortfolioService:
         if db:
             from app.api.trade.model import Trade
             from app.common.timezone import KST as _KST
-            from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
+            from app.worker.engine.executor.risk_manager import calculate_net_profit
 
             today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+            # 오늘 체결 거래
             result = await db.execute(
                 select(Trade).where(
                     Trade.status.in_(["filled", "simulated"]),
                     Trade.created_at >= today_start,
                 )
             )
-            trades = result.scalars().all()
-            buy_count = sum(1 for t in trades if t.side == "buy")
-            sell_count = sum(1 for t in trades if t.side == "sell")
-            buy_amount = sum(t.total_amount for t in trades if t.side == "buy")
-            sell_amount = sum(t.total_amount for t in trades if t.side == "sell")
-            buy_comm = int(buy_amount * COMMISSION_RATE)
-            sell_comm = int(sell_amount * COMMISSION_RATE)
-            sell_tax = int(sell_amount * TAX_RATE)
-            realized_profit = sell_amount - buy_amount - buy_comm - sell_comm - sell_tax
+            today_trades = result.scalars().all()
+            buy_count = sum(1 for t in today_trades if t.side == "buy")
+            sell_count = sum(1 for t in today_trades if t.side == "sell")
+            buy_amount = sum(t.total_amount for t in today_trades if t.side == "buy")
+            sell_amount = sum(t.total_amount for t in today_trades if t.side == "sell")
+
+            # 실현손익: 오늘 매도 건별로 해당 종목의 매수 평균가를 찾아 계산
+            # 매수 평균가: 전체 기간 매수 거래에서 종목별 가중평균
+            buy_avg_result = await db.execute(
+                select(
+                    Trade.stock_code,
+                    func.sum(Trade.price * Trade.quantity).label("total_cost"),
+                    func.sum(Trade.quantity).label("total_qty"),
+                ).where(
+                    Trade.side == "buy",
+                    Trade.status.in_(["filled", "simulated"]),
+                ).group_by(Trade.stock_code)
+            )
+            buy_avg_map: dict[str, float] = {}
+            for row in buy_avg_result.all():
+                if row.total_qty > 0:
+                    buy_avg_map[row.stock_code] = row.total_cost / row.total_qty
+
+            realized_profit = 0
+            for t in today_trades:
+                if t.side == "sell":
+                    avg_buy = buy_avg_map.get(t.stock_code, t.price)
+                    realized_profit += calculate_net_profit(avg_buy, float(t.price), t.quantity)
 
             return TodayTradesSummaryResponse(
                 buy_count=buy_count, sell_count=sell_count,
