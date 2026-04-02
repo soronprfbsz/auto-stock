@@ -82,18 +82,23 @@ class PortfolioService:
             summary = await kis_stock.get_execution_summary()
 
             if summary.total_count > 0:
+                # KIS realized_profit이 0이면 DB에서 보정
+                profit = summary.realized_profit
+                if profit == 0 and summary.sell_count > 0 and db:
+                    profit = await PortfolioService._calc_realized_profit_from_db(db)
+
                 return TodayTradesSummaryResponse(
                     buy_count=summary.buy_count,
                     sell_count=summary.sell_count,
                     buy_amount=summary.buy_amount,
                     sell_amount=summary.sell_amount,
                     total_count=summary.total_count,
-                    realized_profit=summary.realized_profit,
+                    realized_profit=profit,
                 )
         except Exception:
             pass
 
-        # 2. KIS 결과 없음 → DB 폴백 (development simulated 거래)
+        # 2. KIS 결과 없음 → DB 폴백
         if db:
             from app.api.trade.model import Trade
             from app.common.timezone import KST as _KST
@@ -144,6 +149,46 @@ class PortfolioService:
             )
 
         return TodayTradesSummaryResponse()
+
+    @staticmethod
+    async def _calc_realized_profit_from_db(db: AsyncSession) -> int:
+        """DB에서 오늘 매도 건의 실현손익 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
+        from app.api.trade.model import Trade
+        from app.common.timezone import KST as _KST
+        from app.worker.engine.executor.risk_manager import calculate_net_profit
+
+        today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        today_sells = (await db.execute(
+            select(Trade).where(
+                Trade.side == "sell",
+                Trade.status.in_(["filled", "simulated"]),
+                Trade.created_at >= today_start,
+            )
+        )).scalars().all()
+
+        if not today_sells:
+            return 0
+
+        buy_avg_result = await db.execute(
+            select(
+                Trade.stock_code,
+                func.sum(Trade.price * Trade.quantity).label("total_cost"),
+                func.sum(Trade.quantity).label("total_qty"),
+            ).where(
+                Trade.side == "buy",
+                Trade.status.in_(["filled", "simulated"]),
+            ).group_by(Trade.stock_code)
+        )
+        buy_avg_map: dict[str, float] = {}
+        for row in buy_avg_result.all():
+            if row.total_qty > 0:
+                buy_avg_map[row.stock_code] = row.total_cost / row.total_qty
+
+        profit = 0
+        for t in today_sells:
+            avg_buy = buy_avg_map.get(t.stock_code, t.price)
+            profit += calculate_net_profit(avg_buy, float(t.price), t.quantity)
+        return int(profit)
 
     @staticmethod
     async def get_holdings_detail(
