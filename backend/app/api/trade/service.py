@@ -1,26 +1,48 @@
 """매매 이력 비즈니스 로직"""
 
+import re
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.stock.model import Stock
 from app.api.trade.model import Trade
 from app.api.trade.repository import TradeRepository
 from app.common.exception import TradeNotFoundError
 from app.common.timezone import KST
 from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
+_CODE_PATTERN = re.compile(r"^\d{6}$")
+
 
 class TradeService:
     def __init__(self, db: AsyncSession) -> None:
         self._repo = TradeRepository(db)
+        self._db = db
+
+    async def _load_stock_name_map(self) -> dict[str, str]:
+        """stock 테이블에서 stock_code → stock_name 매핑 로드"""
+        result = await self._db.execute(select(Stock.stock_code, Stock.stock_name))
+        return {row.stock_code: row.stock_name for row in result.all()}
+
+    def _fix_name(self, trade_name: str, stock_code: str, name_map: dict[str, str]) -> str:
+        """stock_name이 코드(숫자6자리)이면 stock 테이블에서 보정"""
+        if _CODE_PATTERN.match(trade_name) and stock_code in name_map:
+            return name_map[stock_code]
+        return trade_name
 
     async def get_paginated(
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
         stock_code: str | None = None,
     ) -> tuple[list[Trade], int]:
-        return await self._repo.find_paginated(page, per_page, from_dt, to_dt, stock_code)
+        trades, total = await self._repo.find_paginated(page, per_page, from_dt, to_dt, stock_code)
+        # stock_name 보정
+        name_map = await self._load_stock_name_map()
+        for t in trades:
+            t.stock_name = self._fix_name(t.stock_name, t.stock_code, name_map)
+        return trades, total
 
     async def get_by_id(self, trade_id: str) -> Trade:
         trade = await self._repo.find_by_id(trade_id)
@@ -107,6 +129,7 @@ class TradeService:
         trades = await self._repo.get_filled_trades_by_period()
         buy_avg_map = await self._repo.get_buy_avg_prices()
         sell_avg_map = await self._repo.get_sell_avg_prices()
+        name_map = await self._load_stock_name_map()
 
         # 종목별 집계
         stocks: dict[str, dict] = {}
@@ -115,7 +138,7 @@ class TradeService:
             if t.stock_code not in stocks:
                 stocks[t.stock_code] = {
                     "stock_code": t.stock_code,
-                    "stock_name": t.stock_name,
+                    "stock_name": self._fix_name(t.stock_name, t.stock_code, name_map),
                     "strategy_type": None,
                     "total_orders": 0,
                     "buy_count": 0,
