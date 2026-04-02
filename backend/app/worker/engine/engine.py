@@ -41,6 +41,7 @@ from app.worker.engine.executor.trade_verifier import verify_today_trades
 from app.worker.engine.exit_manager import ExitManager
 from app.worker.engine.indicators.atr import AtrIndicator
 from app.worker.engine.strategies.registry import create_strategy
+from app.common.stock_resolver import resolve_stock_name
 
 logger = structlog.get_logger()
 
@@ -144,10 +145,27 @@ class TradingEngine:
             self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type)
         logger.info("KIS 클라이언트 초기화", mode=mode)
 
-    async def _resolve_stock_name(self, stock_code: str) -> str:
-        """종목명 조회 (stock 테이블 → KIS API 폴백)"""
-        from app.common.stock_resolver import resolve_stock_name
-        return await resolve_stock_name(self._db, stock_code, self._kis_stock)
+    async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
+        """청산 실행. 성공 시 True 반환."""
+        sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
+        stock_name = await resolve_stock_name(self._db, holding.stock_code, self._kis_stock)
+        trade = await self._execute_sell(
+            holding.stock_code, sell_qty, current_price, stock_name=stock_name,
+        )
+        if trade.status in ("filled", "simulated"):
+            await self._portfolio.update_after_sell(holding.stock_code, sell_qty, current_price)
+            profit = calculate_net_profit(float(holding.average_buy_price), float(current_price), sell_qty)
+            total_asset = await self._portfolio.get_total_asset()
+            self._risk_manager.record_trade(holding.stock_code, current_price * sell_qty, profit, total_asset)
+            if exit_signal.sell_ratio >= 1.0:
+                self._exit_manager.clear(holding.stock_code)
+            return True
+        elif trade.status == "rejected":
+            logger.warning("유령 보유종목 정리 (KIS 잔고 없음)", stock_code=holding.stock_code, error=trade.error_message)
+            await self._portfolio.update_after_sell(holding.stock_code, holding.quantity, current_price)
+            self._exit_manager.clear(holding.stock_code)
+            return True
+        return False
 
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
@@ -260,38 +278,8 @@ class TradingEngine:
                     h.stock_code, float(current_price), float(h.average_buy_price), atr_value,
                 )
                 if exit_signal:
-                    sell_qty = max(1, int(h.quantity * exit_signal.sell_ratio))
-                    logger.info(
-                        "보유종목 청산 (주기 체크)",
-                        stock_code=h.stock_code, reason=exit_signal.reason,
-                        price=current_price, buy_price=h.average_buy_price,
-                    )
-                    stock_name = await self._resolve_stock_name(h.stock_code)
-                    trade = await self._execute_sell(
-                        h.stock_code, sell_qty, current_price,
-                        stock_name=stock_name,
-                    )
-                    if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
-                        profit = calculate_net_profit(
-                            float(h.average_buy_price), float(current_price), sell_qty,
-                        )
-                        total_asset = await self._portfolio.get_total_asset()
-                        self._risk_manager.record_trade(
-                            h.stock_code, current_price * sell_qty, profit, total_asset,
-                        )
-                        if exit_signal.sell_ratio >= 1.0:
-                            self._exit_manager.clear(h.stock_code)
-                    elif trade.status == "rejected":
-                        # KIS 잔고에 없는 유령 holding → DB에서 제거
-                        logger.warning(
-                            "유령 보유종목 정리 (KIS 잔고 없음)",
-                            stock_code=h.stock_code, error=trade.error_message,
-                        )
-                        await self._portfolio.update_after_sell(
-                            h.stock_code, h.quantity, current_price,
-                        )
-                        self._exit_manager.clear(h.stock_code)
+                    logger.info("보유종목 청산 (주기 체크)", stock_code=h.stock_code, reason=exit_signal.reason, price=current_price)
+                    await self._execute_exit(h, current_price, exit_signal)
             except Exception as e:
                 logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
 
@@ -309,7 +297,7 @@ class TradingEngine:
             return
 
         for h in holdings:
-            stock_name = await self._resolve_stock_name(h.stock_code)
+            stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
             logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
             trade = await self._execute_sell(
                 h.stock_code,
@@ -365,7 +353,7 @@ class TradingEngine:
         market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
-            s_name = await self._resolve_stock_name(stock_code)
+            s_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
             logger.info("장마감 강제 청산", stock_code=stock_code, stock_name=s_name)
             trade = await self._execute_sell(
                 stock_code,
@@ -397,26 +385,7 @@ class TradingEngine:
                 atr_value,
             )
             if exit_signal:
-                sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
-                stock_name = await self._resolve_stock_name(stock_code)
-                trade = await self._execute_sell(
-                    stock_code,
-                    sell_qty,
-                    current_price,
-                    stock_name=stock_name,
-                )
-                if trade.status in ("filled", "simulated"):
-                    await self._portfolio.update_after_sell(stock_code, sell_qty, current_price)
-                    profit = calculate_net_profit(
-                        float(holding.average_buy_price), float(current_price), sell_qty
-                    )
-                    exit_total_asset = await self._portfolio.get_total_asset()
-                    self._risk_manager.record_trade(
-                        stock_code, current_price * sell_qty, profit, exit_total_asset
-                    )
-                    # 전량 청산이면 상태 초기화
-                    if exit_signal.sell_ratio >= 1.0:
-                        self._exit_manager.clear(stock_code)
+                await self._execute_exit(holding, current_price, exit_signal)
                 return
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵
@@ -517,7 +486,7 @@ class TradingEngine:
             return
 
         try:
-            stock_name = await self._resolve_stock_name(stock_code)
+            stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
             trade = await self._execute_buy(
                 stock_code,
                 quantity,
