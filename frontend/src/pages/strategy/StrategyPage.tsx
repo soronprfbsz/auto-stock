@@ -203,9 +203,9 @@ export function Component() {
 // ── 거래 환경 ────────────────────────────────────────────────────
 function EnvSection({ engineParams }: { engineParams: any }) {
   const items = [
-    { label: "매매 수수료", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향" },
-    { label: "매도 세금", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 (2026년)" },
-    { label: "장 마감 시간", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이후 신규 진입 차단" },
+    { label: "매매 수수료 🔒", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향 (시스템 고정값)" },
+    { label: "매도 세금 🔒", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 코스닥 0.15% + 농특세 0.03% (시스템 고정값)" },
+    { label: "장 마감 시간 🔒", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이후 신규 진입 차단 (시스템 고정값)" },
   ];
   return (
     <div className="ui-card">

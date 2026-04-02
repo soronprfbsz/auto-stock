@@ -24,6 +24,7 @@ from app.worker.engine.constants import (
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
     MARKET_CLOSE_EXIT_MIN,
+    MARKET_OPEN_BUFFER_MIN,
 )
 from app.worker.engine.executor.order_manager import OrderManager
 from app.worker.engine.executor.portfolio import PortfolioManager
@@ -416,9 +417,10 @@ class TradingEngine:
             return
 
         # 2. 장 운영 시간 외 신규 진입 차단
-        if now_kst.hour < 9 or (now_kst.hour == 9 and now_kst.minute < 30):
-            return
-        if now_kst.hour >= 15 and now_kst.minute >= 20:
+        market_open_time = 9 * 60 + MARKET_OPEN_BUFFER_MIN  # 09:30
+        market_close_time_min = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN  # 15:20
+        current_min = now_kst.hour * 60 + now_kst.minute
+        if current_min < market_open_time or current_min >= market_close_time_min:
             return
         if now_kst.hour == 11 and now_kst.minute >= 30:
             return

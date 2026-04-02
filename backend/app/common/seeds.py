@@ -65,6 +65,7 @@ SEED_CONFIGS = [
             },
             "exit_rules": {
                 "stop_loss_atr_multiplier": 1.0,
+                "take_profit_atr_multiplier": 2.0,
                 "take_profit_pct": 0.01,
                 "partial_take_profit_pct": 0.006,
                 "partial_take_profit_ratio": 0.5,
