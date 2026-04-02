@@ -5,7 +5,6 @@ export interface Holding {
     strategyType: string;
     quantity: number;
     averageBuyPrice: number;
-    totalInvestAmount: number;
     createdAt: string;
     updatedAt: string;
 }

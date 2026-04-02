@@ -12,7 +12,6 @@ class HoldingResponse(CamelModel):
     strategy_type: str
     quantity: int
     average_buy_price: int
-    total_invest_amount: int
     created_at: datetime
     updated_at: datetime
 

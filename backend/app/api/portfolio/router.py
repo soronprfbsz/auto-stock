@@ -20,7 +20,6 @@ async def get_portfolio(db: AsyncSession = Depends(get_db)):
             id=h.id, stock_code=h.stock_code, stock_name=h.stock_name,
             strategy_type=h.strategy_type,
             quantity=h.quantity, average_buy_price=h.average_buy_price,
-            total_invest_amount=h.total_invest_amount,
             created_at=h.created_at, updated_at=h.updated_at,
         )
         for h in holdings

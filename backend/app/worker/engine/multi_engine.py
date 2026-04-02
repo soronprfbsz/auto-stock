@@ -253,7 +253,6 @@ class MultiStrategyEngine:
                         if h.quantity != item.quantity or h.average_buy_price != item.average_price:
                             h.quantity = item.quantity
                             h.average_buy_price = item.average_price
-                            h.total_invest_amount = item.average_price * item.quantity
                             changed += 1
                     # KIS에만 있고 DB에 없음 → strategy_type 불명이므로 추가하지 않음
                     # (엔진의 update_after_buy가 strategy_type을 설정)

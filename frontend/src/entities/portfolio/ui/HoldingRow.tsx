@@ -10,7 +10,7 @@ export default function HoldingRow({ holding }: Props) {
             <td className="px-3 py-2 text-sm text-gray-600">{holding.stockCode}</td>
             <td className="px-3 py-2 text-sm text-right">{formatQuantity(holding.quantity)}</td>
             <td className="px-3 py-2 text-sm text-right">{formatKrw(holding.averageBuyPrice)}</td>
-            <td className="px-3 py-2 text-sm text-right">{formatKrw(holding.totalInvestAmount)}</td>
+            <td className="px-3 py-2 text-sm text-right">{formatKrw(holding.quantity * holding.averageBuyPrice)}</td>
         </tr>
     );
 }
