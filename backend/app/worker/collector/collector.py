@@ -14,6 +14,7 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.constants import (
     MARKET_CLOSE_HOUR,
     MARKET_CLOSE_MINUTE,
+    MARKET_OPEN_HOUR,
     PRE_MARKET_HOUR,
     PRE_MARKET_MINUTE,
 )
@@ -108,12 +109,19 @@ class DataCollector:
                 logger.error("시세 벌크 저장 실패", error=str(e))
                 await self._db.rollback()
 
+    def _is_trading_hours(self) -> bool:
+        """스크리닝 가능 시간: 장 개장(09:00) ~ 장 마감(15:30)"""
+        from app.common.timezone import now_kst as _now_kst
+        now_kst = _now_kst()
+        t = now_kst.hour * 60 + now_kst.minute
+        return MARKET_OPEN_HOUR * 60 <= t <= MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE
+
     async def _sync_subscription_loop(self) -> None:
         """구독 동기화 루프 — 스크리너 결과 기반"""
         while self._is_running:
             await asyncio.sleep(SYNC_INTERVAL_SEC)
             try:
-                if self._screener and self._is_market_hours():
+                if self._screener and self._is_trading_hours():
                     candidates = await self._screener.screen_once()
                     new_codes = {c.stock_code for c in candidates} if candidates else set()
                     await self._sub_manager.replace_subscriptions(new_codes)
