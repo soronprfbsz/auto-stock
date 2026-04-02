@@ -1,4 +1,4 @@
-"""스윙 매매 엔진 — 고수익형 공시 기반 이벤트 드리븐"""
+"""스윙 매매 엔진 — 공시 기반 / RSI 모멘텀 전략 공용"""
 
 import asyncio
 import json
@@ -91,7 +91,7 @@ def _business_days_between(start: datetime, end: datetime) -> int:
 
 
 class SwingEngine:
-    """고수익형 공시 기반 스윙 매매 엔진"""
+    """스윙 매매 엔진 (공시 기반 / RSI 모멘텀)"""
 
     def __init__(
         self, db: AsyncSession, redis_client: aioredis.Redis,
@@ -243,7 +243,8 @@ class SwingEngine:
         except Exception as e:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
-        logger.info("스윙 엔진 시작 (고수익형)")
+        strategy_label = "RSI 과매도+모멘텀" if self._is_rsi_momentum else "공시 기반"
+        logger.info("스윙 엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
         while self._is_running:
             try:
