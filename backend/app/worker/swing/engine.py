@@ -238,7 +238,6 @@ class SwingEngine:
         await self._load_config()
         try:
             kis_stock = await self._get_kis_stock()
-            await self._portfolio.sync_with_kis(kis_stock)
             await verify_today_trades(self._db, kis_stock)
         except Exception as e:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))

@@ -161,12 +161,11 @@ class TradingEngine:
         await self._init_kis_client()
         await self._load_config()
         try:
-            await self._portfolio.sync_with_kis(self._kis_stock)
             await verify_today_trades(self._db, self._kis_stock)
             if self._exit_manager:
                 await self._exit_manager.restore_state(self._db, self._strategy_type)
         except Exception as e:
-            logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
+            logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
 
         try:

@@ -105,10 +105,7 @@ class ClosingPriceEngine:
         self._is_running = True
         await self._init_kis()
         await self._load_config()
-        try:
-            await self._portfolio.sync_with_kis(await self._get_kis_stock())
-        except Exception as e:
-            logger.error("종가베팅 시작 시 동기화 실패", error=str(e))
+        # 글로벌 잔고 동기화는 MultiStrategyEngine에서 이미 완료
 
         _label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=_label)
