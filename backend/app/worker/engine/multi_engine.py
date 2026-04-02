@@ -8,6 +8,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.repository import SettingRepository
+from app.common.database import async_session_factory
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -78,7 +79,12 @@ class MultiStrategyEngine:
         kis_stock = KisDomesticStock(KisRestClient(auth))
 
         # 4. 공유 인프라 생성
-        order_gateway = SharedOrderGateway(kis_stock, self._db)
+        self._tasks = []
+        self._engine_sessions: list[AsyncSession] = []
+
+        gateway_db = async_session_factory()
+        self._engine_sessions.append(gateway_db)
+        order_gateway = SharedOrderGateway(kis_stock, gateway_db)
         global_risk = GlobalRiskManager(
             total_capital=10_000_000,
             allocations=allocations,
@@ -90,19 +96,20 @@ class MultiStrategyEngine:
             strategies=[cfg.config.get("strategy_type") for cfg in active_configs],
             allocations=allocations,
         )
-
-        self._tasks = []
-        for cfg in active_configs:
+        for i, cfg in enumerate(active_configs):
             strategy_type = cfg.config.get("strategy_type", "swing")
             engine_cls = _load_engine_class(strategy_type)
+            # 각 엔진에 독립 DB 세션 할당 (AsyncSession 동시 사용 불가)
+            engine_db = async_session_factory()
+            self._engine_sessions.append(engine_db)
             engine = engine_cls(
-                self._db,
+                engine_db,
                 self._redis,
                 strategy_config=cfg.config,
                 order_gateway=order_gateway,
             )
             task = asyncio.create_task(
-                self._run_engine(engine, strategy_type),
+                self._run_engine_with_delay(engine, strategy_type, delay=i * 2),
                 name=f"engine-{strategy_type}",
             )
             self._tasks.append(task)
@@ -127,6 +134,14 @@ class MultiStrategyEngine:
             reload_task.cancel()
             for t in pending:
                 await t
+
+        # 엔진별 독립 세션 정리
+        for session in self._engine_sessions:
+            try:
+                await session.close()
+            except Exception:
+                pass
+        self._engine_sessions.clear()
 
     async def _watch_reload(self) -> None:
         """Redis Pub/Sub으로 reload 신호를 대기"""
@@ -158,6 +173,13 @@ class MultiStrategyEngine:
         finally:
             await pubsub.unsubscribe(RELOAD_CHANNEL)
             await pubsub.aclose()
+
+    async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
+        """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
+        if delay > 0:
+            logger.info("엔진 시작 대기", strategy_type=strategy_type, delay_sec=delay)
+            await asyncio.sleep(delay)
+        await self._run_engine(engine, strategy_type)
 
     async def _run_engine(self, engine, strategy_type: str) -> None:
         try:
