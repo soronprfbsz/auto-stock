@@ -80,7 +80,10 @@ class MultiStrategyEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
 
-        # 4. 공유 인프라 생성
+        # 4. 전체 holding을 KIS 잔고와 동기화 (유령 holding 정리)
+        await self._global_holding_sync(kis_stock)
+
+        # 5. 공유 인프라 생성
         self._tasks = []
         self._engine_sessions: list[AsyncSession] = []
 
@@ -92,7 +95,7 @@ class MultiStrategyEngine:
             allocations=allocations,
         )
 
-        # 5. 전략별 엔진 인스턴스 생성 + asyncio task 실행
+        # 6. 전략별 엔진 인스턴스 생성 + asyncio task 실행
         logger.info(
             "멀티 전략 엔진 시작",
             strategies=[cfg.config.get("strategy_type") for cfg in active_configs],
@@ -175,6 +178,43 @@ class MultiStrategyEngine:
         finally:
             await pubsub.unsubscribe(RELOAD_CHANNEL)
             await pubsub.aclose()
+
+    async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
+        """전체 holding을 KIS 잔고와 동기화 — 전략 구분 없이 유령 holding 정리.
+
+        KIS 계좌에 없는 종목이 DB holding에 남아있으면 삭제.
+        엔진 시작 전에 1회 실행하여 깨끗한 상태에서 시작.
+        """
+        from sqlalchemy import select
+
+        from app.api.portfolio.model import Holding
+
+        try:
+            balance = await kis_stock.get_balance()
+            kis_codes = {item.stock_code for item in balance.items}
+
+            all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+            removed = 0
+            for h in all_holdings:
+                if h.stock_code not in kis_codes:
+                    await self._db.delete(h)
+                    removed += 1
+                    logger.warning(
+                        "글로벌 잔고 동기화: 유령 holding 삭제",
+                        stock_code=h.stock_code,
+                        strategy_type=h.strategy_type,
+                    )
+
+            if removed:
+                await self._db.commit()
+            logger.info(
+                "글로벌 잔고 동기화 완료",
+                kis_holdings=len(kis_codes),
+                db_holdings=len(all_holdings),
+                removed=removed,
+            )
+        except Exception as e:
+            logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
