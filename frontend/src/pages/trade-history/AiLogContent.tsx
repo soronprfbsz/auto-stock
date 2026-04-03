@@ -11,12 +11,22 @@ import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 
-const CATEGORIES = [
+type Category = "all" | "trade" | "disclosure";
+type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout";
+
+const CATEGORIES: { key: Category; label: string }[] = [
   { key: "all", label: "전체" },
-  { key: "trade", label: "매매 판단" },
-  { key: "disclosure", label: "공시 분석" },
-] as const;
-type Category = (typeof CATEGORIES)[number]["key"];
+  { key: "trade", label: "매매 판단 (스캘핑)" },
+  { key: "disclosure", label: "전략 스크리닝" },
+];
+
+const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
+  { key: "all", label: "전체" },
+  { key: "swing", label: "공시 기반" },
+  { key: "swing_rsi_momentum", label: "RSI 모멘텀" },
+  { key: "closing_price", label: "종가베팅" },
+  { key: "breakout", label: "돌파추격" },
+];
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
 
@@ -26,8 +36,16 @@ interface Disclosure {
   isActionable: boolean; excludeReason: string | null; createdAt: string;
 }
 
+function getStrategySource(reportNm: string): { label: string; color: string } {
+  if (reportNm.includes("[RSI모멘텀")) return { label: "RSI 모멘텀", color: "text-purple-400" };
+  if (reportNm.includes("[종가베팅")) return { label: "종가베팅", color: "text-orange-400" };
+  if (reportNm.includes("[돌파추격")) return { label: "돌파추격", color: "text-emerald-400" };
+  return { label: "공시 기반", color: "text-blue-400" };
+}
+
 export function AiLogContent() {
   const [category, setCategory] = useState<Category>("all");
+  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>("all");
   const tradePagination = usePagination();
   const disclosurePagination = usePagination();
 
@@ -38,8 +56,15 @@ export function AiLogContent() {
   });
 
   const { data: disclosureData, isLoading: disclosureLoading } = useQuery({
-    queryKey: ["ai-disclosures", disclosurePagination.page],
-    queryFn: () => apiClient.get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", { params: { page: disclosurePagination.page, perPage: disclosurePagination.perPage, scoredOnly: true } }).then((r) => r.data),
+    queryKey: ["ai-disclosures", disclosurePagination.page, strategyFilter],
+    queryFn: () => apiClient.get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
+      params: {
+        page: disclosurePagination.page,
+        perPage: disclosurePagination.perPage,
+        scoredOnly: true,
+        ...(strategyFilter !== "all" && { strategyType: strategyFilter }),
+      },
+    }).then((r) => r.data),
     enabled: category !== "trade",
   });
 
@@ -50,28 +75,42 @@ export function AiLogContent() {
   return (
     <div className="space-y-4">
       {/* 카테고리 필터 */}
-      <div className="flex gap-1.5">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.key}
-            onClick={() => setCategory(c.key)}
-            className={`px-3 py-1.5 text-xs rounded-lg transition-colors ${
-              category === c.key ? "bg-gold/10 text-gold font-medium" : "bg-bg text-tx-3 hover:text-tx-2"
-            }`}
-          >
-            {c.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap gap-3">
+        <div className="flex gap-1 bg-bg rounded-lg p-0.5">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c.key}
+              onClick={() => setCategory(c.key)}
+              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${
+                category === c.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+              }`}
+            >{c.label}</button>
+          ))}
+        </div>
+        {/* 전략 필터 (스크리닝 탭) */}
+        {(category === "all" || category === "disclosure") && (
+          <div className="flex gap-1 bg-bg rounded-lg p-0.5">
+            {STRATEGY_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setStrategyFilter(f.key)}
+                className={`px-3 py-1.5 text-xs rounded-md transition-colors ${
+                  strategyFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+                }`}
+              >{f.label}</button>
+            ))}
+          </div>
+        )}
       </div>
 
       {isLoading ? <Spinner /> : (
         <>
-          {/* 매매 판단 (ai_decision) */}
+          {/* 매매 판단 (ai_decision — 스캘핑) */}
           {showTrade && (
             <div className="ui-card">
               <div className="px-4 md:px-5 py-3 border-b border-border">
                 <span className="text-sm font-semibold text-tx-2">매매 판단</span>
-                <span className="text-[11px] text-tx-3 ml-2">스캘핑/기본 전략 AI 매수·매도·관망 판단</span>
+                <span className="text-[11px] text-tx-3 ml-2">스캘핑 AI 매수·매도·관망 판단</span>
               </div>
               {!tradeData?.items?.length ? (
                 <EmptyState icon="🤖" message="매매 판단 이력이 없습니다" />
@@ -117,44 +156,48 @@ export function AiLogContent() {
             </div>
           )}
 
-          {/* 공시 분석 (disclosure) */}
+          {/* 전략 스크리닝 AI 분석 (disclosure) */}
           {showDisclosure && (
             <div className="ui-card">
               <div className="px-4 md:px-5 py-3 border-b border-border">
-                <span className="text-sm font-semibold text-tx-2">공시 분석</span>
-                <span className="text-[11px] text-tx-3 ml-2">스윙 전략 DART 공시 AI 점수 분석</span>
+                <span className="text-sm font-semibold text-tx-2">전략 스크리닝 AI 분석</span>
+                <span className="text-[11px] text-tx-3 ml-2">공시/RSI/종가베팅/돌파추격 AI 분석 결과</span>
               </div>
               {!disclosureData?.items?.length ? (
-                <EmptyState icon="📰" message="공시 분석 이력이 없습니다" />
+                <EmptyState icon="📰" message="AI 분석 이력이 없습니다" />
               ) : (
                 <div>
                   <div className="overflow-x-auto">
                     <table className="ui-table">
                       <thead><tr>
-                        <th className="text-center">수집일</th><th>종목</th><th>공시 제목</th>
+                        <th className="text-center">수집일</th><th>종목</th><th className="text-center">전략</th><th>제목/상세</th>
                         <th className="text-center">유형</th><th className="text-right">AI 점수</th>
                         <th className="text-center">판정</th><th className="hidden md:table-cell">AI 근거</th>
                       </tr></thead>
                       <tbody>
-                        {disclosureData.items.map((d) => (
-                          <tr key={d.id}>
-                            <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
-                            <td className="whitespace-nowrap">
-                              <Link to={`/stocks/${d.stockCode}`} className="hover:text-gold transition-colors">
-                                <span className="font-medium">{d.corpName}</span><span className="text-tx-3 text-xs ml-1.5 num">{d.stockCode}</span>
-                              </Link>
-                            </td>
-                            <td className="max-w-[200px]"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
-                            <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
-                            <td className="text-right">
-                              {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
-                            </td>
-                            <td className="text-center">
-                              {d.isActionable ? <Badge variant="success">적합</Badge> : d.excludeReason ? <Badge variant="default">제외</Badge> : <Badge variant="default">미달</Badge>}
-                            </td>
-                            <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-tx-3 truncate block" title={d.aiReasoning ?? undefined}>{d.aiReasoning}</span></td>
-                          </tr>
-                        ))}
+                        {disclosureData.items.map((d) => {
+                          const source = getStrategySource(d.reportNm);
+                          return (
+                            <tr key={d.id}>
+                              <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
+                              <td className="whitespace-nowrap">
+                                <Link to={`/stocks/${d.stockCode}`} className="hover:text-gold transition-colors">
+                                  <span className="font-medium">{d.corpName}</span><span className="text-tx-3 text-xs ml-1.5 num">{d.stockCode}</span>
+                                </Link>
+                              </td>
+                              <td className="text-center"><span className={`text-[10px] font-medium ${source.color}`}>{source.label}</span></td>
+                              <td className="max-w-[200px]"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
+                              <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
+                              <td className="text-right">
+                                {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
+                              </td>
+                              <td className="text-center">
+                                {d.isActionable ? <Badge variant="success">적합</Badge> : d.excludeReason ? <Badge variant="default">제외</Badge> : <Badge variant="default">미달</Badge>}
+                              </td>
+                              <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-tx-3 truncate block" title={d.aiReasoning ?? undefined}>{d.aiReasoning}</span></td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
