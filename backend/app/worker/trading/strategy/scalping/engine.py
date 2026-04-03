@@ -297,17 +297,26 @@ class TradingEngine:
             return
 
         for h in holdings:
-            stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
-            logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
-            trade = await self._execute_sell(
-                h.stock_code,
-                h.quantity, 0, estimated_price=h.average_buy_price,
-                stock_name=stock_name,
-            )
-            if trade.status in ("filled", "simulated"):
-                await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
-                if self._exit_manager:
-                    self._exit_manager.clear(h.stock_code)
+            try:
+                stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
+                logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
+                trade = await self._execute_sell(
+                    h.stock_code,
+                    h.quantity, 0, estimated_price=h.average_buy_price,
+                    stock_name=stock_name,
+                )
+                if trade.status in ("filled", "simulated"):
+                    await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
+                    if self._exit_manager:
+                        self._exit_manager.clear(h.stock_code)
+                elif trade.status == "rejected":
+                    # KIS 거부 시 DB holding 강제 삭제 (유령 방지)
+                    logger.warning("장마감 청산 거부 — holding 강제 삭제", stock_code=h.stock_code)
+                    await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
+                    if self._exit_manager:
+                        self._exit_manager.clear(h.stock_code)
+            except Exception as e:
+                logger.error("장마감 청산 실패", stock_code=h.stock_code, error=str(e))
 
     async def _process_tick(self, data: dict) -> None:
         """틱 데이터 → 1분봉 캔들 변환 → 청산 체크 → 매매 판단 → 주문 실행"""
