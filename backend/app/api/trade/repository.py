@@ -16,6 +16,7 @@ class TradeRepository:
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
         stock_code: str | None = None,
+        strategy_type: str | None = None,
     ) -> tuple[list[Trade], int]:
         query = select(Trade).order_by(Trade.created_at.desc())
         count_query = select(func.count()).select_from(Trade)
@@ -23,6 +24,9 @@ class TradeRepository:
         if stock_code:
             query = query.where(Trade.stock_code == stock_code)
             count_query = count_query.where(Trade.stock_code == stock_code)
+        if strategy_type:
+            query = query.where(Trade.strategy_type == strategy_type)
+            count_query = count_query.where(Trade.strategy_type == strategy_type)
         if from_dt:
             query = query.where(Trade.created_at >= from_dt)
             count_query = count_query.where(Trade.created_at >= from_dt)
@@ -40,7 +44,7 @@ class TradeRepository:
         return result.scalar_one_or_none()
 
     async def get_filled_trades_by_period(
-        self, period_filter=None, side: str | None = None,
+        self, period_filter=None, side: str | None = None, strategy_type: str | None = None,
     ) -> list[Trade]:
         """기간/side 조건에 맞는 체결 거래 목록 반환"""
         filters = [Trade.status == "filled"]
@@ -48,66 +52,82 @@ class TradeRepository:
             filters.append(period_filter)
         if side:
             filters.append(Trade.side == side)
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(select(Trade).where(*filters))
         return list(result.scalars().all())
 
-    async def get_filled_count_by_period(self, period_filter=None) -> int:
+    async def get_filled_count_by_period(self, period_filter=None, strategy_type: str | None = None) -> int:
         """기간 조건에 맞는 체결 거래 수"""
         filters = [Trade.status == "filled"]
         if period_filter is not None:
             filters.append(period_filter)
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
             select(func.count()).select_from(Trade).where(*filters)
         )
         return result.scalar() or 0
 
-    async def get_buy_avg_prices(self) -> dict[str, float]:
+    async def get_buy_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 buy 가중평균가 (수량 가중)"""
+        filters = [Trade.status.in_(["filled", "simulated"]), Trade.side == "buy"]
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
             select(
                 Trade.stock_code,
                 (func.sum(Trade.price * Trade.quantity) / func.sum(Trade.quantity)).label("avg_buy_price"),
             )
-            .where(Trade.status.in_(["filled", "simulated"]), Trade.side == "buy")
+            .where(*filters)
             .group_by(Trade.stock_code)
         )
         return {row.stock_code: float(row.avg_buy_price) for row in result.all()}
 
-    async def get_sell_avg_prices(self) -> dict[str, float]:
+    async def get_sell_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 sell 가중평균가 (수량 가중)"""
+        filters = [Trade.status.in_(["filled", "simulated"]), Trade.side == "sell"]
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
             select(
                 Trade.stock_code,
                 (func.sum(Trade.price * Trade.quantity) / func.sum(Trade.quantity)).label("avg_sell_price"),
             )
-            .where(Trade.status.in_(["filled", "simulated"]), Trade.side == "sell")
+            .where(*filters)
             .group_by(Trade.stock_code)
         )
         return {row.stock_code: float(row.avg_sell_price) for row in result.all()}
 
-    async def get_today_filled_count(self) -> int:
+    async def get_today_filled_count(self, strategy_type: str | None = None) -> int:
         """오늘 체결 수"""
         today_start = datetime.now(timezone.utc).replace(
             hour=0, minute=0, second=0, microsecond=0,
         )
+        filters = [Trade.status == "filled", Trade.created_at >= today_start]
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
             select(func.count())
             .select_from(Trade)
-            .where(Trade.status == "filled", Trade.created_at >= today_start)
+            .where(*filters)
         )
         return result.scalar() or 0
 
-    async def get_today_sell_trades(self) -> list[Trade]:
+    async def get_today_sell_trades(self, strategy_type: str | None = None) -> list[Trade]:
         """오늘 체결된 sell 거래 목록"""
         today_start = datetime.now(timezone.utc).replace(
             hour=0, minute=0, second=0, microsecond=0,
         )
+        filters = [
+            Trade.status == "filled",
+            Trade.side == "sell",
+            Trade.created_at >= today_start,
+        ]
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
-            select(Trade).where(
-                Trade.status == "filled",
-                Trade.side == "sell",
-                Trade.created_at >= today_start,
-            )
+            select(Trade).where(*filters)
         )
         return list(result.scalars().all())
 
@@ -122,12 +142,15 @@ class TradeRepository:
         )
         return list(result.scalars().all())
 
-    async def get_daily_trades(self, days: int = 30) -> list[Trade]:
+    async def get_daily_trades(self, days: int = 30, strategy_type: str | None = None) -> list[Trade]:
         """최근 N일간 체결 거래 목록"""
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        filters = [Trade.status == "filled", Trade.created_at >= cutoff]
+        if strategy_type:
+            filters.append(Trade.strategy_type == strategy_type)
         result = await self._db.execute(
             select(Trade)
-            .where(Trade.status == "filled", Trade.created_at >= cutoff)
+            .where(*filters)
             .order_by(Trade.created_at)
         )
         return list(result.scalars().all())

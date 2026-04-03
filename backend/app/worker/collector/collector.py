@@ -26,8 +26,6 @@ logger = structlog.get_logger()
 
 # DB 벌크 저장 주기 (초)
 BULK_SAVE_INTERVAL_SEC = 30
-# 구독 동기화 주기 (초) — 스크리너 폴링 주기와 동일
-SYNC_INTERVAL_SEC = 120
 # 시세 데이터 보존 기간 (일)
 PRICE_HISTORY_RETENTION_DAYS = 90
 
@@ -119,7 +117,8 @@ class DataCollector:
     async def _sync_subscription_loop(self) -> None:
         """구독 동기화 루프 — 스크리너 결과 기반"""
         while self._is_running:
-            await asyncio.sleep(SYNC_INTERVAL_SEC)
+            interval = self._screener.polling_interval if self._screener else 120
+            await asyncio.sleep(interval)
             try:
                 if self._screener and self._is_trading_hours():
                     candidates = await self._screener.screen_once()

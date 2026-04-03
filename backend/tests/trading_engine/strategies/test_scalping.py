@@ -37,3 +37,46 @@ async def test_returns_none_when_no_signals(strategy):
     signal = await strategy.evaluate("005930", {}, [50.0] * 30)
     # RSI with constant prices = 50 → no signal
     assert signal is None
+
+
+@pytest.mark.asyncio
+async def test_requires_stronger_buy_consensus(ai_advisor):
+    registry = MagicMock()
+    registry.detect_signals.return_value = [
+        {"indicator": "rsi", "signal": "buy"},
+        {"indicator": "macd", "signal": "buy"},
+        {"indicator": "bollinger", "signal": "sell"},
+    ]
+    registry.calculate_all.return_value = {"rsi": {"rsi": 20}}
+    registry._indicators = [object(), object(), object(), object()]
+    strategy = ScalpingStrategy(
+        registry=registry,
+        ai_advisor=ai_advisor,
+        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 15},
+    )
+
+    signal = await strategy.evaluate("005930", {}, [100.0] * 20)
+
+    assert signal is None
+
+
+@pytest.mark.asyncio
+async def test_returns_buy_when_buy_consensus_is_strong(ai_advisor):
+    registry = MagicMock()
+    registry.detect_signals.return_value = [
+        {"indicator": "rsi", "signal": "buy"},
+        {"indicator": "macd", "signal": "buy"},
+        {"indicator": "volume_ratio", "signal": "buy"},
+    ]
+    registry.calculate_all.return_value = {"rsi": {"rsi": 20}}
+    registry._indicators = [object(), object(), object()]
+    strategy = ScalpingStrategy(
+        registry=registry,
+        ai_advisor=ai_advisor,
+        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 15},
+    )
+
+    signal = await strategy.evaluate("005930", {}, [100.0] * 20)
+
+    assert signal is not None
+    assert signal.action == "buy"

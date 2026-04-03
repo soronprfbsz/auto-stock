@@ -26,7 +26,9 @@ class ScalpingStrategy(StrategyBase):
         self._registry = registry
         self._ai = ai_advisor
         cfg = params or {}
-        self._min_signal_count: int = cfg.get("min_signal_count", 2)
+        self._min_signal_count: int = cfg.get("min_signal_count", 3)
+        self._min_buy_signal_count: int = cfg.get("min_buy_signal_count", self._min_signal_count)
+        self._max_opposing_signals: int = cfg.get("max_opposing_signals", 0)
         self._min_data_length: int = cfg.get("min_data_length", 15)
         self._skip_ai: bool = cfg.get("skip_ai", False)
 
@@ -49,11 +51,23 @@ class ScalpingStrategy(StrategyBase):
         buy_count = sum(1 for s in signals if s["signal"] == "buy")
         sell_count = sum(1 for s in signals if s["signal"] == "sell")
 
-        if buy_count == sell_count:
+        if buy_count <= sell_count:
             return None
 
         primary_direction = "buy" if buy_count > sell_count else "sell"
         signal_strength = max(buy_count, sell_count)
+        if primary_direction != "buy":
+            return None
+        if buy_count < self._min_buy_signal_count:
+            return None
+        if sell_count > self._max_opposing_signals:
+            logger.info(
+                "상충 신호 과다로 스캘핑 진입 제외",
+                stock_code=stock_code,
+                buy_count=buy_count,
+                sell_count=sell_count,
+            )
+            return None
 
         logger.info(
             "스캘핑 신호 감지",

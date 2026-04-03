@@ -33,8 +33,11 @@ class TradeService:
         self, page: int = 1, per_page: int = 20,
         from_dt: datetime | None = None, to_dt: datetime | None = None,
         stock_code: str | None = None,
+        strategy_type: str | None = None,
     ) -> tuple[list[Trade], int]:
-        trades, total = await self._repo.find_paginated(page, per_page, from_dt, to_dt, stock_code)
+        trades, total = await self._repo.find_paginated(
+            page, per_page, from_dt, to_dt, stock_code, strategy_type,
+        )
         # stock_name 보정
         name_map = await self._load_stock_name_map()
         for t in trades:
@@ -47,18 +50,20 @@ class TradeService:
             raise TradeNotFoundError()
         return trade
 
-    async def get_stats(self, period: str = "all") -> dict:
+    async def get_stats(self, period: str = "all", strategy_type: str | None = None) -> dict:
         """매매 통계 (FIFO 매칭 기반 승률/수익 계산)"""
         period_filter = TradeRepository.build_period_filter(period)
-        total_orders = await self._repo.get_filled_count_by_period(period_filter)
+        total_orders = await self._repo.get_filled_count_by_period(period_filter, strategy_type)
 
         # 전체 거래를 FIFO 매칭
-        all_trades = await self._repo.get_filled_trades_by_period()
+        all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
 
         # period 필터 적용 (매칭 결과에서)
         if period_filter is not None:
-            period_trades = await self._repo.get_filled_trades_by_period(period_filter, side="sell")
+            period_trades = await self._repo.get_filled_trades_by_period(
+                period_filter, side="sell", strategy_type=strategy_type,
+            )
             period_sell_times = {t.created_at for t in period_trades}
             matches = [m for m in matches if m.get("created_at") in period_sell_times]
 
@@ -68,7 +73,7 @@ class TradeService:
         avg_rate = (sum(profit_rates) / len(profit_rates) * 100) if profit_rates else 0.0
 
         # 오늘 통계
-        today_orders = await self._repo.get_today_filled_count()
+        today_orders = await self._repo.get_today_filled_count(strategy_type)
         today_matches = [m for m in self._fifo_match(all_trades)
                          if m.get("created_at") and m["created_at"].date() == datetime.now(KST).date()]
         today_profit = sum(m["profit"] for m in today_matches)
@@ -86,11 +91,11 @@ class TradeService:
             "today_profit": today_profit,
         }
 
-    async def get_daily_pnl(self, days: int = 30) -> list[dict]:
+    async def get_daily_pnl(self, days: int = 30, strategy_type: str | None = None) -> list[dict]:
         """최근 N일간 일별 손익 (FIFO 매칭 기반)"""
-        all_trades = await self._repo.get_filled_trades_by_period()
+        all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
-        period_trades = await self._repo.get_daily_trades(days)
+        period_trades = await self._repo.get_daily_trades(days, strategy_type)
 
         # 날짜별 그룹핑 (KST 기준)
         daily: dict[str, dict] = {}
@@ -121,12 +126,14 @@ class TradeService:
 
         return sorted(daily.values(), key=lambda x: x["date"])
 
-    async def get_stats_by_stock(self, stock_code: str | None = None) -> list[dict]:
+    async def get_stats_by_stock(
+        self, stock_code: str | None = None, strategy_type: str | None = None,
+    ) -> list[dict]:
         """종목별 거래 통계 (FIFO 매칭 기반)"""
-        all_trades = await self._repo.get_filled_trades_by_period()
+        all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
-        buy_avg_map = await self._repo.get_buy_avg_prices()
-        sell_avg_map = await self._repo.get_sell_avg_prices()
+        buy_avg_map = await self._repo.get_buy_avg_prices(strategy_type)
+        sell_avg_map = await self._repo.get_sell_avg_prices(strategy_type)
         name_map = await self._load_stock_name_map()
 
         # 종목별 주문 수 + 전략 집계

@@ -21,11 +21,12 @@ async def get_trades(
     from_dt: datetime | None = Query(None, alias="from"),
     to_dt: datetime | None = Query(None, alias="to"),
     stock_code: str | None = Query(None, alias="stockCode"),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
 ):
     """매매 내역 조회 (필터, 페이징)"""
     service = TradeService(db)
-    trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code)
+    trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code, strategy_type)
     items = [
         TradeResponse(
             id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
@@ -49,33 +50,36 @@ async def get_trades(
 @router.get("/stats", response_model=TradeStatsResponse)
 async def get_trade_stats(
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
 ):
     """매매 통계 (period: today, week, month, all)"""
     service = TradeService(db)
-    stats = await service.get_stats(period)
+    stats = await service.get_stats(period, strategy_type)
     return TradeStatsResponse(**stats)
 
 
 @router.get("/daily-pnl", response_model=ListResponse[DailyPnlResponse])
 async def get_daily_pnl(
     days: int = Query(30, ge=1, le=365),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
 ):
     """일별 손익 조회"""
     service = TradeService(db)
-    data = await service.get_daily_pnl(days)
+    data = await service.get_daily_pnl(days, strategy_type)
     return ListResponse(items=[DailyPnlResponse(**d) for d in data])
 
 
 @router.get("/stats-by-stock", response_model=ListResponse[StockStatsResponse])
 async def get_stats_by_stock(
     stock_code: str | None = Query(None, alias="stockCode"),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
 ):
     """종목별 거래 통계 (stockCode 지정 시 단일 종목)"""
     service = TradeService(db)
-    data = await service.get_stats_by_stock(stock_code)
+    data = await service.get_stats_by_stock(stock_code, strategy_type)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 

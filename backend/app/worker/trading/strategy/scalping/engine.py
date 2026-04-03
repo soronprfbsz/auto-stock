@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
@@ -79,6 +79,7 @@ class TradingEngine:
         self._strategy = None
         self._risk_manager = None
         self._exit_manager = None
+        self._active_config: dict = strategy_config or {}
 
         # 종목별 1분봉 캔들 어그리게이터
         self._candles: dict[str, CandleAggregator] = {}
@@ -92,6 +93,9 @@ class TradingEngine:
         # 상태 로그용 카운터
         self._tick_count: int = 0
         self._last_status_log: float = 0.0
+        self._entry_counts: dict[str, int] = {}
+        self._reentry_block_until: dict[str, datetime] = {}
+        self._state_date: str = ""
 
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
@@ -105,6 +109,7 @@ class TradingEngine:
 
         # 전략 설정
         if config:
+            self._active_config = config
             strategy_type = config.get("strategy_type", "default")
             self._ai_advisor = create_ai_advisor(strategy_type=strategy_type, custom_prompt=config.get("ai_prompt"))
             self._strategy = create_strategy(
@@ -117,6 +122,7 @@ class TradingEngine:
             self._exit_manager = ExitManager(exit_config)
             logger.info("전략 설정 로드", type=config.get("strategy_type"))
         else:
+            self._active_config = {}
             from app.worker.trading.strategy.scalping.indicators.registry import create_default_registry
             from app.worker.trading.strategy.scalping.strategies.default import DefaultStrategy
 
@@ -157,6 +163,7 @@ class TradingEngine:
             profit = calculate_net_profit(float(holding.average_buy_price), float(current_price), sell_qty)
             total_asset = await self._portfolio.get_total_asset()
             self._risk_manager.record_trade(holding.stock_code, current_price * sell_qty, profit, total_asset)
+            self._record_exit_result(holding.stock_code, profit)
             if exit_signal.sell_ratio >= 1.0:
                 self._exit_manager.clear(holding.stock_code)
             return True
@@ -166,6 +173,38 @@ class TradingEngine:
             self._exit_manager.clear(holding.stock_code)
             return True
         return False
+
+    def _reset_intraday_state_if_needed(self) -> None:
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        if today == self._state_date:
+            return
+        self._state_date = today
+        self._entry_counts.clear()
+        self._reentry_block_until.clear()
+
+    def _can_open_position(self, stock_code: str) -> tuple[bool, str]:
+        self._reset_intraday_state_if_needed()
+        cfg = self._active_config
+        max_daily_entries = cfg.get("max_daily_entries_per_stock", 2)
+        if self._entry_counts.get(stock_code, 0) >= max_daily_entries:
+            return False, f"종목별 일일 진입 횟수 제한({max_daily_entries}회)"
+
+        blocked_until = self._reentry_block_until.get(stock_code)
+        if blocked_until and datetime.now(KST) < blocked_until.astimezone(KST):
+            remaining = int((blocked_until.astimezone(KST) - datetime.now(KST)).total_seconds() // 60) + 1
+            return False, f"손실 후 재진입 대기 중 ({remaining}분)"
+        return True, "OK"
+
+    def _record_successful_entry(self, stock_code: str) -> None:
+        self._reset_intraday_state_if_needed()
+        self._entry_counts[stock_code] = self._entry_counts.get(stock_code, 0) + 1
+
+    def _record_exit_result(self, stock_code: str, profit: float) -> None:
+        self._reset_intraday_state_if_needed()
+        cfg = self._active_config
+        loss_cooldown_min = cfg.get("loss_reentry_cooldown_minutes", 30)
+        if profit < 0 and loss_cooldown_min > 0:
+            self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=loss_cooldown_min)
 
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
@@ -417,6 +456,10 @@ class TradingEngine:
         last_call = self._last_eval.get(stock_code, 0.0)
         if now_ts - last_call < EVAL_COOLDOWN_SEC:
             return
+        can_open, blocked_reason = self._can_open_position(stock_code)
+        if not can_open:
+            logger.info("신규 진입 제한", stock_code=stock_code, reason=blocked_reason)
+            return
 
         # 4. 1분봉 기반 전략 평가
         closes = agg.get_closes()
@@ -507,6 +550,7 @@ class TradingEngine:
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
                 self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+                self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)
         except Exception as e:
