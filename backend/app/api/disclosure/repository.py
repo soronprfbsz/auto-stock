@@ -4,11 +4,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
+from app.api.setting.model import StrategyConfig
 
 
 class DisclosureRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
+
+    async def _get_strategy_config_id(self, strategy_type: str) -> str | None:
+        """strategy_type에 해당하는 strategy_config.id 조회"""
+        result = await self._db.execute(
+            select(StrategyConfig.id).where(
+                StrategyConfig.config["strategy_type"].astext == strategy_type,
+            )
+        )
+        row = result.scalar_one_or_none()
+        return row
 
     async def find_paginated(
         self, page: int = 1, per_page: int = 20,
@@ -29,18 +40,46 @@ class DisclosureRepository:
         if scored_only:
             query = query.where(Disclosure.ai_score.isnot(None))
             count_query = count_query.where(Disclosure.ai_score.isnot(None))
-        if strategy_type == "swing":
-            query = query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"), Disclosure.report_nm.not_like("%[종가베팅%"), Disclosure.report_nm.not_like("%[돌파추격%"))
-            count_query = count_query.where(Disclosure.report_nm.not_like("%[RSI모멘텀%"), Disclosure.report_nm.not_like("%[종가베팅%"), Disclosure.report_nm.not_like("%[돌파추격%"))
-        elif strategy_type == "swing_rsi_momentum":
-            query = query.where(Disclosure.report_nm.like("%[RSI모멘텀%"))
-            count_query = count_query.where(Disclosure.report_nm.like("%[RSI모멘텀%"))
-        elif strategy_type == "closing_price":
-            query = query.where(Disclosure.report_nm.like("%[종가베팅%"))
-            count_query = count_query.where(Disclosure.report_nm.like("%[종가베팅%"))
-        elif strategy_type == "breakout":
-            query = query.where(Disclosure.report_nm.like("%[돌파추격%"))
-            count_query = count_query.where(Disclosure.report_nm.like("%[돌파추격%"))
+
+        # 전략별 필터: FK 우선, 폴백으로 report_nm 패턴 (마이그레이션 전 데이터 호환)
+        if strategy_type:
+            config_id = await self._get_strategy_config_id(strategy_type)
+            if config_id:
+                if strategy_type == "swing":
+                    # 공시 기반: strategy_config_id가 swing이거나 NULL(DART 공시)
+                    # 다른 전략 태그가 없는 것만 포함
+                    other_ids = []
+                    for st in ("swing_rsi_momentum", "closing_price", "breakout"):
+                        oid = await self._get_strategy_config_id(st)
+                        if oid:
+                            other_ids.append(oid)
+                    flt = Disclosure.strategy_config_id == config_id
+                    if other_ids:
+                        flt = flt | (
+                            Disclosure.strategy_config_id.is_(None)
+                            & Disclosure.strategy_config_id.notin_(other_ids) if False else
+                            Disclosure.strategy_config_id.is_(None)
+                        )
+                    query = query.where(flt)
+                    count_query = count_query.where(flt)
+                else:
+                    query = query.where(Disclosure.strategy_config_id == config_id)
+                    count_query = count_query.where(Disclosure.strategy_config_id == config_id)
+            else:
+                # FK 없는 경우 report_nm 폴백 (마이그레이션 전 데이터)
+                tag_map = {
+                    "swing_rsi_momentum": "%[RSI모멘텀%",
+                    "closing_price": "%[종가베팅%",
+                    "breakout": "%[돌파추격%",
+                }
+                if strategy_type == "swing":
+                    for tag in tag_map.values():
+                        query = query.where(Disclosure.report_nm.not_like(tag))
+                        count_query = count_query.where(Disclosure.report_nm.not_like(tag))
+                elif strategy_type in tag_map:
+                    query = query.where(Disclosure.report_nm.like(tag_map[strategy_type]))
+                    count_query = count_query.where(Disclosure.report_nm.like(tag_map[strategy_type]))
+
         if status == "actionable":
             query = query.where(Disclosure.is_actionable == True, Disclosure.entered_at.is_(None))  # noqa: E712
             count_query = count_query.where(Disclosure.is_actionable == True, Disclosure.entered_at.is_(None))  # noqa: E712

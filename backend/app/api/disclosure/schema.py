@@ -15,6 +15,7 @@ class CollectResultResponse(CamelModel):
 class DisclosureResponse(CamelModel):
     id: str
     rcept_no: str
+    strategy_config_id: str | None = None
     stock_code: str
     corp_name: str
     report_nm: str

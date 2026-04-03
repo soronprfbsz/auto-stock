@@ -8,6 +8,15 @@ class SettingRepository:
     def __init__(self, db: AsyncSession) -> None:
         self._db = db
 
+    async def find_config_id_by_strategy_type(self, strategy_type: str) -> str | None:
+        """strategy_type으로 strategy_config.id 조회"""
+        result = await self._db.execute(
+            select(StrategyConfig.id).where(
+                StrategyConfig.config["strategy_type"].astext == strategy_type,
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def find_all_strategy_configs(self) -> list[StrategyConfig]:
         result = await self._db.execute(select(StrategyConfig).order_by(StrategyConfig.category, StrategyConfig.name))
         return list(result.scalars().all())

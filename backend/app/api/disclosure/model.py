@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,6 +15,9 @@ class Disclosure(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     rcept_no: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    strategy_config_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("strategy_config.id"), index=True,
+    )
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     corp_name: Mapped[str] = mapped_column(String(100), nullable=False)
     report_nm: Mapped[str] = mapped_column(String(500), nullable=False)

@@ -66,6 +66,11 @@ class RsiMomentumScanService:
     async def run(self) -> list[RsiScanCandidate]:
         """스캔 실행 — 결과를 Disclosure 테이블에 저장하고 후보 목록 반환"""
         logger.info("RSI 모멘텀 스캔 시작 (수동/자동)")
+
+        # strategy_config_id 조회
+        from app.api.setting.repository import SettingRepository
+        strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type("swing_rsi_momentum")
+
         kis_stock = await self._get_kis_stock()
 
         rank_items: list = []
@@ -166,6 +171,7 @@ class RsiMomentumScanService:
                 report_nm = f"[RSI모멘텀{cross_tag}] RSI={result.rsi_current:.1f} {bb_info}"
 
                 self._db.add(Disclosure(
+                    strategy_config_id=strategy_config_id,
                     stock_code=stock_code,
                     corp_name=corp_name,
                     corp_cls="Y",

@@ -203,11 +203,15 @@ class ClosingPriceEngine:
         self._candidates = filtered[:self._cfg["max_holdings"]]
 
         # Disclosure에 후보 저장
+        from app.api.setting.repository import SettingRepository
+        strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
+
         today_str = datetime.now(KST).strftime("%Y%m%d")
         tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
         for c in self._candidates:
             self._db.add(Disclosure(
+                strategy_config_id=strategy_config_id,
                 stock_code=c.stock_code,
                 corp_name=c.stock_name,
                 corp_cls="Y",

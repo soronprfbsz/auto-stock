@@ -40,6 +40,7 @@ async def get_disclosures(
             DisclosureResponse(
                 id=d.id,
                 rcept_no=d.rcept_no,
+                strategy_config_id=d.strategy_config_id,
                 stock_code=d.stock_code,
                 corp_name=d.corp_name,
                 report_nm=d.report_nm,
