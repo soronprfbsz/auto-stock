@@ -20,7 +20,6 @@ class StrategyConfig(Base):
     config: Mapped[dict] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # 전략 메타데이터 — 프론트엔드 동적 렌더링용
-    short_label: Mapped[str | None] = mapped_column(String(16))       # 배지/필터용 짧은 라벨
     color: Mapped[str | None] = mapped_column(String(16))             # 프론트 색상 (blue, purple 등)
     sort_order: Mapped[int] = mapped_column(Integer, default=99)      # UI 정렬 순서
     scan_tag: Mapped[str | None] = mapped_column(String(32))          # Disclosure report_nm 태그 ([RSI모멘텀] 등)

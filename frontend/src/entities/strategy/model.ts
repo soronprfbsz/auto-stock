@@ -5,7 +5,6 @@ export interface StrategyConfig {
   category: string;
   config: Record<string, unknown>;
   isActive: boolean;
-  shortLabel: string | null;
   color: string | null;
   sortOrder: number;
   scanTag: string | null;

@@ -15,11 +15,11 @@ let _colors: Record<string, string> = {};
 
 /** DB strategy_config 데이터로 라벨/색상 갱신 */
 export function initStrategyLabels(
-  configs: { config: Record<string, unknown>; shortLabel: string | null; color: string | null }[],
+  configs: { config: Record<string, unknown>; displayName: string; color: string | null }[],
 ): void {
   for (const c of configs) {
     const st = String(c.config.strategy_type ?? c.config.strategyType ?? "");
-    if (st && c.shortLabel) _labels[st] = c.shortLabel;
+    if (st && c.displayName) _labels[st] = c.displayName;
     if (st && c.color) _colors[st] = c.color;
   }
 }

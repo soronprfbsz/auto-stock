@@ -57,7 +57,7 @@ async def get_scan_logs(
             candidates_passed=log.candidates_passed,
             status=log.status,
             message=log.message,
-            strategy_label=config_map.get(log.strategy_type, None) and config_map[log.strategy_type].short_label,
+            strategy_label=config_map.get(log.strategy_type, None) and config_map[log.strategy_type].display_name,
             strategy_color=config_map.get(log.strategy_type, None) and config_map[log.strategy_type].color,
         )
         for log in logs
