@@ -25,8 +25,7 @@ class BaseOrderExecutor:
         return await resolve_stock_name(self._db, stock_code, self._kis)
 
     async def register_stock(self, stock_code: str, stock_name: str) -> None:
-        if stock_name and stock_name != stock_code:
-            await ensure_stock_registered(self._db, stock_code, stock_name)
+        await ensure_stock_registered(self._db, stock_code, stock_name, self._kis)
 
     async def execute_order(
         self,

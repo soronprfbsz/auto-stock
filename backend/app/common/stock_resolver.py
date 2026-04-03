@@ -42,19 +42,32 @@ async def resolve_stock_name(
 
     if name != stock_code:
         await _ensure_stock_isolated(stock_code, name)
-
-    _cache[stock_code] = name
+        _cache[stock_code] = name
+    # KIS에서 이름 못 가져오면 캐시에 넣지 않음 → 다음 호출에서 재시도
     return name
 
 
-async def ensure_stock_registered(db: AsyncSession, stock_code: str, stock_name: str) -> None:
+async def ensure_stock_registered(
+    db: AsyncSession, stock_code: str, stock_name: str,
+    kis_stock: object | None = None,
+) -> None:
     """stock 테이블에 종목이 없으면 등록 (매수 시 호출).
 
+    stock_name이 stock_code와 같으면 (이름 미확인) KIS API로 재시도.
     별도 세션으로 INSERT하여 호출자의 트랜잭션과 충돌하지 않도록 함.
     """
+    # 이름이 코드와 같으면 KIS에서 다시 시도
+    if not stock_name or stock_name == stock_code:
+        if kis_stock:
+            try:
+                price_data = await kis_stock.get_price(stock_code)
+                if price_data.stock_name and price_data.stock_name != stock_code:
+                    stock_name = price_data.stock_name
+            except Exception:
+                pass
     if not stock_name or stock_name == stock_code:
         return
-    # 캐시에 있어도 DB 등록 여부는 보장해야 함 — DB가 비었을 수 있으므로
+
     await _ensure_stock_isolated(stock_code, stock_name)
     _cache[stock_code] = stock_name
 
