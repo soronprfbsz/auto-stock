@@ -2,11 +2,13 @@ import { useState } from "react";
 import TradeTable from "@/widgets/trade-table/TradeTable";
 import { StatsContent } from "./StatsContent";
 import { AiLogContent } from "./AiLogContent";
+import { ScreeningLogContent } from "./ScreeningLogContent";
 
 const TABS = [
   { key: "trades", label: "거래 내역" },
   { key: "stats", label: "매매 통계" },
   { key: "ai-log", label: "AI 판단 로그" },
+  { key: "screening-log", label: "스크리닝 로그" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -38,6 +40,7 @@ export function Component() {
         {tab === "trades" && <TradeTable />}
         {tab === "stats" && <StatsContent />}
         {tab === "ai-log" && <AiLogContent />}
+        {tab === "screening-log" && <ScreeningLogContent />}
       </div>
     </div>
   );

@@ -166,7 +166,11 @@ class ClosingPriceEngine:
 
     async def _scan_candidates(self) -> None:
         """14:30 종목 스캔 — AI 필터 포함"""
+        from app.common.scan_logger import record_scan
+
         label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
+        strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
+
         logger.info(f"{label} 스캔 시작")
         kis_stock = await self._get_kis_stock()
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
@@ -177,8 +181,13 @@ class ClosingPriceEngine:
         raw_candidates = await scanner.scan(kis_stock)
 
         if not raw_candidates:
-            logger.info("종가베팅: 조건 충족 종목 없음")
+            logger.info(f"{label}: 조건 충족 종목 없음")
             self._candidates = []
+            await record_scan(
+                self._db, self._strategy_type, total_checked=50,
+                status="no_data", message=f"{label}: 조건 충족 종목 없음",
+                strategy_config_id=strategy_config_id,
+            )
             return
 
         # AI 필터
@@ -202,9 +211,7 @@ class ClosingPriceEngine:
 
         self._candidates = filtered[:self._cfg["max_holdings"]]
 
-        # Disclosure에 후보 저장
-        from app.api.setting.repository import SettingRepository
-        strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
+        # Disclosure에 후보 저장 (strategy_config_id는 _scan_candidates 시작 시 조회됨)
 
         today_str = datetime.now(KST).strftime("%Y%m%d")
         tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
@@ -234,7 +241,16 @@ class ClosingPriceEngine:
                 msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
             await send_telegram(msg)
 
-        logger.info("종가베팅 스캔 완료", candidates=len(self._candidates))
+        logger.info(f"{label} 스캔 완료", candidates=len(self._candidates))
+        from app.common.scan_logger import record_scan
+        await record_scan(
+            self._db, self._strategy_type,
+            total_checked=len(raw_candidates) + 50,  # scanner에서 필터 전 대략 50
+            candidates_found=len(raw_candidates),
+            candidates_passed=len(self._candidates),
+            message=f"{label}: {len(raw_candidates)}건 스캔 → {len(self._candidates)}건 매수 후보",
+            strategy_config_id=strategy_config_id,
+        )
 
     # ── 매수 ─────────────────────────────────────────────
 

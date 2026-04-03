@@ -47,6 +47,8 @@ class DisclosureScanService:
         new_disclosures = await self._collector.collect_today()
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음")
+            from app.common.scan_logger import record_scan
+            await record_scan(self._db, "swing", status="no_data", message="오늘 신규 공시 없음")
             return []
 
         positive = [
@@ -56,6 +58,11 @@ class DisclosureScanService:
         ]
         logger.info("긍정 공시 필터링", total=len(new_disclosures), positive=len(positive))
         if not positive:
+            from app.common.scan_logger import record_scan
+            await record_scan(
+                self._db, "swing", total_checked=len(new_disclosures),
+                message=f"{len(new_disclosures)}건 수집, 긍정 공시 없음",
+            )
             return []
 
         min_score = self._cfg.get("min_ai_score", 18)
@@ -104,4 +111,12 @@ class DisclosureScanService:
             await send_telegram(msg)
 
         logger.info("공시 스캔 완료", total=len(candidates), actionable=len(actionable))
+        from app.common.scan_logger import record_scan
+        await record_scan(
+            self._db, "swing",
+            total_checked=len(new_disclosures),
+            candidates_found=len(positive),
+            candidates_passed=len(actionable),
+            message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 분석 → {len(actionable)}건 매수 후보",
+        )
         return candidates

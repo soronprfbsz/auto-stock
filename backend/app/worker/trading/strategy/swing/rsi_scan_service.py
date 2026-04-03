@@ -87,6 +87,11 @@ class RsiMomentumScanService:
 
         if not rank_items:
             logger.info("RSI 모멘텀 스캔: 대상 종목 없음")
+            from app.common.scan_logger import record_scan
+            await record_scan(
+                self._db, "swing_rsi_momentum", status="no_data",
+                message="대상 종목 없음", strategy_config_id=strategy_config_id,
+            )
             return []
 
         min_score = self._cfg.get("min_rsi_momentum_score", 40)
@@ -220,4 +225,14 @@ class RsiMomentumScanService:
             await send_telegram(msg)
 
         logger.info("RSI 모멘텀 스캔 완료", candidates=len(candidates))
+        new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
+        from app.common.scan_logger import record_scan
+        await record_scan(
+            self._db, "swing_rsi_momentum",
+            total_checked=min(80, len(rank_items)),
+            candidates_found=len(candidates),
+            candidates_passed=len(new_candidates),
+            message=f"{min(80, len(rank_items))}종목 스캔 → {len(new_candidates)}건 매수 후보",
+            strategy_config_id=strategy_config_id,
+        )
         return candidates
