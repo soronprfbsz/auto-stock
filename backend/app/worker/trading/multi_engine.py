@@ -83,6 +83,10 @@ class MultiStrategyEngine:
         # 4. 전체 holding을 KIS 잔고와 동기화 (유령 holding 정리)
         await self._global_holding_sync(kis_stock)
 
+        # 4.5. 비활성 전략의 보유 종목 자동 청산
+        active_types = {cfg.config.get("strategy_type") for cfg in active_configs}
+        await self._liquidate_inactive_holdings(kis_stock, active_types)
+
         # 5. 공유 인프라 생성
         self._tasks = []
         self._engine_sessions: list[AsyncSession] = []
@@ -238,6 +242,49 @@ class MultiStrategyEngine:
         if changed:
             await self._db.commit()
         return changed
+
+    async def _liquidate_inactive_holdings(
+        self, kis_stock: KisDomesticStock, active_types: set[str],
+    ) -> None:
+        """비활성 전략의 보유 종목을 자동 청산.
+
+        전략을 끄면 해당 전략의 엔진이 시작되지 않아 청산 로직이 작동하지 않음.
+        엔진 시작 전에 비활성 전략의 holding을 시장가 매도.
+        """
+        from sqlalchemy import select
+
+        from app.api.portfolio.model import Holding
+        from app.worker.trading.executor.base_executor import BaseOrderExecutor
+
+        try:
+            all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+            inactive_holdings = [h for h in all_holdings if h.strategy_type not in active_types]
+
+            if not inactive_holdings:
+                return
+
+            executor = BaseOrderExecutor(kis_stock, self._db)
+            for h in inactive_holdings:
+                logger.warning(
+                    "비활성 전략 보유종목 청산",
+                    stock_code=h.stock_code,
+                    strategy_type=h.strategy_type,
+                    quantity=h.quantity,
+                )
+                try:
+                    trade = await executor.execute_order(
+                        h.strategy_type, h.stock_code, h.stock_name,
+                        "sell", h.quantity, 0,
+                        estimated_price=h.average_buy_price,
+                    )
+                    if trade.status in ("filled", "simulated", "rejected"):
+                        await self._db.delete(h)
+                        await self._db.commit()
+                        logger.info("비활성 전략 청산 완료", stock_code=h.stock_code)
+                except Exception as e:
+                    logger.error("비활성 전략 청산 실패", stock_code=h.stock_code, error=str(e))
+        except Exception as e:
+            logger.error("비활성 전략 청산 전체 실패", error=str(e))
 
     async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
         """엔진 시작 시 전체 holding을 KIS 잔고와 동기화."""
