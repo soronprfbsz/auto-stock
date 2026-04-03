@@ -1,6 +1,7 @@
 """한국투자증권 REST API 클라이언트 (Rate Limiting, hashkey 자동 첨부)"""
 
 import asyncio
+import time
 from typing import Any
 
 import httpx
@@ -15,6 +16,11 @@ logger = structlog.get_logger()
 # 주문성 API 경로 (hashkey 필요)
 ORDER_API_PATHS = {API_PATHS["order_cash"], API_PATHS["order_cancel"]}
 
+# 프로세스 전역 Rate Limiter — 모든 KisRestClient 인스턴스가 공유
+_global_lock = asyncio.Lock()
+_last_request_time: float = 0.0
+_MIN_INTERVAL = 1.0 / RATE_LIMIT_PER_SEC  # 0.05초 (초당 20건)
+
 
 class KisRestClient:
     """KIS REST API 클라이언트"""
@@ -23,8 +29,6 @@ class KisRestClient:
         self._auth = auth
         self._domain = get_domain(auth.is_real)
         self._http = httpx.AsyncClient(timeout=10.0)
-        # Rate Limiting: 초당 20건
-        self._semaphore = asyncio.Semaphore(RATE_LIMIT_PER_SEC)
 
     @property
     def auth(self) -> KisAuth:
@@ -47,9 +51,13 @@ class KisRestClient:
         body: dict[str, Any] | None = None,
     ) -> dict:
         """공통 API 요청 (Rate Limiting + 자동 헤더 + hashkey)"""
-        async with self._semaphore:
-            # 쓰로틀링: 세마포어 해제 후 약간의 지연
-            await asyncio.sleep(1.0 / RATE_LIMIT_PER_SEC)
+        global _last_request_time
+        async with _global_lock:
+            now = time.monotonic()
+            elapsed = now - _last_request_time
+            if elapsed < _MIN_INTERVAL:
+                await asyncio.sleep(_MIN_INTERVAL - elapsed)
+            _last_request_time = time.monotonic()
 
         token = await self._auth.get_access_token()
         tr_id = get_tr_id(tr_id_name, self._auth.is_real)
