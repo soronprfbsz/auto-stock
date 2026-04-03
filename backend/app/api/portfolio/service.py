@@ -128,7 +128,7 @@ class PortfolioService:
             buy_avg_map: dict[str, float] = {}
             for row in buy_avg_result.all():
                 if row.total_qty > 0:
-                    buy_avg_map[row.stock_code] = row.total_cost / row.total_qty
+                    buy_avg_map[row.stock_code] = float(row.total_cost / row.total_qty)
 
             realized_profit = 0
             for t in today_trades:
@@ -261,7 +261,7 @@ class PortfolioService:
         buy_avg_map: dict[str, float] = {}
         for row in buy_avg_result.all():
             if row.total_qty > 0:
-                buy_avg_map[row.stock_code] = row.total_cost / row.total_qty
+                buy_avg_map[row.stock_code] = float(row.total_cost / row.total_qty)
 
         profit = 0
         for t in today_sells:
