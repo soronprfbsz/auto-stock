@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
-from app.worker.engine.ai_advisor.gemini_advisor import GeminiAdvisor
+from app.worker.trading.ai_advisor.gemini_advisor import GeminiAdvisor
 
 
 class _FakeSchema(BaseModel):

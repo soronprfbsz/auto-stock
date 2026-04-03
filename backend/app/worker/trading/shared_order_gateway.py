@@ -1,0 +1,96 @@
+"""KIS 주문 직렬화 게이트웨이 — 종목별 잠금으로 동시 주문 충돌 방지"""
+
+import asyncio
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.portfolio.model import Holding
+from app.common.telegram import notify_trade_complete
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.trading.executor.base_executor import BaseOrderExecutor
+
+
+class SharedOrderGateway:
+    """전략 간 공유 주문 게이트웨이 — asyncio.Lock으로 종목별 직렬화"""
+
+    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession) -> None:
+        self._executor = BaseOrderExecutor(kis_stock, db)
+        self._db = db
+        self._stock_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_lock(self, stock_code: str) -> asyncio.Lock:
+        if stock_code not in self._stock_locks:
+            self._stock_locks[stock_code] = asyncio.Lock()
+        return self._stock_locks[stock_code]
+
+    async def execute_buy(
+        self,
+        strategy_type: str,
+        stock_code: str,
+        quantity: int,
+        price: int,
+        ai_decision_id: str | None = None,
+        estimated_price: int = 0,
+        stock_name: str | None = None,
+    ):
+        async with self._get_lock(stock_code):
+            stock_name = await self._executor.resolve_name(stock_code, stock_name)
+            await self._executor.register_stock(stock_code, stock_name)
+            return await self._executor.execute_order(
+                strategy_type,
+                stock_code,
+                stock_name,
+                "buy",
+                quantity,
+                price,
+                ai_decision_id,
+                estimated_price,
+            )
+
+    async def execute_sell(
+        self,
+        strategy_type: str,
+        stock_code: str,
+        quantity: int,
+        price: int,
+        ai_decision_id: str | None = None,
+        estimated_price: int = 0,
+        stock_name: str | None = None,
+    ):
+        async with self._get_lock(stock_code):
+            stock_name = await self._executor.resolve_name(stock_code, stock_name)
+
+            holding = (
+                await self._db.execute(
+                    select(Holding).where(
+                        Holding.stock_code == stock_code,
+                        Holding.strategy_type == strategy_type,
+                    )
+                )
+            ).scalar_one_or_none()
+            buy_avg = holding.average_buy_price if holding else (estimated_price or price)
+            buy_qty = holding.quantity if holding else quantity
+
+            record_price = estimated_price if estimated_price > 0 else price
+            trade = await self._executor.execute_order(
+                strategy_type,
+                stock_code,
+                stock_name,
+                "sell",
+                quantity,
+                price,
+                ai_decision_id,
+                estimated_price,
+            )
+
+            if trade.status in ("filled", "simulated"):
+                await notify_trade_complete(
+                    stock_name,
+                    stock_code,
+                    buy_price=buy_avg,
+                    buy_quantity=buy_qty,
+                    sell_price=record_price,
+                    sell_quantity=quantity,
+                )
+            return trade

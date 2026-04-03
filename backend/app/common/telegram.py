@@ -4,7 +4,7 @@ import httpx
 import structlog
 
 from app.config import settings
-from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
+from app.worker.trading.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
 logger = structlog.get_logger()
 

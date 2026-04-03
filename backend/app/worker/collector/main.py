@@ -13,7 +13,7 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.collector.collector import DataCollector
-from app.worker.engine.multi_engine import TICK_BASED_STRATEGIES
+from app.worker.trading.multi_engine import TICK_BASED_STRATEGIES
 
 logger = structlog.get_logger()
 

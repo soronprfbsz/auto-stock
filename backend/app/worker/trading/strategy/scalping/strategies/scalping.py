@@ -1,0 +1,100 @@
+"""스캘핑 전략: 지표 기반 진입 + AI 예외 차단 필터"""
+
+import structlog
+
+from app.worker.trading.ai_advisor.base import AiAdvisorBase
+from app.worker.trading.constants import AI_BLOCK_MIN_CONFIDENCE
+from app.worker.trading.strategy.scalping.indicators.registry import IndicatorRegistry
+from app.worker.trading.strategy.scalping.strategies.base import Signal, StrategyBase
+
+logger = structlog.get_logger()
+
+
+class ScalpingStrategy(StrategyBase):
+    """지표 기반 스캘핑 전략
+
+    진입 판단: 기술적 지표 다수결 (2개 이상 일치)
+    AI 역할: 예외 차단 필터 (명확히 위험한 상황만 거부)
+    """
+
+    def __init__(
+        self,
+        registry: IndicatorRegistry,
+        ai_advisor: AiAdvisorBase,
+        params: dict | None = None,
+    ) -> None:
+        self._registry = registry
+        self._ai = ai_advisor
+        cfg = params or {}
+        self._min_signal_count: int = cfg.get("min_signal_count", 2)
+        self._min_data_length: int = cfg.get("min_data_length", 15)
+        self._skip_ai: bool = cfg.get("skip_ai", False)
+
+    async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
+        if len(price_history) < self._min_data_length:
+            return None
+
+        kwargs = {}
+        for key in ("volumes", "highs", "lows", "intraday_vwap"):
+            val = tick_data.get(key)
+            if val is not None:
+                kwargs[key] = val
+
+        signals = self._registry.detect_signals(price_history, **kwargs)
+        indicator_values = self._registry.calculate_all(price_history, **kwargs)
+
+        if len(signals) < self._min_signal_count:
+            return None
+
+        buy_count = sum(1 for s in signals if s["signal"] == "buy")
+        sell_count = sum(1 for s in signals if s["signal"] == "sell")
+
+        if buy_count == sell_count:
+            return None
+
+        primary_direction = "buy" if buy_count > sell_count else "sell"
+        signal_strength = max(buy_count, sell_count)
+
+        logger.info(
+            "스캘핑 신호 감지",
+            stock_code=stock_code,
+            direction=primary_direction,
+            strength=signal_strength,
+            signals=[s["indicator"] for s in signals],
+        )
+
+        # AI 예외 차단 필터: 명확히 위험한 상황만 거부 (skip_ai=True면 생략)
+        if not self._skip_ai:
+            ai_result = await self._ai.safe_advise(
+                stock_code=stock_code,
+                indicators=indicator_values,
+                recent_trades=tick_data.get("recent_trades"),
+            )
+
+            # AI가 반대 방향을 높은 확신으로 제시 → 차단
+            if ai_result.decision != "hold" and ai_result.decision != primary_direction:
+                if ai_result.confidence >= AI_BLOCK_MIN_CONFIDENCE:
+                    logger.info(
+                        "AI 예외 차단",
+                        stock_code=stock_code,
+                        indicator=primary_direction,
+                        ai=ai_result.decision,
+                        confidence=ai_result.confidence,
+                        reason=ai_result.reasoning,
+                    )
+                    return None
+                # 확신 낮으면 지표를 따름
+                logger.info(
+                    "AI 불일치이지만 확신 낮아 지표 우선",
+                    stock_code=stock_code,
+                    ai=ai_result.decision,
+                    confidence=ai_result.confidence,
+                )
+
+        return Signal(
+            stock_code=stock_code,
+            action=primary_direction,
+            reason=f"지표 {signal_strength}개 일치 ({', '.join(s['indicator'] for s in signals)})",
+            indicators=indicator_values,
+            confidence=signal_strength / len(self._registry._indicators),
+        )

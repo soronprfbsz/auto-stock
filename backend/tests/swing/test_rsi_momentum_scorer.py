@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.worker.swing.rsi_momentum_scorer import RsiMomentumScore, RsiMomentumScorer
+from app.worker.trading.strategy.swing.rsi_momentum_scorer import RsiMomentumScore, RsiMomentumScorer
 
 
 # ── 헬퍼 ───────────────────────────────────────────────────────────

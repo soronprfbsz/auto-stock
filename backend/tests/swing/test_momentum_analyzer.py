@@ -1,7 +1,7 @@
 """MomentumAnalyzer 단위 테스트"""
 
 
-from app.worker.swing.momentum_analyzer import MomentumAnalyzer
+from app.worker.trading.strategy.swing.momentum_analyzer import MomentumAnalyzer
 
 
 def test_detect_volume_surge():

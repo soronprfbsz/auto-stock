@@ -1,6 +1,6 @@
 """AtrIndicator 테스트"""
 
-from app.worker.engine.indicators.atr import AtrIndicator
+from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 
 
 class TestAtrIndicatorName:

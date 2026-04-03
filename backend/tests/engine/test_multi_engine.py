@@ -1,7 +1,7 @@
 """MultiStrategyEngine 통합 테스트"""
 
 
-from app.worker.engine.multi_engine import (
+from app.worker.trading.multi_engine import (
     ENGINE_REGISTRY,
     TICK_BASED_STRATEGIES,
     _load_engine_class,
@@ -20,7 +20,7 @@ def test_swing_rsi_momentum_uses_swing_engine():
     """swing_rsi_momentum은 SwingEngine 클래스를 사용"""
     module_path, class_name = ENGINE_REGISTRY["swing_rsi_momentum"]
     assert class_name == "SwingEngine"
-    assert module_path == "app.worker.swing.engine"
+    assert module_path == "app.worker.trading.strategy.swing.engine"
 
 
 def test_scalping_uses_trading_engine():

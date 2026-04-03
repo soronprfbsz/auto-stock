@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.worker.engine.shared_order_gateway import SharedOrderGateway
+from app.worker.trading.shared_order_gateway import SharedOrderGateway
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ async def test_same_stock_orders_serialized(gateway, mock_kis_stock):
     mock_kis_stock.buy_order = slow_buy
     mock_kis_stock.sell_order = fast_sell
 
-    with patch("app.worker.engine.executor.base_executor.IS_DEV", False):
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
         await asyncio.gather(
             gateway.execute_buy("scalping", "005930", 10, 0, estimated_price=70000),
             gateway.execute_sell("swing", "005930", 5, 0, estimated_price=70000),
@@ -72,7 +72,7 @@ async def test_different_stocks_parallel(gateway, mock_kis_stock):
 
     mock_kis_stock.buy_order = timed_buy
 
-    with patch("app.worker.engine.executor.base_executor.IS_DEV", False):
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
         await asyncio.gather(
             gateway.execute_buy("scalping", "005930", 10, 0, estimated_price=70000),
             gateway.execute_buy("swing", "000660", 5, 0, estimated_price=150000),

@@ -97,7 +97,7 @@ class PortfolioService:
         if db:
             from app.api.trade.model import Trade
             from app.common.timezone import KST as _KST
-            from app.worker.engine.executor.risk_manager import calculate_net_profit
+            from app.worker.trading.executor.risk_manager import calculate_net_profit
 
             today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
             # 오늘 체결 거래
@@ -234,7 +234,7 @@ class PortfolioService:
         """DB에서 오늘 매도 건의 실현손익 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
         from app.api.trade.model import Trade
         from app.common.timezone import KST as _KST
-        from app.worker.engine.executor.risk_manager import calculate_net_profit
+        from app.worker.trading.executor.risk_manager import calculate_net_profit
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         today_sells = (await db.execute(

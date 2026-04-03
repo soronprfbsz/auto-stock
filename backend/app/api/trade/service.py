@@ -9,7 +9,7 @@ from app.api.trade.model import Trade
 from app.api.trade.repository import TradeRepository
 from app.common.exception import TradeNotFoundError
 from app.common.timezone import KST
-from app.worker.engine.executor.risk_manager import COMMISSION_RATE, TAX_RATE
+from app.worker.trading.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
 _CODE_PATTERN = re.compile(r"^\d{6}$")
 

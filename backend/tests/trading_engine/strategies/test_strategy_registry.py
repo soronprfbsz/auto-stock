@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock
 
-from app.worker.engine.strategies.registry import STRATEGY_CLASSES, create_strategy
+from app.worker.trading.strategy.scalping.strategies.registry import STRATEGY_CLASSES, create_strategy
 
 
 def test_strategy_classes_contains_default():
@@ -40,6 +40,6 @@ def test_create_strategy_unknown_falls_back_to_default():
         ai_advisor=MagicMock(),
         strategy_params={},
     )
-    from app.worker.engine.strategies.default import DefaultStrategy
+    from app.worker.trading.strategy.scalping.strategies.default import DefaultStrategy
 
     assert isinstance(strategy, DefaultStrategy)

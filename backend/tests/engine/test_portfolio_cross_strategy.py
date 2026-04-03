@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.worker.engine.executor.portfolio import PortfolioManager
+from app.worker.trading.executor.portfolio import PortfolioManager
 
 
 @pytest.mark.asyncio

@@ -11,8 +11,8 @@ from app.api.disclosure.schema import CollectResultResponse, DisclosureResponse
 from app.api.setting.repository import SettingRepository
 from app.common.dependency import get_db
 from app.common.schema import PaginatedResponse
-from app.worker.swing.analyzer import SwingAnalyzer
-from app.worker.swing.collector import SwingDisclosureCollector
+from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
+from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
 logger = structlog.get_logger()
 

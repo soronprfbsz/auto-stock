@@ -4,9 +4,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.worker.engine.ai_advisor.base import AiDecisionResult
-from app.worker.engine.indicators.registry import create_registry_from_config
-from app.worker.engine.strategies.scalping import ScalpingStrategy
+from app.worker.trading.ai_advisor.base import AiDecisionResult
+from app.worker.trading.strategy.scalping.indicators.registry import create_registry_from_config
+from app.worker.trading.strategy.scalping.strategies.scalping import ScalpingStrategy
 
 
 @pytest.fixture

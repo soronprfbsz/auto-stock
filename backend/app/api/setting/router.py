@@ -15,14 +15,14 @@ from app.common.dependency import get_db, get_redis
 from app.common.exception import NotFoundError, ValidationError
 from app.common.schema import ListResponse
 from app.common.seeds import reset_to_defaults
-from app.worker.engine.constants import (
+from app.worker.trading.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
     MARKET_CLOSE_EXIT_MIN,
     MARKET_OPEN_BUFFER_MIN,
 )
-from app.worker.engine.executor.risk_manager import (
+from app.worker.trading.executor.risk_manager import (
     COMMISSION_RATE,
     TAX_RATE,
 )
@@ -164,7 +164,7 @@ async def run_strategy_scan(
 async def _run_rsi_scan(
     db: AsyncSession, redis: aioredis.Redis, cfg: dict,
 ) -> ScanResponse:
-    from app.worker.swing.rsi_scan_service import RsiMomentumScanService
+    from app.worker.trading.strategy.swing.rsi_scan_service import RsiMomentumScanService
     svc = RsiMomentumScanService(db, redis, cfg)
     candidates = await svc.run()
 
@@ -192,7 +192,7 @@ async def _run_rsi_scan(
 
 
 async def _run_disclosure_scan(db: AsyncSession, cfg: dict) -> ScanResponse:
-    from app.worker.swing.disclosure_scan_service import DisclosureScanService
+    from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
     svc = DisclosureScanService(db, cfg)
     candidates = await svc.run()
 

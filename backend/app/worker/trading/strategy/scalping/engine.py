@@ -1,0 +1,505 @@
+"""Trading Engine 메인 루프"""
+
+import asyncio
+import json
+import time
+from datetime import datetime, timezone
+
+import redis.asyncio as aioredis
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.ai_log.model import AiDecision
+from app.api.setting.repository import SettingRepository
+from app.api.trade.model import Trade as TradeModel
+from app.common.timezone import KST
+from app.config import settings
+from app.external.kis.auth import KisAuth, get_trading_mode
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.rest_client import KisRestClient
+from app.worker.trading.ai_advisor.config import create_ai_advisor
+from app.worker.trading.strategy.scalping.candle import CandleAggregator
+from app.worker.trading.constants import (
+    EVAL_COOLDOWN_SEC,
+    MARKET_CLOSE_EXIT_HOUR,
+    MARKET_CLOSE_EXIT_MIN,
+    MARKET_OPEN_BUFFER_MIN,
+)
+from app.worker.trading.defaults import (
+    ATR_PERIOD,
+    DEFAULT_INITIAL_CAPITAL,
+    HOLDING_CHECK_INTERVAL_SEC,
+    MAX_CANDLES_TRACKED,
+    MIN_CANDLES_FOR_EVAL,
+    STREAM_KEY,
+)
+from app.worker.trading.executor.order_manager import OrderManager
+from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.executor.trade_verifier import verify_today_trades
+from app.worker.trading.strategy.scalping.exit_manager import ExitManager
+from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
+from app.worker.trading.strategy.scalping.strategies.registry import create_strategy
+from app.common.stock_resolver import resolve_stock_name
+
+logger = structlog.get_logger()
+
+CONSUMER_GROUP = "trading-engine"
+CONSUMER_NAME = "engine-1"
+
+
+class TradingEngine:
+    """매매 판단 + 주문 실행 엔진"""
+
+    def __init__(
+        self, db: AsyncSession, redis_client: aioredis.Redis,
+        strategy_config: dict | None = None,
+        order_gateway: "SharedOrderGateway | None" = None,
+    ) -> None:
+        self._db = db
+        self._redis = redis_client
+        self._is_running = False
+
+        # 외부 주입 (MultiStrategyEngine에서 사용)
+        self._injected_config = strategy_config
+        self._order_gateway = order_gateway
+
+        # KIS 클라이언트 (start에서 모드 기반으로 초기화)
+        self._kis_stock: KisDomesticStock | None = None
+        self._order_manager: OrderManager | None = None
+        strategy_type = (strategy_config or {}).get("strategy_type", "scalping")
+        self._strategy_type = strategy_type
+        self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
+
+        # AI
+        self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
+
+        # 설정 기반 모듈 (start에서 로드)
+        self._strategy = None
+        self._risk_manager = None
+        self._exit_manager = None
+
+        # 종목별 1분봉 캔들 어그리게이터
+        self._candles: dict[str, CandleAggregator] = {}
+
+        # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
+        self._prev_acc_volume: dict[str, int] = {}
+
+        # AI 호출 쿨다운: 종목코드 → 마지막 AI 호출 timestamp
+        self._last_eval: dict[str, float] = {}
+
+        # 상태 로그용 카운터
+        self._tick_count: int = 0
+        self._last_status_log: float = 0.0
+
+    async def _load_config(self) -> None:
+        """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
+        repo = SettingRepository(self._db)
+
+        if self._injected_config:
+            config = self._injected_config
+        else:
+            strategy_cfg = await repo.find_active_strategy_config("strategy")
+            config = strategy_cfg.config if strategy_cfg else None
+
+        # 전략 설정
+        if config:
+            strategy_type = config.get("strategy_type", "default")
+            self._ai_advisor = create_ai_advisor(strategy_type=strategy_type, custom_prompt=config.get("ai_prompt"))
+            self._strategy = create_strategy(
+                strategy_type=strategy_type,
+                indicator_config=config.get("indicators", {}),
+                ai_advisor=self._ai_advisor,
+                strategy_params=config,
+            )
+            exit_config = config.get("exit_rules", {})
+            self._exit_manager = ExitManager(exit_config)
+            logger.info("전략 설정 로드", type=config.get("strategy_type"))
+        else:
+            from app.worker.trading.strategy.scalping.indicators.registry import create_default_registry
+            from app.worker.trading.strategy.scalping.strategies.default import DefaultStrategy
+
+            self._ai_advisor = create_ai_advisor(strategy_type="default")
+            registry = create_default_registry()
+            self._strategy = DefaultStrategy(registry, self._ai_advisor)
+            self._exit_manager = ExitManager()
+            logger.info("기본 전략 사용 (DB 설정 없음)")
+
+        # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
+        risk_config = {}
+        if config and config.get("risk"):
+            risk_config = config["risk"]
+        else:
+            risk_cfg = await repo.find_active_strategy_config("risk")
+            risk_config = risk_cfg.config if risk_cfg else {}
+        self._risk_manager = RiskManager(risk_config)
+
+    async def _init_kis_client(self) -> None:
+        """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        rest_client = KisRestClient(auth)
+        self._kis_stock = KisDomesticStock(rest_client)
+        if not self._order_gateway:
+            self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type)
+        logger.info("KIS 클라이언트 초기화", mode=mode)
+
+    async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
+        """청산 실행. 성공 시 True 반환."""
+        sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
+        stock_name = await resolve_stock_name(self._db, holding.stock_code, self._kis_stock)
+        trade = await self._execute_sell(
+            holding.stock_code, sell_qty, current_price, stock_name=stock_name,
+        )
+        if trade.status in ("filled", "simulated"):
+            await self._portfolio.update_after_sell(holding.stock_code, sell_qty, current_price)
+            profit = calculate_net_profit(float(holding.average_buy_price), float(current_price), sell_qty)
+            total_asset = await self._portfolio.get_total_asset()
+            self._risk_manager.record_trade(holding.stock_code, current_price * sell_qty, profit, total_asset)
+            if exit_signal.sell_ratio >= 1.0:
+                self._exit_manager.clear(holding.stock_code)
+            return True
+        elif trade.status == "rejected":
+            logger.warning("유령 보유종목 정리 (KIS 잔고 없음)", stock_code=holding.stock_code, error=trade.error_message)
+            await self._portfolio.update_after_sell(holding.stock_code, holding.quantity, current_price)
+            self._exit_manager.clear(holding.stock_code)
+            return True
+        return False
+
+    async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
+        """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
+
+    async def _execute_sell(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
+        """매도 주문 실행 (gateway 또는 직접 OrderManager)"""
+        if self._order_gateway:
+            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
+        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
+
+    async def start(self) -> None:
+        """엔진 시작"""
+        self._is_running = True
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label="스캘핑")
+
+        await self._init_kis_client()
+        await self._load_config()
+        try:
+            await verify_today_trades(self._db, self._kis_stock)
+            if self._exit_manager:
+                await self._exit_manager.restore_state(self._db, self._strategy_type)
+        except Exception as e:
+            logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e))
+        await self._redis.set("engine:status", "running")
+
+        try:
+            await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
+        except Exception:
+            pass
+
+        _last_holding_check: float = 0.0
+        while self._is_running:
+            try:
+                # Redis 플래그로 엔진 일시 정지 제어
+                engine_status = await self._redis.get("engine:status")
+                if engine_status == "stopped":
+                    await asyncio.sleep(1)
+                    continue
+
+                # 장마감 시 전 보유 종목 일괄 청산 (틱 미수신 대비)
+                await self._force_close_all_if_market_closed()
+
+                # 보유 종목 청산 체크 (30초마다, 틱 미수신 종목 대비)
+                now_mono = time.monotonic()
+                if now_mono - _last_holding_check >= HOLDING_CHECK_INTERVAL_SEC:
+                    _last_holding_check = now_mono  # 에러 시에도 갱신 (무한 루프 방지)
+                    try:
+                        await self._check_held_positions()
+                    except Exception as e:
+                        logger.error("보유종목 주기 체크 실패", error=str(e))
+
+                messages = await self._redis.xreadgroup(
+                    CONSUMER_GROUP,
+                    CONSUMER_NAME,
+                    {STREAM_KEY: ">"},
+                    count=10,
+                    block=1000,
+                )
+                for stream, entries in messages:
+                    for msg_id, data in entries:
+                        await self._process_tick(data)
+                        await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, msg_id)
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error("Trading Engine 오류", error=str(e))
+                await asyncio.sleep(1)
+
+        logger.info("엔진 종료", strategy_type=self._strategy_type, label="스캘핑")
+
+    async def stop(self) -> None:
+        self._is_running = False
+
+    async def _check_held_positions(self) -> None:
+        """보유 종목의 청산 조건을 틱 없이도 주기적으로 체크.
+
+        스크리너에서 종목이 빠져 틱이 안 들어와도 시간초과/손절이 작동하도록 보장.
+        """
+        if not self._exit_manager:
+            return
+
+        holdings = await self._portfolio.get_holdings()
+        if not holdings:
+            return
+
+        for h in holdings:
+            try:
+                price_data = await self._kis_stock.get_price(h.stock_code)
+                current_price = price_data.current_price
+                if current_price <= 0:
+                    continue
+
+                # 트레일링 갱신
+                self._exit_manager.update_trailing(h.stock_code, float(current_price))
+
+                # ATR 계산 (캔들이 있으면 사용, 없으면 0)
+                atr_value = 0.0
+                agg = self._candles.get(h.stock_code)
+                if agg and len(agg.get_closes()) >= MIN_CANDLES_FOR_EVAL:
+                    atr_indicator = AtrIndicator(period=ATR_PERIOD)
+                    atr_data = atr_indicator.calculate(
+                        agg.get_closes(), highs=agg.get_highs(), lows=agg.get_lows(),
+                    )
+                    atr_value = atr_data.get("atr", 0) or 0
+
+                exit_signal = self._exit_manager.check_exit(
+                    h.stock_code, float(current_price), float(h.average_buy_price), atr_value,
+                )
+                if exit_signal:
+                    logger.info("보유종목 청산 (주기 체크)", stock_code=h.stock_code, reason=exit_signal.reason, price=current_price)
+                    await self._execute_exit(h, current_price, exit_signal)
+            except Exception as e:
+                logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+
+    async def _force_close_all_if_market_closed(self) -> None:
+        """장마감 후 보유 종목이 있으면 전량 시장가 청산"""
+        now_kst = datetime.now(KST)
+        close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        current_time = now_kst.hour * 60 + now_kst.minute
+
+        if current_time < close_time:
+            return
+
+        holdings = await self._portfolio.get_holdings()
+        if not holdings:
+            return
+
+        for h in holdings:
+            stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
+            logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
+            trade = await self._execute_sell(
+                h.stock_code,
+                h.quantity, 0, estimated_price=h.average_buy_price,
+                stock_name=stock_name,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
+                if self._exit_manager:
+                    self._exit_manager.clear(h.stock_code)
+
+    async def _process_tick(self, data: dict) -> None:
+        """틱 데이터 → 1분봉 캔들 변환 → 청산 체크 → 매매 판단 → 주문 실행"""
+        stock_code = data.get("stock_code", "")
+        current_price = int(data.get("current_price", 0))
+        accumulated_volume = int(data.get("accumulated_volume", 0))
+
+        if not stock_code or current_price <= 0:
+            return
+
+        # 주기적 상태 로그 (60초마다)
+        self._tick_count += 1
+        now_mono = time.monotonic()
+        if now_mono - self._last_status_log >= 60:
+            candle_counts = {code: len(agg.get_closes()) for code, agg in self._candles.items()}
+            holdings_count = await self._portfolio.get_holdings_count()
+            logger.info(
+                "스캘핑 상태",
+                ticks_processed=self._tick_count,
+                stocks_tracking=len(self._candles),
+                candles=candle_counts,
+                holdings=holdings_count,
+            )
+            self._last_status_log = now_mono
+
+        # 누적 거래량 → 구간 거래량 변환
+        prev_acc = self._prev_acc_volume.get(stock_code, 0)
+        if prev_acc > 0 and accumulated_volume >= prev_acc:
+            interval_volume = accumulated_volume - prev_acc
+        else:
+            interval_volume = int(data.get("volume", 0))
+        self._prev_acc_volume[stock_code] = accumulated_volume
+
+        # 틱 → 1분봉 캔들 집계
+        if stock_code not in self._candles:
+            self._candles[stock_code] = CandleAggregator(max_candles=MAX_CANDLES_TRACKED)
+        agg = self._candles[stock_code]
+        agg.update(float(current_price), interval_volume)
+
+        # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
+        holding = await self._portfolio.get_holding(stock_code)
+        now_kst = datetime.now(KST)
+        market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        current_time = now_kst.hour * 60 + now_kst.minute
+        if holding and current_time >= market_close_time:
+            s_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
+            logger.info("장마감 강제 청산", stock_code=stock_code, stock_name=s_name)
+            trade = await self._execute_sell(
+                stock_code,
+                holding.quantity, 0, estimated_price=current_price,
+                stock_name=s_name,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
+                self._exit_manager.clear(stock_code)
+            return
+
+        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시, 틱 기반 — 빠른 손절 위해)
+        if holding and self._exit_manager:
+            atr_value = 0.0
+            closes = agg.get_closes()
+            highs = agg.get_highs()
+            lows = agg.get_lows()
+            if len(closes) >= MIN_CANDLES_FOR_EVAL:
+                atr_indicator = AtrIndicator(period=ATR_PERIOD)
+                atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
+                atr_value = atr_data.get("atr", 0) or 0
+
+            self._exit_manager.update_trailing(stock_code, current_price)
+
+            exit_signal = self._exit_manager.check_exit(
+                stock_code,
+                current_price,
+                float(holding.average_buy_price),
+                atr_value,
+            )
+            if exit_signal:
+                await self._execute_exit(holding, current_price, exit_signal)
+                return
+
+        # 이미 보유 중인 종목은 신규 진입 평가 스킵
+        if holding:
+            return
+
+        # 2. 장 운영 시간 외 신규 진입 차단
+        market_open_time = 9 * 60 + MARKET_OPEN_BUFFER_MIN  # 09:30
+        market_close_time_min = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN  # 15:20
+        current_min = now_kst.hour * 60 + now_kst.minute
+        if current_min < market_open_time or current_min >= market_close_time_min:
+            return
+        if now_kst.hour == 11 and now_kst.minute >= 30:
+            return
+        if now_kst.hour == 12:
+            return
+
+        # 3. 쿨다운 + 최소 캔들 수 체크
+        now_ts = time.monotonic()
+        last_call = self._last_eval.get(stock_code, 0.0)
+        if now_ts - last_call < EVAL_COOLDOWN_SEC:
+            return
+
+        # 4. 1분봉 기반 전략 평가
+        closes = agg.get_closes()
+        if len(closes) < MIN_CANDLES_FOR_EVAL:
+            return  # 최소 15분봉 필요
+
+        recent_result = await self._db.execute(
+            select(TradeModel)
+            .where(TradeModel.stock_code == stock_code, TradeModel.status == "filled")
+            .order_by(TradeModel.created_at.desc())
+            .limit(5)
+        )
+        recent_trades_list = [
+            {"side": t.side, "price": t.price, "quantity": t.quantity,
+             "time": t.created_at.isoformat() if t.created_at else ""}
+            for t in recent_result.scalars().all()
+        ]
+
+        candle_data = {
+            "volumes": agg.get_volumes(),
+            "highs": agg.get_highs(),
+            "lows": agg.get_lows(),
+            "recent_trades": recent_trades_list,
+            "intraday_vwap": agg.get_intraday_vwap(),
+            **data,
+        }
+        signal = await self._strategy.evaluate(stock_code, candle_data, closes)
+        self._last_eval[stock_code] = time.monotonic()
+
+        if not signal:
+            return
+
+        # AI 판단 결과 DB 저장
+        ai_decision = AiDecision(
+            stock_code=stock_code,
+            strategy_type=self._strategy_type,
+            decision=signal.action,
+            confidence=signal.confidence,
+            indicator_snapshot=signal.indicators if signal.indicators else {},
+            prompt_text=json.dumps(signal.indicators, ensure_ascii=False, default=str)[:2000]
+            if signal.indicators
+            else "",
+            response_text=signal.reason if signal.reason else "",
+            provider=settings.ai_provider,
+            model=settings.ai_model,
+            token_usage_input=0,
+            token_usage_output=0,
+            cost_usd=0,
+            decided_at=datetime.now(timezone.utc),
+        )
+        self._db.add(ai_decision)
+        await self._db.commit()
+        await self._db.refresh(ai_decision)
+        logger.info("AI 판단 결과 저장", stock_code=stock_code, action=signal.action, confidence=signal.confidence)
+
+        # 5. 리스크 검증 및 수량 계산
+        total_asset = await self._portfolio.get_total_asset()
+        if total_asset <= 0:
+            total_asset = DEFAULT_INITIAL_CAPITAL  # 보유 자산 없을 시 기본 1000만원 가정
+
+        max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
+        quantity = max(1, max_invest_per_trade // current_price)
+        order_amount = current_price * quantity
+
+        current_holding_count = await self._portfolio.get_holdings_count()
+        is_ok, reason = self._risk_manager.check_can_trade(
+            stock_code, order_amount, total_asset, current_holding_count,
+        )
+        if not is_ok:
+            logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
+            return
+
+        # 6. 주문 실행 — buy 신호만 처리 (미보유 상태이므로 sell은 무시)
+        if signal.action != "buy":
+            logger.debug("미보유 종목 sell 신호 무시", stock_code=stock_code)
+            return
+
+        try:
+            stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
+            trade = await self._execute_buy(
+                stock_code,
+                quantity,
+                current_price,
+                ai_decision_id=ai_decision.id,
+                estimated_price=current_price,
+                stock_name=stock_name,
+            )
+            if trade.status in ("filled", "simulated"):
+                await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
+                self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+                if self._exit_manager:
+                    self._exit_manager.record_entry(stock_code)
+        except Exception as e:
+            logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
+            await self._db.rollback()
