@@ -24,7 +24,7 @@ export interface Execution {
     quantity: number;
     price: number;
     totalAmount: number;
-    orderTime: string;
+    executedAt: string;
 }
 
 export interface BalanceItem {

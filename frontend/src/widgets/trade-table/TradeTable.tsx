@@ -6,14 +6,10 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
+import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 const PER_PAGE = 10;
-
-function formatTime(orderTime: string): string {
-  if (!orderTime || orderTime.length < 6) return orderTime || "-";
-  return `${orderTime.slice(0, 2)}:${orderTime.slice(2, 4)}:${orderTime.slice(4, 6)}`;
-}
 
 export default function TradeTable() {
   const [page, setPage] = useState(1);
@@ -57,7 +53,7 @@ export default function TradeTable() {
                 {pageItems.map((e, i) => (
                   <tr key={`${e.orderNo}-${i}`}>
                     <td className="text-center num text-tx-3 text-xs whitespace-nowrap">
-                      {formatTime(e.orderTime)}
+                      {e.executedAt ? formatDateTime(e.executedAt) : "-"}
                     </td>
                     <td className="whitespace-nowrap">
                       <Link to={`/stocks/${e.stockCode}`} className="hover:text-gold transition-colors">

@@ -187,8 +187,21 @@ class PortfolioService:
                         if r.stock_code not in stock_strategy_map:
                             stock_strategy_map[r.stock_code] = r.strategy_type
 
+                from app.common.timezone import KST as _KST
+                today_kst = datetime.now(_KST).strftime("%Y-%m-%d")
+
                 for e in executions:
                     st = strategy_map.get(e.order_no) or stock_strategy_map.get(e.stock_code)
+                    # KIS order_time은 HHMMSS(KST) → ISO datetime(UTC)로 변환
+                    executed_at_str = ""
+                    if e.order_time and len(e.order_time) >= 6:
+                        try:
+                            kst_dt = datetime.strptime(
+                                f"{today_kst} {e.order_time[:6]}", "%Y-%m-%d %H%M%S"
+                            ).replace(tzinfo=_KST)
+                            executed_at_str = kst_dt.astimezone(timezone.utc).isoformat()
+                        except ValueError:
+                            executed_at_str = ""
                     items.append(ExecutionResponse(
                         order_no=e.order_no,
                         stock_code=e.stock_code,
@@ -198,7 +211,7 @@ class PortfolioService:
                         quantity=e.quantity,
                         price=e.price,
                         total_amount=e.total_amount,
-                        order_time=e.order_time,
+                        executed_at=executed_at_str,
                     ))
                 return items
         except Exception:
@@ -224,7 +237,7 @@ class PortfolioService:
                     quantity=t.quantity,
                     price=t.price,
                     total_amount=t.total_amount,
-                    order_time=t.executed_at.strftime("%H%M%S") if t.executed_at else "",
+                    executed_at=t.executed_at.isoformat() if t.executed_at else (t.created_at.isoformat() if t.created_at else ""),
                 ))
 
         return items

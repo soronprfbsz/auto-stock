@@ -70,7 +70,7 @@ class ExecutionResponse(CamelModel):
     quantity: int
     price: int
     total_amount: int
-    order_time: str
+    executed_at: str  # ISO 8601 datetime (UTC) — 프론트에서 KST 변환
 
 
 class BalanceResponse(CamelModel):
