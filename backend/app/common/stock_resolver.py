@@ -41,38 +41,43 @@ async def resolve_stock_name(
             pass
 
     if name != stock_code:
-        await _ensure_stock(db, stock_code, name)
+        await _ensure_stock_isolated(stock_code, name)
 
     _cache[stock_code] = name
     return name
 
 
 async def ensure_stock_registered(db: AsyncSession, stock_code: str, stock_name: str) -> None:
-    """stock 테이블에 종목이 없으면 등록 (매수 시 호출)"""
-    if stock_code in _cache:
+    """stock 테이블에 종목이 없으면 등록 (매수 시 호출).
+
+    별도 세션으로 INSERT하여 호출자의 트랜잭션과 충돌하지 않도록 함.
+    """
+    if not stock_name or stock_name == stock_code:
         return
-    await _ensure_stock(db, stock_code, stock_name)
+    # 캐시에 있어도 DB 등록 여부는 보장해야 함 — DB가 비었을 수 있으므로
+    await _ensure_stock_isolated(stock_code, stock_name)
     _cache[stock_code] = stock_name
 
 
-async def _ensure_stock(db: AsyncSession, stock_code: str, stock_name: str) -> None:
-    """stock 테이블에 upsert"""
-    existing = (await db.execute(
-        select(Stock).where(Stock.stock_code == stock_code)
-    )).scalar_one_or_none()
-    if existing:
-        if existing.stock_name != stock_name and stock_name != stock_code:
-            existing.stock_name = stock_name
-            try:
-                await db.commit()
-            except Exception:
-                await db.rollback()
-        return
-    db.add(Stock(stock_code=stock_code, stock_name=stock_name))
+async def _ensure_stock_isolated(stock_code: str, stock_name: str) -> None:
+    """별도 DB 세션으로 stock 테이블 upsert — 호출자 트랜잭션과 격리"""
     try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
+        from app.common.database import async_session_factory
+
+        async with async_session_factory() as session:
+            existing = (await session.execute(
+                select(Stock).where(Stock.stock_code == stock_code)
+            )).scalar_one_or_none()
+            if existing:
+                if existing.stock_name != stock_name:
+                    existing.stock_name = stock_name
+                    await session.commit()
+                return
+            session.add(Stock(stock_code=stock_code, stock_name=stock_name))
+            await session.commit()
+            logger.info("stock 테이블 등록", stock_code=stock_code, stock_name=stock_name)
+    except Exception as e:
+        logger.debug("stock 테이블 등록 실패 (무시)", stock_code=stock_code, error=str(e))
 
 
 async def load_stock_name_map(db: AsyncSession) -> dict[str, str]:
