@@ -8,11 +8,9 @@ import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
 import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch } from "lucide-react";
-import { BuyCandidatesContent } from "./BuyCandidatesContent";
 
 const TABS = [
   { key: "strategy", label: "매매 전략" },
-  { key: "candidates", label: "매수 대상" },
   { key: "env", label: "거래 환경" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -159,11 +157,6 @@ export function Component() {
             </section>
           )}
 
-          {tab === "candidates" && (
-            <section className="animate-in">
-              <BuyCandidatesContent />
-            </section>
-          )}
 
           {tab === "env" && (
             <section className="space-y-4 animate-in">
