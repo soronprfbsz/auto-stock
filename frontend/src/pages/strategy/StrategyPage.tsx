@@ -259,7 +259,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
     }
   };
 
-  const hasScan = strategyType === "swing" || strategyType === "swing_rsi_momentum";
+  const hasScan = ["swing", "swing_rsi_momentum", "closing_price", "breakout"].includes(strategyType);
   const scanMut = useMutation({
     mutationFn: () => strategyApi.runScan(config.id),
     onSuccess: (data) => onScanDone(data),

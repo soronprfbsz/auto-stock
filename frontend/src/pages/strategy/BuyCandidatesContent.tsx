@@ -17,7 +17,7 @@ interface Disclosure {
   enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout";
+type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "scalping";
 type StatusFilter = "all" | "actionable" | "entered" | "excluded";
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
@@ -26,7 +26,22 @@ const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "swing_rsi_momentum", label: "RSI 모멘텀" },
   { key: "closing_price", label: "종가베팅" },
   { key: "breakout", label: "돌파추격" },
+  { key: "scalping", label: "스캘핑 (실시간)" },
 ];
+
+interface ScreenerCandidate {
+  stockCode: string;
+  stockName: string;
+  currentPrice: number;
+  changeRate: number;
+  volumeChangeRate: number;
+}
+interface ScreenerStatus {
+  isRunning: boolean;
+  candidateCount: number;
+  lastScreenedAt: string | null;
+  candidates: ScreenerCandidate[];
+}
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "all", label: "전체" },
   { key: "actionable", label: "대기" },
@@ -64,6 +79,8 @@ export function BuyCandidatesContent() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
+  const isScalping = strategyFilter === "scalping";
+
   const { data, isLoading } = useQuery({
     queryKey: ["buy-candidates", page, strategyFilter, statusFilter],
     queryFn: () =>
@@ -71,11 +88,19 @@ export function BuyCandidatesContent() {
         .get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
           params: {
             page, perPage, scoredOnly: true,
-            ...(strategyFilter !== "all" && { strategyType: strategyFilter }),
+            ...(strategyFilter !== "all" && strategyFilter !== "scalping" && { strategyType: strategyFilter }),
             ...(statusFilter !== "all" && { status: statusFilter }),
           },
         })
         .then((r) => r.data),
+    enabled: !isScalping,
+  });
+
+  const { data: screenerData } = useQuery({
+    queryKey: ["screener", "status"],
+    queryFn: () => apiClient.get<ScreenerStatus>("/screener/status").then((r) => r.data),
+    refetchInterval: 10_000,
+    enabled: isScalping,
   });
 
   const summary = data?.items
@@ -101,19 +126,71 @@ export function BuyCandidatesContent() {
             >{f.label}</button>
           ))}
         </div>
-        <div className="flex gap-1 bg-bg rounded-lg p-0.5">
-          {STATUS_FILTERS.map((f) => (
-            <button
-              key={f.key}
-              onClick={() => setStatusFilter(f.key)}
-              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${statusFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
-            >{f.label}</button>
-          ))}
-        </div>
+        {!isScalping && (
+          <div className="flex gap-1 bg-bg rounded-lg p-0.5">
+            {STATUS_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setStatusFilter(f.key)}
+                className={`px-3 py-1.5 text-xs rounded-md transition-colors ${statusFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
+              >{f.label}</button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* 요약 */}
-      {summary && (
+      {/* 스캘핑 실시간 후보 */}
+      {isScalping && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="py-1.5 px-3 rounded-md bg-bg">
+              <span className="text-[10px] text-tx-3">상태</span>
+              <p className={`text-sm font-bold ${screenerData?.isRunning ? "text-green-500" : "text-tx-3"}`}>
+                {screenerData?.isRunning ? "실행 중" : "중지"}
+              </p>
+            </div>
+            <div className="py-1.5 px-3 rounded-md bg-bg">
+              <span className="text-[10px] text-tx-3">추적 종목</span>
+              <p className="text-sm font-bold num">{screenerData?.candidateCount ?? 0}종목</p>
+            </div>
+            {screenerData?.lastScreenedAt && (
+              <div className="py-1.5 px-3 rounded-md bg-bg">
+                <span className="text-[10px] text-tx-3">마지막 스캔</span>
+                <p className="text-xs num text-tx-2">{formatDateTime(screenerData.lastScreenedAt)}</p>
+              </div>
+            )}
+          </div>
+          {!screenerData?.candidates?.length ? (
+            <div className="ui-card"><EmptyState icon="⚡" message="스캘핑 추적 종목 없음" description="스캘핑 전략이 활성화되면 실시간 종목이 표시됩니다" /></div>
+          ) : (
+            <div className="space-y-2">
+              {screenerData.candidates.map((c) => (
+                <div key={c.stockCode} className="ui-card overflow-hidden">
+                  <div className="p-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Link to={`/stocks/${c.stockCode}`} className="hover:text-gold transition-colors">
+                          <span className="text-sm font-semibold">{c.stockName}</span>
+                          <span className="text-xs text-tx-3 num ml-1.5">{c.stockCode}</span>
+                        </Link>
+                        <Badge variant="info">스캘핑</Badge>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs num">
+                        <span className="text-tx-2">{formatKrw(c.currentPrice)}</span>
+                        <span className={c.changeRate >= 0 ? "c-up" : "c-down"}>{c.changeRate >= 0 ? "+" : ""}{c.changeRate.toFixed(1)}%</span>
+                        <span className="text-tx-3">거래량 {c.volumeChangeRate.toFixed(0)}%↑</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 요약 (스캘핑 외) */}
+      {!isScalping && summary && (
         <div className="flex gap-3">
           <div className="py-1.5 px-3 rounded-md bg-bg">
             <span className="text-[10px] text-tx-3">전체</span>
@@ -130,8 +207,8 @@ export function BuyCandidatesContent() {
         </div>
       )}
 
-      {/* 리스트 */}
-      {isLoading ? (
+      {/* 리스트 (스캘핑 외) */}
+      {isScalping ? null : isLoading ? (
         <Spinner />
       ) : !data?.items?.length ? (
         <div className="ui-card">
@@ -242,8 +319,8 @@ export function BuyCandidatesContent() {
         </div>
       )}
 
-      {/* 페이지네이션 */}
-      {data?.pagination && data.pagination.totalCount > 0 && (
+      {/* 페이지네이션 (스캘핑 외) */}
+      {!isScalping && data?.pagination && data.pagination.totalCount > 0 && (
         <div className="flex items-center justify-between text-xs">
           <span className="text-tx-3">총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
           <div className="flex items-center gap-3">

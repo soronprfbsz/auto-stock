@@ -157,6 +157,8 @@ async def run_strategy_scan(
         return await _run_rsi_scan(db, redis, config.config)
     elif strategy_type == "swing":
         return await _run_disclosure_scan(db, config.config)
+    elif strategy_type in ("closing_price", "breakout"):
+        return await _run_closing_scan(db, redis, config.config, strategy_type)
     else:
         raise ValidationError(f"스캔을 지원하지 않는 전략입니다: {strategy_type}")
 
@@ -185,6 +187,46 @@ async def _run_rsi_scan(
                     *(["AI차단"] if c.ai_verdict == "skip" else []),
                 ],
                 is_actionable=c.ai_verdict not in ("already_registered", "skip"),
+            )
+            for c in candidates
+        ],
+    )
+
+
+async def _run_closing_scan(
+    db: AsyncSession, redis: aioredis.Redis, cfg: dict, strategy_type: str,
+) -> ScanResponse:
+    """종가베팅/돌파추격 수동 스캔"""
+    from app.common.kis_factory import create_kis_stock
+
+    kis_stock = await create_kis_stock(redis)
+    scanner_cfg = cfg.get("scanner", {})
+
+    if strategy_type == "breakout":
+        from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
+        scanner = BreakoutScanner(scanner_cfg)
+    else:
+        from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
+        scanner = ClosingPriceScanner(scanner_cfg)
+
+    candidates = await scanner.scan(kis_stock)
+    label = "돌파추격" if strategy_type == "breakout" else "종가베팅"
+
+    return ScanResponse(
+        strategy_type=strategy_type,
+        count=len(candidates),
+        candidates=[
+            ScanCandidateResponse(
+                stock_code=c.stock_code,
+                corp_name=c.stock_name,
+                score=int(c.score),
+                headline=c.detail[:60],
+                detail=c.detail,
+                tags=[
+                    f"거래량비={c.volume_ratio:.0%}" if hasattr(c, "volume_ratio") else "",
+                    f"점수={c.score:.0f}",
+                ],
+                is_actionable=True,
             )
             for c in candidates
         ],
