@@ -43,6 +43,10 @@ async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
             category=c.category,
             config=c.config,
             is_active=c.is_active,
+            short_label=c.short_label,
+            color=c.color,
+            sort_order=c.sort_order,
+            scan_tag=c.scan_tag,
         )
         for c in configs
     ]

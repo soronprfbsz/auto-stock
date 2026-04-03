@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy import Boolean, DateTime, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,6 +19,11 @@ class StrategyConfig(Base):
     category: Mapped[str] = mapped_column(String(32), nullable=False)  # strategy | screener | risk
     config: Mapped[dict] = mapped_column(JSONB, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 전략 메타데이터 — 프론트엔드 동적 렌더링용
+    short_label: Mapped[str | None] = mapped_column(String(16))       # 배지/필터용 짧은 라벨
+    color: Mapped[str | None] = mapped_column(String(16))             # 프론트 색상 (blue, purple 등)
+    sort_order: Mapped[int] = mapped_column(Integer, default=99)      # UI 정렬 순서
+    scan_tag: Mapped[str | None] = mapped_column(String(32))          # Disclosure report_nm 태그 ([RSI모멘텀] 등)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

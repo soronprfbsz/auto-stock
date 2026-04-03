@@ -1,5 +1,8 @@
-/** 전략 타입 → 한글 라벨 매핑 (전역 공통) */
-const STRATEGY_LABELS: Record<string, string> = {
+/** 전략 타입 → 한글 라벨 매핑
+ *
+ * 기본값은 하드코딩 폴백, initStrategyLabels()로 DB 데이터로 갱신.
+ */
+const DEFAULT_LABELS: Record<string, string> = {
   swing: "공시",
   swing_rsi_momentum: "RSI",
   closing_price: "종가베팅",
@@ -7,7 +10,28 @@ const STRATEGY_LABELS: Record<string, string> = {
   scalping: "스캘핑",
 };
 
+let _labels: Record<string, string> = { ...DEFAULT_LABELS };
+let _colors: Record<string, string> = {};
+
+/** DB strategy_config 데이터로 라벨/색상 갱신 */
+export function initStrategyLabels(
+  configs: { config: Record<string, unknown>; shortLabel: string | null; color: string | null }[],
+): void {
+  for (const c of configs) {
+    const st = String(c.config.strategy_type ?? c.config.strategyType ?? "");
+    if (st && c.shortLabel) _labels[st] = c.shortLabel;
+    if (st && c.color) _colors[st] = c.color;
+  }
+}
+
 export function getStrategyLabel(strategyType: string | null | undefined): string {
   if (!strategyType) return "";
-  return STRATEGY_LABELS[strategyType] ?? strategyType;
+  return _labels[strategyType] ?? strategyType;
+}
+
+export function getStrategyColor(strategyType: string | null | undefined): string {
+  if (!strategyType) return "text-tx-3";
+  const c = _colors[strategyType];
+  if (c) return `text-${c}-400`;
+  return "text-tx-3";
 }

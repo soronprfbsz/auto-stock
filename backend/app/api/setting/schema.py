@@ -8,6 +8,10 @@ class StrategyConfigResponse(CamelModel):
     category: str
     config: dict
     is_active: bool
+    short_label: str | None = None
+    color: str | None = None
+    sort_order: int = 99
+    scan_tag: str | None = None
 
 
 class StrategyConfigCreateRequest(CamelModel):

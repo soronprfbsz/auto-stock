@@ -4,6 +4,7 @@ import { strategyApi } from "@/entities/strategy/api";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Play, Square, Activity } from "lucide-react";
+import { initStrategyLabels } from "@/shared/lib/strategy-label";
 
 interface StatusData {
   isDataCollectorRunning: boolean;
@@ -72,6 +73,9 @@ export function EngineStatus() {
     queryKey: ["strategy-configs"],
     queryFn: strategyApi.getList,
   });
+
+  // DB에서 가져온 전략 메타데이터로 라벨/색상 초기화
+  if (strategyConfigs) initStrategyLabels(strategyConfigs as any);
 
   const activeStrategies = (strategyConfigs ?? [])
     .filter((c) => c.category === "strategy" && c.isActive)
