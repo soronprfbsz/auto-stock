@@ -173,7 +173,7 @@ class MultiStrategyEngine:
 
     async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock) -> int:
         """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
-        from sqlalchemy import select
+        from sqlalchemy import func, select
 
         from app.api.portfolio.model import Holding
         from app.api.trade.model import Trade
@@ -195,10 +195,55 @@ class MultiStrategyEngine:
         for code, item in kis_map.items():
             h = db_map.get(code)
             if h:
+                # 최근 전량 매도 후 KIS 정산 지연 체크: 매도 수량 >= 매수 수량이면 유령
+                from datetime import timedelta
+                recent_cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+                recent_sells = (await self._db.execute(
+                    select(func.sum(Trade.quantity)).where(
+                        Trade.stock_code == code,
+                        Trade.side == "sell",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.created_at >= recent_cutoff,
+                    )
+                )).scalar() or 0
+                recent_buys = (await self._db.execute(
+                    select(func.sum(Trade.quantity)).where(
+                        Trade.stock_code == code,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.created_at >= recent_cutoff,
+                    )
+                )).scalar() or 0
+                if recent_sells > 0 and recent_sells >= recent_buys:
+                    # 매도 수량 >= 매수 수량 → 전량 매도 완료, KIS 정산 지연
+                    logger.info(
+                        "KIS 동기화: 전량 매도 완료 (정산 지연) — holding 삭제",
+                        stock_code=code, sold=recent_sells, bought=recent_buys,
+                    )
+                    await self._db.delete(h)
+                    changed += 1
+                    continue
+
                 if h.quantity != item.quantity or h.average_buy_price != item.average_price:
                     h.quantity = item.quantity
                     h.average_buy_price = item.average_price
                     h.stock_name = item.stock_name or h.stock_name
+                    changed += 1
+                # strategy_type 보정
+                latest_buy = (await self._db.execute(
+                    select(Trade).where(
+                        Trade.stock_code == code,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.strategy_type.isnot(None),
+                    ).order_by(Trade.created_at.desc()).limit(1)
+                )).scalar_one_or_none()
+                if latest_buy and latest_buy.strategy_type != h.strategy_type:
+                    logger.info(
+                        "KIS 동기화: strategy_type 보정",
+                        stock_code=code, old=h.strategy_type, new=latest_buy.strategy_type,
+                    )
+                    h.strategy_type = latest_buy.strategy_type
                     changed += 1
             else:
                 # 최근 매도 이력 확인 — 전량 매도 후 KIS 정산 지연으로 잔고가 남은 경우 추가 안 함
