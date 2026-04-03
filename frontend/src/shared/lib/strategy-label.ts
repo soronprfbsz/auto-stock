@@ -3,10 +3,10 @@
  * 기본값은 하드코딩 폴백, initStrategyLabels()로 DB 데이터로 갱신.
  */
 const DEFAULT_LABELS: Record<string, string> = {
-  swing: "공시",
-  swing_rsi_momentum: "RSI",
-  closing_price: "종가베팅",
-  breakout: "돌파추격",
+  swing: "스윙(공시)",
+  swing_rsi_momentum: "스윙(RSI)",
+  closing_price: "Dante",
+  breakout: "종가돌파추격",
   scalping: "스캘핑",
 };
 

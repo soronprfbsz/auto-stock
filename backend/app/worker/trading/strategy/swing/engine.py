@@ -237,7 +237,7 @@ class SwingEngine:
         except Exception as e:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
-        strategy_label = "RSI 과매도+모멘텀" if self._is_rsi_momentum else "공시 기반"
+        strategy_label = "스윙(RSI)" if self._is_rsi_momentum else "스윙(공시)"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
         _status_counter = 0

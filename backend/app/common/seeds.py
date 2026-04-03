@@ -8,9 +8,9 @@ from app.api.setting.model import StrategyConfig
 SEED_CONFIGS = [
     {
         "name": "swing_strategy",
-        "display_name": "스윙 전략 (공시 기반)",
+        "display_name": "스윙(공시)",
         "category": "strategy",
-        "short_label": "공시",
+        "short_label": "스윙(공시)",
         "color": "blue",
         "sort_order": 0,
         "scan_tag": None,
@@ -49,7 +49,7 @@ SEED_CONFIGS = [
     },
     {
         "name": "scalping_strategy",
-        "display_name": "스캘핑 전략 (단기매매)",
+        "display_name": "스캘핑",
         "category": "strategy",
         "short_label": "스캘핑",
         "color": "red",
@@ -113,9 +113,9 @@ SEED_CONFIGS = [
     },
     {
         "name": "swing_rsi_momentum_strategy",
-        "display_name": "스윙 전략 (RSI 과매도 + 모멘텀)",
+        "display_name": "스윙(RSI)",
         "category": "strategy",
-        "short_label": "RSI",
+        "short_label": "스윙(RSI)",
         "color": "purple",
         "sort_order": 1,
         "scan_tag": "[RSI모멘텀",
@@ -160,9 +160,9 @@ SEED_CONFIGS = [
     },
     {
         "name": "closing_price_strategy",
-        "display_name": "종가베팅 (단테 Core)",
+        "display_name": "Dante",
         "category": "strategy",
-        "short_label": "종가베팅",
+        "short_label": "Dante",
         "color": "orange",
         "sort_order": 2,
         "scan_tag": "[종가베팅",
@@ -211,9 +211,9 @@ SEED_CONFIGS = [
     },
     {
         "name": "breakout_strategy",
-        "display_name": "돌파 추격 (종가 돌파)",
+        "display_name": "종가돌파추격",
         "category": "strategy",
-        "short_label": "돌파추격",
+        "short_label": "종가돌파추격",
         "color": "emerald",
         "sort_order": 3,
         "scan_tag": "[돌파추격",

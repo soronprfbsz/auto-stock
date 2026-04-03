@@ -22,10 +22,10 @@ const CATEGORIES: { key: Category; label: string }[] = [
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "all", label: "전체" },
-  { key: "swing", label: "공시 기반" },
-  { key: "swing_rsi_momentum", label: "RSI 모멘텀" },
-  { key: "closing_price", label: "종가베팅" },
-  { key: "breakout", label: "돌파추격" },
+  { key: "swing", label: "스윙(공시)" },
+  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
+  { key: "closing_price", label: "Dante" },
+  { key: "breakout", label: "종가돌파추격" },
 ];
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
@@ -37,10 +37,10 @@ interface Disclosure {
 }
 
 function getStrategySource(reportNm: string): { label: string; color: string } {
-  if (reportNm.includes("[RSI모멘텀")) return { label: "RSI 모멘텀", color: "text-purple-400" };
-  if (reportNm.includes("[종가베팅")) return { label: "종가베팅", color: "text-orange-400" };
-  if (reportNm.includes("[돌파추격")) return { label: "돌파추격", color: "text-emerald-400" };
-  return { label: "공시 기반", color: "text-blue-400" };
+  if (reportNm.includes("[RSI모멘텀")) return { label: "스윙(RSI)", color: "text-purple-400" };
+  if (reportNm.includes("[종가베팅")) return { label: "Dante", color: "text-orange-400" };
+  if (reportNm.includes("[돌파추격")) return { label: "종가돌파추격", color: "text-emerald-400" };
+  return { label: "스윙(공시)", color: "text-blue-400" };
 }
 
 export function AiLogContent() {

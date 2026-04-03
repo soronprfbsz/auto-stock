@@ -22,10 +22,10 @@ def upgrade() -> None:
     op.add_column("strategy_config", sa.Column("scan_tag", sa.String(32), nullable=True))
 
     # 기존 데이터 업데이트
-    op.execute("UPDATE strategy_config SET short_label='공시', color='blue', sort_order=0 WHERE name='swing_strategy'")
-    op.execute("UPDATE strategy_config SET short_label='RSI', color='purple', sort_order=1, scan_tag='[RSI모멘텀' WHERE name='swing_rsi_momentum_strategy'")
-    op.execute("UPDATE strategy_config SET short_label='종가베팅', color='orange', sort_order=2, scan_tag='[종가베팅' WHERE name='closing_price_strategy'")
-    op.execute("UPDATE strategy_config SET short_label='돌파추격', color='emerald', sort_order=3, scan_tag='[돌파추격' WHERE name='breakout_strategy'")
+    op.execute("UPDATE strategy_config SET short_label='스윙(공시)', color='blue', sort_order=0 WHERE name='swing_strategy'")
+    op.execute("UPDATE strategy_config SET short_label='스윙(RSI)', color='purple', sort_order=1, scan_tag='[RSI모멘텀' WHERE name='swing_rsi_momentum_strategy'")
+    op.execute("UPDATE strategy_config SET short_label='Dante', color='orange', sort_order=2, scan_tag='[종가베팅' WHERE name='closing_price_strategy'")
+    op.execute("UPDATE strategy_config SET short_label='종가돌파추격', color='emerald', sort_order=3, scan_tag='[돌파추격' WHERE name='breakout_strategy'")
     op.execute("UPDATE strategy_config SET short_label='스캘핑', color='red', sort_order=4 WHERE name='scalping_strategy'")
 
 

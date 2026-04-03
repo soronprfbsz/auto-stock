@@ -214,7 +214,7 @@ async def _run_closing_scan(
         scanner = ClosingPriceScanner(scanner_cfg)
 
     candidates = await scanner.scan(kis_stock)
-    label = "돌파추격" if strategy_type == "breakout" else "종가베팅"
+    label = "종가돌파추격" if strategy_type == "breakout" else "Dante"
 
     return ScanResponse(
         strategy_type=strategy_type,

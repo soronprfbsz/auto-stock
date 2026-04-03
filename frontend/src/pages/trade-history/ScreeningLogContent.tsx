@@ -26,10 +26,10 @@ type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" |
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "all", label: "전체" },
-  { key: "swing", label: "공시 기반" },
-  { key: "swing_rsi_momentum", label: "RSI 모멘텀" },
-  { key: "closing_price", label: "종가베팅" },
-  { key: "breakout", label: "돌파추격" },
+  { key: "swing", label: "스윙(공시)" },
+  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
+  { key: "closing_price", label: "Dante" },
+  { key: "breakout", label: "종가돌파추격" },
 ];
 
 const COLOR_MAP: Record<string, string> = {

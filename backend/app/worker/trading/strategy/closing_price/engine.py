@@ -108,7 +108,7 @@ class ClosingPriceEngine:
         await self._load_config()
         # 글로벌 잔고 동기화는 MultiStrategyEngine에서 이미 완료
 
-        _label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
+        _label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=_label)
 
         while self._is_running:
@@ -168,7 +168,7 @@ class ClosingPriceEngine:
         """14:30 종목 스캔 — AI 필터 포함"""
         from app.common.scan_logger import record_scan
 
-        label = "돌파 추격" if self._strategy_type == "breakout" else "종가베팅"
+        label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
 
         logger.info(f"{label} 스캔 시작")
