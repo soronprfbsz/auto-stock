@@ -1,8 +1,21 @@
+import logging
 from datetime import datetime, timezone, timedelta
 
 import structlog
 
 KST = timezone(timedelta(hours=9))
+
+
+class KstFormatter(logging.Formatter):
+    """Python 표준 logging용 KST 포매터 — uvicorn 액세스 로그에 적용"""
+
+    def formatTime(self, record, datefmt=None):
+        dt = datetime.fromtimestamp(record.created, tz=KST)
+        return dt.strftime("[%Y-%m-%d %H:%M:%S]")
+
+    def format(self, record):
+        record.kst_time = self.formatTime(record)
+        return f"{record.kst_time}[{record.levelname:8s}] {record.getMessage()}"
 
 
 def _kst_timestamp_prefix(logger, method_name, event_dict):
@@ -19,21 +32,29 @@ def _prepend_kst_to_output(logger, method_name, event_dict):
 
 
 class KstPrefixRenderer:
-    """KST 타임스탬프를 맨 앞에 붙이는 커스텀 렌더러"""
-
-    def __init__(self):
-        self._json = structlog.processors.JSONRenderer(ensure_ascii=False)
+    """[KST시간][등급] 이벤트 key=value 형태로 출력"""
 
     def __call__(self, logger, method_name, event_dict):
         prefix = event_dict.pop("_kst_prefix", "")
-        json_str = self._json(logger, method_name, event_dict)
-        if prefix:
-            return f"{prefix} {json_str}"
-        return json_str
+        level = event_dict.pop("level", "info")
+        event = event_dict.pop("event", "")
+        event_dict.pop("timestamp", None)  # JSON 내부 UTC timestamp 제거
+
+        # key=value 형태로 나머지 필드 출력
+        parts = []
+        for k, v in event_dict.items():
+            parts.append(f"{k}={v}")
+        detail = " ".join(parts)
+
+        line = f"{prefix}[{level:8s}] {event}"
+        if detail:
+            line += f"  {detail}"
+        return line
 
 
 def setup_logging(environment: str = "development") -> None:
-    """structlog JSON 로깅 설정 — KST 타임스탬프 prefix"""
+    """structlog + 표준 logging 통합 설정 — 모든 로그에 KST 타임스탬프"""
+    # 1. structlog 설정
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
@@ -44,3 +65,15 @@ def setup_logging(environment: str = "development") -> None:
         ],
         logger_factory=structlog.PrintLoggerFactory(),
     )
+
+    # 2. Python 표준 logging 설정 (uvicorn 액세스 로그 등)
+    kst_formatter = KstFormatter()
+    root_handler = logging.StreamHandler()
+    root_handler.setFormatter(kst_formatter)
+
+    # uvicorn 로거에 적용
+    for logger_name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
+        uv_logger = logging.getLogger(logger_name)
+        uv_logger.handlers.clear()
+        uv_logger.addHandler(root_handler)
+        uv_logger.propagate = False
