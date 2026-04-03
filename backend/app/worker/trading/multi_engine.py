@@ -195,35 +195,7 @@ class MultiStrategyEngine:
         for code, item in kis_map.items():
             h = db_map.get(code)
             if h:
-                # 최근 전량 매도 후 KIS 정산 지연 체크: 매도 수량 >= 매수 수량이면 유령
-                from datetime import timedelta
-                recent_cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-                recent_sells = (await self._db.execute(
-                    select(func.sum(Trade.quantity)).where(
-                        Trade.stock_code == code,
-                        Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.created_at >= recent_cutoff,
-                    )
-                )).scalar() or 0
-                recent_buys = (await self._db.execute(
-                    select(func.sum(Trade.quantity)).where(
-                        Trade.stock_code == code,
-                        Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.created_at >= recent_cutoff,
-                    )
-                )).scalar() or 0
-                if recent_sells > 0 and recent_sells >= recent_buys:
-                    # 매도 수량 >= 매수 수량 → 전량 매도 완료, KIS 정산 지연
-                    logger.info(
-                        "KIS 동기화: 전량 매도 완료 (정산 지연) — holding 삭제",
-                        stock_code=code, sold=recent_sells, bought=recent_buys,
-                    )
-                    await self._db.delete(h)
-                    changed += 1
-                    continue
-
+                # KIS 잔고가 있으면 그대로 반영 (KIS가 source of truth)
                 if h.quantity != item.quantity or h.average_buy_price != item.average_price:
                     h.quantity = item.quantity
                     h.average_buy_price = item.average_price
