@@ -91,7 +91,7 @@ class BreakoutScanner:
     ) -> BreakoutCandidate | None:
         """단일 종목 평가"""
         daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
-        if not daily_prices or len(daily_prices) < self._high_lookback:
+        if not daily_prices or len(daily_prices) < self._high_lookback + 1:
             return None
 
         price_data = await kis_stock.get_price(stock_code)
@@ -103,7 +103,8 @@ class BreakoutScanner:
         if current_price <= 0 or today_high <= 0:
             return None
 
-        prev = daily_prices[0]
+        # 일봉은 최신→과거 순서. 0번은 당일일 수 있으므로 전일은 1번 사용.
+        prev = daily_prices[1]
         prev_close = prev.close_price
         prev_volume = prev.volume
 
@@ -129,7 +130,8 @@ class BreakoutScanner:
             return None
 
         # 4. 20일 신고가 돌파
-        high_20d = max(p.high_price for p in daily_prices[:self._high_lookback])
+        # 오늘 고가는 별도로 비교하므로 과거 20일 최고가는 오늘 봉을 제외하고 계산.
+        high_20d = max(p.high_price for p in daily_prices[1 : self._high_lookback + 1])
         if today_high < high_20d:
             return None
 

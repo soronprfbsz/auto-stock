@@ -79,6 +79,12 @@ class RsiMomentumScanService:
         except Exception as e:
             logger.warning("등락률 상위 조회 실패", error=str(e))
         try:
+            lower_rank = await kis_stock.get_change_rank(is_upper=False)
+            seen = {r.stock_code for r in rank_items}
+            rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
+        except Exception as e:
+            logger.warning("등락률 하위 조회 실패", error=str(e))
+        try:
             vol_rank = await kis_stock.get_volume_rank()
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
@@ -94,11 +100,12 @@ class RsiMomentumScanService:
             )
             return []
 
-        min_score = self._cfg.get("min_rsi_momentum_score", 40)
+        min_score = self._cfg.get("min_rsi_momentum_score", 35)
+        scan_universe_limit = self._cfg.get("scan_universe_limit", 120)
         candidates: list[RsiScanCandidate] = []
         today_str = datetime.now(KST).strftime("%Y%m%d")
 
-        for item in rank_items[:80]:
+        for item in rank_items[:scan_universe_limit]:
             stock_code = item.stock_code
             try:
                 daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
@@ -229,10 +236,10 @@ class RsiMomentumScanService:
         from app.common.scan_logger import record_scan
         await record_scan(
             self._db, "swing_rsi_momentum",
-            total_checked=min(80, len(rank_items)),
+            total_checked=min(scan_universe_limit, len(rank_items)),
             candidates_found=len(candidates),
             candidates_passed=len(new_candidates),
-            message=f"{min(80, len(rank_items))}종목 스캔 → {len(new_candidates)}건 매수 후보",
+            message=f"{min(scan_universe_limit, len(rank_items))}종목 스캔 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
         return candidates

@@ -83,7 +83,7 @@ class ClosingPriceScanner:
         """단일 종목 평가"""
         # 일봉 데이터 (120일선 계산에 최소 120개 필요)
         daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
-        if not daily_prices or len(daily_prices) < self._ma_period:
+        if not daily_prices or len(daily_prices) < self._ma_period + 1:
             return None
 
         # 현재가 조회
@@ -96,8 +96,8 @@ class ClosingPriceScanner:
         if current_price <= 0:
             return None
 
-        # 전일 데이터 (daily_prices[0]이 최신 = 오늘 또는 어제)
-        prev = daily_prices[0]
+        # 일봉은 최신→과거 순서. 0번은 당일일 수 있으므로 전일은 1번 사용.
+        prev = daily_prices[1]
         prev_close = prev.close_price
         prev_volume = prev.volume
 
@@ -121,13 +121,13 @@ class ClosingPriceScanner:
             return None
 
         # 4. 120일 이평선 위
-        closes = [p.close_price for p in daily_prices[:self._ma_period]]
+        closes = [p.close_price for p in daily_prices[1 : self._ma_period + 1]]
         ma120 = sum(closes) / len(closes)
         if current_price <= ma120:
             return None
 
         # 5. 볼린저 밴드 하단 근접 (20일 기준)
-        bb_closes = [p.close_price for p in daily_prices[:self._bb_period]]
+        bb_closes = [p.close_price for p in daily_prices[1 : self._bb_period + 1]]
         if len(bb_closes) < self._bb_period:
             return None
         bb_middle = sum(bb_closes) / self._bb_period

@@ -142,11 +142,12 @@ SEED_CONFIGS = [
             "take_profit_pct": 0.03,
             "soft_stop_pct": -0.05,
             "max_holdings": 5,
-            "min_rsi_momentum_score": 40,
+            "min_rsi_momentum_score": 35,
             "rsi_momentum": {
                 "rsi_threshold": 30.0,
                 "min_3m_performance": 0.0,
             },
+            "scan_universe_limit": 120,
             "risk": {
                 "max_position_ratio": 0.12,
                 "daily_max_loss_rate": -0.03,
