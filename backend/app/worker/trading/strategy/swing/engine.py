@@ -3,7 +3,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
-import holidays
 import redis.asyncio as aioredis
 import structlog
 from sqlalchemy import and_, func, select
@@ -11,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
+from app.common.trading_calendar import is_kr_business_day, is_kr_holiday
 from app.api.trade.model import Trade
 from app.common.telegram import send_telegram
 from app.common.timezone import KST
@@ -54,13 +54,6 @@ def _trade_time(trade: object) -> "datetime":
     """체결 시각 반환 (executed_at 우선, 없으면 created_at 폴백)"""
     return getattr(trade, "executed_at", None) or getattr(trade, "created_at")
 
-
-def _is_kr_holiday(d: object) -> bool:
-    """한국 공휴일 여부 (holidays 라이브러리 사용, 연도 자동 처리)"""
-    kr = holidays.country_holidays("KR", years=getattr(d, "year", None))
-    return d in kr
-
-
 def _add_business_days(start: datetime, days: int) -> datetime:
     """영업일 기준으로 N일 뒤 날짜 계산"""
     current = start
@@ -69,7 +62,7 @@ def _add_business_days(start: datetime, days: int) -> datetime:
         current += timedelta(days=1)
         if current.weekday() >= 5:
             continue
-        if _is_kr_holiday(current.date()):
+        if is_kr_holiday(current.date()):
             continue
         added += 1
     return current
@@ -83,7 +76,7 @@ def _business_days_between(start: datetime, end: datetime) -> int:
         current += timedelta(days=1)
         if current.weekday() >= 5:
             continue
-        if _is_kr_holiday(current):
+        if is_kr_holiday(current):
             continue
         days += 1
     return days
@@ -129,6 +122,7 @@ class SwingEngine:
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
         self._pm_entry_attempted_today: str = ""
+        self._non_business_day_logged: str = ""
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
         self._cfg = dict(_DEFAULTS)
 
@@ -246,6 +240,13 @@ class SwingEngine:
                 now = datetime.now(KST)
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
+
+                if not is_kr_business_day(now):
+                    if self._non_business_day_logged != today:
+                        logger.info("비영업일로 스윙 엔진 대기", strategy_type=self._strategy_type, date=today)
+                        self._non_business_day_logged = today
+                    await asyncio.sleep(300)
+                    continue
 
                 # 상태 로그 (10분마다)
                 _status_counter += 1
@@ -892,4 +893,3 @@ class SwingEngine:
     async def _check_emergency_stop(self) -> None:
         """장 시작 직후 긴급 손절 전용 체크 (손절 조건만 확인)"""
         await self._check_exits(emergency_stop_only=True)
-

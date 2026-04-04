@@ -15,6 +15,7 @@ from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
 from app.common.stock_resolver import resolve_stock_name
 from app.common.telegram import send_telegram
+from app.common.trading_calendar import is_kr_business_day
 from app.common.timezone import KST
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
@@ -61,6 +62,7 @@ class ClosingPriceEngine:
         self._scan_done_today: str = ""
         self._entry_done_today: str = ""
         self._exit_done_today: str = ""
+        self._non_business_day_logged: str = ""
         self._candidates: list = []
 
     async def _load_config(self) -> None:
@@ -116,6 +118,13 @@ class ClosingPriceEngine:
                 now = datetime.now(KST)
                 today = now.strftime("%Y-%m-%d")
                 hour, minute = now.hour, now.minute
+
+                if not is_kr_business_day(now):
+                    if self._non_business_day_logged != today:
+                        logger.info("비영업일로 종가 전략 엔진 대기", strategy_type=self._strategy_type, date=today)
+                        self._non_business_day_logged = today
+                    await asyncio.sleep(300)
+                    continue
 
                 # 14:30~14:40 — 종목 스캔 + AI 필터
                 if hour == 14 and 30 <= minute < 40 and self._scan_done_today != today:
