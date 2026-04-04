@@ -206,6 +206,83 @@ class TradingEngine:
         if profit < 0 and loss_cooldown_min > 0:
             self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=loss_cooldown_min)
 
+    async def _entry_quality_check(self, stock_code: str, current_price: int) -> tuple[bool, str]:
+        """실제 주문 직전 유동성/스프레드/단기 모멘텀을 검사한다."""
+        if not self._kis_stock:
+            return True, ""
+
+        cfg = self._active_config
+        min_trading_value = cfg.get("min_trading_value", 300_000_000)
+        max_spread_pct = cfg.get("max_spread_pct", 0.015)
+        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.03)
+        min_up_candles = cfg.get("min_recent_up_candles", 2)
+        momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
+        momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
+        momentum_exception_min_volume_change_rate = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
+        momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
+        momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
+        momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.015)
+
+        try:
+            price_data = await self._kis_stock.get_price(stock_code)
+            trading_value = getattr(price_data, "trading_value", 0)
+            high_price = getattr(price_data, "high_price", 0)
+            open_price = getattr(price_data, "open_price", 0)
+            change_rate = abs(float(getattr(price_data, "change_rate", 0.0)))
+
+            recent_closes = self._candles.get(stock_code).get_closes()[:3] if stock_code in self._candles else []
+            recent_volumes = self._candles.get(stock_code).get_volumes()[:6] if stock_code in self._candles else []
+            up_count = sum(1 for i in range(2) if len(recent_closes) >= 3 and recent_closes[i] > recent_closes[i + 1])
+            volume_ratio = 0.0
+            if len(recent_volumes) >= 6 and sum(recent_volumes[3:6]) > 0:
+                recent_avg = sum(recent_volumes[:3]) / 3
+                base_avg = sum(recent_volumes[3:6]) / 3
+                volume_ratio = recent_avg / base_avg if base_avg > 0 else 0.0
+
+            if high_price > 0:
+                pullback = (high_price - current_price) / high_price
+            else:
+                pullback = 0.0
+
+            if open_price > 0 and current_price < open_price:
+                return False, "시가 하회"
+
+            asking = await self._kis_stock.get_asking_price(stock_code)
+            spread = 0.0
+            if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
+                spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+
+            regular_pass = (
+                trading_value >= min_trading_value
+                and spread <= max_spread_pct
+                and pullback <= max_intraday_pullback_pct
+            )
+            momentum_exception = (
+                momentum_exception_min_change_rate <= change_rate <= momentum_exception_max_change_rate
+                and trading_value >= momentum_exception_min_trading_value
+                and spread <= momentum_exception_max_spread_pct
+                and pullback <= momentum_exception_max_intraday_pullback_pct
+                and up_count >= 2
+                and volume_ratio >= 1.2
+            )
+            if not regular_pass and not momentum_exception:
+                if trading_value < momentum_exception_min_trading_value:
+                    return False, f"거래대금 부족 ({trading_value // 100_000_000}억)"
+                if spread > momentum_exception_max_spread_pct:
+                    return False, f"호가 스프레드 과다 ({spread:.2%})"
+                if pullback > momentum_exception_max_intraday_pullback_pct:
+                    return False, f"고점 대비 눌림 과다 ({pullback:.1%})"
+                return False, "모멘텀 예외 조건 미충족"
+        except Exception as e:
+            logger.warning("스캘핑 진입 품질 조회 실패", stock_code=stock_code, error=str(e))
+            return False, "진입 품질 조회 실패"
+
+        if len(recent_closes) >= 3:
+            if up_count < min_up_candles:
+                return False, f"최근 분봉 모멘텀 부족 ({up_count}/2)"
+
+        return True, ""
+
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
         if self._order_gateway:
@@ -490,6 +567,11 @@ class TradingEngine:
         self._last_eval[stock_code] = time.monotonic()
 
         if not signal:
+            return
+
+        passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
+        if not passed_quality:
+            logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
             return
 
         # AI 판단 결과 DB 저장

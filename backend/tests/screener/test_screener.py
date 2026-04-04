@@ -1,4 +1,7 @@
+import pytest
+
 from app.external.kis.models import RankItem
+from app.api.screener.screener import StockScreener
 from app.api.screener.filters.price_momentum import PriceMomentumFilter
 from app.api.screener.filters.volume_spike import VolumeSpikeFilter
 
@@ -46,3 +49,91 @@ def test_momentum_filter_rejects_too_high_change():
 def test_momentum_filter_rejects_too_low_change():
     f = PriceMomentumFilter(min_change_rate=2.0, max_change_rate=15.0, max_price=500000)
     assert f.passes(_make_rank_item(change_rate=1.0)) is False
+
+
+class FakeKis:
+    def __init__(self, trading_value=500_000_000, ask=1005, bid=1000, change_rate=2.5, volume_change_rate=200.0):
+        self._trading_value = trading_value
+        self._ask = ask
+        self._bid = bid
+        self._change_rate = change_rate
+        self._volume_change_rate = volume_change_rate
+
+    async def get_volume_rank(self):
+        return [_make_rank_item(stock_code="005930", current_price=1000, change_rate=self._change_rate, volume_change_rate=self._volume_change_rate)]
+
+    async def get_change_rank(self):
+        return []
+
+    async def get_price(self, stock_code: str):
+        return type("Price", (), {"trading_value": self._trading_value})()
+
+    async def get_asking_price(self, stock_code: str):
+        return type("Asking", (), {"ask_prices": [self._ask], "bid_prices": [self._bid]})()
+
+
+@pytest.mark.asyncio
+async def test_screener_filters_low_trading_value():
+    screener = StockScreener(FakeKis(trading_value=100_000_000), {"min_trading_value": 300_000_000})
+
+    items = await screener.screen_once()
+
+    assert items == []
+
+
+@pytest.mark.asyncio
+async def test_screener_filters_wide_spread():
+    screener = StockScreener(FakeKis(trading_value=500_000_000, ask=1030, bid=1000), {"max_spread_pct": 0.015})
+
+    items = await screener.screen_once()
+
+    assert items == []
+
+
+@pytest.mark.asyncio
+async def test_screener_keeps_liquid_tight_spread_candidate():
+    screener = StockScreener(FakeKis(trading_value=500_000_000, ask=1010, bid=1000), {"min_trading_value": 300_000_000, "max_spread_pct": 0.015})
+
+    items = await screener.screen_once()
+
+    assert len(items) == 1
+
+
+@pytest.mark.asyncio
+async def test_screener_keeps_good_smallcap_momentum_exception():
+    screener = StockScreener(
+        FakeKis(trading_value=120_000_000, ask=1020, bid=1000, change_rate=6.0, volume_change_rate=220.0),
+        {
+            "min_trading_value": 300_000_000,
+            "max_spread_pct": 0.015,
+            "momentum_exception_min_trading_value": 100_000_000,
+            "momentum_exception_max_spread_pct": 0.025,
+            "momentum_exception_min_change_rate": 3.0,
+            "momentum_exception_max_change_rate": 12.0,
+            "momentum_exception_min_volume_change_rate": 150.0,
+        },
+    )
+
+    items = await screener.screen_once()
+
+    assert len(items) == 1
+
+
+@pytest.mark.asyncio
+async def test_screener_rejects_weak_smallcap_even_with_exception_enabled():
+    screener = StockScreener(
+        FakeKis(trading_value=120_000_000, ask=1020, bid=1000, change_rate=1.8, volume_change_rate=120.0),
+        {
+            "min_trading_value": 300_000_000,
+            "max_spread_pct": 0.015,
+            "momentum_exception_min_trading_value": 100_000_000,
+            "momentum_exception_max_spread_pct": 0.025,
+            "momentum_exception_min_change_rate": 3.0,
+            "momentum_exception_max_change_rate": 12.0,
+            "momentum_exception_min_volume_change_rate": 150.0,
+        },
+    )
+
+    items = await screener.screen_once()
+
+    assert items == []
