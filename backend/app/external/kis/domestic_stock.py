@@ -345,14 +345,16 @@ class KisDomesticStock:
             if item.get("mksc_shrn_iscd")
         ]
 
-    async def get_change_rank(self, market: str = "J", is_upper: bool = True) -> list[RankItem]:
-        """등락률 순위 조회 (상위 30종목)"""
+    async def get_change_rank(
+        self, market: str = "J", is_upper: bool = True, count: int = 60,
+    ) -> list[RankItem]:
+        """등락률 순위 조회"""
         params = {
             "fid_cond_mrkt_div_code": market,
             "fid_cond_scr_div_code": "20170",
             "fid_input_iscd": "0000",
             "fid_rank_sort_cls_code": "0",
-            "fid_input_cnt_1": "30",
+            "fid_input_cnt_1": str(count),
             "fid_prc_cls_code": "0",
             "fid_div_cls_code": "0",
             "fid_trgt_cls_code": "111111111",
