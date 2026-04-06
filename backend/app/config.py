@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # 초기 투자 자금 (모드별)
     mock_initial_capital: int = 30_000_000
-    real_initial_capital: int = 3_000_000
+    real_initial_capital: int = 0  # 실전은 KIS 예수금 기반, 0이면 KIS net_asset 사용
 
     # DART Open API
     dart_api_key: str = ""
