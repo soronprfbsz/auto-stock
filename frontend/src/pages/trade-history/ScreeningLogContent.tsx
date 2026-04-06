@@ -22,7 +22,7 @@ interface ScanLog {
   strategyColor: string | null;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout";
+type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "scalping";
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "all", label: "전체" },
@@ -30,6 +30,7 @@ const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "swing_rsi_momentum", label: "스윙(RSI)" },
   { key: "closing_price", label: "Dante" },
   { key: "breakout", label: "종가돌파추격" },
+  { key: "scalping", label: "스캘핑" },
 ];
 
 const COLOR_MAP: Record<string, string> = {

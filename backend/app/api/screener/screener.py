@@ -41,6 +41,7 @@ class StockScreener:
         self._candidates: list[RankItem] = []
         self._last_screened_at: datetime | None = None
         self._quality_cache: dict[str, tuple[float, int, float]] = {}
+        self._last_total_checked: int = 0
 
     async def screen_once(self) -> list[RankItem]:
         volume_ranks: list[RankItem] = []
@@ -65,6 +66,7 @@ class StockScreener:
             if item.stock_code not in seen:
                 seen.add(item.stock_code)
                 all_items.append(item)
+        self._last_total_checked = len(all_items)
         filtered = [item for item in all_items if all(f.passes(item) for f in self._filters)]
         filtered.sort(key=lambda x: x.volume_change_rate, reverse=True)
         filtered = await self._apply_quality_filters(filtered[: self._max_candidates])
@@ -172,6 +174,10 @@ class StockScreener:
             and spread <= self._momentum_exception_max_spread_pct
         )
         return is_momentum_exception
+
+    @property
+    def last_total_checked(self) -> int:
+        return self._last_total_checked
 
     @property
     def candidates(self) -> list[RankItem]:
