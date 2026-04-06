@@ -8,7 +8,7 @@ import httpx
 import structlog
 
 from app.external.kis.auth import KisAuth
-from app.external.kis.constants import API_PATHS, RATE_LIMIT_PER_SEC, get_domain, get_tr_id
+from app.external.kis.constants import API_PATHS, get_domain, get_rate_limit_per_sec, get_tr_id
 from app.external.kis.exceptions import KisApiError, KisRateLimitedError
 
 logger = structlog.get_logger()
@@ -16,10 +16,15 @@ logger = structlog.get_logger()
 # 주문성 API 경로 (hashkey 필요)
 ORDER_API_PATHS = {API_PATHS["order_cash"], API_PATHS["order_cancel"]}
 
-# 프로세스 전역 Rate Limiter — 모든 KisRestClient 인스턴스가 공유
-_global_lock = asyncio.Lock()
-_last_request_time: float = 0.0
-_MIN_INTERVAL = 1.0 / RATE_LIMIT_PER_SEC  # 0.05초 (초당 20건)
+# 프로세스 전역 Rate Limiter — 실전/모의 모드별로 분리
+_rate_limit_locks = {
+    "real": asyncio.Lock(),
+    "mock": asyncio.Lock(),
+}
+_last_request_time_by_mode: dict[str, float] = {
+    "real": 0.0,
+    "mock": 0.0,
+}
 
 
 class KisRestClient:
@@ -51,13 +56,14 @@ class KisRestClient:
         body: dict[str, Any] | None = None,
     ) -> dict:
         """공통 API 요청 (Rate Limiting + 자동 헤더 + hashkey)"""
-        global _last_request_time
-        async with _global_lock:
+        mode_key = "real" if self._auth.is_real else "mock"
+        min_interval = 1.0 / get_rate_limit_per_sec(self._auth.is_real)
+        async with _rate_limit_locks[mode_key]:
             now = time.monotonic()
-            elapsed = now - _last_request_time
-            if elapsed < _MIN_INTERVAL:
-                await asyncio.sleep(_MIN_INTERVAL - elapsed)
-            _last_request_time = time.monotonic()
+            elapsed = now - _last_request_time_by_mode[mode_key]
+            if elapsed < min_interval:
+                await asyncio.sleep(min_interval - elapsed)
+            _last_request_time_by_mode[mode_key] = time.monotonic()
 
         token = await self._auth.get_access_token()
         tr_id = get_tr_id(tr_id_name, self._auth.is_real)

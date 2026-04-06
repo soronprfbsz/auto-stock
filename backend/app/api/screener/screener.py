@@ -1,6 +1,7 @@
 """실시간 종목 스크리닝 (KIS 순위분석 API 폴링 → 동적 구독 교체)"""
 
 from datetime import datetime, timezone
+import time
 
 import structlog
 
@@ -26,6 +27,8 @@ class StockScreener:
         self._momentum_exception_min_volume_change_rate: float = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
         self._momentum_exception_min_trading_value: int = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         self._momentum_exception_max_spread_pct: float = cfg.get("momentum_exception_max_spread_pct", 0.025)
+        self._quality_check_limit: int = cfg.get("quality_check_limit", 8)
+        self._quality_cache_ttl_sec: int = cfg.get("quality_cache_ttl_sec", 180)
         self._filters: list[ScreenerFilterBase] = [
             VolumeSpikeFilter(min_volume_change_rate=cfg.get("min_volume_change_rate", 100.0)),
             PriceMomentumFilter(
@@ -36,6 +39,7 @@ class StockScreener:
         ]
         self._candidates: list[RankItem] = []
         self._last_screened_at: datetime | None = None
+        self._quality_cache: dict[str, tuple[float, int, float]] = {}
 
     async def screen_once(self) -> list[RankItem]:
         volume_ranks: list[RankItem] = []
@@ -61,8 +65,8 @@ class StockScreener:
                 seen.add(item.stock_code)
                 all_items.append(item)
         filtered = [item for item in all_items if all(f.passes(item) for f in self._filters)]
-        filtered = await self._apply_quality_filters(filtered)
         filtered.sort(key=lambda x: x.volume_change_rate, reverse=True)
+        filtered = await self._apply_quality_filters(filtered[: self._max_candidates])
         self._candidates = filtered[: self._max_candidates]
         self._last_screened_at = datetime.now(timezone.utc)
         logger.info(
@@ -76,25 +80,63 @@ class StockScreener:
     async def _apply_quality_filters(self, items: list[RankItem]) -> list[RankItem]:
         """유동성/호가 품질로 후보를 추가 필터링한다."""
         results: list[RankItem] = []
-        for item in items:
+        query_failures = 0
+        for idx, item in enumerate(items):
             try:
-                price_data = await self._kis.get_price(item.stock_code)
-                trading_value = getattr(price_data, "trading_value", 0)
+                quality = self._get_cached_quality(item.stock_code)
+                if quality is None and idx < self._quality_check_limit:
+                    quality = await self._fetch_quality(item.stock_code)
 
-                asking = await self._kis.get_asking_price(item.stock_code)
-                spread = 0.0
-                if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
-                    spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
-                    if not self._passes_quality_gate(item, trading_value, spread):
-                        continue
-                elif trading_value < self._min_trading_value:
+                if quality is None:
+                    if idx >= self._quality_check_limit:
+                        logger.debug("스크리너 품질 조회 생략", stock_code=item.stock_code, rank=idx + 1)
+                    else:
+                        query_failures += 1
+                    continue
+
+                trading_value, spread = quality
+                if not self._passes_quality_gate(item, trading_value, spread):
                     continue
             except Exception as e:
+                query_failures += 1
                 logger.warning("스크리너 품질 필터 조회 실패", stock_code=item.stock_code, error=str(e))
                 continue
 
             results.append(item)
+        if not results and query_failures > 0 and self._candidates:
+            logger.warning(
+                "스크리너 품질 조회 불안정으로 직전 후보 유지",
+                failures=query_failures,
+                preserved=len(self._candidates),
+            )
+            return self._candidates[: self._max_candidates]
         return results
+
+    async def _fetch_quality(self, stock_code: str) -> tuple[int, float]:
+        price_data = await self._kis.get_price(stock_code)
+        trading_value = getattr(price_data, "trading_value", 0)
+
+        asking = await self._kis.get_asking_price(stock_code)
+        spread = 0.0
+        if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
+            spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+
+        self._quality_cache[stock_code] = (
+            time.monotonic() + self._quality_cache_ttl_sec,
+            trading_value,
+            spread,
+        )
+        return trading_value, spread
+
+    def _get_cached_quality(self, stock_code: str) -> tuple[int, float] | None:
+        cached = self._quality_cache.get(stock_code)
+        if not cached:
+            return None
+        expires_at, trading_value, spread = cached
+        if time.monotonic() >= expires_at:
+            self._quality_cache.pop(stock_code, None)
+            return None
+        return trading_value, spread
 
     def _passes_quality_gate(self, item: RankItem, trading_value: int, spread: float) -> bool:
         """일반 조건 또는 강한 모멘텀 예외 조건을 만족하면 통과."""

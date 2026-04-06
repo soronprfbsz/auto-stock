@@ -9,7 +9,9 @@ REAL_WS_URL = "ws://ops.koreainvestment.com:21000"
 MOCK_WS_URL = "ws://ops.koreainvestment.com:31000"
 
 # API 호출 제한
-RATE_LIMIT_PER_SEC = 20
+# 실전은 기존 20req/s를 유지하고, 모의는 공식 README의 안내에 맞춰 더 보수적으로 제한한다.
+REAL_RATE_LIMIT_PER_SEC = 20
+MOCK_RATE_LIMIT_PER_SEC = 5
 
 # 토큰 유효 시간 (초)
 TOKEN_EXPIRE_SEC = 86400  # 24시간
@@ -74,7 +76,7 @@ API_PATHS = {
     "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",
     "minute_chart": "/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice",
     "volume_rank": "/uapi/domestic-stock/v1/quotations/volume-rank",
-    "change_rank": "/uapi/domestic-stock/v1/quotations/fluctuation-rank",
+    "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
 }
 
 
@@ -92,3 +94,8 @@ def get_tr_id(name: str, is_real: bool) -> str:
     """실전/모의 tr_id 반환"""
     env = "real" if is_real else "mock"
     return TR_ID_MAP[name][env]
+
+
+def get_rate_limit_per_sec(is_real: bool) -> int:
+    """실전/모의 REST API 초당 호출 제한 반환"""
+    return REAL_RATE_LIMIT_PER_SEC if is_real else MOCK_RATE_LIMIT_PER_SEC

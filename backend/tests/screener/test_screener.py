@@ -58,6 +58,8 @@ class FakeKis:
         self._bid = bid
         self._change_rate = change_rate
         self._volume_change_rate = volume_change_rate
+        self.price_calls = 0
+        self.asking_calls = 0
 
     async def get_volume_rank(self):
         return [_make_rank_item(stock_code="005930", current_price=1000, change_rate=self._change_rate, volume_change_rate=self._volume_change_rate)]
@@ -66,9 +68,11 @@ class FakeKis:
         return []
 
     async def get_price(self, stock_code: str):
+        self.price_calls += 1
         return type("Price", (), {"trading_value": self._trading_value})()
 
     async def get_asking_price(self, stock_code: str):
+        self.asking_calls += 1
         return type("Asking", (), {"ask_prices": [self._ask], "bid_prices": [self._bid]})()
 
 
@@ -137,3 +141,42 @@ async def test_screener_rejects_weak_smallcap_even_with_exception_enabled():
     items = await screener.screen_once()
 
     assert items == []
+
+
+@pytest.mark.asyncio
+async def test_screener_uses_quality_cache_between_runs():
+    kis = FakeKis(trading_value=500_000_000, ask=1010, bid=1000)
+    screener = StockScreener(
+        kis,
+        {
+            "min_trading_value": 300_000_000,
+            "max_spread_pct": 0.015,
+            "quality_cache_ttl_sec": 180,
+        },
+    )
+
+    first_items = await screener.screen_once()
+    second_items = await screener.screen_once()
+
+    assert len(first_items) == 1
+    assert len(second_items) == 1
+    assert kis.price_calls == 1
+    assert kis.asking_calls == 1
+
+
+class FailingQualityKis(FakeKis):
+    async def get_price(self, stock_code: str):
+        self.price_calls += 1
+        raise RuntimeError("temporary failure")
+
+
+@pytest.mark.asyncio
+async def test_screener_preserves_previous_candidates_on_temporary_quality_failures():
+    screener = StockScreener(FakeKis(trading_value=500_000_000, ask=1010, bid=1000))
+    initial = await screener.screen_once()
+
+    screener._kis = FailingQualityKis()
+    preserved = await screener.screen_once()
+
+    assert len(initial) == 1
+    assert preserved == initial

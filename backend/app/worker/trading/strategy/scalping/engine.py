@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.model import AiDecision
 from app.api.setting.repository import SettingRepository
+from app.common.trading_calendar import is_kr_business_day
 from app.api.trade.model import Trade as TradeModel
 from app.common.timezone import KST
 from app.config import settings
@@ -47,6 +48,9 @@ logger = structlog.get_logger()
 
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
+MARKET_OPEN_HOUR = 9
+MARKET_OPEN_MIN = 0
+EXIT_RETRY_COOLDOWN_SEC = 180
 
 
 class TradingEngine:
@@ -95,6 +99,7 @@ class TradingEngine:
         self._last_status_log: float = 0.0
         self._entry_counts: dict[str, int] = {}
         self._reentry_block_until: dict[str, datetime] = {}
+        self._exit_retry_after: dict[str, float] = {}
         self._state_date: str = ""
 
     async def _load_config(self) -> None:
@@ -159,6 +164,7 @@ class TradingEngine:
             holding.stock_code, sell_qty, current_price, stock_name=stock_name,
         )
         if trade.status in ("filled", "simulated"):
+            self._clear_exit_retry(holding.stock_code)
             await self._portfolio.update_after_sell(holding.stock_code, sell_qty, current_price)
             profit = calculate_net_profit(float(holding.average_buy_price), float(current_price), sell_qty)
             total_asset = await self._portfolio.get_total_asset()
@@ -168,11 +174,34 @@ class TradingEngine:
                 self._exit_manager.clear(holding.stock_code)
             return True
         elif trade.status == "rejected":
-            logger.warning("유령 보유종목 정리 (KIS 잔고 없음)", stock_code=holding.stock_code, error=trade.error_message)
-            await self._portfolio.update_after_sell(holding.stock_code, holding.quantity, current_price)
-            self._exit_manager.clear(holding.stock_code)
-            return True
+            self._schedule_exit_retry(holding.stock_code, trade.error_message or "order_rejected")
+            logger.warning("청산 주문 거부", stock_code=holding.stock_code, error=trade.error_message)
         return False
+
+    def _can_check_exit_now(self, now_kst: datetime) -> bool:
+        if not is_kr_business_day(now_kst):
+            return False
+        current_min = now_kst.hour * 60 + now_kst.minute
+        market_open_min = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
+        market_close_min = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        return market_open_min <= current_min < market_close_min
+
+    def _is_exit_retry_blocked(self, stock_code: str, now_mono: float) -> bool:
+        retry_after = self._exit_retry_after.get(stock_code, 0.0)
+        return now_mono < retry_after
+
+    def _schedule_exit_retry(self, stock_code: str, reason: str, delay_sec: int = EXIT_RETRY_COOLDOWN_SEC) -> None:
+        retry_after = time.monotonic() + delay_sec
+        self._exit_retry_after[stock_code] = retry_after
+        logger.warning(
+            "청산 재시도 대기",
+            stock_code=stock_code,
+            delay_sec=delay_sec,
+            reason=reason,
+        )
+
+    def _clear_exit_retry(self, stock_code: str) -> None:
+        self._exit_retry_after.pop(stock_code, None)
 
     def _reset_intraday_state_if_needed(self) -> None:
         today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -365,12 +394,18 @@ class TradingEngine:
         """
         if not self._exit_manager:
             return
+        now_kst = datetime.now(KST)
+        if not self._can_check_exit_now(now_kst):
+            return
 
         holdings = await self._portfolio.get_holdings()
         if not holdings:
             return
 
+        now_mono = time.monotonic()
         for h in holdings:
+            if self._is_exit_retry_blocked(h.stock_code, now_mono):
+                continue
             try:
                 price_data = await self._kis_stock.get_price(h.stock_code)
                 current_price = price_data.current_price
@@ -397,6 +432,7 @@ class TradingEngine:
                     logger.info("보유종목 청산 (주기 체크)", stock_code=h.stock_code, reason=exit_signal.reason, price=current_price)
                     await self._execute_exit(h, current_price, exit_signal)
             except Exception as e:
+                self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
 
     async def _force_close_all_if_market_closed(self) -> None:
@@ -414,6 +450,8 @@ class TradingEngine:
 
         for h in holdings:
             try:
+                if self._is_exit_retry_blocked(h.stock_code, time.monotonic()):
+                    continue
                 stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
                 logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
                 trade = await self._execute_sell(
@@ -422,16 +460,15 @@ class TradingEngine:
                     stock_name=stock_name,
                 )
                 if trade.status in ("filled", "simulated"):
+                    self._clear_exit_retry(h.stock_code)
                     await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
                     if self._exit_manager:
                         self._exit_manager.clear(h.stock_code)
                 elif trade.status == "rejected":
-                    # KIS 거부 시 DB holding 강제 삭제 (유령 방지)
-                    logger.warning("장마감 청산 거부 — holding 강제 삭제", stock_code=h.stock_code)
-                    await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
-                    if self._exit_manager:
-                        self._exit_manager.clear(h.stock_code)
+                    self._schedule_exit_retry(h.stock_code, trade.error_message or "market_close_rejected")
+                    logger.warning("장마감 청산 거부", stock_code=h.stock_code, error=trade.error_message)
             except Exception as e:
+                self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error("장마감 청산 실패", stock_code=h.stock_code, error=str(e))
 
     async def _process_tick(self, data: dict) -> None:
@@ -478,6 +515,8 @@ class TradingEngine:
         market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
+            if self._is_exit_retry_blocked(stock_code, time.monotonic()):
+                return
             s_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
             logger.info("장마감 강제 청산", stock_code=stock_code, stock_name=s_name)
             trade = await self._execute_sell(
@@ -486,12 +525,17 @@ class TradingEngine:
                 stock_name=s_name,
             )
             if trade.status in ("filled", "simulated"):
+                self._clear_exit_retry(stock_code)
                 await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
                 self._exit_manager.clear(stock_code)
+            elif trade.status == "rejected":
+                self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
             return
 
         # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시, 틱 기반 — 빠른 손절 위해)
-        if holding and self._exit_manager:
+        if holding and self._exit_manager and self._can_check_exit_now(now_kst):
+            if self._is_exit_retry_blocked(stock_code, time.monotonic()):
+                return
             atr_value = 0.0
             closes = agg.get_closes()
             highs = agg.get_highs()
@@ -510,7 +554,11 @@ class TradingEngine:
                 atr_value,
             )
             if exit_signal:
-                await self._execute_exit(holding, current_price, exit_signal)
+                try:
+                    await self._execute_exit(holding, current_price, exit_signal)
+                except Exception as e:
+                    self._schedule_exit_retry(stock_code, str(e))
+                    logger.error("틱 기반 청산 실패", stock_code=stock_code, error=str(e))
                 return
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵

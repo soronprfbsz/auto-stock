@@ -351,15 +351,17 @@ class KisDomesticStock:
             "fid_cond_mrkt_div_code": market,
             "fid_cond_scr_div_code": "20170",
             "fid_input_iscd": "0000",
-            "fid_rank_sort_cls_code": "0" if is_upper else "1",
+            "fid_rank_sort_cls_code": "0000",
+            "fid_input_cnt_1": "30",
+            "fid_prc_cls_code": "0",
             "fid_div_cls_code": "0",
-            "fid_blng_cls_code": "0",
             "fid_trgt_cls_code": "111111111",
             "fid_trgt_exls_cls_code": "0000000000",
-            "fid_input_price_1": "",
-            "fid_input_price_2": "",
-            "fid_vol_cnt": "",
-            "fid_input_date_1": "",
+            "fid_input_price_1": "0",
+            "fid_input_price_2": "1000000",
+            "fid_vol_cnt": "100000",
+            "fid_rsfl_rate1": "0" if is_upper else "-30",
+            "fid_rsfl_rate2": "30" if is_upper else "0",
         }
         data = await self._client.get(API_PATHS["change_rank"], "change_rank", params=params)
         items = data.get("output", [])
