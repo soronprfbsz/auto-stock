@@ -17,7 +17,7 @@ interface Disclosure {
   enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "scalping";
+type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "pullback" | "scalping";
 type StatusFilter = "all" | "actionable" | "entered" | "excluded";
 
 const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
@@ -26,6 +26,7 @@ const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
   { key: "swing_rsi_momentum", label: "스윙(RSI)" },
   { key: "closing_price", label: "Dante" },
   { key: "breakout", label: "종가돌파추격" },
+  { key: "pullback", label: "눌림목반등" },
   { key: "scalping", label: "스캘핑 (실시간)" },
 ];
 
@@ -55,6 +56,7 @@ function getStrategySource(reportNm: string): { type: string; label: string; col
   if (reportNm.includes("[RSI모멘텀")) return { type: "swing_rsi_momentum", label: "스윙(RSI)", color: "text-purple-400" };
   if (reportNm.includes("[종가베팅")) return { type: "closing_price", label: "Dante", color: "text-orange-400" };
   if (reportNm.includes("[돌파추격")) return { type: "breakout", label: "종가돌파추격", color: "text-emerald-400" };
+  if (reportNm.includes("[눌림목반등")) return { type: "pullback", label: "눌림목반등", color: "text-cyan-400" };
   return { type: "swing", label: "스윙(공시)", color: "text-blue-400" };
 }
 
