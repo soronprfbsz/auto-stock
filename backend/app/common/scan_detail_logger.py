@@ -1,0 +1,33 @@
+"""스크리닝 종목별 상세 기록 유틸 — 모든 전략에서 공통 사용"""
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.scan_detail.model import ScanDetail
+
+
+async def record_scan_detail(
+    db: AsyncSession,
+    scan_log_id: str,
+    stock_code: str,
+    stock_name: str,
+    phase: str,
+    signals: list[str] | None = None,
+    block_reason: str | None = None,
+    score: float | None = None,
+    detail: str = "",
+    ai_decision_id: str | None = None,
+) -> ScanDetail:
+    """종목별 스크리닝 상세를 scan_detail 테이블에 기록"""
+    record = ScanDetail(
+        scan_log_id=scan_log_id,
+        stock_code=stock_code,
+        stock_name=stock_name,
+        phase=phase,
+        signals=signals,
+        block_reason=block_reason,
+        score=score,
+        detail=detail[:500] if detail else "",
+        ai_decision_id=ai_decision_id,
+    )
+    db.add(record)
+    return record

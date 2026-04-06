@@ -31,6 +31,7 @@ async def record_scan(
     db.add(log)
     try:
         await db.commit()
+        await db.refresh(log)
     except Exception as e:
         await db.rollback()
         logger.debug("scan_log 기록 실패", error=str(e))
