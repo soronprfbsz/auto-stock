@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { AiLogContent } from "../trade-history/AiLogContent";
@@ -10,8 +11,20 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
+const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
+
 export function Component() {
-  const [tab, setTab] = useState<TabKey>("candidates");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get("tab");
+  const [tab, setTab] = useState<TabKey>(
+    initialTab && TAB_KEYS.has(initialTab) ? (initialTab as TabKey) : "candidates",
+  );
+  const initialStrategy = searchParams.get("strategy") ?? undefined;
+
+  const handleTabChange = (key: TabKey) => {
+    setTab(key);
+    setSearchParams({}, { replace: true });
+  };
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -24,7 +37,7 @@ export function Component() {
         {TABS.map((t) => (
           <button
             key={t.key}
-            onClick={() => setTab(t.key)}
+            onClick={() => handleTabChange(t.key)}
             className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
               tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
             }`}
@@ -37,7 +50,7 @@ export function Component() {
       <div className="animate-in delay-2">
         {tab === "candidates" && <BuyCandidatesContent />}
         {tab === "screening-log" && <ScreeningLogContent />}
-        {tab === "ai-log" && <AiLogContent />}
+        {tab === "ai-log" && <AiLogContent initialStrategy={initialStrategy} />}
       </div>
     </div>
   );

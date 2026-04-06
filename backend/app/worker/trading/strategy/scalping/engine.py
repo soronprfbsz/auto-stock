@@ -97,6 +97,9 @@ class TradingEngine:
         # 상태 로그용 카운터
         self._tick_count: int = 0
         self._last_status_log: float = 0.0
+        self._signal_count: int = 0
+        self._quality_block_count: int = 0
+        self._quality_block_reasons: dict[str, int] = {}
         self._entry_counts: dict[str, int] = {}
         self._reentry_block_until: dict[str, datetime] = {}
         self._exit_retry_after: dict[str, float] = {}
@@ -495,6 +498,9 @@ class TradingEngine:
                 stocks_tracking=len(self._candles),
                 candles=candle_counts,
                 holdings=holdings_count,
+                signals=self._signal_count,
+                quality_blocked=self._quality_block_count,
+                block_reasons=self._quality_block_reasons or None,
             )
             self._last_status_log = now_mono
 
@@ -620,8 +626,12 @@ class TradingEngine:
         if not signal:
             return
 
+        self._signal_count += 1
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
         if not passed_quality:
+            self._quality_block_count += 1
+            short_reason = quality_reason.split("(")[0].strip() if quality_reason else "unknown"
+            self._quality_block_reasons[short_reason] = self._quality_block_reasons.get(short_reason, 0) + 1
             logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
             return
 

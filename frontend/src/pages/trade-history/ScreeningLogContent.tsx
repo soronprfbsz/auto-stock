@@ -137,7 +137,7 @@ export function ScreeningLogContent() {
               return (
                 <Link
                   key={log.id}
-                  to={`/trade-history?tab=ai-log&strategy=${log.strategyType}`}
+                  to={`/analysis?tab=ai-log&strategy=${log.strategyType}`}
                   className="block"
                 >
                   {content}

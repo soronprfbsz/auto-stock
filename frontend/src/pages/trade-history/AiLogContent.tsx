@@ -43,9 +43,15 @@ function getStrategySource(reportNm: string): { label: string; color: string } {
   return { label: "스윙(공시)", color: "text-blue-400" };
 }
 
-export function AiLogContent() {
-  const [category, setCategory] = useState<Category>("all");
-  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>("all");
+export function AiLogContent({ initialStrategy }: { initialStrategy?: string } = {}) {
+  const resolvedInitialCategory: Category =
+    initialStrategy === "scalping" ? "trade" : initialStrategy ? "disclosure" : "all";
+  const [category, setCategory] = useState<Category>(resolvedInitialCategory);
+  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>(
+    initialStrategy && initialStrategy !== "scalping" && STRATEGY_FILTERS.some((f) => f.key === initialStrategy)
+      ? (initialStrategy as StrategyFilter)
+      : "all",
+  );
   const tradePagination = usePagination();
   const disclosurePagination = usePagination();
 
