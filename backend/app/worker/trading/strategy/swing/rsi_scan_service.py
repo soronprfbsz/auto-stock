@@ -234,7 +234,7 @@ class RsiMomentumScanService:
         logger.info("RSI 모멘텀 스캔 완료", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
         from app.common.scan_logger import record_scan
-        await record_scan(
+        scan_log = await record_scan(
             self._db, "swing_rsi_momentum",
             total_checked=min(scan_universe_limit, len(rank_items)),
             candidates_found=len(candidates),
@@ -242,4 +242,18 @@ class RsiMomentumScanService:
             message=f"{min(scan_universe_limit, len(rank_items))}종목 스캔 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
+
+        from app.common.scan_detail_logger import record_scan_detail
+        for c in candidates:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.corp_name,
+                phase="ai_pass" if c.ai_verdict not in ("already_registered", "skip") else "ai_block",
+                score=c.momentum_score,
+                detail=c.detail[:200],
+            )
+        await self._db.commit()
+
         return candidates

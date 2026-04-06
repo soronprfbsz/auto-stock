@@ -112,11 +112,25 @@ class DisclosureScanService:
 
         logger.info("공시 스캔 완료", total=len(candidates), actionable=len(actionable))
         from app.common.scan_logger import record_scan
-        await record_scan(
+        scan_log = await record_scan(
             self._db, "swing",
             total_checked=len(new_disclosures),
             candidates_found=len(positive),
             candidates_passed=len(actionable),
             message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 분석 → {len(actionable)}건 매수 후보",
         )
+
+        from app.common.scan_detail_logger import record_scan_detail
+        for c in candidates:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.corp_name,
+                phase="ai_pass" if c.is_actionable else "ai_block",
+                score=c.ai_score,
+                detail=c.report_nm[:200],
+            )
+        await self._db.commit()
+
         return candidates
