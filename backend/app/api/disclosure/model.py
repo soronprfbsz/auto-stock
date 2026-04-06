@@ -14,7 +14,7 @@ class Disclosure(Base):
     __tablename__ = "disclosure"
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
-    rcept_no: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    rcept_no: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     strategy_config_id: Mapped[str | None] = mapped_column(
         UUID(as_uuid=False), ForeignKey("strategy_config.id"), index=True,
     )
