@@ -9,9 +9,9 @@ REAL_WS_URL = "ws://ops.koreainvestment.com:21000"
 MOCK_WS_URL = "ws://ops.koreainvestment.com:31000"
 
 # API 호출 제한
-# 실전은 기존 20req/s를 유지하고, 모의는 공식 README의 안내에 맞춰 더 보수적으로 제한한다.
+# 실전은 기존 20req/s를 유지하고, 모의는 네트워크 지터 감안하여 여유 있게 제한한다.
 REAL_RATE_LIMIT_PER_SEC = 20
-MOCK_RATE_LIMIT_PER_SEC = 5
+MOCK_RATE_LIMIT_PER_SEC = 4
 
 # 토큰 유효 시간 (초)
 TOKEN_EXPIRE_SEC = 86400  # 24시간

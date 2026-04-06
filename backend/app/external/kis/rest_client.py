@@ -26,6 +26,10 @@ _last_request_time_by_mode: dict[str, float] = {
     "mock": 0.0,
 }
 
+# Rate Limit 재시도 설정
+_MAX_RATE_LIMIT_RETRIES = 3
+_RATE_LIMIT_BACKOFF_BASE = 0.3  # 초 (0.3, 0.6, 1.2)
+
 
 class KisRestClient:
     """KIS REST API 클라이언트"""
@@ -55,7 +59,30 @@ class KisRestClient:
         params: dict[str, Any] | None = None,
         body: dict[str, Any] | None = None,
     ) -> dict:
-        """공통 API 요청 (Rate Limiting + 자동 헤더 + hashkey)"""
+        """공통 API 요청 (Rate Limiting + 자동 헤더 + hashkey + Rate Limit 재시도)"""
+        for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
+            try:
+                return await self._request_once(method, path, tr_id_name, params, body)
+            except KisRateLimitedError:
+                if attempt >= _MAX_RATE_LIMIT_RETRIES:
+                    raise
+                backoff = _RATE_LIMIT_BACKOFF_BASE * (2 ** attempt)
+                logger.warning(
+                    "KIS Rate Limit 초과, 재시도 대기",
+                    path=path, attempt=attempt + 1, backoff_sec=backoff,
+                )
+                await asyncio.sleep(backoff)
+        raise KisRateLimitedError()  # unreachable, for type checker
+
+    async def _request_once(
+        self,
+        method: str,
+        path: str,
+        tr_id_name: str,
+        params: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> dict:
+        """단일 API 요청 (Rate Limiting + 자동 헤더 + hashkey)"""
         mode_key = "real" if self._auth.is_real else "mock"
         min_interval = 1.0 / get_rate_limit_per_sec(self._auth.is_real)
         async with _rate_limit_locks[mode_key]:
@@ -90,7 +117,10 @@ class KisRestClient:
         else:
             response = await self._http.post(url, headers=headers, json=body)
 
+        # HTTP 비정상 응답: 본문에서 Rate Limit 에러(EGW00201)를 먼저 확인
         if response.status_code != 200:
+            if self._is_rate_limited_response(response):
+                raise KisRateLimitedError()
             logger.error(
                 "KIS API HTTP 오류",
                 path=path, status=response.status_code,
@@ -116,13 +146,21 @@ class KisRestClient:
             msg_cd = data.get("msg_cd", "")
             msg = data.get("msg1", "알 수 없는 오류")
 
-            # Rate Limit 에러
             if msg_cd == "EGW00201":
                 raise KisRateLimitedError()
 
             raise KisApiError(message=msg, details={"msg_cd": msg_cd, "rt_cd": rt_cd})
 
         return data
+
+    @staticmethod
+    def _is_rate_limited_response(response: httpx.Response) -> bool:
+        """HTTP 비정상 응답 본문에서 Rate Limit 에러 코드를 탐지한다."""
+        try:
+            body = response.json()
+            return body.get("message") == "EGW00201" or body.get("msg_cd") == "EGW00201"
+        except Exception:
+            return False
 
     async def close(self) -> None:
         """HTTP 클라이언트 종료"""

@@ -10,4 +10,4 @@ def test_real_mode_uses_full_rest_rate_limit():
 
 
 def test_mock_mode_uses_lower_rest_rate_limit():
-    assert get_rate_limit_per_sec(False) == MOCK_RATE_LIMIT_PER_SEC == 5
+    assert get_rate_limit_per_sec(False) == MOCK_RATE_LIMIT_PER_SEC == 4
