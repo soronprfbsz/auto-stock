@@ -13,7 +13,7 @@ from app.common.database import Base
 class Holding(Base):
     __tablename__ = "holding"
     __table_args__ = (
-        UniqueConstraint("stock_code", "strategy_type", name="uq_holding_stock_code_strategy"),
+        UniqueConstraint("stock_code", "strategy_type", "trading_mode", name="uq_holding_stock_strategy_mode"),
     )
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))

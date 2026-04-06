@@ -178,8 +178,7 @@ class SwingEngine:
         return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
 
     async def _get_kis_stock(self) -> KisDomesticStock:
-        mode = await get_trading_mode(self._redis)
-        auth = KisAuth(redis_client=self._redis, mode=mode)
+        auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
         return KisDomesticStock(KisRestClient(auth))
 
     async def _restore_partial_done(self) -> None:

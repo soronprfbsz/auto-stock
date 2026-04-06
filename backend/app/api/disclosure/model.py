@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,9 +12,12 @@ from app.common.database import Base
 
 class Disclosure(Base):
     __tablename__ = "disclosure"
+    __table_args__ = (
+        UniqueConstraint("rcept_no", "trading_mode", name="uq_disclosure_rcept_no_mode"),
+    )
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
-    rcept_no: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    rcept_no: Mapped[str] = mapped_column(String(40), nullable=False)
     strategy_config_id: Mapped[str | None] = mapped_column(
         UUID(as_uuid=False), ForeignKey("strategy_config.id"), index=True,
     )

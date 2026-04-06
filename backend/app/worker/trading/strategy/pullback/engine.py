@@ -94,8 +94,7 @@ class PullbackEngine:
             self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
 
     async def _get_kis_stock(self) -> KisDomesticStock:
-        mode = await get_trading_mode(self._redis)
-        auth = KisAuth(redis_client=self._redis, mode=mode)
+        auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
         return KisDomesticStock(KisRestClient(auth))
 
     async def _execute_buy(self, stock_code, quantity, price, **kwargs):

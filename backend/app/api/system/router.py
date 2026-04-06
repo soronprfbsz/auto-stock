@@ -44,6 +44,9 @@ async def set_trading_mode(
     # 2. 모드 저장
     await redis.set(TRADING_MODE_KEY, new_mode)
 
+    # 3. 엔진 재시작 신호 발행
+    await redis.publish("engine:reload", "mode_changed")
+
     return {"mode": new_mode, "isReal": new_mode == "real", "engineStopped": True}
 
 

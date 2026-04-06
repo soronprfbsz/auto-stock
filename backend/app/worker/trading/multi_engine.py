@@ -321,6 +321,7 @@ class MultiStrategyEngine:
                         h.strategy_type, h.stock_code, h.stock_name,
                         "sell", h.quantity, 0,
                         estimated_price=h.average_buy_price,
+                        trading_mode=mode,
                     )
                     if trade.status in ("filled", "simulated", "rejected"):
                         await self._db.delete(h)
