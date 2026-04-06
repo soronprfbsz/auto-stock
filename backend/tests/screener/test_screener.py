@@ -170,6 +170,11 @@ class FailingQualityKis(FakeKis):
         raise RuntimeError("temporary failure")
 
 
+class AlternateRankKis(FakeKis):
+    async def get_volume_rank(self):
+        return [_make_rank_item(stock_code="000660", stock_name="SK하이닉스", current_price=1000)]
+
+
 @pytest.mark.asyncio
 async def test_screener_preserves_previous_candidates_on_temporary_quality_failures():
     screener = StockScreener(FakeKis(trading_value=500_000_000, ask=1010, bid=1000))
@@ -180,3 +185,24 @@ async def test_screener_preserves_previous_candidates_on_temporary_quality_failu
 
     assert len(initial) == 1
     assert preserved == initial
+
+
+@pytest.mark.asyncio
+async def test_screener_retains_recent_candidates_to_reduce_subscription_churn():
+    first_kis = FakeKis(trading_value=500_000_000, ask=1010, bid=1000)
+    screener = StockScreener(
+        first_kis,
+        {
+            "quality_check_limit": 4,
+            "candidate_retention_sec": 300,
+            "max_candidates": 5,
+        },
+    )
+    initial = await screener.screen_once()
+
+    second_kis = AlternateRankKis(trading_value=500_000_000, ask=1010, bid=1000)
+    screener._kis = second_kis
+
+    merged = await screener.screen_once()
+
+    assert {item.stock_code for item in merged} == {"005930", "000660"}

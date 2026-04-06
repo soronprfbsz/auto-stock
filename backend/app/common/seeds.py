@@ -107,8 +107,9 @@ SEED_CONFIGS = [
                 "momentum_exception_min_volume_change_rate": 150.0,
                 "momentum_exception_min_trading_value": 100000000,
                 "momentum_exception_max_spread_pct": 0.025,
-                "quality_check_limit": 8,
+                "quality_check_limit": 4,
                 "quality_cache_ttl_sec": 180,
+                "candidate_retention_sec": 300,
                 "max_candidates": 20,
             },
             "risk": {

@@ -351,7 +351,7 @@ class KisDomesticStock:
             "fid_cond_mrkt_div_code": market,
             "fid_cond_scr_div_code": "20170",
             "fid_input_iscd": "0000",
-            "fid_rank_sort_cls_code": "0000",
+            "fid_rank_sort_cls_code": "0",
             "fid_input_cnt_1": "30",
             "fid_prc_cls_code": "0",
             "fid_div_cls_code": "0",

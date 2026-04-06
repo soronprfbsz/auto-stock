@@ -27,8 +27,9 @@ class StockScreener:
         self._momentum_exception_min_volume_change_rate: float = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
         self._momentum_exception_min_trading_value: int = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         self._momentum_exception_max_spread_pct: float = cfg.get("momentum_exception_max_spread_pct", 0.025)
-        self._quality_check_limit: int = cfg.get("quality_check_limit", 8)
+        self._quality_check_limit: int = cfg.get("quality_check_limit", 4)
         self._quality_cache_ttl_sec: int = cfg.get("quality_cache_ttl_sec", 180)
+        self._candidate_retention_sec: int = cfg.get("candidate_retention_sec", 300)
         self._filters: list[ScreenerFilterBase] = [
             VolumeSpikeFilter(min_volume_change_rate=cfg.get("min_volume_change_rate", 100.0)),
             PriceMomentumFilter(
@@ -67,6 +68,7 @@ class StockScreener:
         filtered = [item for item in all_items if all(f.passes(item) for f in self._filters)]
         filtered.sort(key=lambda x: x.volume_change_rate, reverse=True)
         filtered = await self._apply_quality_filters(filtered[: self._max_candidates])
+        filtered = self._merge_recent_candidates(filtered)
         self._candidates = filtered[: self._max_candidates]
         self._last_screened_at = datetime.now(timezone.utc)
         logger.info(
@@ -127,6 +129,25 @@ class StockScreener:
             spread,
         )
         return trading_value, spread
+
+    def _merge_recent_candidates(self, items: list[RankItem]) -> list[RankItem]:
+        if not self._candidates or not self._last_screened_at:
+            return items
+
+        age = (datetime.now(timezone.utc) - self._last_screened_at).total_seconds()
+        if age > self._candidate_retention_sec:
+            return items
+
+        merged: list[RankItem] = list(items)
+        seen = {item.stock_code for item in merged}
+        for prev in self._candidates:
+            if len(merged) >= self._max_candidates:
+                break
+            if prev.stock_code in seen:
+                continue
+            merged.append(prev)
+            seen.add(prev.stock_code)
+        return merged
 
     def _get_cached_quality(self, stock_code: str) -> tuple[int, float] | None:
         cached = self._quality_cache.get(stock_code)
