@@ -160,6 +160,7 @@ class SwingEngine:
         mode = await get_trading_mode(self._redis)
         self._trading_mode = mode
         self._portfolio._trading_mode = mode
+        self._collector._trading_mode = mode
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:

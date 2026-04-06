@@ -30,9 +30,10 @@ EXCLUDE_KEYWORDS = [
 class SwingDisclosureCollector:
     """DART 공시를 수집하여 DB에 저장"""
 
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
         self._db = db
         self._dart = DartClient()
+        self._trading_mode = trading_mode
 
     async def collect_today(self) -> list[Disclosure]:
         """오늘 발표된 주요사항 공시를 수집하여 DB에 저장"""
@@ -48,7 +49,10 @@ class SwingDisclosureCollector:
                 continue
 
             existing = (await self._db.execute(
-                select(Disclosure).where(Disclosure.rcept_no == d.rcept_no)
+                select(Disclosure).where(
+                    Disclosure.rcept_no == d.rcept_no,
+                    Disclosure.trading_mode == self._trading_mode,
+                )
             )).scalar_one_or_none()
             if existing:
                 continue
@@ -63,6 +67,7 @@ class SwingDisclosureCollector:
                 rcept_dt=d.rcept_dt,
                 corp_cls=d.corp_cls,
                 exclude_reason=exclude_reason,
+                trading_mode=self._trading_mode,
             )
             self._db.add(disclosure)
             saved.append(disclosure)

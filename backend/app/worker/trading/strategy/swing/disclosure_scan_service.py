@@ -30,7 +30,7 @@ class DisclosureScanService:
         self._db = db
         self._cfg = strategy_config
         self._trading_mode = trading_mode
-        self._collector = SwingDisclosureCollector(db)
+        self._collector = SwingDisclosureCollector(db, trading_mode=trading_mode)
 
         custom_prompt = strategy_config.get("ai_prompt")
         if custom_prompt:

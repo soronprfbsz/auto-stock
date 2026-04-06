@@ -49,24 +49,57 @@ class DataCollector:
         self._screener = screener
 
     async def start(self) -> None:
-        """수집기 시작"""
-        self._is_running = True
+        """수집기 시작 (모드 변경 시 자동 재초기화)"""
+        while True:
+            self._is_running = True
 
-        # 현재 거래 모드에 맞는 KIS WebSocket 연결
-        mode = await get_trading_mode(self._redis)
-        self._trading_mode = mode
-        auth = KisAuth(redis_client=self._redis, mode=mode)
-        self._ws_client = KisWebSocketClient(auth)
-        self._sub_manager = SubscriptionManager(self._ws_client)
-        logger.info("Data Collector 시작", mode=mode)
+            # 현재 거래 모드에 맞는 KIS WebSocket 연결
+            mode = await get_trading_mode(self._redis)
+            self._trading_mode = mode
+            auth = KisAuth(redis_client=self._redis, mode=mode)
+            self._ws_client = KisWebSocketClient(auth)
+            self._sub_manager = SubscriptionManager(self._ws_client)
+            logger.info("Data Collector 시작", mode=mode)
 
-        # 병렬 태스크: WebSocket 수신 + 벌크 저장 + 구독 동기화 + 시세 정리
-        await asyncio.gather(
-            self._ws_receive_loop(),
-            self._bulk_save_loop(),
-            self._sync_subscription_loop(),
-            self._cleanup_old_prices_loop(),
-        )
+            # 병렬 태스크 + reload 대기
+            reload_event = asyncio.Event()
+
+            async def _reload_listener() -> None:
+                pubsub = self._redis.pubsub()
+                await pubsub.subscribe("engine:reload")
+                try:
+                    async for message in pubsub.listen():
+                        if message["type"] == "message":
+                            logger.info("Collector reload 신호 수신")
+                            reload_event.set()
+                            return
+                except asyncio.CancelledError:
+                    pass
+                finally:
+                    await pubsub.unsubscribe("engine:reload")
+                    await pubsub.aclose()
+
+            tasks = [
+                asyncio.create_task(self._ws_receive_loop(), name="ws-recv"),
+                asyncio.create_task(self._bulk_save_loop(), name="bulk-save"),
+                asyncio.create_task(self._sync_subscription_loop(), name="sync-sub"),
+                asyncio.create_task(self._cleanup_old_prices_loop(), name="cleanup"),
+                asyncio.create_task(_reload_listener(), name="reload"),
+            ]
+
+            # reload 또는 종료까지 대기
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for t in pending:
+                t.cancel()
+
+            if not reload_event.is_set():
+                break  # reload가 아닌 종료
+
+            # WebSocket 정리 후 새 모드로 재시작
+            self._is_running = False
+            if self._ws_client:
+                await self._ws_client.close()
+            logger.info("Collector 모드 변경으로 재초기화")
 
     async def stop(self) -> None:
         self._is_running = False

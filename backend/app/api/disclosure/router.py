@@ -69,10 +69,14 @@ async def get_disclosures(
 
 
 @router.post("/collect", response_model=CollectResultResponse)
-async def collect_and_analyze(db: AsyncSession = Depends(get_db)):
+async def collect_and_analyze(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
     """수동 공시 수집 + AI 분석 트리거"""
+    mode = await get_trading_mode(redis)
     # 1. DART 공시 수집
-    collector = SwingDisclosureCollector(db)
+    collector = SwingDisclosureCollector(db, trading_mode=mode)
     new_disclosures = await collector.collect_today()
 
     if not new_disclosures:
