@@ -241,7 +241,7 @@ class PullbackEngine:
             await send_telegram(msg)
 
         logger.info("눌림목 반등 스캔 완료", candidates=len(self._candidates))
-        await record_scan(
+        scan_log = await record_scan(
             self._db, self._strategy_type,
             total_checked=len(raw_candidates) + 50,
             candidates_found=len(raw_candidates),
@@ -249,6 +249,20 @@ class PullbackEngine:
             message=f"눌림목반등: {len(raw_candidates)}건 스캔 → {len(self._candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
+
+        from app.common.scan_detail_logger import record_scan_detail
+        for c in raw_candidates:
+            is_passed = c in self._candidates
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.stock_name,
+                phase="ai_pass" if is_passed else "ai_block",
+                score=c.score,
+                detail=c.detail[:200],
+            )
+        await self._db.commit()
 
     # ── 매수 ─────────────────────────────────────────────
 
