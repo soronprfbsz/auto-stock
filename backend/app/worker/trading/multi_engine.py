@@ -185,9 +185,23 @@ class MultiStrategyEngine:
         db_map = {h.stock_code: h for h in all_holdings}
         changed = 0
 
-        # DB에만 있고 KIS에 없음 → 삭제
+        # DB에만 있고 KIS에 없음 → 삭제 (단, 당일 매수 종목은 보호)
+        from datetime import datetime, timezone
+        today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         for code, h in db_map.items():
             if code not in kis_map:
+                # 당일 매수 기록이 있으면 유령 삭제 방지 (종가 전략 보호)
+                today_buy = (await self._db.execute(
+                    select(Trade).where(
+                        Trade.stock_code == code,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.created_at >= today_start,
+                    ).limit(1)
+                )).scalar_one_or_none()
+                if today_buy:
+                    logger.info("KIS 동기화: 당일 매수 holding 보호", stock_code=code, strategy_type=h.strategy_type)
+                    continue
                 await self._db.delete(h)
                 changed += 1
                 logger.warning("KIS 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
