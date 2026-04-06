@@ -29,6 +29,15 @@ class RsiMomentumAssessment:
 
 
 @dataclass
+class PullbackAssessment:
+    """눌림목 반등 전략용 AI 평가 결과"""
+    verdict: str            # "buy_ok" | "skip"
+    reason: str
+    bounce_score: int       # 0~100 반등 확률 점수
+    confidence: float       # 0.0 ~ 1.0
+
+
+@dataclass
 class AiDecisionResult:
     """스캘핑용 AI 판단 결과"""
     decision: str  # buy | sell | hold
@@ -292,6 +301,45 @@ class AiAdvisorBase(ABC):
                 reason=f"평가 실패: {e}",
                 confidence=0.5,
                 gap_up_probability="medium",
+            )
+
+    async def assess_pullback(
+        self,
+        stock_code: str,
+        corp_name: str,
+        detail: str,
+    ) -> "PullbackAssessment":
+        """눌림목 반등 종목 AI 평가 — 눌림의 질과 반등 확률 산출"""
+        result = await self.advise(
+            stock_code=stock_code,
+            indicators={"scan_detail": detail, "strategy": "pullback_bounce"},
+        )
+        bounce_score = int(result.confidence * 100)
+        verdict = "buy_ok" if bounce_score >= 70 else "skip"
+
+        return PullbackAssessment(
+            verdict=verdict,
+            reason=result.reasoning[:200],
+            bounce_score=bounce_score,
+            confidence=result.confidence,
+        )
+
+    async def safe_assess_pullback(
+        self,
+        stock_code: str,
+        corp_name: str,
+        detail: str,
+    ) -> "PullbackAssessment":
+        """장애 시 buy_ok 반환 (기술적 시그널 우선)"""
+        try:
+            return await self.assess_pullback(stock_code, corp_name, detail)
+        except Exception as e:
+            logger.error("눌림목 AI 평가 실패", error=str(e), stock_code=stock_code)
+            return PullbackAssessment(
+                verdict="buy_ok",
+                reason=f"평가 실패: {e}",
+                bounce_score=75,
+                confidence=0.5,
             )
 
     @staticmethod

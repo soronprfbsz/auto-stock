@@ -1,0 +1,180 @@
+"""종가 눌림목 반등 종목 스캐너 — 장중 급등 후 눌림 패턴 포착"""
+
+from dataclasses import dataclass
+
+import structlog
+
+from app.external.kis.domestic_stock import KisDomesticStock
+
+logger = structlog.get_logger()
+
+
+@dataclass
+class PullbackCandidate:
+    stock_code: str
+    stock_name: str
+    current_price: int
+    prev_close: int
+    today_high: int
+    high_change_pct: float       # 장중 고가/전일종가 변동률
+    pullback_pct: float          # 고점 대비 눌림 비율
+    trading_value: int           # 거래대금
+    ma5: float                   # 5일 이동평균
+    ma20: float                  # 20일 이동평균
+    score: float = 0.0
+    detail: str = ""
+
+
+class PullbackScanner:
+    """종가 눌림목 반등 종목 스캔
+
+    조건:
+    1. 장중 고가 ≥ 전일종가 +10% (급등 이력)
+    2. 종가가 고점 대비 -5%~-10% 구간 (눌림 구간)
+    3. 거래대금 ≥ 1000억 (유동성)
+    4. 종가 > 20일 이동평균선 (추세 유지)
+    5. 종가 > 5일 이동평균선 (단기 추세)
+
+    제외:
+    - 고점 대비 하락폭 > -10%
+    - 최근 5일 중 4봉 이상 음봉
+    """
+
+    def __init__(self, config: dict | None = None) -> None:
+        cfg = config or {}
+        self._high_change_min: float = cfg.get("high_change_min", 0.10)
+        self._pullback_min: float = cfg.get("pullback_min", 0.05)
+        self._pullback_max: float = cfg.get("pullback_max", 0.10)
+        self._min_trading_value: int = cfg.get("min_trading_value", 100_000_000_000)
+        self._ma_short: int = cfg.get("ma_short", 5)
+        self._ma_long: int = cfg.get("ma_long", 20)
+        self._max_bearish_candles: int = cfg.get("max_bearish_candles", 3)
+        self._max_candidates: int = cfg.get("max_candidates", 10)
+
+    async def scan(self, kis_stock: KisDomesticStock) -> list[PullbackCandidate]:
+        """눌림목 반등 후보 스캔"""
+        logger.info("눌림목 반등 스캔 시작")
+
+        # 등락률 상위 + 거래량 상위 종목 풀
+        rank_items = []
+        try:
+            change_rank = await kis_stock.get_change_rank(is_upper=True)
+            rank_items.extend(change_rank)
+        except Exception as e:
+            logger.warning("등락률 순위 조회 실패", error=str(e))
+        try:
+            vol_rank = await kis_stock.get_volume_rank()
+            seen = {r.stock_code for r in rank_items}
+            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+        except Exception as e:
+            logger.warning("거래량 순위 조회 실패", error=str(e))
+
+        if not rank_items:
+            return []
+
+        candidates: list[PullbackCandidate] = []
+
+        for item in rank_items[:50]:
+            try:
+                candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
+                if candidate:
+                    candidates.append(candidate)
+            except Exception as e:
+                logger.debug("눌림목 개별 평가 실패", stock_code=item.stock_code, error=str(e))
+
+        candidates.sort(key=lambda c: c.score, reverse=True)
+        result = candidates[: self._max_candidates]
+        logger.info("눌림목 반등 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        return result
+
+    async def _evaluate(
+        self, kis_stock: KisDomesticStock, stock_code: str, stock_name: str,
+    ) -> PullbackCandidate | None:
+        """단일 종목 눌림목 평가"""
+        daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
+        if not daily_prices or len(daily_prices) < self._ma_long + 1:
+            return None
+
+        price_data = await kis_stock.get_price(stock_code)
+        current_price = price_data.current_price
+        today_high = price_data.high_price
+        trading_value = price_data.trading_value
+
+        if current_price <= 0 or today_high <= 0:
+            return None
+
+        # 전일 종가 (일봉 0번은 당일일 수 있으므로 1번 사용)
+        prev = daily_prices[1]
+        prev_close = prev.close_price
+        if prev_close <= 0:
+            return None
+
+        # === 필터 ===
+
+        # 1. 거래대금 ≥ 1000억
+        if trading_value < self._min_trading_value:
+            return None
+
+        # 2. 장중 고가 ≥ 전일종가 +10%
+        high_change_pct = (today_high - prev_close) / prev_close
+        if high_change_pct < self._high_change_min:
+            return None
+
+        # 3. 눌림 구간: 고점 대비 -5% ~ -10%
+        pullback_pct = (today_high - current_price) / today_high
+        if pullback_pct < self._pullback_min or pullback_pct > self._pullback_max:
+            return None
+
+        # 4. 20일 이동평균선 위
+        closes_20 = [p.close_price for p in daily_prices[1: self._ma_long + 1]]
+        ma20 = sum(closes_20) / len(closes_20)
+        if current_price <= ma20:
+            return None
+
+        # 5. 5일 이동평균선 위
+        closes_5 = [p.close_price for p in daily_prices[1: self._ma_short + 1]]
+        ma5 = sum(closes_5) / len(closes_5)
+        if current_price <= ma5:
+            return None
+
+        # === 제외 조건 ===
+
+        # 최근 5일 중 음봉 개수
+        bearish_count = 0
+        for p in daily_prices[1:6]:
+            if p.close_price < p.open_price:
+                bearish_count += 1
+        if bearish_count > self._max_bearish_candles:
+            return None
+
+        # === 점수 계산 ===
+        # 급등폭 (10%→0, 20%→30)
+        high_score = min(30, (high_change_pct - self._high_change_min) / 0.10 * 30)
+        # 눌림 적정성 (7.5% 부근이 최적, 5% 또는 10%에서 낮음)
+        optimal_pullback = (self._pullback_min + self._pullback_max) / 2
+        pullback_deviation = abs(pullback_pct - optimal_pullback)
+        pullback_score = max(0, 30 - pullback_deviation / optimal_pullback * 30)
+        # 거래대금 (1000억→0, 5000억→40)
+        value_score = min(40, (trading_value / 1e11 - 1) / 4 * 40)
+
+        score = high_score + pullback_score + value_score
+
+        detail = (
+            f"고가변동={high_change_pct:+.1%} 눌림={pullback_pct:.1%} "
+            f"MA5={ma5:,.0f} MA20={ma20:,.0f} 거래대금={trading_value / 1e8:.0f}억"
+        )
+
+        return PullbackCandidate(
+            stock_code=stock_code,
+            stock_name=stock_name,
+            current_price=current_price,
+            prev_close=prev_close,
+            today_high=today_high,
+            high_change_pct=high_change_pct,
+            pullback_pct=pullback_pct,
+            trading_value=trading_value,
+            ma5=ma5,
+            ma20=ma20,
+            score=score,
+            detail=detail,
+        )

@@ -8,6 +8,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   closing_price: "Dante",
   breakout: "종가돌파추격",
   scalping: "스캘핑",
+  pullback: "눌림목반등",
 };
 
 let _labels: Record<string, string> = { ...DEFAULT_LABELS };

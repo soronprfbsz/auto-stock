@@ -277,6 +277,58 @@ SEED_CONFIGS = [
             },
         },
     },
+    {
+        "name": "pullback_strategy",
+        "display_name": "눌림목반등",
+        "category": "strategy",
+        "color": "cyan",
+        "sort_order": 5,
+        "scan_tag": "[눌림목반등",
+        "is_active": False,
+        "config": {
+            "strategy_type": "pullback",
+            "engine_type": "pullback",
+            "capital_allocation_pct": 0.0,
+            "stop_loss_pct": -0.04,
+            "take_profit_pct": 0.05,
+            "partial_exit_levels": [0.02, 0.04, 0.05],
+            "morning_exit_hour": 10,
+            "morning_exit_minute": 30,
+            "max_holdings": 5,
+            "position_ratio": 0.10,
+            "scanner": {
+                "high_change_min": 0.10,
+                "pullback_min": 0.05,
+                "pullback_max": 0.10,
+                "min_trading_value": 100000000000,
+                "ma_short": 5,
+                "ma_long": 20,
+                "max_bearish_candles": 3,
+                "max_candidates": 10,
+            },
+            "risk": {
+                "max_position_ratio": 0.1,
+                "daily_max_loss_rate": -0.03,
+                "max_consecutive_losses": 3,
+                "daily_max_trades": 10,
+                "daily_max_order_amount": 10000000,
+                "min_order_interval_sec": 60,
+                "max_concurrent_holdings": 5,
+            },
+            "guide": {
+                "summary": (
+                    "당일 +10% 이상 급등 후 고점 대비 -5%~-10% 눌림을 보이되 "
+                    "추세를 유지하는 종목에 종가 매수하여 익일 반등을 노리는 전략."
+                ),
+                "buyTiming": (
+                    "14:30 등락률/거래량 상위에서 눌림 패턴 스캔. "
+                    "AI가 눌림의 질 평가(70점 이상) 후 15:20~15:30 매수."
+                ),
+                "holdTiming": "다음 날 09:00부터 분할 익절(+2%/+4%/+5%) 또는 손절(-4%)",
+                "sellTiming": "손절 -4% / 분할 익절 3단계 / 10:30 미상승 시 전량 매도",
+            },
+        },
+    },
 ]
 
 
