@@ -27,4 +27,5 @@ class AiDecision(Base):
     token_usage_output: Mapped[int | None] = mapped_column(Integer)
     cost_usd: Mapped[float | None] = mapped_column(Numeric(10, 6))
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

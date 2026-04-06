@@ -24,5 +24,6 @@ class ScanLog(Base):
     candidates_passed: Mapped[int] = mapped_column(Integer, default=0)   # 최종 통과 (AI 포함)
     status: Mapped[str] = mapped_column(String(16), default="success")   # success | error | no_data
     message: Mapped[str] = mapped_column(Text, default="")               # 요약 메시지
+    trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
 
     __table_args__ = ({"comment": "전략별 스크리닝 실행 이력"},)

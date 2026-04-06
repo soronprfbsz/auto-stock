@@ -28,6 +28,7 @@ class ScanDetail(Base):
     ai_decision_id: Mapped[str | None] = mapped_column(
         UUID(as_uuid=False), ForeignKey("ai_decision.id", ondelete="SET NULL"),
     )
+    trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = ({"comment": "스크리닝 종목별 상세 이력"},)

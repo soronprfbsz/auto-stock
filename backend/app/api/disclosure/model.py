@@ -43,4 +43,5 @@ class Disclosure(Base):
     entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     exit_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 보유 만기일
 
+    trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
