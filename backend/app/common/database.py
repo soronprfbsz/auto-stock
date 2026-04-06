@@ -22,6 +22,8 @@ def import_models() -> None:
     import app.api.ai_log.model  # noqa: F401
     import app.api.disclosure.model  # noqa: F401
     import app.api.portfolio.model  # noqa: F401
+    import app.api.scan_detail.model  # noqa: F401
+    import app.api.scan_log.model  # noqa: F401
     import app.api.setting.model  # noqa: F401
     import app.api.stock.model  # noqa: F401
     import app.api.trade.model  # noqa: F401

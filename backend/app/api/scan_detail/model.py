@@ -1,0 +1,33 @@
+"""스크리닝 상세 SQLAlchemy 모델"""
+
+from datetime import datetime
+from uuid import uuid4
+
+from sqlalchemy import DateTime, Float, ForeignKey, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.common.database import Base
+
+
+class ScanDetail(Base):
+    __tablename__ = "scan_detail"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    scan_log_id: Mapped[str] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("scan_log.id", ondelete="CASCADE"), nullable=False, index=True,
+    )
+    stock_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    stock_name: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    phase: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    # phase values: candidate | signal | quality_pass | quality_block | ai_pass | ai_block | entry
+    signals: Mapped[dict | None] = mapped_column(JSONB)
+    block_reason: Mapped[str | None] = mapped_column(String(100))
+    score: Mapped[float | None] = mapped_column(Float)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    ai_decision_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False), ForeignKey("ai_decision.id", ondelete="SET NULL"),
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = ({"comment": "스크리닝 종목별 상세 이력"},)
