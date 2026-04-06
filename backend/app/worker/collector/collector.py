@@ -54,6 +54,7 @@ class DataCollector:
 
         # 현재 거래 모드에 맞는 KIS WebSocket 연결
         mode = await get_trading_mode(self._redis)
+        self._trading_mode = mode
         auth = KisAuth(redis_client=self._redis, mode=mode)
         self._ws_client = KisWebSocketClient(auth)
         self._sub_manager = SubscriptionManager(self._ws_client)
@@ -136,6 +137,7 @@ class DataCollector:
                         total_checked=total,
                         candidates_passed=passed,
                         message=f"{total}종목 스캔 → {passed}건 매수 후보",
+                        trading_mode=self._trading_mode,
                     )
 
                     if candidates and scan_log:
@@ -149,6 +151,7 @@ class DataCollector:
                                 phase="candidate",
                                 score=c.volume_change_rate,
                                 detail=f"등락률={c.change_rate:+.1%} 거래량변화={c.volume_change_rate:.0f}%",
+                                trading_mode=self._trading_mode,
                             )
                         await self._db.commit()
             except Exception as e:

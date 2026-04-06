@@ -65,6 +65,7 @@ class RsiMomentumScanService:
 
     async def run(self) -> list[RsiScanCandidate]:
         """스캔 실행 — 결과를 Disclosure 테이블에 저장하고 후보 목록 반환"""
+        self._trading_mode = await get_trading_mode(self._redis)
         logger.info("RSI 모멘텀 스캔 시작 (수동/자동)")
 
         # strategy_config_id 조회
@@ -97,6 +98,7 @@ class RsiMomentumScanService:
             await record_scan(
                 self._db, "swing_rsi_momentum", status="no_data",
                 message="대상 종목 없음", strategy_config_id=strategy_config_id,
+                trading_mode=self._trading_mode,
             )
             return []
 
@@ -196,6 +198,7 @@ class RsiMomentumScanService:
                     event_type="other",
                     entry_score=ai_score,
                     is_actionable=True,
+                    trading_mode=self._trading_mode,
                 ))
                 candidates.append(RsiScanCandidate(
                     stock_code=stock_code,
@@ -241,6 +244,7 @@ class RsiMomentumScanService:
             candidates_passed=len(new_candidates),
             message=f"{min(scan_universe_limit, len(rank_items))}종목 스캔 → {len(candidates)}건 필터 통과 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
+            trading_mode=self._trading_mode,
         )
 
         from app.common.scan_detail_logger import record_scan_detail
@@ -253,6 +257,7 @@ class RsiMomentumScanService:
                 phase="ai_pass" if c.ai_verdict not in ("already_registered", "skip") else "ai_block",
                 score=c.momentum_score,
                 detail=c.detail[:200],
+                trading_mode=self._trading_mode,
             )
         await self._db.commit()
 

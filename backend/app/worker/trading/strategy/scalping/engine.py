@@ -157,11 +157,13 @@ class TradingEngine:
     async def _init_kis_client(self) -> None:
         """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
         mode = await get_trading_mode(self._redis)
+        self._trading_mode = mode
+        self._portfolio._trading_mode = mode
         auth = KisAuth(redis_client=self._redis, mode=mode)
         rest_client = KisRestClient(auth)
         self._kis_stock = KisDomesticStock(rest_client)
         if not self._order_gateway:
-            self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type)
+            self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
         logger.info("KIS 클라이언트 초기화", mode=mode)
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
@@ -651,6 +653,7 @@ class TradingEngine:
                         phase="quality_block",
                         block_reason=quality_reason,
                         detail=signal.reason if signal else "",
+                        trading_mode=self._trading_mode,
                     )
                     await self._db.commit()
             except Exception:
@@ -676,6 +679,7 @@ class TradingEngine:
             token_usage_output=0,
             cost_usd=0,
             decided_at=datetime.now(timezone.utc),
+            trading_mode=self._trading_mode,
         )
         self._db.add(ai_decision)
         await self._db.commit()
@@ -737,6 +741,7 @@ class TradingEngine:
                             phase="entry",
                             detail=signal.reason if signal else "",
                             ai_decision_id=ai_decision.id,
+                            trading_mode=self._trading_mode,
                         )
                         await self._db.commit()
                 except Exception:

@@ -95,7 +95,7 @@ class MultiStrategyEngine:
 
         gateway_db = async_session_factory()
         self._engine_sessions.append(gateway_db)
-        order_gateway = SharedOrderGateway(kis_stock, gateway_db)
+        order_gateway = SharedOrderGateway(kis_stock, gateway_db, trading_mode=mode)
         global_risk = GlobalRiskManager(
             total_capital=10_000_000,
             allocations=allocations,
@@ -263,12 +263,14 @@ class MultiStrategyEngine:
                     ).order_by(Trade.created_at.desc()).limit(1)
                 )).scalar_one_or_none()
                 strategy = latest_trade.strategy_type if latest_trade else "unknown"
+                trading_mode = "mock" if is_mock else "real"
                 self._db.add(Holding(
                     stock_code=code,
                     stock_name=item.stock_name,
                     strategy_type=strategy,
                     quantity=item.quantity,
                     average_buy_price=item.average_price,
+                    trading_mode=trading_mode,
                 ))
                 changed += 1
                 logger.info("KIS 동기화: holding 추가", stock_code=code, strategy=strategy)

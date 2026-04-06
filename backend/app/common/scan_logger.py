@@ -17,6 +17,7 @@ async def record_scan(
     status: str = "success",
     message: str = "",
     strategy_config_id: str | None = None,
+    trading_mode: str = "mock",
 ) -> ScanLog:
     """스크리닝 결과를 scan_log 테이블에 기록"""
     log = ScanLog(
@@ -27,6 +28,7 @@ async def record_scan(
         candidates_passed=candidates_passed,
         status=status,
         message=message,
+        trading_mode=trading_mode,
     )
     db.add(log)
     try:

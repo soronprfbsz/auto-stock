@@ -158,10 +158,12 @@ class SwingEngine:
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
+        self._trading_mode = mode
+        self._portfolio._trading_mode = mode
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
-            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type)
+            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
 
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
@@ -318,7 +320,7 @@ class SwingEngine:
             return
 
         from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
-        await DisclosureScanService(self._db, self._cfg).run()
+        await DisclosureScanService(self._db, self._cfg, trading_mode=self._trading_mode).run()
 
     # ── RSI 모멘텀 스캔/진입/청산 ─────────────────────────
 

@@ -86,10 +86,12 @@ class PullbackEngine:
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
+        self._trading_mode = mode
+        self._portfolio._trading_mode = mode
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
-            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type)
+            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         mode = await get_trading_mode(self._redis)
@@ -191,6 +193,7 @@ class PullbackEngine:
                 self._db, self._strategy_type, total_checked=50,
                 status="no_data", message="눌림목반등: 조건 충족 종목 없음",
                 strategy_config_id=strategy_config_id,
+                trading_mode=self._trading_mode,
             )
             return
 
@@ -232,6 +235,7 @@ class PullbackEngine:
                 event_type="other",
                 entry_score=int(c.score),
                 is_actionable=True,
+                trading_mode=self._trading_mode,
             ))
         await self._db.commit()
 
@@ -249,6 +253,7 @@ class PullbackEngine:
             candidates_passed=len(self._candidates),
             message=f"눌림목반등: {len(raw_candidates) + 50}건 스캔 → {len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
+            trading_mode=self._trading_mode,
         )
 
         from app.common.scan_detail_logger import record_scan_detail
@@ -262,6 +267,7 @@ class PullbackEngine:
                 phase="ai_pass" if is_passed else "ai_block",
                 score=c.score,
                 detail=c.detail[:200],
+                trading_mode=self._trading_mode,
             )
         await self._db.commit()
 

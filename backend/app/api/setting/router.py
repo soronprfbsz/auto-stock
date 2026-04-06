@@ -159,7 +159,7 @@ async def run_strategy_scan(
     if strategy_type == "swing_rsi_momentum":
         return await _run_rsi_scan(db, redis, config.config)
     elif strategy_type == "swing":
-        return await _run_disclosure_scan(db, config.config)
+        return await _run_disclosure_scan(db, redis, config.config)
     elif strategy_type in ("closing_price", "breakout"):
         return await _run_closing_scan(db, redis, config.config, strategy_type)
     elif strategy_type == "pullback":
@@ -238,9 +238,11 @@ async def _run_closing_scan(
     )
 
 
-async def _run_disclosure_scan(db: AsyncSession, cfg: dict) -> ScanResponse:
+async def _run_disclosure_scan(db: AsyncSession, redis: aioredis.Redis, cfg: dict) -> ScanResponse:
+    from app.external.kis.auth import get_trading_mode
     from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
-    svc = DisclosureScanService(db, cfg)
+    mode = await get_trading_mode(redis)
+    svc = DisclosureScanService(db, cfg, trading_mode=mode)
     candidates = await svc.run()
 
     return ScanResponse(

@@ -26,9 +26,10 @@ class DisclosureScanCandidate:
 class DisclosureScanService:
     """공시 기반 스윙 스캔 — 공시 수집 → AI 분석 → 후보 선정"""
 
-    def __init__(self, db: AsyncSession, strategy_config: dict) -> None:
+    def __init__(self, db: AsyncSession, strategy_config: dict, trading_mode: str = "mock") -> None:
         self._db = db
         self._cfg = strategy_config
+        self._trading_mode = trading_mode
         self._collector = SwingDisclosureCollector(db)
 
         custom_prompt = strategy_config.get("ai_prompt")
@@ -48,7 +49,7 @@ class DisclosureScanService:
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음")
             from app.common.scan_logger import record_scan
-            await record_scan(self._db, "swing", status="no_data", message="오늘 신규 공시 없음")
+            await record_scan(self._db, "swing", status="no_data", message="오늘 신규 공시 없음", trading_mode=self._trading_mode)
             return []
 
         positive = [
@@ -62,6 +63,7 @@ class DisclosureScanService:
             await record_scan(
                 self._db, "swing", total_checked=len(new_disclosures),
                 message=f"{len(new_disclosures)}건 수집, 긍정 공시 없음",
+                trading_mode=self._trading_mode,
             )
             return []
 
@@ -118,6 +120,7 @@ class DisclosureScanService:
             candidates_found=len(positive),
             candidates_passed=len(actionable),
             message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 분석 → {len(actionable)}건 매수 후보",
+            trading_mode=self._trading_mode,
         )
 
         from app.common.scan_detail_logger import record_scan_detail
@@ -130,6 +133,7 @@ class DisclosureScanService:
                 phase="ai_pass" if c.is_actionable else "ai_block",
                 score=c.ai_score,
                 detail=c.report_nm[:200],
+                trading_mode=self._trading_mode,
             )
         await self._db.commit()
 

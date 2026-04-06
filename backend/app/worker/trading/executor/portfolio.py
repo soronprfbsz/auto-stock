@@ -16,9 +16,10 @@ class PortfolioManager:
     엔진의 즉각적 판단을 위한 임시 상태. 60초마다 KIS 동기화가 정확한 값으로 보정.
     """
 
-    def __init__(self, db: AsyncSession, strategy_type: str = "swing") -> None:
+    def __init__(self, db: AsyncSession, strategy_type: str = "swing", trading_mode: str = "mock") -> None:
         self._db = db
         self._strategy_type = strategy_type
+        self._trading_mode = trading_mode
 
     def _my_holdings_query(self):
         return select(Holding).where(Holding.strategy_type == self._strategy_type)
@@ -40,6 +41,7 @@ class PortfolioManager:
                 strategy_type=self._strategy_type,
                 quantity=quantity,
                 average_buy_price=price,
+                trading_mode=self._trading_mode,
             ))
 
         await self._db.commit()

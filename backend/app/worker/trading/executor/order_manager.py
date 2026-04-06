@@ -13,10 +13,12 @@ class OrderManager(BaseOrderExecutor):
     """단일 전략용 주문 실행"""
 
     def __init__(
-        self, kis_stock: KisDomesticStock, db: AsyncSession, strategy_type: str = "swing"
+        self, kis_stock: KisDomesticStock, db: AsyncSession, strategy_type: str = "swing",
+        trading_mode: str = "mock",
     ) -> None:
         super().__init__(kis_stock, db)
         self._strategy_type = strategy_type
+        self._trading_mode = trading_mode
 
     async def execute_buy(
         self,
@@ -38,6 +40,7 @@ class OrderManager(BaseOrderExecutor):
             price,
             ai_decision_id,
             estimated_price,
+            trading_mode=self._trading_mode,
         )
 
     async def execute_sell(
@@ -73,6 +76,7 @@ class OrderManager(BaseOrderExecutor):
             price,
             ai_decision_id,
             estimated_price,
+            trading_mode=self._trading_mode,
         )
 
         if trade.status in ("filled", "simulated"):

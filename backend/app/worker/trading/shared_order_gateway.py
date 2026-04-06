@@ -14,9 +14,10 @@ from app.worker.trading.executor.base_executor import BaseOrderExecutor
 class SharedOrderGateway:
     """전략 간 공유 주문 게이트웨이 — asyncio.Lock으로 종목별 직렬화"""
 
-    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession) -> None:
+    def __init__(self, kis_stock: KisDomesticStock, db: AsyncSession, trading_mode: str = "mock") -> None:
         self._executor = BaseOrderExecutor(kis_stock, db)
         self._db = db
+        self._trading_mode = trading_mode
         self._stock_locks: dict[str, asyncio.Lock] = {}
 
     def _get_lock(self, stock_code: str) -> asyncio.Lock:
@@ -46,6 +47,7 @@ class SharedOrderGateway:
                 price,
                 ai_decision_id,
                 estimated_price,
+                trading_mode=self._trading_mode,
             )
 
     async def execute_sell(
@@ -82,6 +84,7 @@ class SharedOrderGateway:
                 price,
                 ai_decision_id,
                 estimated_price,
+                trading_mode=self._trading_mode,
             )
 
             if trade.status in ("filled", "simulated"):

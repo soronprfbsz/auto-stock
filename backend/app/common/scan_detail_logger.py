@@ -16,6 +16,7 @@ async def record_scan_detail(
     score: float | None = None,
     detail: str = "",
     ai_decision_id: str | None = None,
+    trading_mode: str = "mock",
 ) -> ScanDetail:
     """종목별 스크리닝 상세를 scan_detail 테이블에 기록"""
     record = ScanDetail(
@@ -28,6 +29,7 @@ async def record_scan_detail(
         score=score,
         detail=detail[:500] if detail else "",
         ai_decision_id=ai_decision_id,
+        trading_mode=trading_mode,
     )
     db.add(record)
     return record
