@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
-from app.common.stock_resolver import resolve_stock_name
+from app.common.stock_resolver import ensure_stock_registered, resolve_stock_name
 from app.common.telegram import send_telegram
 from app.common.trading_calendar import is_kr_business_day
 from app.common.timezone import KST
@@ -226,6 +226,7 @@ class ClosingPriceEngine:
         tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
         for c in self._candidates:
+            await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
             self._db.add(Disclosure(
                 strategy_config_id=strategy_config_id,
                 stock_code=c.stock_code,
