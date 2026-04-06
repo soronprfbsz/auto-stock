@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
+import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 import { AiLogContent } from "../trade-history/AiLogContent";
 
 const TABS = [
   { key: "candidates", label: "매수 대상" },
   { key: "screening-log", label: "스크리닝 로그" },
+  { key: "scan-detail", label: "스캔 상세" },
   { key: "ai-log", label: "AI 판단 로그" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -20,6 +22,7 @@ export function Component() {
     initialTab && TAB_KEYS.has(initialTab) ? (initialTab as TabKey) : "candidates",
   );
   const initialStrategy = searchParams.get("strategy") ?? undefined;
+  const scanLogId = searchParams.get("scanLogId") ?? undefined;
 
   const handleTabChange = (key: TabKey) => {
     setTab(key);
@@ -50,6 +53,14 @@ export function Component() {
       <div className="animate-in delay-2">
         {tab === "candidates" && <BuyCandidatesContent />}
         {tab === "screening-log" && <ScreeningLogContent />}
+        {tab === "scan-detail" && scanLogId && (
+          <ScanDetailContent scanLogId={scanLogId} onBack={() => handleTabChange("screening-log")} />
+        )}
+        {tab === "scan-detail" && !scanLogId && (
+          <div className="ui-card p-8 text-center text-tx-3 text-sm">
+            스크리닝 로그에서 항목을 클릭하면 상세를 볼 수 있습니다.
+          </div>
+        )}
         {tab === "ai-log" && <AiLogContent initialStrategy={initialStrategy} />}
       </div>
     </div>
