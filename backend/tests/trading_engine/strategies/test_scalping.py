@@ -22,13 +22,13 @@ def strategy(ai_advisor):
     return ScalpingStrategy(
         registry=registry,
         ai_advisor=ai_advisor,
-        params={"min_signal_count": 1, "min_data_length": 8},
+        params={"min_signal_count": 1, "min_data_length": 5},
     )
 
 
 @pytest.mark.asyncio
 async def test_returns_none_when_insufficient_data(strategy):
-    signal = await strategy.evaluate("005930", {}, [100.0] * 5)
+    signal = await strategy.evaluate("005930", {}, [100.0] * 4)
     assert signal is None
 
 
@@ -52,7 +52,7 @@ async def test_requires_stronger_buy_consensus(ai_advisor):
     strategy = ScalpingStrategy(
         registry=registry,
         ai_advisor=ai_advisor,
-        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 8},
+        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 5},
     )
 
     signal = await strategy.evaluate("005930", {}, [100.0] * 20)
@@ -73,7 +73,7 @@ async def test_returns_buy_when_buy_consensus_is_strong(ai_advisor):
     strategy = ScalpingStrategy(
         registry=registry,
         ai_advisor=ai_advisor,
-        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 8},
+        params={"min_signal_count": 3, "min_buy_signal_count": 3, "max_opposing_signals": 0, "min_data_length": 5},
     )
 
     signal = await strategy.evaluate("005930", {}, [100.0] * 20)
