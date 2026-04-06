@@ -82,7 +82,8 @@ class MultiStrategyEngine:
         kis_stock = KisDomesticStock(KisRestClient(auth))
 
         # 4. 전체 holding을 KIS 잔고와 동기화 (유령 holding 정리)
-        await self._global_holding_sync(kis_stock)
+        is_mock = mode == "mock"
+        await self._global_holding_sync(kis_stock, is_mock=is_mock)
 
         # 4.5. 비활성 전략의 보유 종목 자동 청산
         active_types = {cfg.config.get("strategy_type") for cfg in active_configs}
@@ -129,7 +130,7 @@ class MultiStrategyEngine:
             self._watch_reload(), name="reload-watcher",
         )
         sync_task = asyncio.create_task(
-            self._periodic_kis_sync(kis_stock), name="kis-sync",
+            self._periodic_kis_sync(kis_stock, is_mock=is_mock), name="kis-sync",
         )
 
         # 엔진 tasks + reload watcher + sync 동시 실행
@@ -172,7 +173,7 @@ class MultiStrategyEngine:
             await pubsub.unsubscribe(RELOAD_CHANNEL)
             await pubsub.aclose()
 
-    async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock) -> int:
+    async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> int:
         """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
         from sqlalchemy import func, select
 
@@ -190,18 +191,19 @@ class MultiStrategyEngine:
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         for code, h in db_map.items():
             if code not in kis_map:
-                # 당일 매수 기록이 있으면 유령 삭제 방지 (종가 전략 보호)
-                today_buy = (await self._db.execute(
-                    select(Trade).where(
-                        Trade.stock_code == code,
-                        Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.created_at >= today_start,
-                    ).limit(1)
-                )).scalar_one_or_none()
-                if today_buy:
-                    logger.info("KIS 동기화: 당일 매수 holding 보호", stock_code=code, strategy_type=h.strategy_type)
-                    continue
+                # 모의투자: 당일 매수 기록이 있으면 유령 삭제 방지 (KIS 잔고 미반영 보호)
+                if is_mock:
+                    today_buy = (await self._db.execute(
+                        select(Trade).where(
+                            Trade.stock_code == code,
+                            Trade.side == "buy",
+                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.created_at >= today_start,
+                        ).limit(1)
+                    )).scalar_one_or_none()
+                    if today_buy:
+                        logger.info("KIS 동기화: 모의투자 당일 매수 holding 보호", stock_code=code, strategy_type=h.strategy_type)
+                        continue
                 await self._db.delete(h)
                 changed += 1
                 logger.warning("KIS 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
@@ -318,22 +320,22 @@ class MultiStrategyEngine:
         except Exception as e:
             logger.error("비활성 전략 청산 전체 실패", error=str(e))
 
-    async def _global_holding_sync(self, kis_stock: KisDomesticStock) -> None:
+    async def _global_holding_sync(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> None:
         """엔진 시작 시 전체 holding을 KIS 잔고와 동기화."""
         try:
-            changed = await self._sync_holdings_with_kis(kis_stock)
+            changed = await self._sync_holdings_with_kis(kis_stock, is_mock=is_mock)
             logger.info("글로벌 잔고 동기화 완료", changed=changed)
         except Exception as e:
             logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
 
-    async def _periodic_kis_sync(self, kis_stock: KisDomesticStock) -> None:
+    async def _periodic_kis_sync(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> None:
         """장중 주기적으로 KIS 잔고와 DB Holding을 동기화."""
         from app.worker.trading.defaults import KIS_SYNC_INTERVAL_SEC
 
         while True:
             await asyncio.sleep(KIS_SYNC_INTERVAL_SEC)
             try:
-                changed = await self._sync_holdings_with_kis(kis_stock)
+                changed = await self._sync_holdings_with_kis(kis_stock, is_mock=is_mock)
                 if changed:
                     logger.info("KIS 주기 동기화 완료", changed=changed)
             except asyncio.CancelledError:
