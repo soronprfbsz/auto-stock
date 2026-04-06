@@ -101,6 +101,7 @@ class TradingEngine:
         self._reentry_block_until: dict[str, datetime] = {}
         self._exit_retry_after: dict[str, float] = {}
         self._state_date: str = ""
+        self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
@@ -123,6 +124,7 @@ class TradingEngine:
                 ai_advisor=self._ai_advisor,
                 strategy_params=config,
             )
+            self._entry_min_candles = max(1, int(config.get("min_data_length", MIN_CANDLES_FOR_EVAL)))
             exit_config = config.get("exit_rules", {})
             self._exit_manager = ExitManager(exit_config)
             logger.info("전략 설정 로드", type=config.get("strategy_type"))
@@ -135,6 +137,7 @@ class TradingEngine:
             registry = create_default_registry()
             self._strategy = DefaultStrategy(registry, self._ai_advisor)
             self._exit_manager = ExitManager()
+            self._entry_min_candles = MIN_CANDLES_FOR_EVAL
             logger.info("기본 전략 사용 (DB 설정 없음)")
 
         # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
@@ -588,8 +591,8 @@ class TradingEngine:
 
         # 4. 1분봉 기반 전략 평가
         closes = agg.get_closes()
-        if len(closes) < MIN_CANDLES_FOR_EVAL:
-            return  # 최소 15분봉 필요
+        if len(closes) < self._entry_min_candles:
+            return  # 전략 설정 기준 최소 1분봉 데이터 필요
 
         recent_result = await self._db.execute(
             select(TradeModel)
