@@ -53,11 +53,21 @@ class ClosingPriceScanner:
         """종가베팅 후보 스캔"""
         logger.info("종가베팅 스캔 시작")
 
-        # 1. 거래량 상위 종목 풀
+        # 1. 등락률 상위 + 거래량 상위 종목 풀
+        rank_items = []
         try:
-            rank_items = await kis_stock.get_volume_rank()
+            change_rank = await kis_stock.get_change_rank(is_upper=True)
+            rank_items.extend(change_rank)
+        except Exception as e:
+            logger.warning("등락률 순위 조회 실패", error=str(e))
+        try:
+            vol_rank = await kis_stock.get_volume_rank()
+            seen = {r.stock_code for r in rank_items}
+            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
         except Exception as e:
             logger.error("거래량 순위 조회 실패", error=str(e))
+
+        if not rank_items:
             return []
 
         candidates: list[ClosingPriceCandidate] = []
