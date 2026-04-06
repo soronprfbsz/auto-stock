@@ -28,7 +28,7 @@ class PortfolioService:
 
     @staticmethod
     async def get_balance(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> BalanceResponse:
-        """KIS API를 통해 계좌 잔고 조회 (현재 거래 모드 기반)"""
+        """계좌 잔고 조회 — KIS API 기반 + 모의투자 시 DB holding 병합"""
         mode = await get_trading_mode(redis_client)
         kis_stock = await create_kis_stock(redis_client)
 
@@ -38,34 +38,61 @@ class PortfolioService:
             else settings.mock_initial_capital
         )
 
-        # Holding 테이블에서 strategy_type 매핑
-        holding_strategy_map: dict[str, str] = {}
+        # Holding 테이블에서 현재 모드의 holding 조회
+        db_holdings: dict[str, Holding] = {}
         if db:
-            holdings_result = await db.execute(select(Holding))
+            holdings_result = await db.execute(
+                select(Holding).where(Holding.trading_mode == mode)
+            )
             for h in holdings_result.scalars().all():
-                holding_strategy_map[h.stock_code] = h.strategy_type
+                db_holdings[h.stock_code] = h
+
+        # KIS 잔고 기반 아이템
+        kis_codes = {item.stock_code for item in balance.items}
+        items = [
+            BalanceItemResponse(
+                stock_code=item.stock_code,
+                stock_name=item.stock_name,
+                strategy_type=db_holdings[item.stock_code].strategy_type if item.stock_code in db_holdings else None,
+                quantity=item.quantity,
+                average_price=item.average_price,
+                current_price=item.current_price,
+                eval_amount=item.eval_amount,
+                profit_loss=item.profit_loss,
+                profit_rate=item.profit_rate,
+            )
+            for item in balance.items
+        ]
+
+        # 모의투자: KIS에 없지만 DB holding에 있는 종목 추가 (장 마감 후 미반영 보완)
+        extra_purchase = 0
+        extra_eval = 0
+        if mode == "mock":
+            for code, h in db_holdings.items():
+                if code not in kis_codes:
+                    cost = int(h.average_buy_price) * h.quantity
+                    items.append(BalanceItemResponse(
+                        stock_code=h.stock_code,
+                        stock_name=h.stock_name,
+                        strategy_type=h.strategy_type,
+                        quantity=h.quantity,
+                        average_price=int(h.average_buy_price),
+                        current_price=int(h.average_buy_price),
+                        eval_amount=cost,
+                        profit_loss=0,
+                        profit_rate=0.0,
+                    ))
+                    extra_purchase += cost
+                    extra_eval += cost
 
         return BalanceResponse(
             initial_capital=initial_capital,
             deposit=balance.deposit,
-            purchase_amount=balance.purchase_amount,
-            total_eval_amount=balance.total_eval_amount,
+            purchase_amount=balance.purchase_amount + extra_purchase,
+            total_eval_amount=balance.total_eval_amount + extra_eval,
             total_profit_loss=balance.total_profit_loss,
             net_asset=balance.net_asset,
-            items=[
-                BalanceItemResponse(
-                    stock_code=item.stock_code,
-                    stock_name=item.stock_name,
-                    strategy_type=holding_strategy_map.get(item.stock_code),
-                    quantity=item.quantity,
-                    average_price=item.average_price,
-                    current_price=item.current_price,
-                    eval_amount=item.eval_amount,
-                    profit_loss=item.profit_loss,
-                    profit_rate=item.profit_rate,
-                )
-                for item in balance.items
-            ],
+            items=items,
         )
 
     @staticmethod
