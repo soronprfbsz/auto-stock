@@ -53,13 +53,13 @@ export function StatsContent() {
   const stats = statsData;
   const dailyPnl = dailyPnlData?.items ?? [];
   const stockStats = [...(stockStatsData?.items ?? [])].sort((a, b) => b.totalProfit - a.totalProfit);
-  const initialCapital = balanceData?.initialCapital ?? 0;
+  const netAsset = balanceData?.netAsset ?? 0;
 
   const balanceHistory = useMemo(() => {
-    if (!dailyPnl.length || !initialCapital) return [];
-    let cumulative = initialCapital;
+    if (!dailyPnl.length || !netAsset) return [];
+    let cumulative = netAsset - dailyPnl.reduce((sum, d) => sum + d.profit, 0);
     return dailyPnl.map((d) => { cumulative += d.profit; return { date: d.date, balance: cumulative }; });
-  }, [dailyPnl, initialCapital]);
+  }, [dailyPnl, netAsset]);
 
   const totalTrades = stats?.totalTrades ?? 0;
   const winRate = stats?.winRate ?? 0;
@@ -125,7 +125,7 @@ export function StatsContent() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
                 <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} />
                 <YAxis tickFormatter={fmtAxis} tick={{ fill: "#888", fontSize: 11 }} axisLine={{ stroke: "#2A2A2A" }} tickLine={false} width={90} domain={["dataMin - 50000", "dataMax + 50000"]} />
-                <ReferenceLine y={initialCapital} stroke="#555" strokeDasharray="3 3" label={{ value: "초기자금", fill: "#666", fontSize: 10, position: "left" }} />
+                {balanceHistory.length > 0 && <ReferenceLine y={balanceHistory[0].balance} stroke="#555" strokeDasharray="3 3" label={{ value: "시작잔고", fill: "#666", fontSize: 10, position: "left" }} />}
                 <Tooltip contentStyle={{ backgroundColor: "#1E1E1E", border: "1px solid #444", borderRadius: 8, fontSize: 13, padding: "8px 12px" }} labelStyle={{ color: "#ccc", marginBottom: 4 }} itemStyle={{ color: "#f0f0f0" }} formatter={(value) => [formatKrw(Number(value)), "잔고"]} labelFormatter={(l) => String(l)} />
                 <Line type="monotone" dataKey="balance" stroke={COLOR_GOLD} strokeWidth={2} dot={false} activeDot={{ r: 4, fill: COLOR_GOLD }} />
               </LineChart>

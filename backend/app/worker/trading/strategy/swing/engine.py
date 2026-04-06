@@ -417,7 +417,7 @@ class SwingEngine:
                 total_asset = await self._portfolio.get_total_asset()
                 if total_asset <= 0:
                     from app.config import settings as _settings
-                    total_asset = _settings.mock_initial_capital
+                    total_asset = _settings.default_initial_capital
                 max_amount = int(total_asset * position_ratio)
                 quantity = max(1, max_amount // current_price)
 
@@ -705,7 +705,7 @@ class SwingEngine:
 
                 total_asset = await self._portfolio.get_total_asset()
                 if total_asset <= 0:
-                    total_asset = settings.mock_initial_capital
+                    total_asset = settings.default_initial_capital
                 max_amount = int(total_asset * position_ratio)
                 quantity = max(1, max_amount // current_price)
 

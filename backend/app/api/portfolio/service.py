@@ -33,10 +33,6 @@ class PortfolioService:
         kis_stock = await create_kis_stock(redis_client)
 
         balance = await kis_stock.get_balance()
-        initial_capital = (
-            settings.real_initial_capital if mode == "real"
-            else settings.mock_initial_capital
-        )
 
         # Holding 테이블에서 현재 모드의 holding 조회
         db_holdings: dict[str, Holding] = {}
@@ -86,7 +82,7 @@ class PortfolioService:
                     extra_eval += cost
 
         return BalanceResponse(
-            initial_capital=initial_capital,
+            initial_capital=0,  # deprecated — 프론트에서 net_asset 기반 수익률 계산 권장
             deposit=balance.deposit,
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,

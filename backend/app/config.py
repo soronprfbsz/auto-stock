@@ -36,9 +36,8 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
-    # 초기 투자 자금 (모드별)
-    mock_initial_capital: int = 30_000_000
-    real_initial_capital: int = 0  # 실전은 KIS 예수금 기반, 0이면 KIS net_asset 사용
+    # 초기 투자 자금 (폴백용 — KIS API 접근 불가 시에만 사용)
+    default_initial_capital: int = 10_000_000
 
     # DART Open API
     dart_api_key: str = ""

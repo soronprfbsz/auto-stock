@@ -19,14 +19,11 @@ export function PortfolioSummary() {
   const isMock = !(modeData?.isReal ?? false);
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
-  const initialCapital = balanceData?.initialCapital ?? 0;
   const netAsset = balanceData?.netAsset ?? 0;
   const holdingCount = balanceData?.items?.length ?? 0;
 
-  // 총 손익 = KIS 순자산 - 초기자금 (실현+평가 모두 포함)
-  const totalPnl = initialCapital > 0 ? netAsset - initialCapital : 0;
-  const unrealizedPnl = balanceData?.totalProfitLoss ?? 0;
-  const realizedPnl = totalPnl - unrealizedPnl;
+  // 총 손익 = KIS API가 직접 제공하는 평가손익
+  const totalPnl = balanceData?.totalProfitLoss ?? 0;
 
   const pnlColor = getPnlClass(totalPnl);
 
@@ -38,7 +35,7 @@ export function PortfolioSummary() {
         value={formatKrw(totalPnl)}
         mono
         colorClass={pnlColor}
-        note={holdingCount > 0 ? `평가 ${formatKrw(unrealizedPnl)} · 실현 ${formatKrw(realizedPnl)}` : undefined}
+        note={holdingCount > 0 ? `순자산 ${formatKrw(netAsset)}` : undefined}
       />
       <StatCard
         label="예수금"
