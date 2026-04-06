@@ -279,6 +279,10 @@ class ClosingPriceEngine:
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        # 재기동으로 인메모리 후보가 사라진 경우 DB에서 당일 후보 복구
+        if not self._candidates:
+            self._candidates = await self._restore_candidates_from_db()
+
         if not self._candidates:
             logger.info("종가베팅: 매수 후보 없음")
             return
@@ -388,3 +392,41 @@ class ClosingPriceEngine:
                             )
             except Exception as e:
                 logger.error("종가베팅 매도 실패", stock_code=h.stock_code, error=str(e))
+
+    async def _restore_candidates_from_db(self) -> list:
+        """재기동 시 DB(Disclosure)에서 당일 미진입 후보를 복구"""
+        from dataclasses import dataclass
+
+        today_str = datetime.now(KST).strftime("%Y%m%d")
+        prefix = "breakout" if self._strategy_type == "breakout" else "closing"
+
+        result = await self._db.execute(
+            select(Disclosure).where(
+                Disclosure.rcept_no.like(f"{prefix}_%_{today_str}"),
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.entered_at.is_(None),
+            ).order_by(Disclosure.entry_score.desc())
+        )
+        rows = result.scalars().all()
+        if not rows:
+            return []
+
+        @dataclass
+        class RestoredCandidate:
+            stock_code: str
+            stock_name: str
+            score: float
+            detail: str
+
+        candidates = [
+            RestoredCandidate(
+                stock_code=r.stock_code,
+                stock_name=r.corp_name,
+                score=r.entry_score or 0,
+                detail=r.ai_reasoning or "",
+            )
+            for r in rows
+        ]
+        label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
+        logger.info(f"{label} DB에서 당일 후보 복구", count=len(candidates))
+        return candidates

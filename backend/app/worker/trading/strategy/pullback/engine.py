@@ -268,6 +268,10 @@ class PullbackEngine:
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        # 재기동으로 인메모리 후보가 사라진 경우 DB에서 당일 후보 복구
+        if not self._candidates:
+            self._candidates = await self._restore_candidates_from_db()
+
         if not self._candidates:
             logger.info("눌림목 반등: 매수 후보 없음")
             return
@@ -417,3 +421,40 @@ class PullbackEngine:
                     holding.stock_code, current_price * holding.quantity, profit, total_asset,
                 )
             self._partial_exit_done.pop(holding.stock_code, None)
+
+    async def _restore_candidates_from_db(self) -> list:
+        """재기동 시 DB(Disclosure)에서 당일 미진입 후보를 복구"""
+        from dataclasses import dataclass
+        from sqlalchemy import select
+
+        today_str = datetime.now(KST).strftime("%Y%m%d")
+
+        result = await self._db.execute(
+            select(Disclosure).where(
+                Disclosure.rcept_no.like(f"pullback_%_{today_str}"),
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.entered_at.is_(None),
+            ).order_by(Disclosure.entry_score.desc())
+        )
+        rows = result.scalars().all()
+        if not rows:
+            return []
+
+        @dataclass
+        class RestoredCandidate:
+            stock_code: str
+            stock_name: str
+            score: float
+            detail: str
+
+        candidates = [
+            RestoredCandidate(
+                stock_code=r.stock_code,
+                stock_name=r.corp_name,
+                score=r.entry_score or 0,
+                detail=r.ai_reasoning or "",
+            )
+            for r in rows
+        ]
+        logger.info("눌림목반등 DB에서 당일 후보 복구", count=len(candidates))
+        return candidates
