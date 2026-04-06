@@ -20,6 +20,7 @@ from app.external.kis.constants import (
 )
 from app.external.kis.ws_client import KisWebSocketClient
 from app.common.scan_logger import record_scan
+from app.common.scan_detail_logger import record_scan_detail
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
 
@@ -128,13 +129,26 @@ class DataCollector:
 
                     passed = len(candidates) if candidates else 0
                     total = self._screener.last_total_checked
-                    await record_scan(
+                    scan_log = await record_scan(
                         self._db,
                         "scalping",
                         total_checked=total,
                         candidates_passed=passed,
                         message=f"{total}종목 스캔 → {passed}건 매수 후보",
                     )
+
+                    if candidates and scan_log:
+                        for c in candidates:
+                            await record_scan_detail(
+                                self._db,
+                                scan_log_id=scan_log.id,
+                                stock_code=c.stock_code,
+                                stock_name=c.stock_name,
+                                phase="candidate",
+                                score=c.volume_change_rate,
+                                detail=f"등락률={c.change_rate:+.1%} 거래량변화={c.volume_change_rate:.0f}%",
+                            )
+                        await self._db.commit()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
 

@@ -42,6 +42,8 @@ from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy.scalping.exit_manager import ExitManager
 from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 from app.worker.trading.strategy.scalping.strategies.registry import create_strategy
+from app.common.scan_detail_logger import record_scan_detail
+from app.api.scan_log.model import ScanLog
 from app.common.stock_resolver import resolve_stock_name
 
 logger = structlog.get_logger()
@@ -632,6 +634,28 @@ class TradingEngine:
             self._quality_block_count += 1
             short_reason = quality_reason.split("(")[0].strip() if quality_reason else "unknown"
             self._quality_block_reasons[short_reason] = self._quality_block_reasons.get(short_reason, 0) + 1
+
+            try:
+                recent_scan = (await self._db.execute(
+                    select(ScanLog)
+                    .where(ScanLog.strategy_type == "scalping")
+                    .order_by(ScanLog.scanned_at.desc())
+                    .limit(1)
+                )).scalar_one_or_none()
+                if recent_scan:
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=recent_scan.id,
+                        stock_code=stock_code,
+                        stock_name="",
+                        phase="quality_block",
+                        block_reason=quality_reason,
+                        detail=signal.reason if signal else "",
+                    )
+                    await self._db.commit()
+            except Exception:
+                logger.warning("scan_detail 기록 실패 (quality_block)", stock_code=stock_code, exc_info=True)
+
             logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
             return
 
@@ -696,6 +720,27 @@ class TradingEngine:
                 self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)
+
+                try:
+                    recent_scan = (await self._db.execute(
+                        select(ScanLog)
+                        .where(ScanLog.strategy_type == "scalping")
+                        .order_by(ScanLog.scanned_at.desc())
+                        .limit(1)
+                    )).scalar_one_or_none()
+                    if recent_scan:
+                        await record_scan_detail(
+                            self._db,
+                            scan_log_id=recent_scan.id,
+                            stock_code=stock_code,
+                            stock_name=stock_name,
+                            phase="entry",
+                            detail=signal.reason if signal else "",
+                            ai_decision_id=ai_decision.id,
+                        )
+                        await self._db.commit()
+                except Exception:
+                    logger.warning("scan_detail 기록 실패 (entry)", stock_code=stock_code, exc_info=True)
         except Exception as e:
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
             await self._db.rollback()
