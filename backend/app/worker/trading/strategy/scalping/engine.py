@@ -249,8 +249,8 @@ class TradingEngine:
         cfg = self._active_config
         min_trading_value = cfg.get("min_trading_value", 300_000_000)
         max_spread_pct = cfg.get("max_spread_pct", 0.015)
-        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.06)
-        min_up_candles = cfg.get("min_recent_up_candles", 2)
+        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.07)
+        min_up_candles = cfg.get("min_recent_up_candles", 1)
         momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
         momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
         momentum_exception_min_volume_change_rate = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
