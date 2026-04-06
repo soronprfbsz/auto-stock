@@ -151,6 +151,13 @@ class AiAdvisorBase(ABC):
         }
         if body_summary:
             indicators["공시_본문_요약"] = body_summary[:1500]
+        else:
+            logger.warning("공시 본문 없음 — 제목 기반 분석", stock_code=stock_code, report_nm=report_nm)
+            indicators["참고"] = (
+                "공시 본문이 제공되지 않았습니다. 제목에서 최대한 정보를 추출하여 "
+                "해당 이벤트의 일반적 시장 영향을 기반으로 평가하세요. "
+                "자기주식취득=긍정적, 유상증자=부정적 등 공시 유형별 통상적 영향을 반영하세요."
+            )
         result = await self.safe_advise(stock_code, indicators)
         base = min(5, max(1, round(result.confidence * 5)))
         return SwingScoreResult(

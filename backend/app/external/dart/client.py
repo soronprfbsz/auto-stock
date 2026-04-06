@@ -33,6 +33,7 @@ class DartClient:
                     params={"crtfc_key": self._api_key, "rcept_no": rcept_no},
                 )
                 if resp.status_code != 200 or len(resp.content) < 100:
+                    logger.warning("DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content))
                     return ""
 
             with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
