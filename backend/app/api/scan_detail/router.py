@@ -1,0 +1,47 @@
+"""스크리닝 상세 API"""
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.scan_detail.model import ScanDetail
+from app.api.scan_detail.schema import ScanDetailResponse
+from app.common.dependency import get_db
+from app.common.schema import ListResponse
+
+router = APIRouter()
+
+
+@router.get("", response_model=ListResponse[ScanDetailResponse])
+async def get_scan_details(
+    scan_log_id: str = Query(..., alias="scanLogId"),
+    phase: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """특정 스캔의 종목별 상세 조회"""
+    query = select(ScanDetail).where(ScanDetail.scan_log_id == scan_log_id)
+
+    if phase:
+        query = query.where(ScanDetail.phase == phase)
+
+    query = query.order_by(ScanDetail.created_at.asc())
+    results = (await db.execute(query)).scalars().all()
+
+    items = [
+        ScanDetailResponse(
+            id=r.id,
+            scan_log_id=r.scan_log_id,
+            stock_code=r.stock_code,
+            stock_name=r.stock_name,
+            phase=r.phase,
+            signals=r.signals,
+            block_reason=r.block_reason,
+            score=r.score,
+            detail=r.detail,
+            ai_decision_id=r.ai_decision_id,
+            created_at=r.created_at,
+        )
+        for r in results
+    ]
+
+    return ListResponse(items=items)
