@@ -21,6 +21,7 @@ from app.external.kis.constants import (
 from app.external.kis.ws_client import KisWebSocketClient
 from app.common.scan_logger import record_scan
 from app.common.scan_detail_logger import record_scan_detail
+from app.common.stock_resolver import ensure_stock_registered
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
 
@@ -139,6 +140,7 @@ class DataCollector:
 
                     if candidates and scan_log:
                         for c in candidates:
+                            await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
                             await record_scan_detail(
                                 self._db,
                                 scan_log_id=scan_log.id,
