@@ -5,14 +5,16 @@ from app.api.ai_log.model import AiDecision
 
 
 class AiLogRepository:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
         self._db = db
+        self._trading_mode = trading_mode
 
     async def find_paginated(
         self, page: int = 1, per_page: int = 20, stock_code: str | None = None,
     ) -> tuple[list[AiDecision], int]:
-        count_query = select(func.count()).select_from(AiDecision)
-        query = select(AiDecision).order_by(AiDecision.decided_at.desc())
+        mode_filter = AiDecision.trading_mode == self._trading_mode
+        count_query = select(func.count()).select_from(AiDecision).where(mode_filter)
+        query = select(AiDecision).where(mode_filter).order_by(AiDecision.decided_at.desc())
 
         if stock_code:
             count_query = count_query.where(AiDecision.stock_code == stock_code)
@@ -24,5 +26,7 @@ class AiLogRepository:
         return list(result.scalars().all()), total
 
     async def find_by_id(self, decision_id: str) -> AiDecision | None:
-        result = await self._db.execute(select(AiDecision).where(AiDecision.id == decision_id))
+        result = await self._db.execute(
+            select(AiDecision).where(AiDecision.id == decision_id, AiDecision.trading_mode == self._trading_mode)
+        )
         return result.scalar_one_or_none()

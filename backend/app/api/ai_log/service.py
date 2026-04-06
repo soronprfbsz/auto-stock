@@ -6,8 +6,8 @@ from app.common.exception import NotFoundError
 
 
 class AiLogService:
-    def __init__(self, db: AsyncSession) -> None:
-        self._repo = AiLogRepository(db)
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
+        self._repo = AiLogRepository(db, trading_mode=trading_mode)
 
     async def get_paginated(
         self, page: int = 1, per_page: int = 20, stock_code: str | None = None,

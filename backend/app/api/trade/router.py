@@ -10,6 +10,7 @@ from app.api.trade.schema import DailyPnlResponse, StockStatsResponse, TradeResp
 from app.api.trade.service import TradeService
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
+from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
@@ -23,9 +24,11 @@ async def get_trades(
     stock_code: str | None = Query(None, alias="stockCode"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """매매 내역 조회 (필터, 페이징)"""
-    service = TradeService(db)
+    mode = await get_trading_mode(redis)
+    service = TradeService(db, trading_mode=mode)
     trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code, strategy_type)
     items = [
         TradeResponse(
@@ -52,9 +55,11 @@ async def get_trade_stats(
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """매매 통계 (period: today, week, month, all)"""
-    service = TradeService(db)
+    mode = await get_trading_mode(redis)
+    service = TradeService(db, trading_mode=mode)
     stats = await service.get_stats(period, strategy_type)
     return TradeStatsResponse(**stats)
 
@@ -64,9 +69,11 @@ async def get_daily_pnl(
     days: int = Query(30, ge=1, le=365),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """일별 손익 조회"""
-    service = TradeService(db)
+    mode = await get_trading_mode(redis)
+    service = TradeService(db, trading_mode=mode)
     data = await service.get_daily_pnl(days, strategy_type)
     return ListResponse(items=[DailyPnlResponse(**d) for d in data])
 
@@ -76,9 +83,11 @@ async def get_stats_by_stock(
     stock_code: str | None = Query(None, alias="stockCode"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """종목별 거래 통계 (stockCode 지정 시 단일 종목)"""
-    service = TradeService(db)
+    mode = await get_trading_mode(redis)
+    service = TradeService(db, trading_mode=mode)
     data = await service.get_stats_by_stock(stock_code, strategy_type)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
@@ -124,9 +133,14 @@ async def fix_stock_names(
 
 
 @router.get("/{trade_id}", response_model=TradeResponse)
-async def get_trade(trade_id: str, db: AsyncSession = Depends(get_db)):
+async def get_trade(
+    trade_id: str,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
     """매매 상세 조회"""
-    service = TradeService(db)
+    mode = await get_trading_mode(redis)
+    service = TradeService(db, trading_mode=mode)
     t = await service.get_by_id(trade_id)
     return TradeResponse(
         id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,

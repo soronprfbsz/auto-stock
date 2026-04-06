@@ -134,6 +134,7 @@ class RsiMomentumScanService:
                         Disclosure.is_actionable == True,  # noqa: E712
                         Disclosure.entered_at.is_(None),
                         Disclosure.rcept_dt == today_str,
+                        Disclosure.trading_mode == self._trading_mode,
                     )
                 )).scalar_one_or_none()
                 if existing:

@@ -182,7 +182,10 @@ class MultiStrategyEngine:
 
         balance = await kis_stock.get_balance()
         kis_map = {item.stock_code: item for item in balance.items}
-        all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+        trading_mode = "mock" if is_mock else "real"
+        all_holdings = (await self._db.execute(
+            select(Holding).where(Holding.trading_mode == trading_mode)
+        )).scalars().all()
         db_map = {h.stock_code: h for h in all_holdings}
         changed = 0
 
@@ -199,6 +202,7 @@ class MultiStrategyEngine:
                             Trade.side == "buy",
                             Trade.status.in_(["filled", "simulated"]),
                             Trade.created_at >= today_start,
+                            Trade.trading_mode == trading_mode,
                         ).limit(1)
                     )).scalar_one_or_none()
                     if today_buy:
@@ -225,6 +229,7 @@ class MultiStrategyEngine:
                         Trade.side == "buy",
                         Trade.status.in_(["filled", "simulated"]),
                         Trade.strategy_type.isnot(None),
+                        Trade.trading_mode == trading_mode,
                     ).order_by(Trade.created_at.desc()).limit(1)
                 )).scalar_one_or_none()
                 if latest_buy and latest_buy.strategy_type != h.strategy_type:
@@ -244,6 +249,7 @@ class MultiStrategyEngine:
                         Trade.side == "sell",
                         Trade.status.in_(["filled", "simulated"]),
                         Trade.created_at >= recent_cutoff,
+                        Trade.trading_mode == trading_mode,
                     ).order_by(Trade.created_at.desc()).limit(1)
                 )).scalar_one_or_none()
                 if recent_sell:
@@ -260,10 +266,10 @@ class MultiStrategyEngine:
                         Trade.side == "buy",
                         Trade.status.in_(["filled", "simulated"]),
                         Trade.strategy_type.isnot(None),
+                        Trade.trading_mode == trading_mode,
                     ).order_by(Trade.created_at.desc()).limit(1)
                 )).scalar_one_or_none()
                 strategy = latest_trade.strategy_type if latest_trade else "unknown"
-                trading_mode = "mock" if is_mock else "real"
                 self._db.add(Holding(
                     stock_code=code,
                     stock_name=item.stock_name,
@@ -293,7 +299,10 @@ class MultiStrategyEngine:
         from app.worker.trading.executor.base_executor import BaseOrderExecutor
 
         try:
-            all_holdings = (await self._db.execute(select(Holding))).scalars().all()
+            mode = await get_trading_mode(self._redis)
+            all_holdings = (await self._db.execute(
+                select(Holding).where(Holding.trading_mode == mode)
+            )).scalars().all()
             inactive_holdings = [h for h in all_holdings if h.strategy_type not in active_types]
 
             if not inactive_holdings:

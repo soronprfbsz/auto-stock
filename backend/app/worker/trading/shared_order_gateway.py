@@ -68,6 +68,7 @@ class SharedOrderGateway:
                     select(Holding).where(
                         Holding.stock_code == stock_code,
                         Holding.strategy_type == strategy_type,
+                        Holding.trading_mode == self._trading_mode,
                     )
                 )
             ).scalar_one_or_none()

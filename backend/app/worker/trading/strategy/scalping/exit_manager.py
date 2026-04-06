@@ -139,7 +139,7 @@ class ExitManager:
         self._entry_times.pop(stock_code, None)
         self._partial_done.discard(stock_code)
 
-    async def restore_state(self, db: AsyncSession, strategy_type: str) -> None:
+    async def restore_state(self, db: AsyncSession, strategy_type: str, trading_mode: str = "mock") -> None:
         """재시작 시 보유 종목의 진입 시점/분할 익절 상태를 DB에서 복구"""
         from sqlalchemy import func
 
@@ -147,7 +147,10 @@ class ExitManager:
         from app.api.trade.model import Trade
 
         holdings = (await db.execute(
-            select(Holding).where(Holding.strategy_type == strategy_type)
+            select(Holding).where(
+                Holding.strategy_type == strategy_type,
+                Holding.trading_mode == trading_mode,
+            )
         )).scalars().all()
 
         for h in holdings:
@@ -159,6 +162,7 @@ class ExitManager:
                     Trade.strategy_type == strategy_type,
                     Trade.side == "buy",
                     Trade.status.in_(["filled", "simulated"]),
+                    Trade.trading_mode == trading_mode,
                 ).order_by(buy_time_col.desc()).limit(1)
             )).scalar_one_or_none()
 
@@ -175,6 +179,7 @@ class ExitManager:
                         Trade.strategy_type == strategy_type,
                         Trade.side == "sell",
                         Trade.status.in_(["filled", "simulated"]),
+                        Trade.trading_mode == trading_mode,
                         buy_time_col > entry_time,
                     )
                 )).scalar() or 0

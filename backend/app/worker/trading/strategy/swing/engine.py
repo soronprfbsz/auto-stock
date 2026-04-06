@@ -193,6 +193,7 @@ class SwingEngine:
                     Trade.stock_code == h.stock_code,
                     Trade.side == "buy",
                     Trade.status.in_(["filled", "simulated"]),
+                    Trade.trading_mode == self._trading_mode,
                 ).order_by(_buy_time_col.desc()).limit(1)
             )).scalar_one_or_none()
 
@@ -208,6 +209,7 @@ class SwingEngine:
                     Trade.stock_code == h.stock_code,
                     Trade.side == "sell",
                     Trade.status.in_(["filled", "simulated"]),
+                    Trade.trading_mode == self._trading_mode,
                     _sell_time_col > buy_time,
                 )
             )).scalar() or 0
@@ -229,7 +231,7 @@ class SwingEngine:
         await self._load_config()
         try:
             kis_stock = await self._get_kis_stock()
-            await verify_today_trades(self._db, kis_stock)
+            await verify_today_trades(self._db, kis_stock, self._trading_mode)
         except Exception as e:
             logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._restore_partial_done()
@@ -355,6 +357,7 @@ class SwingEngine:
             select(Disclosure).where(
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
+                Disclosure.trading_mode == self._trading_mode,
             ).order_by(Disclosure.ai_score.desc())
         )).scalars().all()
 
@@ -485,6 +488,7 @@ class SwingEngine:
                     Disclosure.stock_code == h.stock_code,
                     Disclosure.entered_at.isnot(None),
                     Disclosure.report_nm.like("%RSI모멘텀%"),
+                    Disclosure.trading_mode == self._trading_mode,
                 ).order_by(Disclosure.entered_at.desc()).limit(1)
             )).scalar_one_or_none()
             if disclosure:
@@ -501,6 +505,7 @@ class SwingEngine:
                         Trade.stock_code == h.stock_code,
                         Trade.side == "buy",
                         Trade.status.in_(["filled", "simulated"]),
+                        Trade.trading_mode == self._trading_mode,
                     )
                 ).order_by(func.coalesce(Trade.executed_at, Trade.created_at).desc()).limit(1)
             )).scalar_one_or_none()
@@ -654,6 +659,7 @@ class SwingEngine:
             select(Disclosure).where(
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
+                Disclosure.trading_mode == self._trading_mode,
             ).order_by(Disclosure.ai_score.desc())
         )).scalars().all()
 
@@ -780,6 +786,7 @@ class SwingEngine:
                 select(Disclosure).where(
                     Disclosure.stock_code == h.stock_code,
                     Disclosure.entered_at.isnot(None),
+                    Disclosure.trading_mode == self._trading_mode,
                 ).order_by(Disclosure.entered_at.desc()).limit(1)
             )).scalar_one_or_none()
 
@@ -789,6 +796,7 @@ class SwingEngine:
                         Trade.stock_code == h.stock_code,
                         Trade.side == "buy",
                         Trade.status.in_(["filled", "simulated"]),
+                        Trade.trading_mode == self._trading_mode,
                     )
                 ).order_by(func.coalesce(Trade.executed_at, Trade.created_at).desc()).limit(1)
             )).scalar_one_or_none()

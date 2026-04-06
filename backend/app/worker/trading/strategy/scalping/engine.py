@@ -342,9 +342,9 @@ class TradingEngine:
         await self._init_kis_client()
         await self._load_config()
         try:
-            await verify_today_trades(self._db, self._kis_stock)
+            await verify_today_trades(self._db, self._kis_stock, self._trading_mode)
             if self._exit_manager:
-                await self._exit_manager.restore_state(self._db, self._strategy_type)
+                await self._exit_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
         except Exception as e:
             logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
@@ -606,7 +606,11 @@ class TradingEngine:
 
         recent_result = await self._db.execute(
             select(TradeModel)
-            .where(TradeModel.stock_code == stock_code, TradeModel.status == "filled")
+            .where(
+                TradeModel.stock_code == stock_code,
+                TradeModel.status == "filled",
+                TradeModel.trading_mode == self._trading_mode,
+            )
             .order_by(TradeModel.created_at.desc())
             .limit(5)
         )
@@ -640,7 +644,10 @@ class TradingEngine:
             try:
                 recent_scan = (await self._db.execute(
                     select(ScanLog)
-                    .where(ScanLog.strategy_type == "scalping")
+                    .where(
+                        ScanLog.strategy_type == "scalping",
+                        ScanLog.trading_mode == self._trading_mode,
+                    )
                     .order_by(ScanLog.scanned_at.desc())
                     .limit(1)
                 )).scalar_one_or_none()
@@ -728,7 +735,10 @@ class TradingEngine:
                 try:
                     recent_scan = (await self._db.execute(
                         select(ScanLog)
-                        .where(ScanLog.strategy_type == "scalping")
+                        .where(
+                            ScanLog.strategy_type == "scalping",
+                            ScanLog.trading_mode == self._trading_mode,
+                        )
                         .order_by(ScanLog.scanned_at.desc())
                         .limit(1)
                     )).scalar_one_or_none()

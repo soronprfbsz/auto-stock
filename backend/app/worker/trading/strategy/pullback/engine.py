@@ -441,6 +441,7 @@ class PullbackEngine:
                 Disclosure.rcept_no.like(f"pullback_%_{today_str}"),
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
+                Disclosure.trading_mode == self._trading_mode,
             ).order_by(Disclosure.entry_score.desc())
         )
         rows = result.scalars().all()

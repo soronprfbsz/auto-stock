@@ -2,6 +2,7 @@
 
 import json
 
+import redis.asyncio as aioredis
 import structlog
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.disclosure.repository import DisclosureRepository
 from app.api.disclosure.schema import CollectResultResponse, DisclosureResponse
 from app.api.setting.repository import SettingRepository
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse
+from app.external.kis.auth import get_trading_mode
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
@@ -28,9 +30,11 @@ async def get_disclosures(
     strategy_type: str = Query(None, alias="strategyType"),
     status: str = Query(None),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """매수 대상 목록 조회 (전략별, 상태별 필터 지원)"""
-    repo = DisclosureRepository(db)
+    mode = await get_trading_mode(redis)
+    repo = DisclosureRepository(db, trading_mode=mode)
     items, total = await repo.find_paginated(
         page, per_page, stock_code, scored_only,
         strategy_type=strategy_type, status=status,

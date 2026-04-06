@@ -15,8 +15,8 @@ _CODE_PATTERN = re.compile(r"^\d{6}$")
 
 
 class TradeService:
-    def __init__(self, db: AsyncSession) -> None:
-        self._repo = TradeRepository(db)
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
+        self._repo = TradeRepository(db, trading_mode=trading_mode)
         self._db = db
 
     async def _load_stock_name_map(self) -> dict[str, str]:

@@ -1,11 +1,13 @@
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.schema import AiLogResponse
 from app.api.ai_log.service import AiLogService
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse, Pagination
 from app.common.stock_resolver import load_stock_name_map
+from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
@@ -16,8 +18,10 @@ async def get_ai_logs(
     per_page: int = Query(20, ge=1, le=100, alias="perPage"),
     stock_code: str | None = Query(None, alias="stockCode"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
-    service = AiLogService(db)
+    mode = await get_trading_mode(redis)
+    service = AiLogService(db, trading_mode=mode)
     decisions, total = await service.get_paginated(page, per_page, stock_code)
     name_map = await load_stock_name_map(db)
     items = [
@@ -42,8 +46,13 @@ async def get_ai_logs(
 
 
 @router.get("/{decision_id}", response_model=AiLogResponse)
-async def get_ai_log(decision_id: str, db: AsyncSession = Depends(get_db)):
-    service = AiLogService(db)
+async def get_ai_log(
+    decision_id: str,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    mode = await get_trading_mode(redis)
+    service = AiLogService(db, trading_mode=mode)
     d = await service.get_by_id(decision_id)
     return AiLogResponse(
         id=d.id, stock_code=d.stock_code, decision=d.decision,

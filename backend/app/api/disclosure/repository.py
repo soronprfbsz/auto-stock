@@ -8,8 +8,9 @@ from app.api.setting.model import StrategyConfig
 
 
 class DisclosureRepository:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
         self._db = db
+        self._trading_mode = trading_mode
 
     async def _get_strategy_config_id(self, strategy_type: str) -> str | None:
         """strategy_type에 해당하는 strategy_config.id 조회"""
@@ -31,8 +32,8 @@ class DisclosureRepository:
         """공시 목록 페이징 조회"""
         from sqlalchemy import func
 
-        query = select(Disclosure)
-        count_query = select(func.count()).select_from(Disclosure)
+        query = select(Disclosure).where(Disclosure.trading_mode == self._trading_mode)
+        count_query = select(func.count()).select_from(Disclosure).where(Disclosure.trading_mode == self._trading_mode)
 
         if stock_code:
             query = query.where(Disclosure.stock_code == stock_code)

@@ -20,8 +20,8 @@ from app.external.kis.auth import get_trading_mode
 
 
 class PortfolioService:
-    def __init__(self, db: AsyncSession) -> None:
-        self._repo = PortfolioRepository(db)
+    def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
+        self._repo = PortfolioRepository(db, trading_mode=trading_mode)
 
     async def get_all(self) -> list[Holding]:
         return await self._repo.find_all()
@@ -94,6 +94,7 @@ class PortfolioService:
     @staticmethod
     async def get_today_trades(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> TodayTradesSummaryResponse:
         """당일 체결 요약 — KIS API 우선, 결과 없으면 DB 폴백"""
+        mode = await get_trading_mode(redis_client)
         # 1. KIS API 시도
         try:
             kis_stock = await create_kis_stock(redis_client)
@@ -103,7 +104,7 @@ class PortfolioService:
                 # KIS realized_profit이 0이면 DB에서 보정
                 profit = summary.realized_profit
                 if profit == 0 and summary.sell_count > 0 and db:
-                    profit = await PortfolioService._calc_realized_profit_from_db(db)
+                    profit = await PortfolioService._calc_realized_profit_from_db(db, mode)
 
                 return TodayTradesSummaryResponse(
                     buy_count=summary.buy_count,
@@ -128,6 +129,7 @@ class PortfolioService:
                 select(Trade).where(
                     Trade.status.in_(["filled", "simulated"]),
                     Trade.created_at >= today_start,
+                    Trade.trading_mode == mode,
                 )
             )
             today_trades = result.scalars().all()
@@ -146,6 +148,7 @@ class PortfolioService:
                 ).where(
                     Trade.side == "buy",
                     Trade.status.in_(["filled", "simulated"]),
+                    Trade.trading_mode == mode,
                 ).group_by(Trade.stock_code)
             )
             buy_avg_map: dict[str, float] = {}
@@ -176,6 +179,7 @@ class PortfolioService:
         from app.api.portfolio.schema import ExecutionResponse
         from app.api.trade.model import Trade
 
+        mode = await get_trading_mode(redis_client)
         items: list[ExecutionResponse] = []
 
         # 1. KIS API 시도
@@ -192,6 +196,7 @@ class PortfolioService:
                         select(Trade.kis_order_no, Trade.strategy_type).where(
                             Trade.kis_order_no.in_(order_nos),
                             Trade.strategy_type.isnot(None),
+                            Trade.trading_mode == mode,
                         )
                     )
                     strategy_map = {r.kis_order_no: r.strategy_type for r in result.all()}
@@ -204,6 +209,7 @@ class PortfolioService:
                         select(Trade.stock_code, Trade.strategy_type).where(
                             Trade.stock_code.in_(stock_codes),
                             Trade.strategy_type.isnot(None),
+                            Trade.trading_mode == mode,
                         ).order_by(Trade.created_at.desc())
                     )
                     for r in result.all():
@@ -248,6 +254,7 @@ class PortfolioService:
                 select(Trade).where(
                     Trade.status.in_(["filled", "simulated"]),
                     Trade.created_at >= today_start,
+                    Trade.trading_mode == mode,
                 ).order_by(Trade.created_at.desc())
             )
             for t in result.scalars().all():
@@ -266,7 +273,7 @@ class PortfolioService:
         return items
 
     @staticmethod
-    async def _calc_realized_profit_from_db(db: AsyncSession) -> int:
+    async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> int:
         """DB에서 오늘 매도 건의 실현손익 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
         from app.api.trade.model import Trade
         from app.common.timezone import KST as _KST
@@ -278,6 +285,7 @@ class PortfolioService:
                 Trade.side == "sell",
                 Trade.status.in_(["filled", "simulated"]),
                 Trade.created_at >= today_start,
+                Trade.trading_mode == trading_mode,
             )
         )).scalars().all()
 
@@ -292,6 +300,7 @@ class PortfolioService:
             ).where(
                 Trade.side == "buy",
                 Trade.status.in_(["filled", "simulated"]),
+                Trade.trading_mode == trading_mode,
             ).group_by(Trade.stock_code)
         )
         buy_avg_map: dict[str, float] = {}
@@ -324,8 +333,11 @@ class PortfolioService:
         take_profit_pct = cfg.get("take_profit_pct", 0.10)
 
         # Holding 테이블에서 전략 매핑
+        mode = await get_trading_mode(redis_client)
         holding_strategy_map: dict[str, str] = {}
-        holdings_result = await db.execute(select(Holding))
+        holdings_result = await db.execute(
+            select(Holding).where(Holding.trading_mode == mode)
+        )
         for h in holdings_result.scalars().all():
             holding_strategy_map[h.stock_code] = h.strategy_type
 
@@ -335,6 +347,7 @@ class PortfolioService:
             select(Disclosure).where(
                 Disclosure.stock_code.in_(stock_codes),
                 Disclosure.entered_at.isnot(None),
+                Disclosure.trading_mode == mode,
             ).order_by(Disclosure.entered_at.desc())
         )
         disc_map: dict[str, Disclosure] = {}

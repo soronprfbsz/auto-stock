@@ -22,7 +22,10 @@ class PortfolioManager:
         self._trading_mode = trading_mode
 
     def _my_holdings_query(self):
-        return select(Holding).where(Holding.strategy_type == self._strategy_type)
+        return select(Holding).where(
+            Holding.strategy_type == self._strategy_type,
+            Holding.trading_mode == self._trading_mode,
+        )
 
     async def update_after_buy(self, stock_code: str, stock_name: str, quantity: int, price: int) -> None:
         """매수 후 holding 등록/갱신 — KIS sync가 정확한 값으로 보정"""
@@ -78,6 +81,7 @@ class PortfolioManager:
         result = await self._db.execute(
             select(func.count()).select_from(Holding).where(
                 Holding.strategy_type == self._strategy_type,
+                Holding.trading_mode == self._trading_mode,
             )
         )
         return result.scalar() or 0
@@ -89,7 +93,9 @@ class PortfolioManager:
 
     async def get_cross_strategy_holdings(self) -> dict[str, int]:
         """전 전략 합산 보유 금액 (종목코드 → 투자금액)"""
-        result = await self._db.execute(select(Holding))
+        result = await self._db.execute(
+            select(Holding).where(Holding.trading_mode == self._trading_mode)
+        )
         totals: dict[str, int] = {}
         for h in result.scalars().all():
             totals[h.stock_code] = totals.get(h.stock_code, 0) + h.quantity * h.average_buy_price

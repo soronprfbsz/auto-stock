@@ -1,5 +1,6 @@
 """스크리닝 로그 API"""
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.scan_log.model import ScanLog
 from app.api.scan_log.schema import ScanLogResponse
 from app.api.setting.model import StrategyConfig
-from app.common.dependency import get_db
+from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse, Pagination
+from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
@@ -19,12 +21,14 @@ async def get_scan_logs(
     per_page: int = Query(20, alias="perPage", ge=1, le=100),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """스크리닝 로그 조회"""
     from sqlalchemy import func
 
-    query = select(ScanLog)
-    count_query = select(func.count()).select_from(ScanLog)
+    mode = await get_trading_mode(redis)
+    query = select(ScanLog).where(ScanLog.trading_mode == mode)
+    count_query = select(func.count()).select_from(ScanLog).where(ScanLog.trading_mode == mode)
 
     if strategy_type:
         query = query.where(ScanLog.strategy_type == strategy_type)

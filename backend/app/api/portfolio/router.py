@@ -2,18 +2,29 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.schema import BalanceResponse, ExecutionResponse, HoldingDetailResponse, HoldingResponse, TodayTradesSummaryResponse
+from app.api.portfolio.schema import (
+    BalanceResponse,
+    ExecutionResponse,
+    HoldingDetailResponse,
+    HoldingResponse,
+    TodayTradesSummaryResponse,
+)
 from app.api.portfolio.service import PortfolioService
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
+from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
 
 @router.get("", response_model=ListResponse[HoldingResponse])
-async def get_portfolio(db: AsyncSession = Depends(get_db)):
+async def get_portfolio(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
     """보유 종목 목록"""
-    service = PortfolioService(db)
+    mode = await get_trading_mode(redis)
+    service = PortfolioService(db, trading_mode=mode)
     holdings = await service.get_all()
     items = [
         HoldingResponse(

@@ -14,7 +14,7 @@ from app.external.kis.domestic_stock import KisDomesticStock
 logger = structlog.get_logger()
 
 
-async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock) -> None:
+async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock, trading_mode: str = "mock") -> None:
     """당일 KIS 체결내역과 DB trade 테이블을 비교하여 불일치 경고"""
     # KIS 당일 체결내역 조회
     kis_executions = await kis_stock.get_executions()
@@ -30,6 +30,7 @@ async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock) -> 
         select(Trade).where(
             Trade.created_at >= today_utc,
             Trade.status.in_(["filled", "simulated"]),
+            Trade.trading_mode == trading_mode,
         )
     )
     db_trades = list(db_result.scalars().all())
