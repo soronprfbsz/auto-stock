@@ -26,9 +26,9 @@ class ScalpingStrategy(StrategyBase):
         self._registry = registry
         self._ai = ai_advisor
         cfg = params or {}
-        self._min_signal_count: int = cfg.get("min_signal_count", 3)
+        self._min_signal_count: int = cfg.get("min_signal_count", 2)
         self._min_buy_signal_count: int = cfg.get("min_buy_signal_count", self._min_signal_count)
-        self._max_opposing_signals: int = cfg.get("max_opposing_signals", 0)
+        self._max_opposing_signals: int = cfg.get("max_opposing_signals", 1)
         self._min_data_length: int = cfg.get("min_data_length", 5)
         self._skip_ai: bool = cfg.get("skip_ai", False)
 
