@@ -246,7 +246,7 @@ class PullbackEngine:
             total_checked=len(raw_candidates) + 50,
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
-            message=f"눌림목반등: {len(raw_candidates)}건 스캔 → {len(self._candidates)}건 매수 후보",
+            message=f"눌림목반등: {len(raw_candidates) + 50}건 스캔 → {len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
 

@@ -257,7 +257,7 @@ class ClosingPriceEngine:
             total_checked=len(raw_candidates) + 50,  # scanner에서 필터 전 대략 50
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
-            message=f"{label}: {len(raw_candidates)}건 스캔 → {len(self._candidates)}건 매수 후보",
+            message=f"{label}: {len(raw_candidates) + 50}건 스캔 → {len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
 

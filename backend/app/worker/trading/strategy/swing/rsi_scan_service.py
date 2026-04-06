@@ -239,7 +239,7 @@ class RsiMomentumScanService:
             total_checked=min(scan_universe_limit, len(rank_items)),
             candidates_found=len(candidates),
             candidates_passed=len(new_candidates),
-            message=f"{min(scan_universe_limit, len(rank_items))}종목 스캔 → {len(new_candidates)}건 매수 후보",
+            message=f"{min(scan_universe_limit, len(rank_items))}종목 스캔 → {len(candidates)}건 필터 통과 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
         )
 
