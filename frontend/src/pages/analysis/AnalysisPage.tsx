@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
@@ -17,16 +16,14 @@ const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
 
 export function Component() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab");
-  const [tab, setTab] = useState<TabKey>(
-    initialTab && TAB_KEYS.has(initialTab) ? (initialTab as TabKey) : "candidates",
-  );
-  const initialStrategy = searchParams.get("strategy") ?? undefined;
+
+  const tabParam = searchParams.get("tab");
+  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "candidates";
   const scanLogId = searchParams.get("scanLogId") ?? undefined;
+  const initialStrategy = searchParams.get("strategy") ?? undefined;
 
   const handleTabChange = (key: TabKey) => {
-    setTab(key);
-    setSearchParams({}, { replace: true });
+    setSearchParams({ tab: key }, { replace: true });
   };
 
   return (
