@@ -1,7 +1,7 @@
 """widen scan_detail block_reason
 
 Revision ID: 0f1e2d3c4b5a
-Revises: f8a9b0c1d2e3
+Revises: a5b6c7d8e9f0
 Create Date: 2026-04-07 14:45:00
 """
 
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = "0f1e2d3c4b5a"
-down_revision = "f8a9b0c1d2e3"
+down_revision = "a5b6c7d8e9f0"
 branch_labels = None
 depends_on = None
 
