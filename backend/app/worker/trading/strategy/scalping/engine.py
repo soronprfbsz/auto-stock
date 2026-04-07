@@ -334,6 +334,66 @@ class TradingEngine:
             return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
         return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
 
+    async def _preload_candles(self) -> None:
+        """엔진 시작 시 구독 종목의 과거 분봉을 KIS API로 사전 로드."""
+        if not self._kis_stock:
+            return
+        try:
+            # Redis에서 현재 구독 중인 종목 목록 조회
+            from app.api.scan_log.model import ScanLog
+            recent_scan = (await self._db.execute(
+                select(ScanLog)
+                .where(ScanLog.strategy_type == "scalping", ScanLog.trading_mode == self._trading_mode)
+                .order_by(ScanLog.scanned_at.desc())
+                .limit(1)
+            )).scalar_one_or_none()
+
+            if not recent_scan:
+                return
+
+            from app.api.scan_detail.model import ScanDetail
+            details = (await self._db.execute(
+                select(ScanDetail)
+                .where(ScanDetail.scan_log_id == recent_scan.id, ScanDetail.phase == "candidate")
+            )).scalars().all()
+
+            stock_codes = [d.stock_code for d in details]
+            if not stock_codes:
+                return
+
+            from app.worker.trading.strategy.scalping.candle import Candle
+            loaded = 0
+            for code in stock_codes:
+                try:
+                    minutes = await self._kis_stock.get_minute_chart(code)
+                    if not minutes:
+                        continue
+                    candles = [
+                        Candle(
+                            timestamp=datetime.now(KST).replace(
+                                hour=int(m.time[:2]), minute=int(m.time[2:4]), second=0, microsecond=0,
+                            ),
+                            open=float(m.open_price),
+                            high=float(m.high_price),
+                            low=float(m.low_price),
+                            close=float(m.close_price),
+                            volume=m.volume,
+                        )
+                        for m in reversed(minutes)  # KIS는 최신→과거 순, reversed로 오름차순
+                        if len(m.time) >= 4
+                    ]
+                    if candles:
+                        agg = CandleAggregator(max_candles=MAX_CANDLES_TRACKED)
+                        agg.preload(candles)
+                        self._candles[code] = agg
+                        loaded += 1
+                except Exception as e:
+                    logger.debug("분봉 사전 로드 실패", stock_code=code, error=str(e))
+            if loaded:
+                logger.info("분봉 사전 로드 완료", stocks=loaded, candles={k: len(v.get_closes()) for k, v in self._candles.items()})
+        except Exception as e:
+            logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e))
+
     async def start(self) -> None:
         """엔진 시작"""
         self._is_running = True
@@ -348,6 +408,9 @@ class TradingEngine:
         except Exception as e:
             logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e))
         await self._redis.set("engine:status", "running")
+
+        # 기존 구독 종목의 과거 분봉 사전 로드 (재기동 시 즉시 지표 계산 가능)
+        await self._preload_candles()
 
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)

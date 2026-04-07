@@ -104,6 +104,20 @@ class CandleAggregator:
             return 0.0
         return self._cum_pv / self._cum_vol
 
+    def preload(self, candles: list["Candle"]) -> None:
+        """과거 분봉 데이터를 사전 로드하여 지표 계산을 즉시 시작할 수 있게 한다.
+
+        candles는 시간 오름차순(과거→최신)으로 전달해야 한다.
+        """
+        self._candles = candles[-self._max:] if len(candles) > self._max else list(candles)
+        # VWAP 누적값도 복원
+        for c in self._candles:
+            self._cum_pv += c.close * c.volume
+            self._cum_vol += c.volume
+        if self._candles:
+            last = self._candles[-1]
+            self._current_minute = last.timestamp.strftime("%H:%M")
+
     def reset_intraday(self) -> None:
         """장 시작 시 호출 — 누적 VWAP 초기화"""
         self._cum_pv = 0.0
