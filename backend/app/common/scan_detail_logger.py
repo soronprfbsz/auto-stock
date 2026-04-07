@@ -25,7 +25,7 @@ async def record_scan_detail(
         stock_name=stock_name,
         phase=phase,
         signals=signals,
-        block_reason=block_reason,
+        block_reason=block_reason[:2000] if block_reason else None,
         score=score,
         detail=detail[:500] if detail else "",
         ai_decision_id=ai_decision_id,

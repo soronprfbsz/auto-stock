@@ -22,7 +22,7 @@ class ScanDetail(Base):
     phase: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     # phase values: candidate | signal | quality_pass | quality_block | ai_pass | ai_block | entry
     signals: Mapped[dict | None] = mapped_column(JSONB)
-    block_reason: Mapped[str | None] = mapped_column(String(100))
+    block_reason: Mapped[str | None] = mapped_column(String(2000))
     score: Mapped[float | None] = mapped_column(Float)
     detail: Mapped[str] = mapped_column(Text, default="")
     ai_decision_id: Mapped[str | None] = mapped_column(

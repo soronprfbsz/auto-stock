@@ -778,6 +778,7 @@ class TradingEngine:
                     )
                     await self._db.commit()
         except Exception:
+            await self._db.rollback()
             logger.warning("scan_detail 기록 실패 (signal/ai_block)", stock_code=stock_code, exc_info=True)
 
         if signal.evaluation_stage == "ai_block" or signal.action != "buy":
@@ -798,6 +799,7 @@ class TradingEngine:
                 )
                 await self._db.commit()
         except Exception:
+            await self._db.rollback()
             logger.warning("scan_detail 기록 실패 (ai_pass)", stock_code=stock_code, exc_info=True)
 
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
@@ -822,6 +824,7 @@ class TradingEngine:
                     )
                     await self._db.commit()
             except Exception:
+                await self._db.rollback()
                 logger.warning("scan_detail 기록 실패 (quality_block)", stock_code=stock_code, exc_info=True)
 
             logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
@@ -842,6 +845,7 @@ class TradingEngine:
                 )
                 await self._db.commit()
         except Exception:
+            await self._db.rollback()
             logger.warning("scan_detail 기록 실패 (quality_pass)", stock_code=stock_code, exc_info=True)
 
         # AI 판단 결과 DB 저장
@@ -923,6 +927,7 @@ class TradingEngine:
                         )
                         await self._db.commit()
                 except Exception:
+                    await self._db.rollback()
                     logger.warning("scan_detail 기록 실패 (entry)", stock_code=stock_code, exc_info=True)
         except Exception as e:
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
