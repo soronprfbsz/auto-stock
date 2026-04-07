@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ResponsiveContainer,
@@ -6,9 +6,8 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
-  Area,
-  Bar,
-  ComposedChart,
+  Line,
+  LineChart,
 } from "recharts";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -41,10 +40,29 @@ const MAX_POINTS: Record<Period, number> = {
   "3m": 90,
 };
 
+const DISPLAY_POINTS: Record<Period, number> = {
+  "1d": 900,
+  "tick": 700,
+  "1w": 7,
+  "1m": 30,
+  "3m": 90,
+};
+
 function sortAndMergePoints(points: ChartPoint[]): ChartPoint[] {
   const merged = new Map<string, ChartPoint>();
   for (const point of points) merged.set(point.datetime, point);
   return [...merged.values()].sort((a, b) => dayjs(a.datetime).valueOf() - dayjs(b.datetime).valueOf());
+}
+
+function samplePoints(points: ChartPoint[], limit: number): ChartPoint[] {
+  if (points.length <= limit) return points;
+  const lastIndex = points.length - 1;
+  const step = lastIndex / (limit - 1);
+  const sampled: ChartPoint[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    sampled.push(points[Math.round(i * step)]);
+  }
+  return sampled;
 }
 
 function formatXAxis(datetime: string, period: Period): string {
@@ -170,7 +188,10 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
     setLiveData([]);
   }, []);
 
-  const chartData = liveData;
+  const chartData = useMemo(
+    () => samplePoints(liveData, DISPLAY_POINTS[period]),
+    [liveData, period],
+  );
 
   return (
     <div className="ui-card animate-in delay-2">
@@ -207,13 +228,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
         ) : (
           <div className="h-[300px] md:h-[360px]">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#D4A843" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="#D4A843" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
+              <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke="#2A2A2A" strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="datetime"
@@ -232,36 +247,18 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                   tickLine={false}
                   width={70}
                 />
-                <YAxis
-                  yAxisId="volume"
-                  orientation="right"
-                  domain={[0, (max: number) => max * 4]}
-                  tickFormatter={(v: number) => formatQuantity(v)}
-                  tick={{ fill: "#4A90D9", fontSize: 10 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={55}
-                />
                 <Tooltip content={<CustomTooltip />} />
-                <Bar
-                  yAxisId="volume"
-                  dataKey="volume"
-                  fill="#4A90D9"
-                  opacity={0.3}
-                  isAnimationActive={false}
-                />
-                <Area
+                <Line
                   yAxisId="price"
                   type="monotone"
                   dataKey="price"
                   stroke="#D4A843"
                   strokeWidth={2}
-                  fill="url(#priceGradient)"
                   dot={false}
                   activeDot={{ r: 4, fill: "#D4A843", stroke: "#1A1A1A", strokeWidth: 2 }}
                   isAnimationActive={false}
                 />
-              </ComposedChart>
+              </LineChart>
             </ResponsiveContainer>
           </div>
         )}
