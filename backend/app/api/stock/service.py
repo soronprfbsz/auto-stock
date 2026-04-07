@@ -119,14 +119,15 @@ class StockService:
 
 
 def _format_minute_time(time_str: str) -> str:
-    """분봉 시간 포맷 변환 (HHMMSS -> ISO 8601)
+    """분봉 시간 포맷 변환 (HHMMSS -> ISO 8601 KST)
 
-    오늘 날짜 + 시간을 KST 기준으로 조합한 뒤 UTC로 변환합니다.
+    KIS 분봉 시간은 이미 KST이므로 +09:00 오프셋을 붙입니다.
     """
     if len(time_str) < 6:
         return time_str
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return f"{today}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}Z"
+    from app.common.timezone import KST as _KST
+    today = datetime.now(_KST).strftime("%Y-%m-%d")
+    return f"{today}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}+09:00"
 
 
 def _format_daily_date(date_str: str) -> str:

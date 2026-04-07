@@ -110,7 +110,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
         const time = msg.time || "";
         const today = dayjs().format("YYYY-MM-DD");
         const datetime = time.length >= 6
-          ? `${today}T${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}Z`
+          ? `${today}T${time.slice(0, 2)}:${time.slice(2, 4)}:${time.slice(4, 6)}+09:00`
           : new Date().toISOString();
 
         const newPoint: ChartPoint = {
