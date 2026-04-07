@@ -33,7 +33,7 @@ const PERIODS = [
 type Period = (typeof PERIODS)[number]["key"];
 
 const MAX_POINTS: Record<Period, number> = {
-  "1d": 10000,
+  "1d": 500,
   "tick": 1500,
   "1w": 7,
   "1m": 30,
@@ -41,7 +41,7 @@ const MAX_POINTS: Record<Period, number> = {
 };
 
 const DISPLAY_POINTS: Record<Period, number> = {
-  "1d": 900,
+  "1d": 500,
   "tick": 700,
   "1w": 7,
   "1m": 30,
@@ -70,6 +70,38 @@ function formatXAxis(datetime: string, period: Period): string {
   if (period === "tick") return d.format("HH:mm:ss");
   if (period === "1d") return d.format("HH:mm");
   return d.format("MM/DD");
+}
+
+function mergeRealtimePoint(prev: ChartPoint[], nextPoint: ChartPoint, period: Period): ChartPoint[] {
+  if (period === "tick") {
+    const updated = sortAndMergePoints([...prev, nextPoint]);
+    return updated.length > MAX_POINTS[period]
+      ? updated.slice(-MAX_POINTS[period])
+      : updated;
+  }
+
+  const minuteKey = dayjs(nextPoint.datetime).startOf("minute").toISOString();
+  const nextMinutePoint: ChartPoint = {
+    datetime: minuteKey,
+    price: nextPoint.price,
+    volume: nextPoint.volume,
+  };
+
+  const updated = [...prev];
+  const last = updated.at(-1);
+  if (last && dayjs(last.datetime).startOf("minute").toISOString() === minuteKey) {
+    updated[updated.length - 1] = {
+      datetime: minuteKey,
+      price: nextPoint.price,
+      volume: Math.max(last.volume, nextPoint.volume),
+    };
+  } else {
+    updated.push(nextMinutePoint);
+  }
+
+  return updated.length > MAX_POINTS[period]
+    ? updated.slice(-MAX_POINTS[period])
+    : updated;
 }
 
 interface TooltipPayloadItem {
@@ -166,11 +198,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
           ) {
             return prev;
           }
-
-          const updated = sortAndMergePoints([...prev, newPoint]);
-          return updated.length > MAX_POINTS[period]
-            ? updated.slice(-MAX_POINTS[period])
-            : updated;
+          return mergeRealtimePoint(prev, newPoint, period);
         });
       } catch {
         /* ignore */

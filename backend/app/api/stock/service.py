@@ -93,10 +93,10 @@ class StockService:
         kis_stock = await create_kis_stock(redis_client)
 
         if period == ChartPeriod.ONE_DAY:
-            # 당일 차트는 수집된 실시간 틱(PriceHistory)을 source of truth로 사용한다.
+            # 당일 차트는 수집된 실시간 틱(PriceHistory)을 1분 버킷으로 집계해 사용한다.
             # KIS 분봉 API는 최근 30건만 반환하므로 장 시작~현재 시각 전체를 표현할 수 없다.
             if db:
-                today_points = await _load_today_ticks(db, stock_code)
+                today_points = await _load_today_minute_bars(db, stock_code)
                 if today_points:
                     return today_points
 
@@ -146,8 +146,8 @@ def _format_daily_date(date_str: str) -> str:
     return f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}T00:00:00Z"
 
 
-async def _load_today_ticks(db: AsyncSession, stock_code: str) -> list[ChartPointResponse]:
-    """당일 장 시작 이후 저장된 틱 데이터를 시간순으로 반환."""
+async def _load_today_minute_bars(db: AsyncSession, stock_code: str) -> list[ChartPointResponse]:
+    """당일 장 시작 이후 저장된 틱 데이터를 1분 버킷으로 집계해 반환."""
     from app.common.timezone import KST as _KST
 
     now_kst = datetime.now(_KST)
@@ -163,11 +163,23 @@ async def _load_today_ticks(db: AsyncSession, stock_code: str) -> list[ChartPoin
         .order_by(PriceHistory.recorded_at.asc())
     )
     rows = result.scalars().all()
-    return [
-        ChartPointResponse(
-            datetime=r.recorded_at.astimezone(_KST).isoformat(),
-            price=r.price,
-            volume=r.volume,
-        )
-        for r in rows
-    ]
+    minute_bars: dict[str, ChartPointResponse] = {}
+    for row in rows:
+        recorded_kst = row.recorded_at.astimezone(_KST)
+        minute_dt = recorded_kst.replace(second=0, microsecond=0)
+        minute_key = minute_dt.isoformat()
+
+        existing = minute_bars.get(minute_key)
+        if existing is None:
+            minute_bars[minute_key] = ChartPointResponse(
+                datetime=minute_key,
+                price=row.price,
+                volume=row.volume,
+            )
+            continue
+
+        # 같은 분에서는 최신 체결가를 종가처럼 유지하고 거래량은 누적한다.
+        existing.price = row.price
+        existing.volume += row.volume
+
+    return list(minute_bars.values())
