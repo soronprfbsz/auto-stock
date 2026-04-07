@@ -3,6 +3,7 @@ from datetime import datetime
 from unittest.mock import MagicMock
 
 from app.common.timezone import KST
+from app.external.kis.models import AskingPrice
 from app.worker.trading.strategy.scalping.engine import TradingEngine
 
 
@@ -66,3 +67,63 @@ def test_scalping_does_not_block_lunch_session_entries():
     current_min = now.hour * 60 + now.minute
 
     assert market_open_time <= current_min < market_close_time
+
+
+def test_orderbook_quality_requires_top_bid_advantage():
+    engine = _build_engine()
+    asking = AskingPrice(
+        stock_code="005930",
+        ask_volumes=[1000, 800, 700],
+        bid_volumes=[900, 900, 800],
+    )
+
+    passed, reason, top_bid_ratio, top3_bid_ratio = engine._get_orderbook_quality(
+        asking,
+        min_top_bid_ask_ratio=1.1,
+        min_top3_bid_ask_ratio=1.0,
+    )
+
+    assert passed is False
+    assert reason == "매수호가 우위 부족 (0.90x)"
+    assert top_bid_ratio == 0.9
+    assert top3_bid_ratio > 1.0
+
+
+def test_orderbook_quality_requires_top3_bid_advantage():
+    engine = _build_engine()
+    asking = AskingPrice(
+        stock_code="005930",
+        ask_volumes=[1000, 1000, 1000],
+        bid_volumes=[1200, 800, 800],
+    )
+
+    passed, reason, top_bid_ratio, top3_bid_ratio = engine._get_orderbook_quality(
+        asking,
+        min_top_bid_ask_ratio=1.1,
+        min_top3_bid_ask_ratio=1.05,
+    )
+
+    assert passed is False
+    assert reason == "상위 호가 잔량 우위 부족 (0.93x)"
+    assert top_bid_ratio == 1.2
+    assert round(top3_bid_ratio, 2) == 0.93
+
+
+def test_orderbook_quality_passes_when_bid_side_is_stronger():
+    engine = _build_engine()
+    asking = AskingPrice(
+        stock_code="005930",
+        ask_volumes=[1000, 900, 800],
+        bid_volumes=[1200, 1100, 900],
+    )
+
+    passed, reason, top_bid_ratio, top3_bid_ratio = engine._get_orderbook_quality(
+        asking,
+        min_top_bid_ask_ratio=1.1,
+        min_top3_bid_ask_ratio=1.05,
+    )
+
+    assert passed is True
+    assert reason == ""
+    assert round(top_bid_ratio, 2) == 1.2
+    assert round(top3_bid_ratio, 2) == 1.19

@@ -255,6 +255,33 @@ class TradingEngine:
         if profit < 0 and loss_cooldown_min > 0:
             self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=loss_cooldown_min)
 
+    @staticmethod
+    def _safe_ratio(numerator: int, denominator: int) -> float:
+        if denominator <= 0:
+            return float("inf") if numerator > 0 else 1.0
+        return numerator / denominator
+
+    def _get_orderbook_quality(
+        self,
+        asking,
+        *,
+        min_top_bid_ask_ratio: float,
+        min_top3_bid_ask_ratio: float,
+    ) -> tuple[bool, str, float, float]:
+        bid_volumes = list(getattr(asking, "bid_volumes", []) or [])
+        ask_volumes = list(getattr(asking, "ask_volumes", []) or [])
+        if not bid_volumes or not ask_volumes:
+            return True, "", 1.0, 1.0
+
+        top_bid_ratio = self._safe_ratio(int(bid_volumes[0]), int(ask_volumes[0]))
+        top3_bid_ratio = self._safe_ratio(sum(int(v) for v in bid_volumes[:3]), sum(int(v) for v in ask_volumes[:3]))
+
+        if top_bid_ratio < min_top_bid_ask_ratio:
+            return False, f"매수호가 우위 부족 ({top_bid_ratio:.2f}x)", top_bid_ratio, top3_bid_ratio
+        if top3_bid_ratio < min_top3_bid_ask_ratio:
+            return False, f"상위 호가 잔량 우위 부족 ({top3_bid_ratio:.2f}x)", top_bid_ratio, top3_bid_ratio
+        return True, "", top_bid_ratio, top3_bid_ratio
+
     async def _entry_quality_check(self, stock_code: str, current_price: int) -> tuple[bool, str]:
         """실제 주문 직전 유동성/스프레드/단기 모멘텀을 검사한다."""
         if not self._kis_stock:
@@ -271,6 +298,10 @@ class TradingEngine:
         momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
         momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.03)
+        min_top_bid_ask_ratio = cfg.get("min_top_bid_ask_ratio", 1.1)
+        min_top3_bid_ask_ratio = cfg.get("min_top3_bid_ask_ratio", 1.05)
+        momentum_exception_min_top_bid_ask_ratio = cfg.get("momentum_exception_min_top_bid_ask_ratio", 1.0)
+        momentum_exception_min_top3_bid_ask_ratio = cfg.get("momentum_exception_min_top3_bid_ask_ratio", 1.0)
 
         try:
             price_data = await self._kis_stock.get_price(stock_code)
@@ -300,11 +331,22 @@ class TradingEngine:
             spread = 0.0
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                 spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+            regular_orderbook_pass, regular_orderbook_reason, top_bid_ratio, top3_bid_ratio = self._get_orderbook_quality(
+                asking,
+                min_top_bid_ask_ratio=min_top_bid_ask_ratio,
+                min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
+            )
+            momentum_orderbook_pass, _, _, _ = self._get_orderbook_quality(
+                asking,
+                min_top_bid_ask_ratio=momentum_exception_min_top_bid_ask_ratio,
+                min_top3_bid_ask_ratio=momentum_exception_min_top3_bid_ask_ratio,
+            )
 
             regular_pass = (
                 trading_value >= min_trading_value
                 and spread <= max_spread_pct
                 and pullback <= max_intraday_pullback_pct
+                and regular_orderbook_pass
             )
             momentum_exception = (
                 momentum_exception_min_change_rate <= change_rate <= momentum_exception_max_change_rate
@@ -313,6 +355,7 @@ class TradingEngine:
                 and pullback <= momentum_exception_max_intraday_pullback_pct
                 and up_count >= 2
                 and volume_ratio >= 1.2
+                and momentum_orderbook_pass
             )
             if not regular_pass and not momentum_exception:
                 if trading_value < momentum_exception_min_trading_value:
@@ -321,6 +364,8 @@ class TradingEngine:
                     return False, f"호가 스프레드 과다 ({spread:.2%})"
                 if pullback > momentum_exception_max_intraday_pullback_pct:
                     return False, f"고점 대비 눌림 과다 ({pullback:.1%})"
+                if not regular_orderbook_pass:
+                    return False, regular_orderbook_reason
                 return False, "모멘텀 예외 조건 미충족"
         except Exception as e:
             logger.warning("스캘핑 진입 품질 조회 실패", stock_code=stock_code, error=str(e))

@@ -74,12 +74,16 @@ SEED_CONFIGS = [
             "max_spread_pct": 0.015,
             "max_intraday_pullback_pct": 0.07,
             "min_recent_up_candles": 1,
+            "min_top_bid_ask_ratio": 1.1,
+            "min_top3_bid_ask_ratio": 1.05,
             "momentum_exception_min_change_rate": 3.0,
             "momentum_exception_max_change_rate": 12.0,
             "momentum_exception_min_volume_change_rate": 150.0,
             "momentum_exception_min_trading_value": 100000000,
             "momentum_exception_max_spread_pct": 0.025,
             "momentum_exception_max_intraday_pullback_pct": 0.03,
+            "momentum_exception_min_top_bid_ask_ratio": 1.0,
+            "momentum_exception_min_top3_bid_ask_ratio": 1.0,
             "skip_ai": False,
             "indicators": {
                 "rsi": {"period": 5, "oversold": 30, "overbought": 70},
@@ -131,10 +135,10 @@ SEED_CONFIGS = [
             "guide": {
                 "summary": (
                     "1분봉 기반 초단기 모멘텀 추종. "
-                    "2개 이상 지표가 같은 방향을 보일 때 진입합니다."
+                    "2개 이상 지표가 같은 방향을 보이고 매수 호가 우위가 확인될 때 진입합니다."
                 ),
-                "buyTiming": "RSI(5), MACD(5,13,6), VWAP, 볼린저밴드, 거래량 신호가 동시에 강해질 때 매수.",
-                "holdTiming": "ATR 기반 동적 손절/트레일링 + 분할 익절 규칙을 우선 적용합니다.",
+                "buyTiming": "RSI(5), MACD(5,13,6), VWAP, 볼린저밴드, 거래량 신호가 동시에 강해지고 상위 호가 잔량이 매수 우위일 때 매수.",
+                "holdTiming": "호가 스프레드/잔량 필터를 통과한 종목만 진입하고, ATR 기반 동적 손절/트레일링 + 분할 익절 규칙을 적용합니다.",
                 "sellTiming": "익절 +2% / 분할 +1% / 손절 -1~-2% / 최대 보유 12분",
             },
         },
