@@ -55,13 +55,16 @@ class _FakeDB:
 
 
 class _FakeKisStock:
-    def __init__(self, stock_code="046970", stock_name="우리로", quantity=115, average_price=7900):
+    def __init__(self, stock_code="046970", stock_name="우리로", quantity=115, average_price=7900, empty=False):
         self.stock_code = stock_code
         self.stock_name = stock_name
         self.quantity = quantity
         self.average_price = average_price
+        self._empty = empty
 
     async def get_balance(self):
+        if self._empty:
+            return SimpleNamespace(items=[])
         item = SimpleNamespace(
             stock_code=self.stock_code,
             stock_name=self.stock_name,
@@ -86,7 +89,7 @@ async def test_sync_holdings_restores_position_even_with_recent_sell_history():
         trading_mode="mock",
         created_at=datetime.now(timezone.utc),
     )
-    db = _FakeDB(holdings=[], latest_buy=latest_buy)
+    db = _FakeDB(holdings=[], latest_buy=latest_buy, recent_trade=latest_buy)
     engine = MultiStrategyEngine(db, redis_client=None)
 
     changed = await engine._sync_holdings_with_kis(_FakeKisStock(), is_mock=True)
@@ -176,7 +179,7 @@ async def test_sync_holdings_deletes_mock_ghost_when_today_sell_exists():
     db = _FakeDB(holdings=[existing], latest_buy=today_buy, today_sell=today_sell)
     engine = MultiStrategyEngine(db, redis_client=None)
 
-    changed = await engine._sync_holdings_with_kis(_FakeKisStock(), is_mock=True)
+    changed = await engine._sync_holdings_with_kis(_FakeKisStock(empty=True), is_mock=True)
 
     assert changed == 1
     assert db.committed is True

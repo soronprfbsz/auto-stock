@@ -175,15 +175,20 @@ class MultiStrategyEngine:
             await pubsub.aclose()
 
     async def _find_recent_strategy_type(self, stock_code: str, trading_mode: str) -> str | None:
-        """최근 체결 이력으로 전략 타입을 추정."""
+        """최근 체결 이력으로 전략 타입을 추정.
+
+        정규화 이전에 저장된 trade 레코드(예: Q530107)도 매칭하기 위해
+        원본 코드와 정규화된 코드 양쪽으로 검색한다.
+        """
         from sqlalchemy import select
 
         from app.api.trade.model import Trade
 
         normalized_code = normalize_stock_code(stock_code)
+        code_candidates = {stock_code.strip(), normalized_code}
         recent_trade = (await self._db.execute(
             select(Trade).where(
-                Trade.stock_code == normalized_code,
+                Trade.stock_code.in_(code_candidates),
                 Trade.status.in_(["filled", "simulated"]),
                 Trade.strategy_type.isnot(None),
                 Trade.trading_mode == trading_mode,
@@ -212,11 +217,13 @@ class MultiStrategyEngine:
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         for code, h in db_map.items():
             if code not in kis_map:
+                # 정규화 이전 trade 레코드 매칭을 위해 원본+정규화 코드 모두 검색
+                code_variants = {code, h.stock_code}
                 # 모의투자: 당일 매수 기록이 있으면 유령 삭제 방지 (KIS 잔고 미반영 보호)
                 if is_mock:
                     today_buy = (await self._db.execute(
                         select(Trade).where(
-                            Trade.stock_code == code,
+                            Trade.stock_code.in_(code_variants),
                             Trade.side == "buy",
                             Trade.status.in_(["filled", "simulated"]),
                             Trade.created_at >= today_start,
@@ -225,7 +232,7 @@ class MultiStrategyEngine:
                     )).scalar_one_or_none()
                     today_sell = (await self._db.execute(
                         select(Trade).where(
-                            Trade.stock_code == code,
+                            Trade.stock_code.in_(code_variants),
                             Trade.side == "sell",
                             Trade.status.in_(["filled", "simulated"]),
                             Trade.created_at >= today_start,
