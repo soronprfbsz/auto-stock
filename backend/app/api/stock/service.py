@@ -93,23 +93,36 @@ class StockService:
         kis_stock = await create_kis_stock(redis_client)
 
         if period == ChartPeriod.ONE_DAY:
-            # 당일 차트는 수집된 실시간 틱(PriceHistory)을 1분 버킷으로 집계해 사용한다.
-            # KIS 분봉 API는 최근 30건만 반환하므로 장 시작~현재 시각 전체를 표현할 수 없다.
+            # 당일 차트: DB 수집 틱(1분 집계) + KIS 분봉 API를 합쳐서 반환.
+            # DB에 장 초반 데이터가 없을 수 있으므로 KIS 분봉으로 보충한다.
+            db_points: list[ChartPointResponse] = []
             if db:
-                today_points = await _load_today_minute_bars(db, stock_code)
-                if today_points:
-                    return today_points
+                db_points = await _load_today_minute_bars(db, stock_code)
 
-            # 폴백: 수집 데이터가 없을 때만 KIS 최근 분봉 사용
-            minutes = await kis_stock.get_minute_chart(stock_code)
-            return [
-                ChartPointResponse(
-                    datetime=_format_minute_time(m.time),
-                    price=m.close_price,
-                    volume=m.volume,
-                )
-                for m in reversed(minutes)
-            ]
+            # KIS 분봉 API (최근 30건)로 보충
+            kis_points: list[ChartPointResponse] = []
+            try:
+                minutes = await kis_stock.get_minute_chart(stock_code)
+                kis_points = [
+                    ChartPointResponse(
+                        datetime=_format_minute_time(m.time),
+                        price=m.close_price,
+                        volume=m.volume,
+                    )
+                    for m in reversed(minutes)
+                ]
+            except Exception:
+                pass
+
+            # 두 소스 합치기: 동일 분(minute) 키가 겹치면 DB 우선
+            merged: dict[str, ChartPointResponse] = {}
+            for p in kis_points:
+                key = p.datetime[:16]  # YYYY-MM-DDTHH:MM 까지만 비교
+                merged[key] = p
+            for p in db_points:
+                key = p.datetime[:16]
+                merged[key] = p  # DB가 KIS를 덮어씀
+            return sorted(merged.values(), key=lambda x: x.datetime)
 
         # 일봉 데이터 (1w, 1m, 3m)
         daily_prices = await kis_stock.get_daily_price(stock_code)
