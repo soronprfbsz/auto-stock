@@ -159,7 +159,7 @@ export function Component() {
             <div>
               <p className="text-xs text-tx-3 mb-1">누적손익</p>
               <p className={`num text-sm font-semibold ${stats.totalProfit >= 0 ? "text-red" : "text-blue"}`}>
-                {formatSignedKrwWithRate(stats.totalProfit, stats.totalProfitRate)}
+                {formatSignedKrwWithRate(stats.totalProfit, stats.profitRate)}
               </p>
             </div>
             <div>
