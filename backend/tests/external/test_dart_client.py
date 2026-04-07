@@ -1,0 +1,84 @@
+import io
+import zipfile
+
+import pytest
+
+from app.external.dart.client import DartClient
+
+
+def _make_zip(files: dict[str, str]) -> bytes:
+    bio = io.BytesIO()
+    with zipfile.ZipFile(bio, "w") as zf:
+        for name, content in files.items():
+            zf.writestr(name, content)
+    return bio.getvalue()
+
+
+def test_extract_best_document_text_prefers_real_body():
+    client = DartClient(api_key="test")
+    content = _make_zip(
+        {
+            "meta.xml": "<root><title>메타</title></root>",
+            "body.xml": (
+                "<html><body>자기주식 취득 결정 회사는 주주가치 제고를 위해 "
+                "취득예정금액 123억원 규모의 자기주식을 취득하기로 결정했다. "
+                "취득목적은 주가안정 및 주주가치 제고다.</body></html>"
+            ),
+        }
+    )
+
+    text = client._extract_best_document_text(content)
+
+    assert "취득예정금액 123억원" in text
+    assert "주주가치 제고" in text
+
+
+@pytest.mark.asyncio
+async def test_get_disclosure_summary_combines_structured_and_body(monkeypatch):
+    client = DartClient(api_key="test")
+
+    async def fake_structured(rcept_no: str, report_nm: str, rcept_dt: str) -> str:
+        assert report_nm == "자기주식 취득 결정"
+        return "자기주식 취득 결정. 취득예정금액 150.0억원. 취득목적 주가안정."
+
+    async def fake_body(rcept_no: str) -> str:
+        return "공시 본문에는 자기주식 취득 일정과 취득방법이 기재되어 있다."
+
+    monkeypatch.setattr(client, "_get_structured_disclosure_summary", fake_structured)
+    monkeypatch.setattr(client, "get_document_summary", fake_body)
+
+    summary = await client.get_disclosure_summary("20260407000001", "자기주식 취득 결정", "20260407")
+
+    assert "취득예정금액 150.0억원" in summary
+    assert "취득방법" in summary
+
+
+@pytest.mark.asyncio
+async def test_build_contract_summary_uses_latest_revenue(monkeypatch):
+    client = DartClient(api_key="test")
+
+    async def fake_revenue(corp_code: str, base_year: int) -> float | None:
+        assert corp_code == "00123456"
+        assert base_year == 2026
+        return 200_000_000_000
+
+    monkeypatch.setattr(client, "_get_latest_revenue", fake_revenue)
+
+    summary = await client._build_contract_summary(
+        "00123456",
+        "단일판매ㆍ공급계약체결",
+        "20260407",
+        "공급계약금액 500억원 규모의 신규계약 체결",
+    )
+
+    assert "계약금액 약 500.0억원" in summary
+    assert "최근 매출액 대비 약 25.0%" in summary
+
+
+def test_build_earnings_summary_uses_turnaround_hint():
+    summary = DartClient._build_earnings_summary(
+        "영업(잠정)실적(공정공시)",
+        "영업이익이 흑자 전환하였습니다.",
+    )
+
+    assert "흑자전환" in summary

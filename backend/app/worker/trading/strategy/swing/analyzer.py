@@ -71,7 +71,11 @@ class SwingAnalyzer:
         3. 파서 추출값으로 AI 응답 merge (파서가 1순위 truth)
         """
         # 1단계: 공시 본문 원문 추출
-        body_text = await self._dart.get_document_summary(disclosure.rcept_no)
+        body_text = await self._dart.get_disclosure_summary(
+            disclosure.rcept_no,
+            disclosure.report_nm,
+            disclosure.rcept_dt,
+        )
 
         # 2단계: 룰 기반 정량 수치 1차 추출
         quant_hints = extract_quant_hints(body_text) if body_text else QuantHints()
