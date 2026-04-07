@@ -13,7 +13,6 @@ export function PortfolioSummary() {
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
   const nextDaySettlementAmount = balanceData?.nextDaySettlementAmount ?? 0;
-  const d2SettlementAmount = balanceData?.d2SettlementAmount ?? 0;
   const netAsset = balanceData?.netAsset ?? 0;
   const holdingCount = balanceData?.items?.length ?? 0;
 
@@ -22,10 +21,9 @@ export function PortfolioSummary() {
 
   const pnlColor = getPnlClass(totalPnl);
   const nextDayColor = getPnlClass(nextDaySettlementAmount);
-  const d2Color = getPnlClass(d2SettlementAmount);
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-6 gap-2 md:gap-3">
+    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 md:gap-3">
       <StatCard label="총 평가금액" value={formatKrw(totalEvalAmount)} mono />
       <StatCard
         label="총손익"
@@ -44,13 +42,6 @@ export function PortfolioSummary() {
         value={formatKrw(nextDaySettlementAmount)}
         mono
         colorClass={nextDayColor}
-      />
-      <StatCard
-        label="D+2 정산"
-        value={formatKrw(d2SettlementAmount)}
-        mono
-        colorClass={d2Color}
-        note="KIS 가수도정산 기준"
       />
       <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
     </div>
