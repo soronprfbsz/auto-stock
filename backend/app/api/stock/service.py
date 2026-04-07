@@ -93,36 +93,28 @@ class StockService:
         kis_stock = await create_kis_stock(redis_client)
 
         if period == ChartPeriod.ONE_DAY:
-            # 당일 차트: DB 수집 틱(1분 집계) + KIS 분봉 API를 합쳐서 반환.
-            # DB에 장 초반 데이터가 없을 수 있으므로 KIS 분봉으로 보충한다.
-            db_points: list[ChartPointResponse] = []
-            if db:
-                db_points = await _load_today_minute_bars(db, stock_code)
-
-            # KIS 분봉 API (최근 30건)로 보충
-            kis_points: list[ChartPointResponse] = []
+            # 당일 전체 1분봉: KIS API 반복 호출(30건씩)로 09:00~현재 전체 조회
             try:
-                minutes = await kis_stock.get_minute_chart(stock_code)
-                kis_points = [
-                    ChartPointResponse(
-                        datetime=_format_minute_time(m.time),
-                        price=m.close_price,
-                        volume=m.volume,
-                    )
-                    for m in reversed(minutes)
-                ]
+                minutes = await kis_stock.get_today_full_minutes(stock_code)
+                if minutes:
+                    return [
+                        ChartPointResponse(
+                            datetime=_format_minute_time(m.time),
+                            price=m.close_price,
+                            volume=m.volume,
+                        )
+                        for m in minutes
+                    ]
             except Exception:
                 pass
 
-            # 두 소스 합치기: 동일 분(minute) 키가 겹치면 DB 우선
-            merged: dict[str, ChartPointResponse] = {}
-            for p in kis_points:
-                key = p.datetime[:16]  # YYYY-MM-DDTHH:MM 까지만 비교
-                merged[key] = p
-            for p in db_points:
-                key = p.datetime[:16]
-                merged[key] = p  # DB가 KIS를 덮어씀
-            return sorted(merged.values(), key=lambda x: x.datetime)
+            # 폴백: KIS 반복 조회 실패 시 DB 수집 데이터 사용
+            if db:
+                db_points = await _load_today_minute_bars(db, stock_code)
+                if db_points:
+                    return db_points
+
+            return []
 
         # 일봉 데이터 (1w, 1m, 3m)
         daily_prices = await kis_stock.get_daily_price(stock_code)

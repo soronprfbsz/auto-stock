@@ -119,6 +119,48 @@ class KisDomesticStock:
             if item.get("stck_cntg_hour")
         ]
 
+    async def get_today_full_minutes(self, stock_code: str) -> list[MinutePrice]:
+        """당일 전체 1분봉 조회 (09:00~현재).
+
+        KIS API는 한 번에 30건만 반환하므로, 현재 시각부터 30분씩 거슬러 올라가며
+        반복 호출하여 전체 장중 데이터를 모은다.
+        """
+        from datetime import datetime
+
+        from app.common.timezone import KST
+
+        now_kst = datetime.now(KST)
+        # 장 종료 이후면 15:30부터, 아니면 현재 시각부터
+        if now_kst.hour >= 16 or (now_kst.hour == 15 and now_kst.minute >= 30):
+            end_time = "153000"
+        else:
+            end_time = now_kst.strftime("%H%M%S")
+
+        all_items: dict[str, MinutePrice] = {}  # 시간 키로 중복 제거
+        max_iterations = 15  # 안전장치 (30분 × 15 = 7.5시간)
+
+        for _ in range(max_iterations):
+            batch = await self.get_minute_chart(stock_code, start_time=end_time)
+            if not batch:
+                break
+
+            for item in batch:
+                all_items.setdefault(item.time, item)
+
+            # 마지막(가장 이른) 항목의 시간으로 다음 호출
+            earliest = batch[-1].time  # output2는 최신→과거 순서
+            if earliest <= "090000":
+                break
+
+            # 30분 감소
+            h, m = int(earliest[:2]), int(earliest[2:4])
+            total_min = h * 60 + m - 30
+            if total_min < 540:  # 09:00 = 540분
+                break
+            end_time = f"{total_min // 60:02d}{total_min % 60:02d}00"
+
+        return sorted(all_items.values(), key=lambda x: x.time)
+
     # --- 주문 ---
 
     async def buy_order(self, stock_code: str, quantity: int, price: int = 0) -> OrderResponse:
