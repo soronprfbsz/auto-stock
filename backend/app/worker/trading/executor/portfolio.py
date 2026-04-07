@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.portfolio.model import Holding
+from app.common.stock_code import normalize_stock_code
 
 logger = structlog.get_logger()
 
@@ -29,8 +30,9 @@ class PortfolioManager:
 
     async def update_after_buy(self, stock_code: str, stock_name: str, quantity: int, price: int) -> None:
         """매수 후 holding 등록/갱신 — KIS sync가 정확한 값으로 보정"""
+        normalized_code = normalize_stock_code(stock_code)
         result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == stock_code)
+            self._my_holdings_query().where(Holding.stock_code == normalized_code)
         )
         holding = result.scalar_one_or_none()
 
@@ -43,7 +45,7 @@ class PortfolioManager:
             holding.quantity += quantity
         else:
             self._db.add(Holding(
-                stock_code=stock_code,
+                stock_code=normalized_code,
                 stock_name=stock_name,
                 strategy_type=self._strategy_type,
                 quantity=quantity,
@@ -52,28 +54,30 @@ class PortfolioManager:
             ))
 
         await self._db.commit()
-        logger.info("포트폴리오 매수 반영", stock_code=stock_code, strategy=self._strategy_type, quantity=quantity)
+        logger.info("포트폴리오 매수 반영", stock_code=normalized_code, strategy=self._strategy_type, quantity=quantity)
 
     async def update_after_sell(self, stock_code: str, quantity: int, price: int) -> None:
         """매도 후 holding 갱신/삭제 — KIS sync가 보정"""
+        normalized_code = normalize_stock_code(stock_code)
         result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == stock_code)
+            self._my_holdings_query().where(Holding.stock_code == normalized_code)
         )
         holding = result.scalar_one_or_none()
 
         if not holding:
-            logger.warning("매도했으나 보유 종목 없음", stock_code=stock_code, strategy=self._strategy_type)
+            logger.warning("매도했으나 보유 종목 없음", stock_code=normalized_code, strategy=self._strategy_type)
             return
 
         holding.quantity -= quantity
         if holding.quantity <= 0:
             await self._db.delete(holding)
         await self._db.commit()
-        logger.info("포트폴리오 매도 반영", stock_code=stock_code, remaining=max(0, holding.quantity))
+        logger.info("포트폴리오 매도 반영", stock_code=normalized_code, remaining=max(0, holding.quantity))
 
     async def get_holding(self, stock_code: str) -> Holding | None:
+        normalized_code = normalize_stock_code(stock_code)
         result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == stock_code)
+            self._my_holdings_query().where(Holding.stock_code == normalized_code)
         )
         return result.scalar_one_or_none()
 

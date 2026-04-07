@@ -7,6 +7,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.stock_code import normalize_stock_code
 from app.api.stock.model import Stock
 
 logger = structlog.get_logger()
@@ -21,14 +22,15 @@ async def resolve_stock_name(
     kis_stock: object | None = None,
 ) -> str:
     """종목명 조회. 캐시 → DB → KIS API 순서로 폴백."""
-    if stock_code in _cache:
-        return _cache[stock_code]
+    normalized_code = normalize_stock_code(stock_code)
+    if normalized_code in _cache:
+        return _cache[normalized_code]
 
     row = (await db.execute(
-        select(Stock).where(Stock.stock_code == stock_code)
+        select(Stock).where(Stock.stock_code == normalized_code)
     )).scalar_one_or_none()
     if row:
-        _cache[stock_code] = row.stock_name
+        _cache[normalized_code] = row.stock_name
         return row.stock_name
 
     name = stock_code
@@ -41,8 +43,8 @@ async def resolve_stock_name(
             pass
 
     if name != stock_code:
-        await _ensure_stock_isolated(stock_code, name)
-        _cache[stock_code] = name
+        await _ensure_stock_isolated(normalized_code, name)
+        _cache[normalized_code] = name
     # KIS에서 이름 못 가져오면 캐시에 넣지 않음 → 다음 호출에서 재시도
     return name
 
@@ -57,6 +59,7 @@ async def ensure_stock_registered(
     별도 세션으로 INSERT하여 호출자의 트랜잭션과 충돌하지 않도록 함.
     """
     # 이름이 코드와 같으면 KIS에서 다시 시도
+    normalized_code = normalize_stock_code(stock_code)
     if not stock_name or stock_name == stock_code:
         if kis_stock:
             try:
@@ -68,8 +71,8 @@ async def ensure_stock_registered(
     if not stock_name or stock_name == stock_code:
         return
 
-    await _ensure_stock_isolated(stock_code, stock_name)
-    _cache[stock_code] = stock_name
+    await _ensure_stock_isolated(normalized_code, stock_name)
+    _cache[normalized_code] = stock_name
 
 
 async def _ensure_stock_isolated(stock_code: str, stock_name: str) -> None:

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.portfolio.model import Holding
+from app.common.stock_code import normalize_stock_code
 from app.common.telegram import notify_trade_complete
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
@@ -21,9 +22,10 @@ class SharedOrderGateway:
         self._stock_locks: dict[str, asyncio.Lock] = {}
 
     def _get_lock(self, stock_code: str) -> asyncio.Lock:
-        if stock_code not in self._stock_locks:
-            self._stock_locks[stock_code] = asyncio.Lock()
-        return self._stock_locks[stock_code]
+        normalized_code = normalize_stock_code(stock_code)
+        if normalized_code not in self._stock_locks:
+            self._stock_locks[normalized_code] = asyncio.Lock()
+        return self._stock_locks[normalized_code]
 
     async def execute_buy(
         self,
@@ -62,11 +64,12 @@ class SharedOrderGateway:
     ):
         async with self._get_lock(stock_code):
             stock_name = await self._executor.resolve_name(stock_code, stock_name)
+            normalized_code = normalize_stock_code(stock_code)
 
             holding = (
                 await self._db.execute(
                     select(Holding).where(
-                        Holding.stock_code == stock_code,
+                        Holding.stock_code == normalized_code,
                         Holding.strategy_type == strategy_type,
                         Holding.trading_mode == self._trading_mode,
                     )

@@ -55,12 +55,18 @@ class _FakeDB:
 
 
 class _FakeKisStock:
+    def __init__(self, stock_code="046970", stock_name="우리로", quantity=115, average_price=7900):
+        self.stock_code = stock_code
+        self.stock_name = stock_name
+        self.quantity = quantity
+        self.average_price = average_price
+
     async def get_balance(self):
         item = SimpleNamespace(
-            stock_code="046970",
-            stock_name="우리로",
-            quantity=115,
-            average_price=7900,
+            stock_code=self.stock_code,
+            stock_name=self.stock_name,
+            quantity=self.quantity,
+            average_price=self.average_price,
         )
         return SimpleNamespace(items=[item])
 
@@ -99,7 +105,7 @@ async def test_sync_holdings_restores_position_even_with_recent_sell_history():
 @pytest.mark.asyncio
 async def test_sync_holdings_restores_strategy_from_recent_sell_when_buy_missing():
     recent_sell = Trade(
-        stock_code="530107",
+        stock_code="Q530107",
         stock_name="삼성 인버스 2X 코스닥150 선물 ETN",
         side="sell",
         order_type="market",
@@ -114,11 +120,20 @@ async def test_sync_holdings_restores_strategy_from_recent_sell_when_buy_missing
     db = _FakeDB(holdings=[], recent_trade=recent_sell)
     engine = MultiStrategyEngine(db, redis_client=None)
 
-    changed = await engine._sync_holdings_with_kis(_FakeKisStock(), is_mock=True)
+    changed = await engine._sync_holdings_with_kis(
+        _FakeKisStock(
+            stock_code="530107",
+            stock_name="삼성 인버스 2X 코스닥150 선물 ETN",
+            quantity=43,
+            average_price=2650,
+        ),
+        is_mock=True,
+    )
 
     assert changed == 1
     assert db.committed is True
     restored = db.added[0]
+    assert restored.stock_code == "530107"
     assert restored.strategy_type == "scalping"
 
 

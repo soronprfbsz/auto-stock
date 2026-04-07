@@ -8,6 +8,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.repository import SettingRepository
+from app.common.stock_code import normalize_stock_code
 from app.common.database import async_session_factory
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
@@ -179,9 +180,10 @@ class MultiStrategyEngine:
 
         from app.api.trade.model import Trade
 
+        normalized_code = normalize_stock_code(stock_code)
         recent_trade = (await self._db.execute(
             select(Trade).where(
-                Trade.stock_code == stock_code,
+                Trade.stock_code == normalized_code,
                 Trade.status.in_(["filled", "simulated"]),
                 Trade.strategy_type.isnot(None),
                 Trade.trading_mode == trading_mode,
@@ -197,12 +199,12 @@ class MultiStrategyEngine:
         from app.api.trade.model import Trade
 
         balance = await kis_stock.get_balance()
-        kis_map = {item.stock_code: item for item in balance.items}
+        kis_map = {normalize_stock_code(item.stock_code): item for item in balance.items}
         trading_mode = "mock" if is_mock else "real"
         all_holdings = (await self._db.execute(
             select(Holding).where(Holding.trading_mode == trading_mode)
         )).scalars().all()
-        db_map = {h.stock_code: h for h in all_holdings}
+        db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
         changed = 0
 
         # DB에만 있고 KIS에 없음 → 삭제 (단, 당일 매수 종목은 보호)
