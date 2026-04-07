@@ -51,11 +51,31 @@ class DefaultStrategy(StrategyBase):
 
         if ai_result.decision == "hold":
             logger.info("AI 판단: 관망", stock_code=stock_code, reasoning=ai_result.reasoning)
-            return None
+            return Signal(
+                stock_code=stock_code,
+                action="skip",
+                reason="AI 관망",
+                indicators=indicator_values,
+                confidence=ai_result.confidence,
+                signal_names=[s["indicator"] for s in signals],
+                ai_decision=ai_result.decision,
+                ai_reasoning=ai_result.reasoning,
+                evaluation_stage="ai_block",
+            )
 
         if ai_result.confidence < MIN_CONFIDENCE:
             logger.info("AI 신뢰도 낮음, 패스", stock_code=stock_code, confidence=ai_result.confidence)
-            return None
+            return Signal(
+                stock_code=stock_code,
+                action="skip",
+                reason="AI 신뢰도 낮음",
+                indicators=indicator_values,
+                confidence=ai_result.confidence,
+                signal_names=[s["indicator"] for s in signals],
+                ai_decision=ai_result.decision,
+                ai_reasoning=ai_result.reasoning,
+                evaluation_stage="ai_block",
+            )
 
         if ai_result.decision != primary_direction:
             logger.info(
@@ -64,7 +84,17 @@ class DefaultStrategy(StrategyBase):
                 indicator_direction=primary_direction,
                 ai_decision=ai_result.decision,
             )
-            return None
+            return Signal(
+                stock_code=stock_code,
+                action="skip",
+                reason="AI와 지표 불일치",
+                indicators=indicator_values,
+                confidence=ai_result.confidence,
+                signal_names=[s["indicator"] for s in signals],
+                ai_decision=ai_result.decision,
+                ai_reasoning=ai_result.reasoning,
+                evaluation_stage="ai_block",
+            )
 
         return Signal(
             stock_code=stock_code,
@@ -72,4 +102,8 @@ class DefaultStrategy(StrategyBase):
             reason=ai_result.reasoning,
             indicators=indicator_values,
             confidence=ai_result.confidence,
+            signal_names=[s["indicator"] for s in signals],
+            ai_decision=ai_result.decision,
+            ai_reasoning=ai_result.reasoning,
+            evaluation_stage="ai_pass",
         )

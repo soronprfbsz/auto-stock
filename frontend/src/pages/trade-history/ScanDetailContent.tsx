@@ -20,7 +20,7 @@ interface ScanDetail {
 }
 
 const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default" }> = {
-  candidate: { label: "후보", variant: "default" },
+  candidate: { label: "스크리너 후보", variant: "default" },
   signal: { label: "신호", variant: "info" },
   quality_pass: { label: "품질 통과", variant: "success" },
   quality_block: { label: "품질 차단", variant: "danger" },
@@ -55,7 +55,7 @@ export function ScanDetailContent({ scanLogId, onBack }: { scanLogId: string; on
         <div className="ui-card overflow-hidden">
           <div className="px-4 md:px-5 py-3 border-b border-border">
             <span className="text-sm font-semibold text-tx-2">스캔 상세</span>
-            <span className="text-[11px] text-tx-3 ml-2">종목별 신호 · 품질 필터 · AI 판단 결과</span>
+            <span className="text-[11px] text-tx-3 ml-2">스크리너 후보 · 신호 · 품질 필터 · AI 결과 · 진입</span>
           </div>
           <div className="overflow-x-auto">
             <table className="ui-table">

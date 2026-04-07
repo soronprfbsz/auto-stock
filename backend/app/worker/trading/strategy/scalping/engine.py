@@ -404,6 +404,17 @@ class TradingEngine:
         except Exception as e:
             logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e))
 
+    async def _get_latest_scan_log(self) -> ScanLog | None:
+        return (await self._db.execute(
+            select(ScanLog)
+            .where(
+                ScanLog.strategy_type == "scalping",
+                ScanLog.trading_mode == self._trading_mode,
+            )
+            .order_by(ScanLog.scanned_at.desc())
+            .limit(1)
+        )).scalar_one_or_none()
+
     async def start(self) -> None:
         """엔진 시작"""
         self._is_running = True
@@ -737,6 +748,58 @@ class TradingEngine:
             return
 
         self._signal_count += 1
+        recent_scan = None
+        try:
+            recent_scan = await self._get_latest_scan_log()
+            if recent_scan:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=recent_scan.id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="signal",
+                    signals=signal.signal_names,
+                    score=signal.confidence * 100,
+                    detail=signal.reason,
+                    trading_mode=self._trading_mode,
+                )
+                if signal.evaluation_stage == "ai_block":
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=recent_scan.id,
+                        stock_code=stock_code,
+                        stock_name="",
+                        phase="ai_block",
+                        signals=signal.signal_names,
+                        block_reason=signal.ai_reasoning or signal.reason,
+                        score=signal.confidence * 100,
+                        detail=signal.reason,
+                        trading_mode=self._trading_mode,
+                    )
+                    await self._db.commit()
+        except Exception:
+            logger.warning("scan_detail 기록 실패 (signal/ai_block)", stock_code=stock_code, exc_info=True)
+
+        if signal.evaluation_stage == "ai_block" or signal.action != "buy":
+            return
+
+        try:
+            if recent_scan:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=recent_scan.id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="ai_pass",
+                    signals=signal.signal_names,
+                    score=signal.confidence * 100,
+                    detail=signal.ai_reasoning or signal.reason,
+                    trading_mode=self._trading_mode,
+                )
+                await self._db.commit()
+        except Exception:
+            logger.warning("scan_detail 기록 실패 (ai_pass)", stock_code=stock_code, exc_info=True)
+
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
         if not passed_quality:
             self._quality_block_count += 1
@@ -744,15 +807,6 @@ class TradingEngine:
             self._quality_block_reasons[short_reason] = self._quality_block_reasons.get(short_reason, 0) + 1
 
             try:
-                recent_scan = (await self._db.execute(
-                    select(ScanLog)
-                    .where(
-                        ScanLog.strategy_type == "scalping",
-                        ScanLog.trading_mode == self._trading_mode,
-                    )
-                    .order_by(ScanLog.scanned_at.desc())
-                    .limit(1)
-                )).scalar_one_or_none()
                 if recent_scan:
                     await record_scan_detail(
                         self._db,
@@ -760,8 +814,10 @@ class TradingEngine:
                         stock_code=stock_code,
                         stock_name="",
                         phase="quality_block",
+                        signals=signal.signal_names,
                         block_reason=quality_reason,
-                        detail=signal.reason if signal else "",
+                        score=signal.confidence * 100,
+                        detail=signal.reason,
                         trading_mode=self._trading_mode,
                     )
                     await self._db.commit()
@@ -770,6 +826,23 @@ class TradingEngine:
 
             logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
             return
+
+        try:
+            if recent_scan:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=recent_scan.id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="quality_pass",
+                    signals=signal.signal_names,
+                    score=signal.confidence * 100,
+                    detail=signal.reason,
+                    trading_mode=self._trading_mode,
+                )
+                await self._db.commit()
+        except Exception:
+            logger.warning("scan_detail 기록 실패 (quality_pass)", stock_code=stock_code, exc_info=True)
 
         # AI 판단 결과 DB 저장
         ai_decision = AiDecision(
@@ -835,15 +908,6 @@ class TradingEngine:
                     self._exit_manager.record_entry(stock_code)
 
                 try:
-                    recent_scan = (await self._db.execute(
-                        select(ScanLog)
-                        .where(
-                            ScanLog.strategy_type == "scalping",
-                            ScanLog.trading_mode == self._trading_mode,
-                        )
-                        .order_by(ScanLog.scanned_at.desc())
-                        .limit(1)
-                    )).scalar_one_or_none()
                     if recent_scan:
                         await record_scan_detail(
                             self._db,
@@ -851,6 +915,8 @@ class TradingEngine:
                             stock_code=stock_code,
                             stock_name=stock_name,
                             phase="entry",
+                            signals=signal.signal_names,
+                            score=signal.confidence * 100,
                             detail=signal.reason if signal else "",
                             ai_decision_id=ai_decision.id,
                             trading_mode=self._trading_mode,

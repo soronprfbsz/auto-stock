@@ -76,14 +76,19 @@ class ScalpingStrategy(StrategyBase):
             strength=signal_strength,
             signals=[s["indicator"] for s in signals],
         )
+        signal_names = [s["indicator"] for s in signals]
 
         # AI 예외 차단 필터: 명확히 위험한 상황만 거부 (skip_ai=True면 생략)
+        ai_decision = "skipped" if self._skip_ai else None
+        ai_reasoning = "AI 평가 생략" if self._skip_ai else None
         if not self._skip_ai:
             ai_result = await self._ai.safe_advise(
                 stock_code=stock_code,
                 indicators=indicator_values,
                 recent_trades=tick_data.get("recent_trades"),
             )
+            ai_decision = ai_result.decision
+            ai_reasoning = ai_result.reasoning
 
             # AI가 반대 방향을 높은 확신으로 제시 → 차단
             if ai_result.decision != "hold" and ai_result.decision != primary_direction:
@@ -96,7 +101,17 @@ class ScalpingStrategy(StrategyBase):
                         confidence=ai_result.confidence,
                         reason=ai_result.reasoning,
                     )
-                    return None
+                    return Signal(
+                        stock_code=stock_code,
+                        action="skip",
+                        reason="AI가 반대 방향 고확신 제시",
+                        indicators=indicator_values,
+                        confidence=ai_result.confidence,
+                        signal_names=signal_names,
+                        ai_decision=ai_result.decision,
+                        ai_reasoning=ai_result.reasoning,
+                        evaluation_stage="ai_block",
+                    )
                 # 확신 낮으면 지표를 따름
                 logger.info(
                     "AI 불일치이지만 확신 낮아 지표 우선",
@@ -104,11 +119,27 @@ class ScalpingStrategy(StrategyBase):
                     ai=ai_result.decision,
                     confidence=ai_result.confidence,
                 )
+            elif ai_result.decision == "hold":
+                return Signal(
+                    stock_code=stock_code,
+                    action="skip",
+                    reason="AI 관망",
+                    indicators=indicator_values,
+                    confidence=ai_result.confidence,
+                    signal_names=signal_names,
+                    ai_decision=ai_result.decision,
+                    ai_reasoning=ai_result.reasoning,
+                    evaluation_stage="ai_block",
+                )
 
         return Signal(
             stock_code=stock_code,
             action=primary_direction,
-            reason=f"지표 {signal_strength}개 일치 ({', '.join(s['indicator'] for s in signals)})",
+            reason=f"지표 {signal_strength}개 일치 ({', '.join(signal_names)})",
             indicators=indicator_values,
             confidence=signal_strength / len(self._registry._indicators),
+            signal_names=signal_names,
+            ai_decision=ai_decision,
+            ai_reasoning=ai_reasoning,
+            evaluation_stage="ai_pass" if not self._skip_ai else "signal",
         )

@@ -13,6 +13,10 @@ class Signal:
     reason: str
     indicators: dict
     confidence: float = 0.0
+    signal_names: list[str] | None = None
+    ai_decision: str | None = None
+    ai_reasoning: str | None = None
+    evaluation_stage: str = "signal"
 
 
 class StrategyBase(ABC):

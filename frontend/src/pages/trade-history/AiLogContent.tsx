@@ -118,7 +118,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
             <div className="ui-card">
               <div className="px-4 md:px-5 py-3 border-b border-border">
                 <span className="text-sm font-semibold text-tx-2">매매 판단</span>
-                <span className="text-[11px] text-tx-3 ml-2">스캘핑 AI 매수·매도·관망 판단</span>
+                <span className="text-[11px] text-tx-3 ml-2">스캘핑 최종 AI 판단 로그 · 품질 필터 통과 건 저장</span>
               </div>
               {!tradeData?.items?.length ? (
                 <EmptyState icon="🤖" message="매매 판단 이력이 없습니다" />
