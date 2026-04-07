@@ -683,7 +683,8 @@ class TradingEngine:
             return
         can_open, blocked_reason = self._can_open_position(stock_code)
         if not can_open:
-            logger.info("신규 진입 제한", stock_code=stock_code, reason=blocked_reason)
+            self._last_eval[stock_code] = now_ts  # 쿨다운 적용하여 로그 스팸 방지
+            logger.debug("신규 진입 제한", stock_code=stock_code, reason=blocked_reason)
             return
 
         # 4. 1분봉 기반 전략 평가
