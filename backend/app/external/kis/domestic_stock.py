@@ -280,11 +280,10 @@ class KisDomesticStock:
         summary = await self.get_execution_summary()
         return summary.items
 
-    async def get_execution_summary(self) -> "ExecutionSummary":
+    async def get_execution_summary(self):  # -> ExecutionSummary
         """당일 체결 요약 — output1(개별) + output2(합계)"""
-        from app.external.kis.models import ExecutionSummary
-
         from app.common.timezone import now_kst as _now_kst
+        from app.external.kis.models import ExecutionSummary
         now_kst = _now_kst()
         today = now_kst.strftime("%Y%m%d")
 
