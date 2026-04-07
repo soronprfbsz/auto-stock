@@ -343,6 +343,87 @@ SEED_CONFIGS = [
             },
         },
     },
+    {
+        "name": "daytrading_strategy",
+        "display_name": "데이트레이딩",
+        "category": "strategy",
+        "color": "amber",
+        "sort_order": 6,
+        "scan_tag": "[데이트레이딩",
+        "is_active": False,
+        "config": {
+            "strategy_type": "daytrading",
+            "engine_type": "daytrading",
+            "capital_allocation_pct": 0.15,
+            "position_ratio": 0.12,
+            "max_holdings": 3,
+            "orb_candle_count": 5,
+            "orb_volume_ratio": 1.5,
+            "trading_windows": {
+                "orb_start": "09:05",
+                "orb_end": "10:30",
+                "pullback_start": "13:00",
+                "pullback_end": "14:20",
+                "force_exit_start": "15:15",
+                "force_exit_end": "15:20",
+            },
+            "screening": {
+                "min_trading_value": 30_000_000_000,
+                "min_volume_change_ratio": 2.0,
+                "min_change_rate": 0.02,
+                "max_change_rate": 0.10,
+                "max_spread_pct": 0.01,
+                "scan_pool_size": 100,
+            },
+            "entry_filters": {
+                "max_intraday_pullback_pct": 0.04,
+                "min_recent_up_candles": 2,
+                "require_above_vwap": True,
+                "max_rsi": 75,
+            },
+            "exit_rules": {
+                "stop_loss_pct": -0.022,
+                "fast_fail_minutes": 3,
+                "take_profit_1_pct": 0.025,
+                "take_profit_1_ratio": 0.5,
+                "take_profit_2_pct": 0.045,
+            },
+            "risk": {
+                "max_position_ratio": 0.12,
+                "daily_max_loss_rate": -0.02,
+                "max_consecutive_losses": 3,
+                "consecutive_loss_cooldown_min": 30,
+                "daily_max_trades": 8,
+                "max_concurrent_holdings": 3,
+                "same_stock_loss_cooldown_min": 20,
+                "max_loss_per_stock_per_day": 2,
+                "daily_max_order_amount": 10_000_000,
+                "min_order_interval_sec": 60,
+            },
+            "ai": {
+                "role": "block_only",
+                "top_n_candidates": 5,
+            },
+            "guide": {
+                "summary": (
+                    "장 초반 강한 수급 종목을 오프닝 레인지 돌파(ORB)로 포착하여 "
+                    "당일 안에 전량 청산하는 모멘텀 데이트레이딩."
+                ),
+                "buyTiming": (
+                    "09:00~09:05 오프닝 레인지 계산 후 09:05~10:30에 "
+                    "OR 고가 돌파 + VWAP 위 + 거래량 1.5배 확인 시 매수."
+                ),
+                "holdTiming": (
+                    "손절 -2.2% / 빠른 실패 3분 / VWAP+저점 이탈 / "
+                    "분할 익절 +2.5%(50%) + +4.5%(전량)."
+                ),
+                "sellTiming": (
+                    "15:15 미청산 포지션 강제 청산 시작, "
+                    "15:20까지 전량 종료. overnight 보유 금지."
+                ),
+            },
+        },
+    },
 ]
 
 

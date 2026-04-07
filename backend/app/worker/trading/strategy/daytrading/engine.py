@@ -1,0 +1,456 @@
+"""데이트레이딩 엔진 — ORB 중심 장중 모멘텀 매매
+
+Phase 1 MVP:
+- 09:00~09:05 오프닝 레인지 수집
+- 09:05~10:30 ORB 돌파 진입
+- 장중 청산 (손절/빠른실패/VWAP이탈/분할익절)
+- 15:15~15:20 강제 청산
+"""
+
+import asyncio
+import time
+from datetime import datetime
+
+import redis.asyncio as aioredis
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.stock_resolver import resolve_stock_name
+from app.common.timezone import KST
+from app.common.trading_calendar import is_kr_business_day
+from app.external.kis.auth import KisAuth, get_trading_mode
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.rest_client import KisRestClient
+from app.worker.trading.ai_advisor.config import create_ai_advisor
+from app.worker.trading.defaults import STREAM_KEY
+from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
+from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
+from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
+from app.worker.trading.strategy.daytrading.scanner import DayTradingScanner
+from app.worker.trading.strategy.scalping.candle import CandleAggregator
+
+logger = structlog.get_logger()
+
+CONSUMER_GROUP = "daytrading-engine"
+CONSUMER_NAME = "daytrading-1"
+HOLDING_CHECK_INTERVAL_SEC = 30
+
+
+class DayTradingEngine:
+    """데이트레이딩 엔진 — ORB 중심 장중 모멘텀 매매"""
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        redis_client: aioredis.Redis,
+        strategy_config: dict | None = None,
+        order_gateway=None,
+    ) -> None:
+        self._db = db
+        self._redis = redis_client
+        self._is_running = False
+        self._cfg = strategy_config or {}
+        self._order_gateway = order_gateway
+        self._strategy_type = "daytrading"
+
+        self._kis_stock: KisDomesticStock | None = None
+        self._trading_mode: str = "mock"
+        self._portfolio = PortfolioManager(db, strategy_type=self._strategy_type)
+
+        # 설정 파싱
+        screening_cfg = self._cfg.get("screening", {})
+        exit_cfg = self._cfg.get("exit_rules", {})
+        risk_cfg = self._cfg.get("risk", {})
+        entry_cfg = self._cfg.get("entry_filters", {})
+        windows = self._cfg.get("trading_windows", {})
+        ai_cfg = self._cfg.get("ai", {})
+
+        self._scanner = DayTradingScanner(screening_cfg)
+        self._orb = OrbDetector(
+            orb_candle_count=self._cfg.get("orb_candle_count", 5),
+            orb_volume_ratio=self._cfg.get("orb_volume_ratio", 1.5),
+        )
+        self._exit_mgr = DayTradingExitManager(exit_cfg)
+        self._order_filter = DayTradingOrderFilter({**entry_cfg, **risk_cfg, **screening_cfg})
+        self._risk_manager = RiskManager(risk_cfg)
+        self._ai_advisor = create_ai_advisor(strategy_type="daytrading")
+        self._ai_role = ai_cfg.get("role", "block_only")
+        self._ai_top_n = ai_cfg.get("top_n_candidates", 5)
+
+        # 시간 윈도우 파싱 (HH:MM → (hour, minute))
+        self._orb_start = self._parse_time(windows.get("orb_start", "09:05"))
+        self._orb_end = self._parse_time(windows.get("orb_end", "10:30"))
+        self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:15"))
+        self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:20"))
+
+        self._position_ratio: float = self._cfg.get("position_ratio", 0.12)
+        self._max_holdings: int = self._cfg.get("max_holdings", 3)
+        self._daily_soft_trade_limit: int = risk_cfg.get("daily_max_trades", 8)
+
+        # 종목별 캔들 + 상태
+        self._candles: dict[str, CandleAggregator] = {}
+        self._prev_acc_volume: dict[str, int] = {}
+
+        # 일일 상태
+        self._daily_trade_count: int = 0
+        self._consecutive_losses: int = 0
+        self._cooldown_until: float = 0.0
+        self._last_scan: float = 0.0
+        self._scan_interval_sec: int = 300
+        self._state_date: str = ""
+        self._force_exit_done_today: bool = False
+
+    @staticmethod
+    def _parse_time(s: str) -> tuple[int, int]:
+        parts = s.split(":")
+        return int(parts[0]), int(parts[1])
+
+    def _to_minutes(self, h: int, m: int) -> int:
+        return h * 60 + m
+
+    async def _init_kis(self) -> None:
+        mode = await get_trading_mode(self._redis)
+        self._trading_mode = mode
+        self._portfolio._trading_mode = mode
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        self._kis_stock = KisDomesticStock(KisRestClient(auth))
+
+    def _maybe_reset_daily(self, now: datetime) -> None:
+        today = now.strftime("%Y-%m-%d")
+        if self._state_date != today:
+            self._state_date = today
+            self._daily_trade_count = 0
+            self._consecutive_losses = 0
+            self._cooldown_until = 0.0
+            self._force_exit_done_today = False
+            self._orb.reset_daily()
+            self._exit_mgr.reset_daily()
+            self._order_filter.reset_daily()
+            for agg in self._candles.values():
+                agg.reset_intraday()
+            logger.info("데이트레이딩 일일 상태 초기화", date=today)
+
+    def _in_window(self, now_min: int, start: tuple[int, int], end: tuple[int, int]) -> bool:
+        return self._to_minutes(*start) <= now_min < self._to_minutes(*end)
+
+    async def start(self) -> None:
+        """엔진 시작"""
+        self._is_running = True
+        logger.info("엔진 시작", strategy_type=self._strategy_type, label="데이트레이딩")
+
+        await self._init_kis()
+
+        try:
+            await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
+        except Exception:
+            pass
+
+        _last_holding_check: float = 0.0
+
+        while self._is_running:
+            try:
+                now = datetime.now(KST)
+                self._maybe_reset_daily(now)
+                now_min = now.hour * 60 + now.minute
+
+                if not is_kr_business_day(now):
+                    await asyncio.sleep(300)
+                    continue
+
+                # 강제 청산 (15:15~15:20)
+                if self._in_window(now_min, self._force_exit_start, self._force_exit_end):
+                    if not self._force_exit_done_today:
+                        await self._force_exit_all()
+                        self._force_exit_done_today = True
+
+                # 장 외 시간 대기
+                if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 20):
+                    await asyncio.sleep(10)
+                    continue
+
+                # 보유 종목 주기 청산 체크 (30초)
+                now_mono = time.monotonic()
+                if now_mono - _last_holding_check >= HOLDING_CHECK_INTERVAL_SEC:
+                    _last_holding_check = now_mono
+                    await self._check_held_positions(now)
+
+                # 종목 스캔 (5분 간격, 09:05~14:20)
+                if (
+                    now_mono - self._last_scan >= self._scan_interval_sec
+                    and self._to_minutes(9, 5) <= now_min < self._to_minutes(14, 20)
+                ):
+                    self._last_scan = now_mono
+                    await self._run_scan()
+
+                # Redis Stream 틱 수신
+                messages = await self._redis.xreadgroup(
+                    CONSUMER_GROUP, CONSUMER_NAME,
+                    {STREAM_KEY: ">"}, count=10, block=1000,
+                )
+                for stream, entries in messages:
+                    for msg_id, data in entries:
+                        await self._process_tick(data, now)
+                        await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, msg_id)
+
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error("데이트레이딩 엔진 오류", error=str(e))
+                await asyncio.sleep(1)
+
+        logger.info("엔진 종료", strategy_type=self._strategy_type)
+
+    async def stop(self) -> None:
+        self._is_running = False
+
+    # ─── 스캔 ─────────────────────────────────────────────
+
+    async def _run_scan(self) -> None:
+        """스크리너 실행 → 구독 종목 갱신."""
+        held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
+        blocked = set(self._order_filter._loss_times.keys())
+        candidates = await self._scanner.scan(self._kis_stock, held_codes, blocked)
+        if candidates:
+            codes = [c.stock_code for c in candidates[:10]]
+            logger.info("데이트레이딩 스캔 후보", count=len(candidates), top=codes[:5])
+
+    # ─── 틱 처리 ──────────────────────────────────────────
+
+    async def _process_tick(self, data: dict, now: datetime) -> None:
+        stock_code = data.get("stock_code", "")
+        if not stock_code:
+            return
+
+        current_price = int(data.get("current_price", 0))
+        acc_volume = int(data.get("accumulated_volume", 0))
+        if current_price <= 0:
+            return
+
+        # 구간 거래량 계산
+        prev_acc = self._prev_acc_volume.get(stock_code, 0)
+        volume = max(0, acc_volume - prev_acc) if prev_acc > 0 else 0
+        self._prev_acc_volume[stock_code] = acc_volume
+
+        # 캔들 집계
+        if stock_code not in self._candles:
+            self._candles[stock_code] = CandleAggregator(max_candles=200)
+        agg = self._candles[stock_code]
+        agg.update(current_price, volume)
+
+        now_min = now.hour * 60 + now.minute
+
+        # ── 1. 보유 종목 청산 체크 ──
+        holdings = await self._portfolio.get_holdings()
+        for h in holdings:
+            if h.stock_code == stock_code:
+                vwap = agg.get_intraday_vwap() if agg else 0
+                candle_lows = list(agg.get_lows())[-3:] if agg else []
+                self._exit_mgr.update_candle_low(stock_code, candle_lows)
+
+                exit_signal = self._exit_mgr.check_exit(
+                    stock_code, current_price, float(h.average_buy_price), vwap,
+                )
+                if exit_signal:
+                    await self._execute_exit(h, current_price, exit_signal)
+                return  # 보유 종목은 신규 진입 평가 안 함
+
+        # ── 2. 신규 진입 조건 ──
+
+        # 시간 윈도우 (MVP: 09:05~10:30만)
+        if not self._in_window(now_min, self._orb_start, self._orb_end):
+            return
+
+        # 쿨다운 체크
+        if time.monotonic() < self._cooldown_until:
+            return
+
+        # 소프트 거래 한도
+        if self._daily_trade_count >= self._daily_soft_trade_limit:
+            return
+
+        # 동시 보유 한도
+        if len(holdings) >= self._max_holdings:
+            return
+
+        # 일일 손실 한도
+        total_asset = await self._portfolio.get_total_asset()
+        if not self._risk_manager.check_can_trade(stock_code, 0, total_asset, len(holdings))[0]:
+            return
+
+        # OR 수집 (09:00~09:05: 첫 5개 캔들)
+        candles = agg.get_candles() if agg else []
+        if not self._orb.has_range(stock_code) and len(candles) >= self._cfg.get("orb_candle_count", 5):
+            self._orb.try_set_range(stock_code, candles)
+
+        if not self._orb.has_range(stock_code):
+            return
+
+        # ORB 돌파 체크
+        vwap = agg.get_intraday_vwap() if agg else 0
+        recent_candles = candles[-3:] if len(candles) >= 3 else candles
+        recent_up = sum(1 for c in recent_candles if c.close > c.open)
+        intraday_high = max(c.high for c in candles) if candles else current_price
+
+        # 스프레드는 order_filter에서 재확인하므로 여기선 0으로 패스
+        orb_signal = self._orb.check_breakout(
+            stock_code=stock_code,
+            current_price=current_price,
+            current_volume=volume,
+            intraday_vwap=vwap,
+            recent_up_candles=recent_up,
+            spread_pct=0,  # order_filter에서 재확인
+            intraday_high=intraday_high,
+            max_spread_pct=999,  # 여기선 스킵
+            max_pullback_pct=self._cfg.get("entry_filters", {}).get("max_intraday_pullback_pct", 0.04),
+            min_up_candles=self._cfg.get("entry_filters", {}).get("min_recent_up_candles", 2),
+        )
+
+        if not orb_signal:
+            return
+
+        logger.info("ORB 돌파 감지", stock_code=stock_code, detail=orb_signal.detail)
+
+        # ── 3. AI 차단 필터 ──
+        if self._ai_role == "block_only":
+            try:
+                indicators = {"vwap": vwap, "price": current_price, "or_high": orb_signal.or_high}
+                ai_result = await self._ai_advisor.safe_advise(
+                    stock_code=stock_code, indicators=indicators,
+                )
+                if ai_result.decision == "sell" and ai_result.confidence >= 0.7:
+                    logger.info("AI 차단", stock_code=stock_code, reason=ai_result.reasoning[:80])
+                    return
+            except Exception as e:
+                logger.warning("AI 호출 실패 (진입 허용)", stock_code=stock_code, error=str(e))
+
+        # ── 4. 주문 품질 필터 ──
+        ok, reason = await self._order_filter.check(
+            self._kis_stock, stock_code, current_price,
+            vwap, intraday_high, recent_up,
+        )
+        if not ok:
+            logger.info("진입 품질 차단", stock_code=stock_code, reason=reason)
+            return
+
+        # ── 5. 매수 실행 ──
+        await self._execute_buy(stock_code, current_price)
+
+    # ─── 주문 실행 ────────────────────────────────────────
+
+    async def _execute_buy(self, stock_code: str, current_price: int) -> None:
+        total_asset = await self._portfolio.get_total_asset()
+        buy_amount = int(total_asset * self._position_ratio)
+        quantity = max(1, buy_amount // current_price)
+        stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
+
+        if self._order_gateway:
+            trade = await self._order_gateway.execute_buy(
+                strategy_type=self._strategy_type,
+                stock_code=stock_code,
+                quantity=quantity,
+                price=0,  # 시장가
+                stock_name=stock_name,
+            )
+        else:
+            return
+
+        if trade and trade.status in ("filled", "simulated"):
+            actual_price = trade.price or current_price
+            await self._portfolio.update_after_buy(stock_code, trade.quantity, actual_price)
+            self._exit_mgr.record_entry(stock_code, float(actual_price))
+            self._daily_trade_count += 1
+            logger.info(
+                "데이트레이딩 매수",
+                stock_code=stock_code, stock_name=stock_name,
+                price=actual_price, quantity=trade.quantity,
+            )
+
+    async def _execute_exit(self, holding, current_price: int, exit_signal) -> None:
+        sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
+        stock_name = await resolve_stock_name(self._db, holding.stock_code, self._kis_stock)
+
+        if self._order_gateway:
+            trade = await self._order_gateway.execute_sell(
+                strategy_type=self._strategy_type,
+                stock_code=holding.stock_code,
+                quantity=sell_qty,
+                price=0,
+                stock_name=stock_name,
+            )
+        else:
+            return
+
+        if trade and trade.status in ("filled", "simulated"):
+            await self._portfolio.update_after_sell(holding.stock_code, trade.quantity, trade.price)
+            profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
+
+            if exit_signal.sell_ratio >= 1.0:
+                self._exit_mgr.clear(holding.stock_code)
+
+            # 손실 기록
+            if profit < 0:
+                self._order_filter.record_loss(holding.stock_code)
+                self._consecutive_losses += 1
+                cooldown_min = self._cfg.get("risk", {}).get("consecutive_loss_cooldown_min", 30)
+                max_consec = self._cfg.get("risk", {}).get("max_consecutive_losses", 3)
+                if self._consecutive_losses >= max_consec:
+                    self._cooldown_until = time.monotonic() + cooldown_min * 60
+                    logger.warning("연속 손실 쿨다운", count=self._consecutive_losses, minutes=cooldown_min)
+            else:
+                self._consecutive_losses = 0
+
+            total_asset = await self._portfolio.get_total_asset()
+            self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
+
+            logger.info(
+                "데이트레이딩 청산",
+                stock_code=holding.stock_code, reason=exit_signal.reason,
+                price=trade.price, profit=profit,
+            )
+
+    # ─── 보유 종목 주기 청산 체크 ─────────────────────────
+
+    async def _check_held_positions(self, now: datetime) -> None:
+        """틱 미수신 종목에 대한 청산 체크 (30초마다)."""
+        holdings = await self._portfolio.get_holdings()
+        for h in holdings:
+            try:
+                price_data = await self._kis_stock.get_price(h.stock_code)
+                current_price = price_data.current_price
+                agg = self._candles.get(h.stock_code)
+                vwap = agg.get_intraday_vwap() if agg else 0
+
+                exit_signal = self._exit_mgr.check_exit(
+                    h.stock_code, current_price, float(h.average_buy_price), vwap,
+                )
+                if exit_signal:
+                    await self._execute_exit(h, current_price, exit_signal)
+            except Exception as e:
+                logger.debug("보유종목 체크 실패", stock_code=h.stock_code, error=str(e))
+
+    # ─── 강제 청산 ────────────────────────────────────────
+
+    async def _force_exit_all(self) -> None:
+        """15:15~15:20 미청산 포지션 전량 시장가 매도."""
+        holdings = await self._portfolio.get_holdings()
+        for h in holdings:
+            try:
+                stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
+                logger.warning("강제 청산", stock_code=h.stock_code, quantity=h.quantity)
+                if self._order_gateway:
+                    trade = await self._order_gateway.execute_sell(
+                        strategy_type=self._strategy_type,
+                        stock_code=h.stock_code,
+                        quantity=h.quantity,
+                        price=0,
+                        stock_name=stock_name,
+                    )
+                    if trade and trade.status in ("filled", "simulated"):
+                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        self._exit_mgr.clear(h.stock_code)
+                    else:
+                        logger.error("강제 청산 실패", stock_code=h.stock_code)
+            except Exception as e:
+                logger.error("강제 청산 오류", stock_code=h.stock_code, error=str(e))

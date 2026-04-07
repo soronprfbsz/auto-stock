@@ -1,0 +1,82 @@
+"""데이트레이딩 주문 직전 진입 품질 필터
+
+주문 실행 직전에 실시간 호가/거래대금/VWAP/분봉 모멘텀을 재확인한다.
+"""
+
+from datetime import datetime, timezone
+
+import structlog
+
+from app.external.kis.domestic_stock import KisDomesticStock
+
+logger = structlog.get_logger()
+
+
+class DayTradingOrderFilter:
+    """주문 직전 품질 게이트"""
+
+    def __init__(self, config: dict | None = None) -> None:
+        cfg = config or {}
+        self._max_spread_pct: float = cfg.get("max_spread_pct", 0.01)
+        self._max_pullback_pct: float = cfg.get("max_intraday_pullback_pct", 0.04)
+        self._min_up_candles: int = cfg.get("min_recent_up_candles", 2)
+        self._require_above_vwap: bool = cfg.get("require_above_vwap", True)
+        self._same_stock_cooldown_min: int = cfg.get("same_stock_loss_cooldown_min", 20)
+        self._max_loss_per_stock: int = cfg.get("max_loss_per_stock_per_day", 2)
+
+        # 종목별 손절 기록
+        self._loss_times: dict[str, list[datetime]] = {}
+
+    def record_loss(self, stock_code: str) -> None:
+        """손절 발생 시 기록."""
+        self._loss_times.setdefault(stock_code, []).append(datetime.now(timezone.utc))
+
+    async def check(
+        self,
+        kis_stock: KisDomesticStock,
+        stock_code: str,
+        current_price: int,
+        intraday_vwap: float,
+        intraday_high: int,
+        recent_up_candles: int,
+    ) -> tuple[bool, str]:
+        """진입 가능 여부를 반환한다. (통과 여부, 사유)"""
+
+        # 1. 동일 종목 재진입 제한
+        losses = self._loss_times.get(stock_code, [])
+        if len(losses) >= self._max_loss_per_stock:
+            return False, f"당일 손절 {len(losses)}회 — 재진입 금지"
+        if losses:
+            last_loss = losses[-1]
+            elapsed_min = (datetime.now(timezone.utc) - last_loss).total_seconds() / 60
+            if elapsed_min < self._same_stock_cooldown_min:
+                return False, f"손실 후 쿨다운 {elapsed_min:.0f}/{self._same_stock_cooldown_min}분"
+
+        # 2. VWAP 위 확인
+        if self._require_above_vwap and intraday_vwap > 0 and current_price <= intraday_vwap:
+            return False, f"VWAP 아래 (현재={current_price} VWAP={intraday_vwap:.0f})"
+
+        # 3. 고점 대비 눌림
+        if intraday_high > 0:
+            pullback = (intraday_high - current_price) / intraday_high
+            if pullback > self._max_pullback_pct:
+                return False, f"고점 대비 눌림 과다 ({pullback:.1%})"
+
+        # 4. 분봉 모멘텀
+        if recent_up_candles < self._min_up_candles:
+            return False, f"최근 양봉 부족 ({recent_up_candles}/{self._min_up_candles})"
+
+        # 5. 실시간 스프레드 재확인
+        try:
+            asking = await kis_stock.get_asking_price(stock_code)
+            if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
+                spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+                if spread > self._max_spread_pct:
+                    return False, f"스프레드 과다 ({spread:.2%})"
+        except Exception as e:
+            logger.warning("호가 조회 실패", stock_code=stock_code, error=str(e))
+
+        return True, ""
+
+    def reset_daily(self) -> None:
+        self._loss_times.clear()
