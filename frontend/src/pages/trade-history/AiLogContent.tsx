@@ -45,8 +45,11 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
   const disclosurePagination = usePagination();
 
   const { data: tradeData, isLoading: tradeLoading } = useQuery({
-    queryKey: ["ai-logs", tradePagination.page],
-    queryFn: () => aiDecisionApi.getList({ page: tradePagination.page, perPage: tradePagination.perPage }).then((r) => r.data),
+    queryKey: ["ai-logs", tradePagination.page, strategyTypeParam],
+    queryFn: () => aiDecisionApi.getList({
+      page: tradePagination.page, perPage: tradePagination.perPage,
+      ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+    }).then((r) => r.data),
     enabled: category !== "disclosure",
   });
 
@@ -69,8 +72,8 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
 
   return (
     <div className="space-y-4">
-      {/* 카테고리 필터 */}
-      <div className="flex flex-wrap gap-3">
+      {/* 필터 바 */}
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex gap-1 bg-bg rounded-lg p-0.5">
           {CATEGORIES.map((c) => (
             <button
@@ -82,15 +85,13 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
             >{c.label}</button>
           ))}
         </div>
-        {/* 전략 필터 (스크리닝 탭) */}
-        {(category === "all" || category === "disclosure") && (
-          <StrategyFilterChips
-            strategies={strategies}
-            excluded={excluded}
-            onToggle={toggle}
-            onResetAll={resetAll}
-          />
-        )}
+        <div className="w-px h-5 bg-border" />
+        <StrategyFilterChips
+          strategies={strategies}
+          excluded={excluded}
+          onToggle={toggle}
+          onResetAll={resetAll}
+        />
       </div>
 
       {isLoading ? <Spinner /> : (

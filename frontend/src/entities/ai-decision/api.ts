@@ -2,7 +2,7 @@ import { apiClient, type PaginatedResponse } from "@/shared/api/client";
 import type { AiDecision } from "./model";
 
 export const aiDecisionApi = {
-    getList: (params: { page?: number; perPage?: number; stockCode?: string }) =>
+    getList: (params: { page?: number; perPage?: number; stockCode?: string; strategyType?: string }) =>
         apiClient.get<PaginatedResponse<AiDecision>>("/ai-logs", { params }),
 
     getById: (id: string) =>

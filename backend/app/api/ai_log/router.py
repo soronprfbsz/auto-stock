@@ -17,12 +17,13 @@ async def get_ai_logs(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100, alias="perPage"),
     stock_code: str | None = Query(None, alias="stockCode"),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
     mode = await get_trading_mode(redis)
     service = AiLogService(db, trading_mode=mode)
-    decisions, total = await service.get_paginated(page, per_page, stock_code)
+    decisions, total = await service.get_paginated(page, per_page, stock_code, strategy_type)
     name_map = await load_stock_name_map(db)
     items = [
         AiLogResponse(

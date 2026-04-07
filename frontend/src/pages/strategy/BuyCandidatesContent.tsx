@@ -105,24 +105,23 @@ export function BuyCandidatesContent() {
       <p className="text-xs text-tx-3">전략별 종목 스캔 결과와 매수 대상을 관리합니다. 전략 탭에서 스캔 버튼으로 수동 실행 가능합니다.</p>
 
       {/* 필터 바 */}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <StrategyFilterChips
           strategies={strategies}
           excluded={excluded}
           onToggle={toggle}
           onResetAll={resetAll}
         />
-        {(
-          <div className="flex gap-1 bg-bg rounded-lg p-0.5">
-            {STATUS_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setStatusFilter(f.key)}
-                className={`px-3 py-1.5 text-xs rounded-md transition-colors ${statusFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
-              >{f.label}</button>
-            ))}
-          </div>
-        )}
+        <div className="w-px h-5 bg-border" />
+        <div className="flex gap-1 bg-bg rounded-lg p-0.5">
+          {STATUS_FILTERS.map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setStatusFilter(f.key)}
+              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${statusFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
+            >{f.label}</button>
+          ))}
+        </div>
       </div>
 
       {/* 스캘핑 실시간 후보 */}
