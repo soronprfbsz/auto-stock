@@ -103,7 +103,10 @@ class MultiStrategyEngine:
             allocations=allocations,
         )
 
-        # 6. 전략별 엔진 인스턴스 생성 + asyncio task 실행
+        # 6. 엔진 상태를 running으로 복원 (reload 후 자동 재개)
+        await self._redis.set("engine:status", "running")
+
+        # 7. 전략별 엔진 인스턴스 생성 + asyncio task 실행
         logger.info(
             "멀티 전략 엔진 시작",
             strategies=[cfg.config.get("strategy_type") for cfg in active_configs],

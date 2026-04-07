@@ -161,6 +161,12 @@ class DayTradingEngine:
 
         while self._is_running:
             try:
+                # 엔진 일시 정지 제어
+                engine_status = await self._redis.get("engine:status")
+                if engine_status == "stopped":
+                    await asyncio.sleep(1)
+                    continue
+
                 now = datetime.now(KST)
                 self._maybe_reset_daily(now)
                 now_min = now.hour * 60 + now.minute
