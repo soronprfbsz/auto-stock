@@ -17,7 +17,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.5,
+            "capital_allocation_pct": 0.15,
             "max_hold_days": 10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.10,
@@ -57,7 +57,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "scalping",
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.3,
+            "capital_allocation_pct": 0.25,
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
@@ -115,7 +115,7 @@ SEED_CONFIGS = [
             },
             "risk": {
                 "max_position_ratio": 0.1,
-                "daily_max_loss_rate": -0.20,
+                "daily_max_loss_rate": -1.0,
                 "max_consecutive_losses": 3,
                 "daily_max_trades": 20,
                 "daily_max_order_amount": 10000000,
@@ -141,7 +141,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing_rsi_momentum",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.5,
+            "capital_allocation_pct": 0.15,
             "max_hold_days": 10,
             "take_profit_pct": 0.03,
             "soft_stop_pct": -0.05,
@@ -188,7 +188,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "closing_price",
             "engine_type": "closing_price",
-            "capital_allocation_pct": 0.0,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
             "morning_exit_hour": 10,
@@ -238,7 +238,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "breakout",
             "engine_type": "breakout",
-            "capital_allocation_pct": 0.0,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.03,
             "take_profit_pct": 0.07,
             "morning_exit_hour": 10,
@@ -289,7 +289,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "pullback",
             "engine_type": "pullback",
-            "capital_allocation_pct": 0.0,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.04,
             "take_profit_pct": 0.05,
             "partial_exit_levels": [0.02, 0.04, 0.05],
