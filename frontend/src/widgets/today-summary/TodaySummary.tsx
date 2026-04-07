@@ -39,8 +39,8 @@ export function TodaySummary() {
   const [page, setPage] = useState(1);
 
   const { data: stockStats } = useQuery({
-    queryKey: ["trades", "stats-by-stock"],
-    queryFn: () => tradeApi.getStatsByStock().then((r) => r.data),
+    queryKey: ["trades", "stats-by-stock", "today"],
+    queryFn: () => tradeApi.getStatsByStock(undefined, undefined, "today").then((r) => r.data),
     refetchInterval: 60_000,
   });
 

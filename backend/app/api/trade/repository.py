@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
+from app.common.timezone import KST
 
 
 class TradeRepository:
@@ -110,9 +111,7 @@ class TradeRepository:
 
     async def get_today_filled_count(self, strategy_type: str | None = None) -> int:
         """오늘 체결 수"""
-        today_start = datetime.now(timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0,
-        )
+        today_start = self._today_start_utc()
         filters = [Trade.status == "filled", Trade.created_at >= today_start, Trade.trading_mode == self._trading_mode]
         if strategy_type:
             filters.append(Trade.strategy_type == strategy_type)
@@ -125,9 +124,7 @@ class TradeRepository:
 
     async def get_today_sell_trades(self, strategy_type: str | None = None) -> list[Trade]:
         """오늘 체결된 sell 거래 목록"""
-        today_start = datetime.now(timezone.utc).replace(
-            hour=0, minute=0, second=0, microsecond=0,
-        )
+        today_start = self._today_start_utc()
         filters = [
             Trade.status == "filled",
             Trade.side == "sell",
@@ -169,7 +166,7 @@ class TradeRepository:
     @staticmethod
     def build_period_filter(period: str):
         """기간 필터 조건을 반환한다. 'all'이면 None."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(KST)
         if period == "today":
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         elif period == "week":
@@ -182,4 +179,11 @@ class TradeRepository:
             )
         else:
             return None
+        start = start.astimezone(timezone.utc)
         return Trade.created_at >= start
+
+    @staticmethod
+    def _today_start_utc() -> datetime:
+        now = datetime.now(KST)
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return today_start.astimezone(timezone.utc)

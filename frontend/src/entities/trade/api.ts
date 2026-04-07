@@ -19,11 +19,12 @@ export const tradeApi = {
             },
         }),
 
-    getStatsByStock: (stockCode?: string, strategyType?: string) =>
+    getStatsByStock: (stockCode?: string, strategyType?: string, period?: string) =>
         apiClient.get<ListResponse<StockStats>>("/trades/stats-by-stock", {
             params: {
                 ...(stockCode ? { stockCode } : {}),
                 ...(strategyType ? { strategyType } : {}),
+                ...(period ? { period } : {}),
             },
         }),
 };

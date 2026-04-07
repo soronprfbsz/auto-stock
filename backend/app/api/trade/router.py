@@ -81,6 +81,7 @@ async def get_daily_pnl(
 @router.get("/stats-by-stock", response_model=ListResponse[StockStatsResponse])
 async def get_stats_by_stock(
     stock_code: str | None = Query(None, alias="stockCode"),
+    period: str = Query(default="all", pattern="^(today|week|month|all)$"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
@@ -88,7 +89,7 @@ async def get_stats_by_stock(
     """종목별 거래 통계 (stockCode 지정 시 단일 종목)"""
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
-    data = await service.get_stats_by_stock(stock_code, strategy_type)
+    data = await service.get_stats_by_stock(stock_code, strategy_type, period)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 

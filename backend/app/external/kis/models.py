@@ -141,6 +141,8 @@ class BalanceSummary(BaseModel):
     total_eval_amount: int = 0       # 총 평가금액 (주식 + 현금)
     total_profit_loss: int = 0       # 평가손익 합계
     deposit: int = 0                 # 예수금 총액 (입금 총액)
+    next_day_settlement_amount: int = 0   # 익일정산금액 (D+1)
+    d2_settlement_amount: int = 0         # 가수도정산금액 (실무상 D+2 정산 성격)
     purchase_amount: int = 0         # 매입금액 합계
     net_asset: int = 0               # 순자산금액
     items: list[BalanceItem] = []

@@ -127,20 +127,29 @@ class TradeService:
         return sorted(daily.values(), key=lambda x: x["date"])
 
     async def get_stats_by_stock(
-        self, stock_code: str | None = None, strategy_type: str | None = None,
+        self, stock_code: str | None = None, strategy_type: str | None = None, period: str = "all",
     ) -> list[dict]:
         """종목별 거래 통계 (FIFO 매칭 기반)"""
+        period_filter = TradeRepository.build_period_filter(period)
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
-        buy_avg_map = await self._repo.get_buy_avg_prices(strategy_type)
-        sell_avg_map = await self._repo.get_sell_avg_prices(strategy_type)
         name_map = await self._load_stock_name_map()
+
+        if period_filter is not None:
+            period_sell_trades = await self._repo.get_filled_trades_by_period(
+                period_filter, side="sell", strategy_type=strategy_type,
+            )
+            period_sell_ids = {t.id for t in period_sell_trades if getattr(t, "id", None) is not None}
+            matches = [m for m in matches if m.get("sell_trade_id") in period_sell_ids]
+            period_trades = await self._repo.get_filled_trades_by_period(period_filter, strategy_type=strategy_type)
+        else:
+            period_trades = all_trades
 
         # 종목별 주문 수 + 전략 집계
         order_counts: dict[str, dict] = {}
         strategy_counts: dict[str, dict[str, int]] = {}
         stock_names: dict[str, str] = {}
-        for t in all_trades:
+        for t in period_trades:
             if t.stock_code not in order_counts:
                 order_counts[t.stock_code] = {"total_orders": 0, "buy_count": 0, "sell_count": 0}
                 strategy_counts[t.stock_code] = {}
@@ -160,28 +169,37 @@ class TradeService:
             stock_matches.setdefault(m["stock_code"], []).append(m)
 
         result_list = []
-        for code in order_counts:
+        for code, ms in stock_matches.items():
+            if code not in stock_names:
+                stock_names[code] = name_map.get(code, code)
+            if code not in order_counts:
+                order_counts[code] = {"total_orders": len(ms), "buy_count": 0, "sell_count": len(ms)}
+                strategy_counts[code] = {}
+
             ms = stock_matches.get(code, [])
             win = sum(1 for m in ms if m["profit"] > 0)
             loss = sum(1 for m in ms if m["profit"] <= 0)
             total_profit = sum(m["profit"] for m in ms)
             sell_count = win + loss
             sc = strategy_counts.get(code, {})
+            total_qty = sum(m["quantity"] for m in ms) or 1
+            avg_buy_price = int(sum(m["buy_price"] * m["quantity"] for m in ms) / total_qty)
+            avg_sell_price = int(sum(m["sell_price"] * m["quantity"] for m in ms) / total_qty)
 
             result_list.append({
                 "stock_code": code,
                 "stock_name": stock_names.get(code, code),
-                "strategy_type": max(sc, key=sc.get) if sc else None,
-                "total_orders": order_counts[code]["total_orders"],
-                "buy_count": order_counts[code]["buy_count"],
-                "sell_count": order_counts[code]["sell_count"],
+                "strategy_type": strategy_type or (max(sc, key=sc.get) if sc else None),
+                "total_orders": order_counts.get(code, {}).get("total_orders", sell_count),
+                "buy_count": order_counts.get(code, {}).get("buy_count", 0),
+                "sell_count": order_counts.get(code, {}).get("sell_count", sell_count),
                 "win_count": win,
                 "loss_count": loss,
                 "total_trades": sell_count,
                 "win_rate": round(win / sell_count * 100, 2) if sell_count > 0 else 0.0,
                 "total_profit": total_profit,
-                "avg_buy_price": int(buy_avg_map.get(code, 0)),
-                "avg_sell_price": int(sell_avg_map.get(code, 0)),
+                "avg_buy_price": avg_buy_price,
+                "avg_sell_price": avg_sell_price,
             })
 
         result_list.sort(key=lambda x: x["total_profit"], reverse=True)
@@ -242,6 +260,7 @@ class TradeService:
                     "profit": int(profit),
                     "rate": rate,
                     "created_at": t.created_at,
+                    "sell_trade_id": t.id,
                 })
 
         return results

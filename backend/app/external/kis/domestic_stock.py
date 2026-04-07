@@ -226,6 +226,8 @@ class KisDomesticStock:
             total_eval_amount=int(summary_data.get("tot_evlu_amt", 0)),
             total_profit_loss=int(summary_data.get("evlu_pfls_smtl_amt", 0)),
             deposit=deposit,
+            next_day_settlement_amount=int(summary_data.get("nxdy_excc_amt", 0)),
+            d2_settlement_amount=int(summary_data.get("prvs_rcdl_excc_amt", 0)),
             purchase_amount=purchase_amount,
             net_asset=int(summary_data.get("nass_amt", 0)),
             items=items,

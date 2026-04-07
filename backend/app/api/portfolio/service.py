@@ -84,6 +84,8 @@ class PortfolioService:
         return BalanceResponse(
             initial_capital=0,  # deprecated — 프론트에서 net_asset 기반 수익률 계산 권장
             deposit=balance.deposit,
+            next_day_settlement_amount=balance.next_day_settlement_amount,
+            d2_settlement_amount=balance.d2_settlement_amount,
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,
             total_profit_loss=balance.total_profit_loss,

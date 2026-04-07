@@ -407,7 +407,7 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const etpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct; if (etpPct != null) params.push({ label: "익절", value: `+${(etpPct * 100).toFixed(1)}%` });
     const ptp = exitRules.partialTakeProfitPct ?? exitRules.partial_take_profit_pct; if (ptp != null) params.push({ label: "분할 익절", value: `+${(ptp * 100).toFixed(1)}%` });
     const ptr = exitRules.partialTakeProfitRatio ?? exitRules.partial_take_profit_ratio; if (ptr != null) params.push({ label: "분할 비율", value: `${(ptr * 100).toFixed(0)}%` });
-    const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "최대 손절", value: `${(maxSl * 100).toFixed(1)}%` });
+    const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "손절", value: `${(maxSl * 100).toFixed(1)}%` });
     const trail = exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled; if (trail != null) params.push({ label: "트레일링", value: trail ? "ON" : "OFF" });
     const trailAtr = exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier; if (trailAtr != null) params.push({ label: "트레일링 ATR", value: `×${trailAtr}` });
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes; if (maxMin != null) params.push({ label: "최대 보유", value: `${maxMin}분` });

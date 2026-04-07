@@ -76,6 +76,8 @@ class ExecutionResponse(CamelModel):
 class BalanceResponse(CamelModel):
     initial_capital: int = 0
     deposit: int = 0
+    next_day_settlement_amount: int = 0
+    d2_settlement_amount: int = 0
     purchase_amount: int = 0
     total_eval_amount: int = 0
     total_profit_loss: int = 0
