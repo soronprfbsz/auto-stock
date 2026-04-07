@@ -323,12 +323,12 @@ class PullbackEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        c.stock_code, stock_name, quantity, current_price,
+                        c.stock_code, stock_name, trade.quantity, trade.price,
                     )
                     self._partial_exit_done[c.stock_code] = 0
                     if self._risk_manager:
                         self._risk_manager.record_trade(
-                            c.stock_code, current_price * quantity, total_asset=total_asset,
+                            c.stock_code, trade.total_amount, total_asset=total_asset,
                         )
                     current_holdings += 1
                     logger.info(
@@ -394,12 +394,12 @@ class PullbackEngine:
                         h.stock_code, sell_qty, current_price, stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
-                        profit = calculate_net_profit(buy_price, float(current_price), sell_qty)
+                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
                             self._risk_manager.record_trade(
-                                h.stock_code, current_price * sell_qty, profit, total_asset,
+                                h.stock_code, trade.total_amount, profit, total_asset,
                             )
                         self._partial_exit_done[h.stock_code] = done_level + 1
                     continue
@@ -419,12 +419,12 @@ class PullbackEngine:
         )
         if trade.status in ("filled", "simulated"):
             buy_price = float(holding.average_buy_price)
-            await self._portfolio.update_after_sell(holding.stock_code, holding.quantity, current_price)
-            profit = calculate_net_profit(buy_price, float(current_price), holding.quantity)
+            await self._portfolio.update_after_sell(holding.stock_code, trade.quantity, trade.price)
+            profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             if self._risk_manager:
                 self._risk_manager.record_trade(
-                    holding.stock_code, current_price * holding.quantity, profit, total_asset,
+                    holding.stock_code, trade.total_amount, profit, total_asset,
                 )
             self._partial_exit_done.pop(holding.stock_code, None)
 

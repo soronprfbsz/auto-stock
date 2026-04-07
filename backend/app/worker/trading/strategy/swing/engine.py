@@ -439,11 +439,11 @@ class SwingEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        candidate.stock_code, candidate.corp_name, quantity, current_price,
+                        candidate.stock_code, candidate.corp_name, trade.quantity, trade.price,
                     )
                     if self._risk_manager:
                         self._risk_manager.record_trade(
-                            candidate.stock_code, current_price * quantity, total_asset=total_asset,
+                            candidate.stock_code, trade.total_amount, total_asset=total_asset,
                         )
                     candidate.entered_at = datetime.now(timezone.utc)
                     candidate.entered_price = current_price
@@ -565,12 +565,12 @@ class SwingEngine:
                         stock_name=h.stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, h.quantity, current_price)
+                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         if self._risk_manager:
                             from app.worker.trading.executor.risk_manager import calculate_net_profit
-                            profit = calculate_net_profit(float(h.average_buy_price), float(current_price), h.quantity)
+                            profit = calculate_net_profit(float(h.average_buy_price), float(trade.price), trade.quantity)
                             total_asset = await self._portfolio.get_total_asset()
-                            self._risk_manager.record_trade(h.stock_code, current_price * h.quantity, profit, total_asset)
+                            self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         pnl_sign = "+" if pnl_pct >= 0 else ""
                         logger.info("RSI 모멘텀 청산", stock_code=h.stock_code, reason=sell_reason, pnl=f"{pnl_pct:.1%}")
                         await send_telegram(
@@ -732,10 +732,10 @@ class SwingEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        candidate.stock_code, candidate.corp_name, quantity, current_price,
+                        candidate.stock_code, candidate.corp_name, trade.quantity, trade.price,
                     )
                     if self._risk_manager:
-                        self._risk_manager.record_trade(candidate.stock_code, current_price * quantity, total_asset=total_asset)
+                        self._risk_manager.record_trade(candidate.stock_code, trade.total_amount, total_asset=total_asset)
 
                     # 이벤트 타입별 보유 만기 계산
                     event_type = candidate.event_type or "other"
@@ -855,11 +855,11 @@ class SwingEngine:
                         stock_name=h.stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, sell_qty, current_price)
+                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         if self._risk_manager:
-                            profit = calculate_net_profit(float(h.average_buy_price), float(current_price), sell_qty)
+                            profit = calculate_net_profit(float(h.average_buy_price), float(trade.price), trade.quantity)
                             total_asset = await self._portfolio.get_total_asset()
-                            self._risk_manager.record_trade(h.stock_code, current_price * sell_qty, profit, total_asset)
+                            self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         if sell_ratio >= 1.0:
                             self._partial_done.discard(h.stock_code)
                         logger.info("스윙 청산", stock_code=h.stock_code, reason=sell_reason, days=days_held, pnl=f"{pnl_pct:.1%}")

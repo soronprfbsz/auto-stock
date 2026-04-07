@@ -176,10 +176,10 @@ class TradingEngine:
         )
         if trade.status in ("filled", "simulated"):
             self._clear_exit_retry(holding.stock_code)
-            await self._portfolio.update_after_sell(holding.stock_code, sell_qty, current_price)
-            profit = calculate_net_profit(float(holding.average_buy_price), float(current_price), sell_qty)
+            await self._portfolio.update_after_sell(holding.stock_code, trade.quantity, trade.price)
+            profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
-            self._risk_manager.record_trade(holding.stock_code, current_price * sell_qty, profit, total_asset)
+            self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
             self._record_exit_result(holding.stock_code, profit)
             if exit_signal.sell_ratio >= 1.0:
                 self._exit_manager.clear(holding.stock_code)
@@ -548,7 +548,7 @@ class TradingEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     self._clear_exit_retry(h.stock_code)
-                    await self._portfolio.update_after_sell(h.stock_code, h.quantity, h.average_buy_price)
+                    await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                     if self._exit_manager:
                         self._exit_manager.clear(h.stock_code)
                 elif trade.status == "rejected":
@@ -640,7 +640,7 @@ class TradingEngine:
             )
             if trade.status in ("filled", "simulated"):
                 self._clear_exit_retry(stock_code)
-                await self._portfolio.update_after_sell(stock_code, holding.quantity, current_price)
+                await self._portfolio.update_after_sell(stock_code, trade.quantity, trade.price)
                 self._exit_manager.clear(stock_code)
             elif trade.status == "rejected":
                 self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
@@ -828,8 +828,8 @@ class TradingEngine:
                 stock_name=stock_name,
             )
             if trade.status in ("filled", "simulated"):
-                await self._portfolio.update_after_buy(stock_code, trade.stock_name, quantity, current_price)
-                self._risk_manager.record_trade(stock_code, order_amount, total_asset=total_asset)
+                await self._portfolio.update_after_buy(stock_code, trade.stock_name, trade.quantity, trade.price)
+                self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=total_asset)
                 self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)

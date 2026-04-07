@@ -334,11 +334,11 @@ class ClosingPriceEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        c.stock_code, stock_name, quantity, current_price,
+                        c.stock_code, stock_name, trade.quantity, trade.price,
                     )
                     if self._risk_manager:
                         self._risk_manager.record_trade(
-                            c.stock_code, current_price * quantity, total_asset=total_asset,
+                            c.stock_code, trade.total_amount, total_asset=total_asset,
                         )
                     current_holdings += 1
                     logger.info(
@@ -389,12 +389,12 @@ class ClosingPriceEngine:
                         stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, h.quantity, current_price)
-                        profit = calculate_net_profit(buy_price, float(current_price), h.quantity)
+                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
                             self._risk_manager.record_trade(
-                                h.stock_code, current_price * h.quantity, profit, total_asset,
+                                h.stock_code, trade.total_amount, profit, total_asset,
                             )
             except Exception as e:
                 logger.error("종가베팅 매도 실패", stock_code=h.stock_code, error=str(e))

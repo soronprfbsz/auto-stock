@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
 from app.common.stock_resolver import ensure_stock_registered, resolve_stock_name
+from app.common.timezone import KST
 from app.worker.trading.defaults import IS_DEV
 
 logger = structlog.get_logger()
@@ -18,6 +19,42 @@ class BaseOrderExecutor:
     def __init__(self, kis_stock, db: AsyncSession) -> None:
         self._kis = kis_stock
         self._db = db
+
+    async def _resolve_execution_fill(
+        self,
+        order_no: str,
+        fallback_price: int,
+        fallback_quantity: int,
+    ) -> tuple[int, int, datetime]:
+        """KIS 당일 체결내역에서 실제 체결가/수량을 조회한다."""
+        if not order_no:
+            return fallback_price, fallback_quantity, datetime.now(timezone.utc)
+
+        for _ in range(3):
+            try:
+                executions = await self._kis.get_executions()
+            except Exception:
+                executions = []
+
+            matched = [e for e in executions if e.order_no == order_no and e.quantity > 0]
+            if matched:
+                total_qty = sum(e.quantity for e in matched)
+                total_amount = sum(e.total_amount for e in matched)
+                fill_price = int(total_amount / total_qty) if total_qty > 0 and total_amount > 0 else matched[0].price
+                executed_at = datetime.now(timezone.utc)
+                order_date = matched[0].order_date
+                order_time = matched[0].order_time
+                if len(order_date) == 8 and len(order_time) >= 6:
+                    try:
+                        kst_dt = datetime.strptime(f"{order_date}{order_time[:6]}", "%Y%m%d%H%M%S").replace(
+                            tzinfo=KST,
+                        )
+                        executed_at = kst_dt.astimezone(timezone.utc)
+                    except ValueError:
+                        executed_at = datetime.now(timezone.utc)
+                return fill_price or fallback_price, total_qty or fallback_quantity, executed_at
+
+        return fallback_price, fallback_quantity, datetime.now(timezone.utc)
 
     async def resolve_name(self, stock_code: str, stock_name: str | None = None) -> str:
         if stock_name and stock_name != stock_code:
@@ -71,17 +108,27 @@ class BaseOrderExecutor:
                 result = await self._kis.buy_order(stock_code, quantity, price)
             else:
                 result = await self._kis.sell_order(stock_code, quantity, price)
+            fill_price = record_price
+            fill_quantity = quantity
+            executed_at = datetime.now(timezone.utc)
+            if result.is_success:
+                fill_price, fill_quantity, executed_at = await self._resolve_execution_fill(
+                    result.order_no,
+                    fallback_price=record_price,
+                    fallback_quantity=quantity,
+                )
             trade = self._build_trade(
                 strategy_type,
                 stock_code,
                 stock_name,
                 side,
-                quantity,
-                record_price,
+                fill_quantity,
+                fill_price,
                 ai_decision_id,
                 status="filled" if result.is_success else "rejected",
                 kis_order_no=result.order_no,
                 error_message=result.message if not result.is_success else None,
+                executed_at=executed_at if result.is_success else None,
                 trading_mode=trading_mode,
             )
 
@@ -102,6 +149,7 @@ class BaseOrderExecutor:
         status: str,
         kis_order_no: str = "",
         error_message: str | None = None,
+        executed_at: datetime | None = None,
         trading_mode: str = "mock",
     ) -> Trade:
         return Trade(
@@ -117,6 +165,6 @@ class BaseOrderExecutor:
             ai_decision_id=ai_decision_id,
             kis_order_no=kis_order_no,
             error_message=error_message,
-            executed_at=datetime.now(timezone.utc) if status != "rejected" else None,
+            executed_at=executed_at if status != "rejected" else None,
             trading_mode=trading_mode,
         )

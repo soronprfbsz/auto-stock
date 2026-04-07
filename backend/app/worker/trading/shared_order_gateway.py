@@ -75,7 +75,6 @@ class SharedOrderGateway:
             buy_avg = holding.average_buy_price if holding else (estimated_price or price)
             buy_qty = holding.quantity if holding else quantity
 
-            record_price = estimated_price if estimated_price > 0 else price
             trade = await self._executor.execute_order(
                 strategy_type,
                 stock_code,
@@ -94,7 +93,7 @@ class SharedOrderGateway:
                     stock_code,
                     buy_price=buy_avg,
                     buy_quantity=buy_qty,
-                    sell_price=record_price,
-                    sell_quantity=quantity,
+                    sell_price=trade.price,
+                    sell_quantity=trade.quantity,
                 )
             return trade

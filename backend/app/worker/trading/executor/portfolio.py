@@ -35,8 +35,12 @@ class PortfolioManager:
         holding = result.scalar_one_or_none()
 
         if holding:
+            total_quantity = holding.quantity + quantity
+            if total_quantity > 0:
+                holding.average_buy_price = int(
+                    ((holding.quantity * holding.average_buy_price) + (quantity * price)) / total_quantity
+                )
             holding.quantity += quantity
-            holding.average_buy_price = price
         else:
             self._db.add(Holding(
                 stock_code=stock_code,
