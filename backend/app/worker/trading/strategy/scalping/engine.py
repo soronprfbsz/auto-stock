@@ -105,6 +105,7 @@ class TradingEngine:
         self._entry_counts: dict[str, int] = {}
         self._reentry_block_until: dict[str, datetime] = {}
         self._exit_retry_after: dict[str, float] = {}
+        self._exit_in_progress: set[str] = set()
         self._state_date: str = ""
         self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
@@ -212,6 +213,15 @@ class TradingEngine:
 
     def _clear_exit_retry(self, stock_code: str) -> None:
         self._exit_retry_after.pop(stock_code, None)
+
+    def _begin_exit_processing(self, stock_code: str) -> bool:
+        if stock_code in self._exit_in_progress:
+            return False
+        self._exit_in_progress.add(stock_code)
+        return True
+
+    def _end_exit_processing(self, stock_code: str) -> None:
+        self._exit_in_progress.discard(stock_code)
 
     def _reset_intraday_state_if_needed(self) -> None:
         today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -479,6 +489,8 @@ class TradingEngine:
         for h in holdings:
             if self._is_exit_retry_blocked(h.stock_code, now_mono):
                 continue
+            if not self._begin_exit_processing(h.stock_code):
+                continue
             try:
                 price_data = await self._kis_stock.get_price(h.stock_code)
                 current_price = price_data.current_price
@@ -507,6 +519,8 @@ class TradingEngine:
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+            finally:
+                self._end_exit_processing(h.stock_code)
 
     async def _force_close_all_if_market_closed(self) -> None:
         """장마감 후 보유 종목이 있으면 전량 시장가 청산"""
@@ -636,30 +650,35 @@ class TradingEngine:
         if holding and self._exit_manager and self._can_check_exit_now(now_kst):
             if self._is_exit_retry_blocked(stock_code, time.monotonic()):
                 return
-            atr_value = 0.0
-            closes = agg.get_closes()
-            highs = agg.get_highs()
-            lows = agg.get_lows()
-            if len(closes) >= MIN_CANDLES_FOR_EVAL:
-                atr_indicator = AtrIndicator(period=ATR_PERIOD)
-                atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
-                atr_value = atr_data.get("atr", 0) or 0
-
-            self._exit_manager.update_trailing(stock_code, current_price)
-
-            exit_signal = self._exit_manager.check_exit(
-                stock_code,
-                current_price,
-                float(holding.average_buy_price),
-                atr_value,
-            )
-            if exit_signal:
-                try:
-                    await self._execute_exit(holding, current_price, exit_signal)
-                except Exception as e:
-                    self._schedule_exit_retry(stock_code, str(e))
-                    logger.error("틱 기반 청산 실패", stock_code=stock_code, error=str(e))
+            if not self._begin_exit_processing(stock_code):
                 return
+            try:
+                atr_value = 0.0
+                closes = agg.get_closes()
+                highs = agg.get_highs()
+                lows = agg.get_lows()
+                if len(closes) >= MIN_CANDLES_FOR_EVAL:
+                    atr_indicator = AtrIndicator(period=ATR_PERIOD)
+                    atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
+                    atr_value = atr_data.get("atr", 0) or 0
+
+                self._exit_manager.update_trailing(stock_code, current_price)
+
+                exit_signal = self._exit_manager.check_exit(
+                    stock_code,
+                    current_price,
+                    float(holding.average_buy_price),
+                    atr_value,
+                )
+                if exit_signal:
+                    try:
+                        await self._execute_exit(holding, current_price, exit_signal)
+                    except Exception as e:
+                        self._schedule_exit_retry(stock_code, str(e))
+                        logger.error("틱 기반 청산 실패", stock_code=stock_code, error=str(e))
+                    return
+            finally:
+                self._end_exit_processing(stock_code)
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵
         if holding:

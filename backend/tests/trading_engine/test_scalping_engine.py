@@ -47,6 +47,17 @@ def test_exit_retry_blocks_until_cleared():
     assert engine._is_exit_retry_blocked("010170", time.monotonic()) is False
 
 
+def test_exit_processing_blocks_duplicate_exit_checks():
+    engine = _build_engine()
+
+    assert engine._begin_exit_processing("321260") is True
+    assert engine._begin_exit_processing("321260") is False
+
+    engine._end_exit_processing("321260")
+
+    assert engine._begin_exit_processing("321260") is True
+
+
 def test_scalping_does_not_block_lunch_session_entries():
     engine = _build_engine()
     now = datetime(2026, 4, 7, 12, 10, tzinfo=KST)

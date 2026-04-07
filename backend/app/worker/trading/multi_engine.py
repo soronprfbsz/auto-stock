@@ -205,7 +205,16 @@ class MultiStrategyEngine:
                             Trade.trading_mode == trading_mode,
                         ).limit(1)
                     )).scalar_one_or_none()
-                    if today_buy:
+                    today_sell = (await self._db.execute(
+                        select(Trade).where(
+                            Trade.stock_code == code,
+                            Trade.side == "sell",
+                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.created_at >= today_start,
+                            Trade.trading_mode == trading_mode,
+                        ).limit(1)
+                    )).scalar_one_or_none()
+                    if today_buy and not today_sell:
                         logger.info("KIS 동기화: 모의투자 당일 매수 holding 보호", stock_code=code, strategy_type=h.strategy_type)
                         continue
                 await self._db.delete(h)
