@@ -15,14 +15,14 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
   return (
     <Link
       to={`/stocks/${s.stockCode}`}
-      className="flex items-center justify-between py-2 px-3 rounded-lg bg-bg text-[13px] hover:bg-elevated transition-colors"
+      className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between py-2.5 px-3 rounded-lg bg-bg text-[13px] hover:bg-elevated transition-colors"
     >
       <div className="min-w-0">
         <span className="font-medium">{s.stockName}</span>
         <span className="text-tx-3 text-xs ml-1.5 num">{s.stockCode}</span>
         {s.strategyType && <span className={`text-[10px] font-medium ml-1.5 ${getStrategyColor(s.strategyType)}`}>{getStrategyLabel(s.strategyType)}</span>}
       </div>
-      <div className="flex items-center gap-2 num text-xs shrink-0 ml-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 num text-xs sm:shrink-0 sm:ml-2">
         <span className="text-tx-3">{s.totalTrades}건</span>
         <span className="text-tx-2">
           {formatKrw(s.avgBuyPrice)}<span className="text-tx-3 mx-0.5">→</span>{formatKrw(s.avgSellPrice)}

@@ -35,7 +35,35 @@ export default function TradeTable() {
         <EmptyState icon="📋" message="오늘 매매 이력이 없습니다" description="체결된 주문이 여기에 표시됩니다" />
       ) : (
         <>
-          <div className="overflow-x-auto">
+          <div className="space-y-2 md:hidden px-3 py-3">
+            {pageItems.map((e, i) => (
+              <div key={`${e.orderNo}-${i}`} className="rounded-lg bg-bg px-3 py-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <Link to={`/stocks/${e.stockCode}`} className="hover:text-gold transition-colors">
+                      <span className="font-medium">{e.stockName}</span>
+                      <span className="text-tx-3 text-xs ml-1 num">{e.stockCode}</span>
+                    </Link>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>
+                        {e.side === "buy" ? "매수" : "매도"}
+                      </span>
+                      {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
+                    </div>
+                  </div>
+                  <div className="text-right num text-xs shrink-0">
+                    <p className="text-tx-2">{formatKrw(e.price)}</p>
+                    <p className="text-tx-3">{formatQuantity(e.quantity)}주</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-3 mt-2 text-[11px]">
+                  <span className="num text-tx-3">{e.executedAt ? formatDateTime(e.executedAt) : "-"}</span>
+                  <span className="num text-tx-2">{formatKrw(e.totalAmount)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="ui-table w-full">
               <thead>
                 <tr>

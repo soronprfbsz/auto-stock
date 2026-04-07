@@ -70,7 +70,51 @@ export function Component() {
         ) : items.length === 0 ? (
           <EmptyState icon="💼" message="보유 종목이 없습니다" description="매수가 체결되면 여기에 표시됩니다" />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="space-y-2 p-3 md:hidden">
+            {items.map((h) => {
+              const plColor = getPnlClass(h.profitLoss);
+              return (
+                <div key={h.stockCode} className="rounded-lg bg-bg px-3 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <Link to={`/stocks/${h.stockCode}`} className="hover:text-gold transition-colors">
+                        <span className="font-medium">{h.stockName}</span>
+                        <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
+                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
+                        <span className="text-[10px] text-tx-3">{h.quantity.toLocaleString()}주</span>
+                        <span className="text-[10px] text-tx-3">{h.daysHeld}일 보유</span>
+                      </div>
+                    </div>
+                    <div className={`num text-sm font-semibold shrink-0 ${plColor}`}>
+                      {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">평균매입가</p>
+                      <p className="num">{formatKrw(h.averagePrice)}</p>
+                    </div>
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">현재가</p>
+                      <p className="num">{formatKrw(h.currentPrice)}</p>
+                    </div>
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">손절선</p>
+                      <p className="num">{formatKrw(h.stopLossPrice)}</p>
+                    </div>
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">익절선</p>
+                      <p className="num">{formatKrw(h.takeProfitPrice)}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="ui-table">
               <thead>
                 <tr>
@@ -146,6 +190,7 @@ export function Component() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

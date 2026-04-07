@@ -86,6 +86,8 @@ body {
   color: var(--color-tx);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
+  vertical-align: top;
+  word-break: keep-all;
 }
 
 .ui-table tbody tr {
@@ -148,5 +150,9 @@ a,
   .ui-table td {
     padding: 8px 10px;
     font-size: 12px;
+  }
+
+  .ui-table td {
+    line-height: 1.45;
   }
 }

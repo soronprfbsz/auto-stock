@@ -99,14 +99,14 @@ export function EngineStatus() {
           <div className="hidden md:block w-px h-4 bg-border shrink-0" />
 
           {/* 모드 전환 */}
-          <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0">
+          <div className="flex items-center bg-bg rounded-lg p-0.5 shrink-0 w-full sm:w-auto">
             <button
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${!isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"}`}
+              className={`flex-1 sm:flex-none px-3 py-1 text-xs font-medium rounded-md transition-colors ${!isReal ? "bg-gold text-white" : "text-tx-3 hover:text-tx-2"}`}
               onClick={() => handleModeSwitch("mock")}
               disabled={!isReal || modeMutation.isPending}
             >모의투자</button>
             <button
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"}`}
+              className={`flex-1 sm:flex-none px-3 py-1 text-xs font-medium rounded-md transition-colors ${isReal ? "bg-red text-white" : "text-tx-3 hover:text-tx-2"}`}
               onClick={() => handleModeSwitch("real")}
               disabled={isReal || modeMutation.isPending}
             >실전투자</button>
@@ -127,7 +127,7 @@ export function EngineStatus() {
           </div>
 
           {/* 시작/중지 버튼 */}
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          <div className="flex items-center gap-1.5 shrink-0 sm:ml-auto w-full sm:w-auto">
             <Button size="sm" variant={isRunning ? "secondary" : "primary"} onClick={() => startMutation.mutate()} disabled={startMutation.isPending || isRunning}>
               <Play size={12} />시작
             </Button>
@@ -151,12 +151,12 @@ export function EngineStatus() {
         )}
 
         {/* 모바일: 서비스 상태 */}
-        <div className="flex md:hidden items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+        <div className="flex md:hidden flex-col items-stretch gap-2">
+          <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
             <span className="text-[11px] text-tx-3">데이터 수집</span>
             <Badge variant={data?.isDataCollectorRunning ? "live" : "default"}>{data?.isDataCollectorRunning ? "실행 중" : "중지"}</Badge>
           </div>
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
+          <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-bg">
             <span className="text-[11px] text-tx-3">매매 엔진</span>
             <Badge variant={isRunning ? "live" : "default"}>{isRunning ? "실행 중" : "중지"}</Badge>
           </div>

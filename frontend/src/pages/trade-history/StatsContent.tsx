@@ -70,7 +70,7 @@ export function StatsContent() {
       </Card>
 
       <Card title="성과 요약">
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated"><BarChart3 className="w-4 h-4 text-tx-3" /></div>
             <div><p className="text-xs text-tx-3 mb-1">총 거래</p><p className="text-lg font-bold num">{totalTrades}<span className="text-sm font-normal text-tx-3 ml-1">건</span></p></div>
@@ -119,7 +119,36 @@ export function StatsContent() {
 
       <Card title="종목별 성과">
         {stockStats.length === 0 ? <EmptyState message="데이터 없음" /> : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="space-y-2 md:hidden">
+            {stockStats.map((stock: StockStats) => {
+              const pos = stock.totalProfit >= 0;
+              return (
+                <Link key={stock.stockCode} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div>
+                        <span className="font-medium">{stock.stockName}</span>
+                        <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {stock.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(stock.strategyType)}`}>{getStrategyLabel(stock.strategyType)}</span>}
+                        <span className="text-[10px] text-tx-3 num">{stock.totalTrades}건</span>
+                        <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge>
+                      </div>
+                    </div>
+                    <div className={`text-right num font-medium shrink-0 ${pos ? "c-up" : "c-down"}`}>
+                      {formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-tx-3 num mt-2">
+                    {formatKrw(stock.avgBuyPrice)} → {formatKrw(stock.avgSellPrice)} · {stock.winCount}/{stock.lossCount}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="ui-table w-full">
               <thead><tr>
                 <th>종목</th><th className="text-center">전략</th><th className="text-right">거래</th>
@@ -153,6 +182,7 @@ export function StatsContent() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card>
     </div>

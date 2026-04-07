@@ -305,7 +305,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
     <div className={`ui-card overflow-hidden ${borderColor}`} style={cardBorderStyle}>
       {config.isActive && <div className={`h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent opacity-60`} />}
       <div className="p-5">
-        <div className="flex items-start gap-3 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-3 mb-4">
           <div className="mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={iconBgStyle}>
             <StrategyTypeIcon type={strategyType} color={strategyColorValue} active={config.isActive} />
           </div>
@@ -318,7 +318,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
             </div>
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
             {hasScan && (
               <button
                 onClick={() => { if (!scanMut.isPending && window.confirm("종목 스캔을 실행하시겠습니까?\n(1~2분 소요될 수 있습니다)")) scanMut.mutate(); }}
@@ -346,7 +346,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
         </div>
 
         {/* 자금 배분 인라인 편집 */}
-        <div className="flex items-center gap-2 mb-3 px-0.5">
+        <div className="flex flex-wrap items-center gap-2 mb-3 px-0.5">
           <span className="text-xs text-tx-3">자금 배분</span>
           <div className="flex items-center gap-1">
             <input
