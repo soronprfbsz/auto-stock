@@ -25,6 +25,7 @@ interface PriceLineChartProps {
 
 const PERIODS = [
   { key: "1d", label: "1일" },
+  { key: "tick", label: "틱" },
   { key: "1w", label: "1주" },
   { key: "1m", label: "1달" },
   { key: "3m", label: "3달" },
@@ -33,14 +34,22 @@ const PERIODS = [
 type Period = (typeof PERIODS)[number]["key"];
 
 const MAX_POINTS: Record<Period, number> = {
-  "1d": 300,
+  "1d": 10000,
+  "tick": 1500,
   "1w": 7,
   "1m": 30,
   "3m": 90,
 };
 
+function sortAndMergePoints(points: ChartPoint[]): ChartPoint[] {
+  const merged = new Map<string, ChartPoint>();
+  for (const point of points) merged.set(point.datetime, point);
+  return [...merged.values()].sort((a, b) => dayjs(a.datetime).valueOf() - dayjs(b.datetime).valueOf());
+}
+
 function formatXAxis(datetime: string, period: Period): string {
   const d = dayjs(datetime);
+  if (period === "tick") return d.format("HH:mm:ss");
   if (period === "1d") return d.format("HH:mm");
   return d.format("MM/DD");
 }
@@ -74,25 +83,37 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
   const [liveData, setLiveData] = useState<ChartPoint[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const tickSessionStartedAtRef = useRef<string | null>(null);
 
   // 초기 차트 데이터 로드
   const { data, isLoading } = useQuery({
     queryKey: ["stockChart", stockCode, period],
     queryFn: () => stockApi.getChart(stockCode, period).then((r) => r.data),
+    enabled: period !== "tick",
   });
 
-  // 초기 데이터 로드 시 역순 정렬 + liveData 초기화
+  // 기간별 초기 데이터 반영
   useEffect(() => {
-    if (data?.items) {
-      setLiveData([...data.items].reverse());
+    if (period === "tick") {
+      setLiveData([]);
+      return;
     }
-  }, [data]);
 
-  // 1일 차트에서만 WebSocket 실시간 업데이트
+    if (data?.items) {
+      setLiveData(sortAndMergePoints(data.items));
+    }
+  }, [data, period]);
+
+  // 1일/틱 차트에서만 WebSocket 실시간 업데이트
   useEffect(() => {
-    if (period !== "1d") {
+    if (period !== "1d" && period !== "tick") {
       setWsConnected(false);
       return;
+    }
+
+    if (period === "tick") {
+      tickSessionStartedAtRef.current = dayjs().toISOString();
+      setLiveData([]);
     }
 
     const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
@@ -120,9 +141,17 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
         };
 
         setLiveData((prev) => {
-          const updated = [...prev, newPoint];
-          return updated.length > MAX_POINTS["1d"]
-            ? updated.slice(-MAX_POINTS["1d"])
+          if (
+            period === "tick"
+            && tickSessionStartedAtRef.current
+            && dayjs(newPoint.datetime).isBefore(dayjs(tickSessionStartedAtRef.current))
+          ) {
+            return prev;
+          }
+
+          const updated = sortAndMergePoints([...prev, newPoint]);
+          return updated.length > MAX_POINTS[period]
+            ? updated.slice(-MAX_POINTS[period])
             : updated;
         });
       } catch {
@@ -162,7 +191,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
             </button>
           ))}
         </div>
-        {period === "1d" && (
+        {(period === "1d" || period === "tick") && (
           <Badge variant={wsConnected ? "live" : "default"} className="ml-auto">
             {wsConnected ? "실시간" : "오프라인"}
           </Badge>

@@ -67,10 +67,11 @@ async def get_stock_price(
 async def get_stock_chart(
     stock_code: str,
     period: ChartPeriod = Query(default=ChartPeriod.ONE_DAY),
+    db: AsyncSession = Depends(get_db),
     redis_client: aioredis.Redis = Depends(get_redis),
 ):
     """종목 차트 데이터 조회"""
-    items = await StockService.get_chart_data(stock_code, period, redis_client)
+    items = await StockService.get_chart_data(stock_code, period, redis_client, db)
     return ListResponse(items=items)
 
 

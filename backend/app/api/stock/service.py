@@ -3,10 +3,11 @@
 from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.stock import master_loader
-from app.api.stock.model import WatchedStock
+from app.api.stock.model import PriceHistory, WatchedStock
 from app.api.stock.repository import StockRepository
 from app.api.stock.schema import (
     ChartPeriod,
@@ -86,12 +87,20 @@ class StockService:
     @staticmethod
     async def get_chart_data(
         stock_code: str, period: ChartPeriod, redis_client: aioredis.Redis,
+        db: AsyncSession | None = None,
     ) -> list[ChartPointResponse]:
         """KIS API를 통해 차트 데이터 조회"""
         kis_stock = await create_kis_stock(redis_client)
 
         if period == ChartPeriod.ONE_DAY:
-            # 분봉 데이터
+            # 당일 차트는 수집된 실시간 틱(PriceHistory)을 source of truth로 사용한다.
+            # KIS 분봉 API는 최근 30건만 반환하므로 장 시작~현재 시각 전체를 표현할 수 없다.
+            if db:
+                today_points = await _load_today_ticks(db, stock_code)
+                if today_points:
+                    return today_points
+
+            # 폴백: 수집 데이터가 없을 때만 KIS 최근 분봉 사용
             minutes = await kis_stock.get_minute_chart(stock_code)
             return [
                 ChartPointResponse(
@@ -99,7 +108,7 @@ class StockService:
                     price=m.close_price,
                     volume=m.volume,
                 )
-                for m in minutes
+                for m in reversed(minutes)
             ]
 
         # 일봉 데이터 (1w, 1m, 3m)
@@ -135,3 +144,30 @@ def _format_daily_date(date_str: str) -> str:
     if len(date_str) < 8:
         return date_str
     return f"{date_str[:4]}-{date_str[4:6]}-{date_str[6:8]}T00:00:00Z"
+
+
+async def _load_today_ticks(db: AsyncSession, stock_code: str) -> list[ChartPointResponse]:
+    """당일 장 시작 이후 저장된 틱 데이터를 시간순으로 반환."""
+    from app.common.timezone import KST as _KST
+
+    now_kst = datetime.now(_KST)
+    market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)
+    market_open_utc = market_open.astimezone(timezone.utc)
+
+    result = await db.execute(
+        select(PriceHistory)
+        .where(
+            PriceHistory.stock_code == stock_code,
+            PriceHistory.recorded_at >= market_open_utc,
+        )
+        .order_by(PriceHistory.recorded_at.asc())
+    )
+    rows = result.scalars().all()
+    return [
+        ChartPointResponse(
+            datetime=r.recorded_at.astimezone(_KST).isoformat(),
+            price=r.price,
+            volume=r.volume,
+        )
+        for r in rows
+    ]
