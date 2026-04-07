@@ -637,7 +637,7 @@ class SwingEngine:
         #    예외: 거래대금이 최소 기준의 2배 이상이면 강한 관심으로 판단해 통과
         if trading_value < min_tv * 2:
             try:
-                candles = await kis_stock.get_minute_chart(candidate.stock_code, "1")
+                candles = await kis_stock.get_minute_chart(candidate.stock_code)
                 recent = [c for c in candles if c.close_price > 0 and c.open_price > 0][:3]
                 if len(recent) >= 3:
                     up_count = sum(1 for c in recent if c.close_price >= c.open_price)
@@ -889,7 +889,7 @@ class SwingEngine:
 
         # ② 분봉 모멘텀 강화 — 최근 5분봉 중 양봉 3개 이상
         try:
-            candles = await kis_stock.get_minute_chart(candidate.stock_code, "1")
+            candles = await kis_stock.get_minute_chart(candidate.stock_code)
             recent = [c for c in candles if c.close_price > 0 and c.open_price > 0][:5]
             if len(recent) >= 5:
                 up_count = sum(1 for c in recent if c.close_price >= c.open_price)

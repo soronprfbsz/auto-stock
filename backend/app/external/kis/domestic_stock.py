@@ -90,13 +90,18 @@ class KisDomesticStock:
             if item.get("stck_bsop_date")
         ]
 
-    async def get_minute_chart(self, stock_code: str, time_unit: str = "1") -> list[MinutePrice]:
-        """분봉 조회"""
+    async def get_minute_chart(self, stock_code: str, start_time: str = "160000") -> list[MinutePrice]:
+        """분봉 조회 (당일 데이터만 제공)
+
+        start_time: 조회 기준 시간 (HHMMSS). 해당 시간 이전 분봉을 최대 30건 반환.
+                    미래 시간 입력 시 현재까지의 분봉이 조회됨.
+                    기본값 "160000"(16시)이면 당일 전체 분봉 조회.
+        """
         params = {
             "fid_etc_cls_code": "",
             "fid_cond_mrkt_div_code": "J",
             "fid_input_iscd": stock_code,
-            "fid_input_hour_1": time_unit,
+            "fid_input_hour_1": start_time,
             "fid_pw_data_incu_yn": "N",
         }
         data = await self._client.get(API_PATHS["minute_chart"], "minute_chart", params=params)
