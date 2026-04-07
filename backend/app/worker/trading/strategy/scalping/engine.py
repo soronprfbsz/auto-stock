@@ -671,11 +671,6 @@ class TradingEngine:
         current_min = now_kst.hour * 60 + now_kst.minute
         if current_min < market_open_time or current_min >= market_close_time_min:
             return
-        if now_kst.hour == 11 and now_kst.minute >= 30:
-            return
-        if now_kst.hour == 12:
-            return
-
         # 3. 쿨다운 + 최소 캔들 수 체크
         now_ts = time.monotonic()
         last_call = self._last_eval.get(stock_code, 0.0)

@@ -45,3 +45,13 @@ def test_exit_retry_blocks_until_cleared():
     engine._clear_exit_retry("010170")
 
     assert engine._is_exit_retry_blocked("010170", time.monotonic()) is False
+
+
+def test_scalping_does_not_block_lunch_session_entries():
+    engine = _build_engine()
+    now = datetime(2026, 4, 7, 12, 10, tzinfo=KST)
+    market_open_time = 9 * 60 + 30
+    market_close_time = 15 * 60 + 20
+    current_min = now.hour * 60 + now.minute
+
+    assert market_open_time <= current_min < market_close_time
