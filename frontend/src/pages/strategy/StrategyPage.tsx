@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
 import type { StrategyConfig, ScanResult } from "@/entities/strategy/model";
@@ -8,7 +8,7 @@ import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
 import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch } from "lucide-react";
-import { getStrategyColor, getStrategyBorderColor, getStrategyAccentLine } from "@/shared/lib/strategy-label";
+import { getStrategyColorValue, getStrategyBorderColor, getStrategyAccentLine, initStrategyLabels } from "@/shared/lib/strategy-label";
 
 const TABS = [
   { key: "strategy", label: "매매 전략" },
@@ -77,11 +77,11 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   return fb;
 }
 
-function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {
-  const cls = active ? "text-gold" : "text-tx-3";
-  if (type.includes("scalp")) return <Zap size={15} className={cls} />;
-  if (type.includes("swing")) return <TrendingUp size={15} className={cls} />;
-  return <Crosshair size={15} className={cls} />;
+function StrategyTypeIcon({ type, color, active }: { type: string; color: string; active: boolean }) {
+  const style = { color: active ? color : `${color}CC` };
+  if (type.includes("scalp")) return <Zap size={15} style={style} />;
+  if (type.includes("swing")) return <TrendingUp size={15} style={style} />;
+  return <Crosshair size={15} style={style} />;
 }
 
 // ── 리스크 라벨 ──────────────────────────────────────────────────
@@ -110,6 +110,10 @@ export function Component() {
 
   const { data: configs, isLoading } = useQuery({ queryKey: ["strategy-configs"], queryFn: strategyApi.getList });
   const { data: engineParams } = useQuery({ queryKey: ["engine-params"], queryFn: () => strategyApi.getEngineParams().then((r) => r.data) });
+
+  useEffect(() => {
+    if (configs) initStrategyLabels(configs as any);
+  }, [configs]);
 
   const toggleMut = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
@@ -288,22 +292,29 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
     },
   });
 
-  const borderColor = config.isActive ? getStrategyBorderColor(strategyType) : "";
+  const strategyColorValue = getStrategyColorValue(strategyType);
+  const borderColor = getStrategyBorderColor(strategyType);
   const accentLine = getStrategyAccentLine(strategyType);
-  const titleColor = getStrategyColor(strategyType);
+  const cardBorderStyle = { borderColor: config.isActive ? `${strategyColorValue}66` : `${strategyColorValue}33` };
+  const titleStyle = { color: strategyColorValue };
+  const iconBgStyle = { backgroundColor: config.isActive ? `${strategyColorValue}1F` : `${strategyColorValue}12` };
+  const activeBadgeStyle = { backgroundColor: `${strategyColorValue}1F`, color: strategyColorValue };
+  const inactiveBadgeStyle = { backgroundColor: `${strategyColorValue}12`, color: `${strategyColorValue}CC` };
 
   return (
-    <div className={`ui-card overflow-hidden ${borderColor}`}>
+    <div className={`ui-card overflow-hidden ${borderColor}`} style={cardBorderStyle}>
       {config.isActive && <div className={`h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent opacity-60`} />}
       <div className="p-5">
         <div className="flex items-start gap-3 mb-4">
-          <div className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-gold/10" : "bg-elevated"}`}>
-            <StrategyTypeIcon type={strategyType} active={config.isActive} />
+          <div className="mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={iconBgStyle}>
+            <StrategyTypeIcon type={strategyType} color={strategyColorValue} active={config.isActive} />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className={`font-semibold text-sm ${titleColor}`}>{config.displayName}</h3>
-              {config.isActive ? <Badge variant="info">사용 중</Badge> : <Badge variant="default">미사용</Badge>}
+              <h3 className="font-semibold text-sm" style={titleStyle}>{config.displayName}</h3>
+              {config.isActive
+                ? <Badge variant="default" className="border border-transparent" style={activeBadgeStyle}>사용 중</Badge>
+                : <Badge variant="default" className="border border-transparent" style={inactiveBadgeStyle}>미사용</Badge>}
             </div>
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
           </div>
@@ -322,11 +333,14 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
             <label className={`flex items-center gap-1.5 cursor-pointer select-none ${isToggling ? "opacity-50 pointer-events-none" : ""}`}>
               <div
                 onClick={onToggle}
-                className={`relative w-9 h-5 rounded-full transition-colors ${config.isActive ? "bg-gold" : "bg-border"}`}
+                className={`relative w-9 h-5 rounded-full transition-colors ${config.isActive ? "" : "bg-border"}`}
+                style={config.isActive ? { backgroundColor: strategyColorValue } : undefined}
               >
                 <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${config.isActive ? "translate-x-4" : "translate-x-0"}`} />
               </div>
-              <span className="text-xs text-tx-3">{config.isActive ? "활성" : "비활성"}</span>
+              <span className="text-xs" style={{ color: config.isActive ? strategyColorValue : `${strategyColorValue}B3` }}>
+                {config.isActive ? "활성" : "비활성"}
+              </span>
             </label>
           </div>
         </div>

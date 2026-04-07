@@ -1,7 +1,10 @@
+import type { CSSProperties, ReactNode } from "react";
+
 interface BadgeProps {
   variant?: "success" | "danger" | "warning" | "info" | "default" | "live";
-  children: React.ReactNode;
+  children: ReactNode;
   className?: string;
+  style?: CSSProperties;
 }
 
 const v: Record<string, string> = {
@@ -13,9 +16,9 @@ const v: Record<string, string> = {
   live: "bg-green/15 text-green",
 };
 
-export function Badge({ variant = "default", children, className = "" }: BadgeProps) {
+export function Badge({ variant = "default", children, className = "", style }: BadgeProps) {
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-md ${v[variant]} ${className}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-medium rounded-md ${v[variant]} ${className}`} style={style}>
       {variant === "live" && <span className="w-1.5 h-1.5 rounded-full bg-green animate-pulse" />}
       {children}
     </span>

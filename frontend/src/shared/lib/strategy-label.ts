@@ -42,11 +42,28 @@ const TEXT_COLOR_MAP: Record<string, string> = {
   gray: "text-gray-400",
 };
 
+const HEX_COLOR_MAP: Record<string, string> = {
+  blue: "#60A5FA",
+  purple: "#C084FC",
+  orange: "#FB923C",
+  emerald: "#34D399",
+  red: "#F87171",
+  cyan: "#22D3EE",
+  amber: "#FBBF24",
+  gray: "#9CA3AF",
+};
+
 export function getStrategyColor(strategyType: string | null | undefined): string {
   if (!strategyType) return "text-tx-3";
   const c = _colors[strategyType];
   if (c) return TEXT_COLOR_MAP[c] ?? `text-${c}-400`;
   return "text-tx-3";
+}
+
+export function getStrategyColorValue(strategyType: string | null | undefined): string {
+  if (!strategyType) return HEX_COLOR_MAP.gray;
+  const c = _colors[strategyType];
+  return c ? HEX_COLOR_MAP[c] ?? HEX_COLOR_MAP.gray : HEX_COLOR_MAP.gray;
 }
 
 const BORDER_COLOR_MAP: Record<string, string> = {
