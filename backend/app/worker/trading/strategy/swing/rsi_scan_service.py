@@ -76,11 +76,11 @@ class RsiMomentumScanService:
 
         rank_items: list = []
         try:
-            rank_items.extend(await kis_stock.get_change_rank(is_upper=True))
+            rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=120))
         except Exception as e:
             logger.warning("등락률 상위 조회 실패", error=str(e))
         try:
-            lower_rank = await kis_stock.get_change_rank(is_upper=False)
+            lower_rank = await kis_stock.get_change_rank(is_upper=False, count=120)
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
         except Exception as e:

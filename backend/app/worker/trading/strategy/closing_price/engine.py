@@ -127,8 +127,8 @@ class ClosingPriceEngine:
                     await asyncio.sleep(300)
                     continue
 
-                # 14:30~14:40 — 종목 스캔 + AI 필터
-                if hour == 14 and 30 <= minute < 40 and self._scan_done_today != today:
+                # 15:10~15:18 — 종가형 조건을 더 정확히 보기 위해 장 후반에 스캔
+                if ((hour == 15 and 10 <= minute < 19)) and self._scan_done_today != today:
                     await self._scan_candidates()
                     self._scan_done_today = today
                     continue

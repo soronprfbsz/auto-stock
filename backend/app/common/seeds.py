@@ -26,7 +26,7 @@ SEED_CONFIGS = [
             "partial_take_profit_ratio": 0.5,
             "no_reaction_days": 3,
             "max_holdings": 7,
-            "min_ai_score": 18,
+            "min_ai_score": 15,
             "gap_limit_pct": 0.08,
             "dart_polling_interval_sec": 120,
             "risk": {
@@ -146,10 +146,10 @@ SEED_CONFIGS = [
             "take_profit_pct": 0.03,
             "soft_stop_pct": -0.05,
             "max_holdings": 7,
-            "min_rsi_momentum_score": 35,
+            "min_rsi_momentum_score": 30,
             "rsi_momentum": {
-                "rsi_threshold": 30.0,
-                "min_3m_performance": 0.0,
+                "rsi_threshold": 32.0,
+                "min_3m_performance": -0.05,
             },
             "scan_universe_limit": 120,
             "risk": {
@@ -169,7 +169,7 @@ SEED_CONFIGS = [
                 ),
                 "buyTiming": (
                     "15:40 장 마감 후 등락률/거래량 상위 80종목의 일봉 RSI를 계산합니다. "
-                    "RSI<30 + 3개월 성과 양수 + 모멘텀 점수≥40인 종목을 후보로 등록. "
+                    "RSI<32 + 3개월 성과 -5% 이상 + 모멘텀 점수≥30인 종목을 후보로 등록. "
                     "다음 날 09:10~09:20에 진입 (VKOSPI 높으면 포지션 50% 축소)."
                 ),
                 "holdTiming": "매일 14:00에 청산 조건(익절/볼린저상단/RSI70/손절/기간만료)을 체크합니다.",
@@ -196,8 +196,8 @@ SEED_CONFIGS = [
             "position_ratio": 0.15,
             "max_holdings": 6,
             "scanner": {
-                "volume_ratio_max": 0.5,
-                "high_change_min": 0.10,
+                "volume_ratio_max": 0.8,
+                "high_change_min": 0.07,
                 "ma_period": 120,
                 "min_trading_value": 500000000,
                 "bb_period": 20,
@@ -248,8 +248,8 @@ SEED_CONFIGS = [
             "scanner": {
                 "min_change_rate": 0.03,
                 "max_change_rate": 0.25,
-                "volume_ratio_min": 2.0,
-                "close_vs_high_min": 0.95,
+                "volume_ratio_min": 1.5,
+                "close_vs_high_min": 0.93,
                 "close_vs_high_exclude": 0.90,
                 "high_lookback": 20,
                 "min_trading_value": 500000000,
@@ -298,10 +298,10 @@ SEED_CONFIGS = [
             "max_holdings": 6,
             "position_ratio": 0.15,
             "scanner": {
-                "high_change_min": 0.10,
-                "pullback_min": 0.05,
-                "pullback_max": 0.10,
-                "min_trading_value": 100000000000,
+                "high_change_min": 0.07,
+                "pullback_min": 0.04,
+                "pullback_max": 0.12,
+                "min_trading_value": 25000000000,
                 "ma_short": 5,
                 "ma_long": 20,
                 "max_bearish_candles": 3,

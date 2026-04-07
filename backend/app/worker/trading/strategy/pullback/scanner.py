@@ -74,7 +74,7 @@ class PullbackScanner:
 
         candidates: list[PullbackCandidate] = []
 
-        for item in rank_items[:50]:
+        for item in rank_items[:100]:
             try:
                 candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
                 if candidate:
@@ -84,7 +84,7 @@ class PullbackScanner:
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
-        logger.info("눌림목 반등 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        logger.info("눌림목 반등 스캔 완료", total_checked=min(100, len(rank_items)), passed=len(result))
         return result
 
     async def _evaluate(

@@ -32,9 +32,9 @@ class BreakoutScanner:
 
     조건:
     1. 당일 등락률 ≥ +3% (상승 모멘텀)
-    2. 거래량 ≥ 전일 × 2.0 (거래량 급증)
+    2. 거래량 ≥ 전일 × 1.5 (거래량 급증)
     3. 20일 신고가 돌파 (전고점 돌파)
-    4. 종가 ≥ 고가 × 95% (강한 마감)
+    4. 종가 ≥ 고가 × 93% (강한 마감)
     5. 거래대금 ≥ 5억 (유동성)
 
     제외:
@@ -46,8 +46,8 @@ class BreakoutScanner:
         cfg = config or {}
         self._min_change_rate: float = cfg.get("min_change_rate", 0.03)
         self._max_change_rate: float = cfg.get("max_change_rate", 0.25)
-        self._volume_ratio_min: float = cfg.get("volume_ratio_min", 2.0)
-        self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.95)
+        self._volume_ratio_min: float = cfg.get("volume_ratio_min", 1.5)
+        self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.93)
         self._close_vs_high_exclude: float = cfg.get("close_vs_high_exclude", 0.90)
         self._high_lookback: int = cfg.get("high_lookback", 20)
         self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
@@ -73,7 +73,7 @@ class BreakoutScanner:
 
         candidates: list[BreakoutCandidate] = []
 
-        for item in rank_items[:50]:
+        for item in rank_items[:100]:
             try:
                 candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
                 if candidate:
@@ -83,7 +83,7 @@ class BreakoutScanner:
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[:self._max_candidates]
-        logger.info("돌파 추격 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        logger.info("돌파 추격 스캔 완료", total_checked=min(100, len(rank_items)), passed=len(result))
         return result
 
     async def _evaluate(

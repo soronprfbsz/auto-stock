@@ -72,7 +72,7 @@ class ClosingPriceScanner:
 
         candidates: list[ClosingPriceCandidate] = []
 
-        for item in rank_items[:50]:
+        for item in rank_items[:100]:
             try:
                 candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
                 if candidate:
@@ -84,7 +84,7 @@ class ClosingPriceScanner:
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[:self._max_candidates]
 
-        logger.info("종가베팅 스캔 완료", total_checked=min(50, len(rank_items)), passed=len(result))
+        logger.info("종가베팅 스캔 완료", total_checked=min(100, len(rank_items)), passed=len(result))
         return result
 
     async def _evaluate(
