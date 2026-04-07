@@ -28,6 +28,7 @@ class ExitManager:
         cfg = config or {}
         self._sl_atr_mult: float = cfg.get("stop_loss_atr_multiplier", 1.5)
         self._tp_atr_mult: float = cfg.get("take_profit_atr_multiplier", 2.0)
+        self._min_sl_pct: float = cfg.get("min_stop_loss_pct", -0.01)
         self._max_sl_pct: float = cfg.get("max_stop_loss_pct", -0.03)
         self._trailing_enabled: bool = cfg.get("trailing_stop_enabled", True)
         self._trailing_atr_mult: float = cfg.get("trailing_stop_atr_multiplier", 2.5)
@@ -69,10 +70,14 @@ class ExitManager:
                     current_price=current_price, target_price=current_price,
                 )
 
-        # 2. Stop loss (ATR=0이면 퍼센트 기반만 사용)
-        atr_stop_loss = buy_price - (atr * self._sl_atr_mult) if atr > 0 else 0
-        pct_stop_loss = buy_price * (1 + self._max_sl_pct)
-        stop_loss_price = max(atr_stop_loss, pct_stop_loss) if atr > 0 else pct_stop_loss
+        # 2. Stop loss
+        # ATR 기반 손절은 너무 촘촘해지지 않도록 최소/최대 손절 폭 사이로 clamp 한다.
+        if atr > 0:
+            atr_stop_pct = -((atr * self._sl_atr_mult) / buy_price)
+            bounded_stop_pct = min(self._min_sl_pct, max(self._max_sl_pct, atr_stop_pct))
+            stop_loss_price = buy_price * (1 + bounded_stop_pct)
+        else:
+            stop_loss_price = buy_price * (1 + self._min_sl_pct)
         if current_price <= stop_loss_price:
             logger.info("손절", stock_code=stock_code, price=current_price, stop=round(stop_loss_price))
             return ExitSignal(

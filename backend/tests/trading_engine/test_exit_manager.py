@@ -7,9 +7,10 @@ from app.worker.trading.strategy.scalping.exit_manager import ExitManager
 def manager():
     return ExitManager(
         config={
-            "stop_loss_atr_multiplier": 1.5,
+            "stop_loss_atr_multiplier": 2.0,
             "take_profit_atr_multiplier": 2.0,
-            "max_stop_loss_pct": -0.03,
+            "min_stop_loss_pct": -0.01,
+            "max_stop_loss_pct": -0.02,
             "trailing_stop_enabled": True,
             "trailing_stop_atr_multiplier": 2.5,
         }
@@ -33,8 +34,17 @@ def test_no_exit_in_range(manager):
     assert signal is None
 
 
-def test_max_stop_loss_caps_atr(manager):
-    signal = manager.check_exit("005930", current_price=9650, buy_price=10000, atr=5000.0)
+def test_max_stop_loss_caps_wide_atr(manager):
+    signal = manager.check_exit("005930", current_price=9790, buy_price=10000, atr=5000.0)
+    assert signal is not None
+    assert signal.reason == "stop_loss"
+
+
+def test_min_stop_loss_prevents_too_fast_atr_stop(manager):
+    signal = manager.check_exit("005930", current_price=9920, buy_price=10000, atr=10.0)
+    assert signal is None
+
+    signal = manager.check_exit("005930", current_price=9890, buy_price=10000, atr=10.0)
     assert signal is not None
     assert signal.reason == "stop_loss"
 
@@ -63,8 +73,7 @@ def test_trailing_stop_updates_high(manager):
 
 def test_trailing_stop_not_triggered_below_buy_price(manager):
     manager.update_trailing("005930", current_price=10500)
-    # stop_loss = max(10000 - (100*1.5), 10000*0.97) = max(9850, 9700) = 9850
-    # current_price(9800) <= stop_loss(9850) -> stop_loss 발동
+    # stop_loss는 최소 -1%, 최대 -2% 범위에서 결정됨
     signal = manager.check_exit("005930", current_price=9800, buy_price=10000, atr=100.0)
     # Below buy price = stop_loss, not trailing stop
     assert signal is not None
@@ -78,5 +87,9 @@ def test_clear_removes_watermark(manager):
 
 
 def test_zero_atr_returns_none(manager):
-    signal = manager.check_exit("005930", current_price=9800, buy_price=10000, atr=0)
+    signal = manager.check_exit("005930", current_price=9950, buy_price=10000, atr=0)
     assert signal is None
+
+    signal = manager.check_exit("005930", current_price=9890, buy_price=10000, atr=0)
+    assert signal is not None
+    assert signal.reason == "stop_loss"
