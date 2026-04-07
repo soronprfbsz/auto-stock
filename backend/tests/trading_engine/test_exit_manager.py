@@ -80,6 +80,25 @@ def test_trailing_stop_not_triggered_below_buy_price(manager):
     assert signal.reason == "stop_loss"
 
 
+def test_trailing_stop_requires_net_profit_after_costs(manager):
+    manager.update_trailing("005930", current_price=2760)
+    signal = manager.check_exit("005930", current_price=2725, buy_price=2720, atr=10.0)
+    assert signal is None
+
+
+def test_take_profit_requires_net_profit_after_costs(manager):
+    low_target_manager = ExitManager(
+        config={
+            "take_profit_pct": 0.001,
+            "partial_take_profit_pct": 0.0,
+            "min_stop_loss_pct": -0.01,
+            "max_stop_loss_pct": -0.02,
+        }
+    )
+    signal = low_target_manager.check_exit("005930", current_price=10010, buy_price=10000, atr=100.0)
+    assert signal is None
+
+
 def test_clear_removes_watermark(manager):
     manager.update_trailing("005930", current_price=10800)
     manager.clear("005930")

@@ -7,6 +7,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.worker.trading.executor.risk_manager import calculate_net_profit
+
 logger = structlog.get_logger()
 
 
@@ -88,7 +90,7 @@ class ExitManager:
         # 3. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
         if self._partial_tp_pct > 0 and stock_code not in self._partial_done:
             partial_target = buy_price * (1 + self._partial_tp_pct)
-            if current_price >= partial_target:
+            if current_price >= partial_target and self._has_net_profit(buy_price, current_price):
                 self._partial_done.add(stock_code)
                 logger.info(
                     "분할 익절",
@@ -106,7 +108,7 @@ class ExitManager:
         # 4. 전량 익절
         if self._tp_pct > 0:
             pct_target = buy_price * (1 + self._tp_pct)
-            if current_price >= pct_target:
+            if current_price >= pct_target and self._has_net_profit(buy_price, current_price):
                 logger.info("익절", stock_code=stock_code, price=current_price, target=round(pct_target))
                 return ExitSignal(
                     stock_code=stock_code, reason="take_profit",
@@ -125,7 +127,10 @@ class ExitManager:
         if self._trailing_enabled and atr > 0 and stock_code in self._high_watermarks:
             high = self._high_watermarks[stock_code]
             trailing_stop_price = high - (atr * self._trailing_atr_mult)
-            if current_price <= trailing_stop_price and current_price > buy_price:
+            if (
+                current_price <= trailing_stop_price
+                and self._has_net_profit(buy_price, current_price)
+            ):
                 logger.info("트레일링 스탑", stock_code=stock_code, price=current_price, high=round(high))
                 return ExitSignal(
                     stock_code=stock_code, reason="trailing_stop",
@@ -143,6 +148,10 @@ class ExitManager:
         self._high_watermarks.pop(stock_code, None)
         self._entry_times.pop(stock_code, None)
         self._partial_done.discard(stock_code)
+
+    @staticmethod
+    def _has_net_profit(buy_price: float, sell_price: float) -> bool:
+        return calculate_net_profit(buy_price, sell_price, 1) > 0
 
     async def restore_state(self, db: AsyncSession, strategy_type: str, trading_mode: str = "mock") -> None:
         """재시작 시 보유 종목의 진입 시점/분할 익절 상태를 DB에서 복구"""
