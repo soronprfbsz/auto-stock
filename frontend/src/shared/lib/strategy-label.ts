@@ -9,6 +9,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   breakout: "종가돌파추격",
   scalping: "스캘핑",
   pullback: "눌림목반등",
+  unknown: "전략 미확정",
 };
 
 let _labels: Record<string, string> = { ...DEFAULT_LABELS };

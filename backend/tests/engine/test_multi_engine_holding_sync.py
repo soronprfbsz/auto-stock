@@ -23,10 +23,11 @@ class _ScalarResult:
 
 
 class _FakeDB:
-    def __init__(self, holdings=None, latest_buy=None, today_sell=None):
+    def __init__(self, holdings=None, latest_buy=None, today_sell=None, recent_trade=None):
         self.holdings = holdings or []
         self.latest_buy = latest_buy
         self.today_sell = today_sell
+        self.recent_trade = recent_trade
         self.added = []
         self.deleted = []
         self.committed = False
@@ -35,6 +36,8 @@ class _FakeDB:
         text = str(stmt)
         if 'FROM holding' in text:
             return _ScalarResult(self.holdings)
+        if 'FROM trade' in text and 'trade.strategy_type IS NOT NULL' in text and 'ORDER BY trade.created_at DESC' in text and 'trade.side = :side_1' not in text:
+            return _ScalarResult(self.recent_trade)
         if 'FROM trade' in text and 'trade.side = :side_1' in text:
             return _ScalarResult(self.latest_buy)
         if 'FROM trade' in text and 'trade.side = :side_1' not in text:
@@ -94,11 +97,41 @@ async def test_sync_holdings_restores_position_even_with_recent_sell_history():
 
 
 @pytest.mark.asyncio
+async def test_sync_holdings_restores_strategy_from_recent_sell_when_buy_missing():
+    recent_sell = Trade(
+        stock_code="530107",
+        stock_name="삼성 인버스 2X 코스닥150 선물 ETN",
+        side="sell",
+        order_type="market",
+        quantity=10,
+        price=10100,
+        total_amount=101000,
+        status="filled",
+        strategy_type="scalping",
+        trading_mode="mock",
+        created_at=datetime.now(timezone.utc),
+    )
+    db = _FakeDB(holdings=[], recent_trade=recent_sell)
+    engine = MultiStrategyEngine(db, redis_client=None)
+
+    changed = await engine._sync_holdings_with_kis(_FakeKisStock(), is_mock=True)
+
+    assert changed == 1
+    assert db.committed is True
+    restored = db.added[0]
+    assert restored.strategy_type == "scalping"
+
+
+@pytest.mark.asyncio
 async def test_sync_holdings_deletes_mock_ghost_when_today_sell_exists():
-    existing = _Config(name="scalping_strategy")
-    existing.stock_code = "321260"
-    existing.strategy_type = "scalping"
-    existing.trading_mode = "mock"
+    existing = Holding(
+        stock_code="321260",
+        stock_name="프로이천",
+        strategy_type="scalping",
+        quantity=367,
+        average_buy_price=2720,
+        trading_mode="mock",
+    )
     today_buy = Trade(
         stock_code="321260",
         stock_name="프로이천",
@@ -133,3 +166,38 @@ async def test_sync_holdings_deletes_mock_ghost_when_today_sell_exists():
     assert changed == 1
     assert db.committed is True
     assert existing in db.deleted
+
+
+@pytest.mark.asyncio
+async def test_liquidate_inactive_holdings_skips_unknown(monkeypatch):
+    holding = Holding(
+        stock_code="530107",
+        stock_name="삼성 인버스 2X 코스닥150 선물 ETN",
+        strategy_type="unknown",
+        quantity=43,
+        average_buy_price=2650,
+        trading_mode="mock",
+    )
+    db = _FakeDB(holdings=[holding])
+    engine = MultiStrategyEngine(db, redis_client=None)
+
+    async def _fake_mode(_redis):
+        return "mock"
+
+    class _FakeExecutor:
+        called = False
+
+        def __init__(self, kis_stock, session):
+            pass
+
+        async def execute_order(self, *args, **kwargs):
+            _FakeExecutor.called = True
+            raise AssertionError("unknown holding should not be auto-liquidated")
+
+    monkeypatch.setattr("app.worker.trading.multi_engine.get_trading_mode", _fake_mode)
+    monkeypatch.setattr("app.worker.trading.executor.base_executor.BaseOrderExecutor", _FakeExecutor)
+
+    await engine._liquidate_inactive_holdings(kis_stock=None, active_types={"scalping"})
+
+    assert _FakeExecutor.called is False
+    assert db.deleted == []

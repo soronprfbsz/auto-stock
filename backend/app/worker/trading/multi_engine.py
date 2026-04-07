@@ -173,6 +173,22 @@ class MultiStrategyEngine:
             await pubsub.unsubscribe(RELOAD_CHANNEL)
             await pubsub.aclose()
 
+    async def _find_recent_strategy_type(self, stock_code: str, trading_mode: str) -> str | None:
+        """최근 체결 이력으로 전략 타입을 추정."""
+        from sqlalchemy import select
+
+        from app.api.trade.model import Trade
+
+        recent_trade = (await self._db.execute(
+            select(Trade).where(
+                Trade.stock_code == stock_code,
+                Trade.status.in_(["filled", "simulated"]),
+                Trade.strategy_type.isnot(None),
+                Trade.trading_mode == trading_mode,
+            ).order_by(Trade.created_at.desc()).limit(1)
+        )).scalar_one_or_none()
+        return recent_trade.strategy_type if recent_trade else None
+
     async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> int:
         """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
         from sqlalchemy import func, select
@@ -232,37 +248,20 @@ class MultiStrategyEngine:
                     h.stock_name = item.stock_name or h.stock_name
                     changed += 1
                 # strategy_type 보정
-                latest_buy = (await self._db.execute(
-                    select(Trade).where(
-                        Trade.stock_code == code,
-                        Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.strategy_type.isnot(None),
-                        Trade.trading_mode == trading_mode,
-                    ).order_by(Trade.created_at.desc()).limit(1)
-                )).scalar_one_or_none()
-                if latest_buy and latest_buy.strategy_type != h.strategy_type:
+                recent_strategy = await self._find_recent_strategy_type(code, trading_mode)
+                if recent_strategy and recent_strategy != h.strategy_type:
                     logger.info(
                         "KIS 동기화: strategy_type 보정",
-                        stock_code=code, old=h.strategy_type, new=latest_buy.strategy_type,
+                        stock_code=code, old=h.strategy_type, new=recent_strategy,
                     )
-                    h.strategy_type = latest_buy.strategy_type
+                    h.strategy_type = recent_strategy
                     changed += 1
             else:
                 # KIS 잔고가 실제로 남아 있으면 최근 매도 이력이 있어도 Holding을 복구한다.
                 # 부분 매도 직후 DB holding이 사라진 경우 recent_sell만으로 복구를 막으면
                 # 잔여 물량이 unmanaged 상태가 되어 손절/익절이 영구히 멈출 수 있다.
                 # KIS를 source of truth로 보고 현재 잔고를 우선 반영한다.
-                latest_trade = (await self._db.execute(
-                    select(Trade).where(
-                        Trade.stock_code == code,
-                        Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.strategy_type.isnot(None),
-                        Trade.trading_mode == trading_mode,
-                    ).order_by(Trade.created_at.desc()).limit(1)
-                )).scalar_one_or_none()
-                strategy = latest_trade.strategy_type if latest_trade else "unknown"
+                strategy = await self._find_recent_strategy_type(code, trading_mode) or "unknown"
                 self._db.add(Holding(
                     stock_code=code,
                     stock_name=item.stock_name,
@@ -296,7 +295,17 @@ class MultiStrategyEngine:
             all_holdings = (await self._db.execute(
                 select(Holding).where(Holding.trading_mode == mode)
             )).scalars().all()
-            inactive_holdings = [h for h in all_holdings if h.strategy_type not in active_types]
+            inactive_holdings = []
+            for h in all_holdings:
+                if h.strategy_type == "unknown":
+                    logger.warning(
+                        "전략 미확정 holding은 자동 청산 제외",
+                        stock_code=h.stock_code,
+                        quantity=h.quantity,
+                    )
+                    continue
+                if h.strategy_type not in active_types:
+                    inactive_holdings.append(h)
 
             if not inactive_holdings:
                 return
