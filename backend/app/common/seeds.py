@@ -115,7 +115,7 @@ SEED_CONFIGS = [
             },
             "risk": {
                 "max_position_ratio": 0.1,
-                "daily_max_loss_rate": -0.03,
+                "daily_max_loss_rate": -0.20,
                 "max_consecutive_losses": 3,
                 "daily_max_trades": 20,
                 "daily_max_order_amount": 10000000,

@@ -240,26 +240,10 @@ class MultiStrategyEngine:
                     h.strategy_type = latest_buy.strategy_type
                     changed += 1
             else:
-                # 최근 매도 이력 확인 — 전량 매도 후 KIS 정산 지연으로 잔고가 남은 경우 추가 안 함
-                from datetime import timedelta
-                recent_cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-                recent_sell = (await self._db.execute(
-                    select(Trade).where(
-                        Trade.stock_code == code,
-                        Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.created_at >= recent_cutoff,
-                        Trade.trading_mode == trading_mode,
-                    ).order_by(Trade.created_at.desc()).limit(1)
-                )).scalar_one_or_none()
-                if recent_sell:
-                    logger.info(
-                        "KIS 동기화: 최근 매도 이력 있음 — KIS 정산 지연으로 판단, 추가 스킵",
-                        stock_code=code, sell_time=str(recent_sell.created_at),
-                    )
-                    continue
-
-                # Trade 이력에서 strategy_type 찾기
+                # KIS 잔고가 실제로 남아 있으면 최근 매도 이력이 있어도 Holding을 복구한다.
+                # 부분 매도 직후 DB holding이 사라진 경우 recent_sell만으로 복구를 막으면
+                # 잔여 물량이 unmanaged 상태가 되어 손절/익절이 영구히 멈출 수 있다.
+                # KIS를 source of truth로 보고 현재 잔고를 우선 반영한다.
                 latest_trade = (await self._db.execute(
                     select(Trade).where(
                         Trade.stock_code == code,
