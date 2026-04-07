@@ -202,7 +202,9 @@ class KisAuth:
 
         response = await self._http.post(url, json=body)
         if response.status_code != 200:
-            raise KisAuthError(f"토큰 발급 실패: {response.status_code}")
+            body_text = response.text[:500] if response.text else "(empty)"
+            logger.error("KIS 토큰 발급 실패", status=response.status_code, body=body_text, domain=self._domain)
+            raise KisAuthError(f"토큰 발급 실패: {response.status_code} - {body_text[:200]}")
 
         data = response.json()
         token = data.get("access_token", "")
