@@ -11,7 +11,7 @@ import { stockApi } from "@/entities/stock/api";
 import { tradeApi } from "@/entities/trade/api";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { portfolioApi } from "@/entities/portfolio/api";
-import { formatKrw, formatQuantity, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw, formatQuantity, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
@@ -133,14 +133,12 @@ export function Component() {
             <div>
               <p className="text-xs text-tx-3 mb-1">평가손익</p>
               <p className={`num text-sm font-semibold ${unrealizedPnl >= 0 ? "text-red" : "text-blue"}`}>
-                {unrealizedPnl >= 0 ? "+" : ""}{formatKrw(unrealizedPnl)}
+                {formatSignedKrwWithRate(unrealizedPnl, unrealizedRate)}
               </p>
             </div>
             <div>
               <p className="text-xs text-tx-3 mb-1">수익률</p>
-              <p className={`num text-sm font-semibold ${unrealizedRate >= 0 ? "text-red" : "text-blue"}`}>
-                {formatPercent(unrealizedRate)}
-              </p>
+              <p className={`num text-sm font-semibold ${unrealizedRate >= 0 ? "text-red" : "text-blue"}`}>{formatPercent(unrealizedRate)}</p>
             </div>
           </div>
         </Card>
@@ -161,7 +159,7 @@ export function Component() {
             <div>
               <p className="text-xs text-tx-3 mb-1">누적손익</p>
               <p className={`num text-sm font-semibold ${stats.totalProfit >= 0 ? "text-red" : "text-blue"}`}>
-                {stats.totalProfit >= 0 ? "+" : ""}{formatKrw(stats.totalProfit)}
+                {formatSignedKrwWithRate(stats.totalProfit, stats.totalProfitRate)}
               </p>
             </div>
             <div>

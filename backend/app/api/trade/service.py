@@ -71,12 +71,16 @@ class TradeService:
         sell_count = win_count + loss_count
         win_rate = (win_count / sell_count * 100) if sell_count > 0 else 0.0
         avg_rate = (sum(profit_rates) / len(profit_rates) * 100) if profit_rates else 0.0
+        total_buy_cost = sum(m["buy_price"] * m["quantity"] for m in matches)
+        total_profit_rate = (total_profit / total_buy_cost * 100) if total_buy_cost > 0 else 0.0
 
         # 오늘 통계
         today_orders = await self._repo.get_today_filled_count(strategy_type)
         today_matches = [m for m in self._fifo_match(all_trades)
                          if m.get("created_at") and m["created_at"].date() == datetime.now(KST).date()]
         today_profit = sum(m["profit"] for m in today_matches)
+        today_buy_cost = sum(m["buy_price"] * m["quantity"] for m in today_matches)
+        today_profit_rate = (today_profit / today_buy_cost * 100) if today_buy_cost > 0 else 0.0
 
         return {
             "total_trades": sell_count,
@@ -85,10 +89,12 @@ class TradeService:
             "loss_count": loss_count,
             "win_rate": round(win_rate, 2),
             "total_profit": total_profit,
+            "total_profit_rate": round(total_profit_rate, 2),
             "average_profit_rate": round(avg_rate, 2),
             "today_trades": len(today_matches),
             "today_orders": today_orders,
             "today_profit": today_profit,
+            "today_profit_rate": round(today_profit_rate, 2),
         }
 
     async def get_daily_pnl(self, days: int = 30, strategy_type: str | None = None) -> list[dict]:

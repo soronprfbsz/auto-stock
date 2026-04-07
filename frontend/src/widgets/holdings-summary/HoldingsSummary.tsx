@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
@@ -34,10 +34,7 @@ export function HoldingsSummary() {
                 <div className="flex items-center gap-2 num text-xs shrink-0 ml-2">
                   <span className="text-tx-2">{h.quantity}주</span>
                   <span className="text-tx-3">{formatKrw(h.currentPrice)}</span>
-                  <span className={`font-medium ${plClass}`}>
-                    {h.profitLoss > 0 ? "+" : ""}{formatKrw(h.profitLoss)}
-                    <span className="ml-1">{formatPercent(h.profitRate)}</span>
-                  </span>
+                  <span className={`font-medium ${plClass}`}>{formatSignedKrwWithRate(h.profitLoss, h.profitRate)}</span>
                 </div>
               </Link>
             );

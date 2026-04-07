@@ -4,7 +4,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
@@ -50,8 +50,10 @@ export function Component() {
   // 보유종목만의 평가금액/손익 (계좌 전체가 아닌 보유종목 합계)
   const holdingsEval = items.reduce((sum, h) => sum + h.evalAmount, 0);
   const holdingsPnl = items.reduce((sum, h) => sum + h.profitLoss, 0);
+  const holdingsCostBasis = items.reduce((sum, h) => sum + (h.averagePrice * h.quantity), 0);
+  const holdingsPnlRate = holdingsCostBasis > 0 ? (holdingsPnl / holdingsCostBasis) * 100 : 0;
 
-  const summaryText = `총 평가금액 ${formatKrw(holdingsEval)} · 평가손익 ${holdingsPnl >= 0 ? "+" : ""}${formatKrw(holdingsPnl)}`;
+  const summaryText = `총 평가금액 ${formatKrw(holdingsEval)} · 평가손익 ${formatSignedKrwWithRate(holdingsPnl, holdingsPnlRate)}`;
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -77,7 +79,7 @@ export function Component() {
                   <th className="text-center">전략</th>
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
-                  <th className="text-right">수익률</th>
+                  <th className="text-right">손익</th>
                   <th className="text-center">보유일</th>
                   <th className="text-center hidden md:table-cell">유형</th>
                   <th className="text-right hidden md:table-cell">손절선</th>
@@ -112,11 +114,8 @@ export function Component() {
                       <td className="text-right num">{formatKrw(h.currentPrice)}</td>
                       <td className="text-right">
                         <span className={`num font-semibold ${plColor}`}>
-                          {formatPercent(h.profitRate)}
+                          {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
                         </span>
-                        <p className={`text-[10px] num ${plColor}`}>
-                          {h.profitLoss >= 0 ? "+" : ""}{formatKrw(h.profitLoss)}
-                        </p>
                       </td>
                       <td className="text-center">
                         <span className={`num text-sm font-semibold ${h.daysHeld >= 8 ? "text-gold" : ""}`}>

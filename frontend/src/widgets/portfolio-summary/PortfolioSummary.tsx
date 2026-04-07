@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
-import { formatKrw } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 
 export function PortfolioSummary() {
@@ -18,6 +18,7 @@ export function PortfolioSummary() {
 
   // 총 손익 = KIS API가 직접 제공하는 평가손익
   const totalPnl = balanceData?.totalProfitLoss ?? 0;
+  const totalProfitRate = balanceData?.totalProfitRate ?? 0;
 
   const pnlColor = getPnlClass(totalPnl);
   const nextDayColor = getPnlClass(nextDaySettlementAmount);
@@ -27,7 +28,7 @@ export function PortfolioSummary() {
       <StatCard label="총 평가금액" value={formatKrw(totalEvalAmount)} mono />
       <StatCard
         label="총손익"
-        value={formatKrw(totalPnl)}
+        value={formatSignedKrwWithRate(totalPnl, totalProfitRate)}
         mono
         colorClass={pnlColor}
         note={holdingCount > 0 ? `순자산 ${formatKrw(netAsset)}` : undefined}

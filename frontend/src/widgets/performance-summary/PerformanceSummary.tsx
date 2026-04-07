@@ -1,13 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { Card } from "@/shared/ui/Card";
-import { formatKrw } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
-
-function fmtSigned(amount: number): string {
-  const formatted = formatKrw(Math.abs(amount));
-  return amount >= 0 ? `+${formatted}` : `-${formatted}`;
-}
 
 export function PerformanceSummary() {
   const { data: todayData } = useQuery({
@@ -22,6 +17,7 @@ export function PerformanceSummary() {
   const sellAmount = todayData?.sellAmount ?? 0;
   const totalCount = todayData?.totalCount ?? 0;
   const realizedProfit = todayData?.realizedProfit ?? 0;
+  const realizedProfitRate = todayData?.realizedProfitRate ?? 0;
   const profitColor = getPnlClass(realizedProfit, "text-tx-2");
 
   return (
@@ -54,7 +50,7 @@ export function PerformanceSummary() {
         <div>
           <p className="text-[11px] text-tx-3 mb-1">오늘 손익</p>
           <p className={`text-base font-bold num ${profitColor}`}>
-            {fmtSigned(realizedProfit)}
+            {formatSignedKrwWithRate(realizedProfit, realizedProfitRate)}
           </p>
         </div>
       </div>

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { tradeApi } from "@/entities/trade/api";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
@@ -28,8 +28,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
           {formatKrw(s.avgBuyPrice)}<span className="text-tx-3 mx-0.5">→</span>{formatKrw(s.avgSellPrice)}
         </span>
         <span className={`font-medium ${profitClass}`}>
-          {s.totalProfit > 0 ? "+" : ""}{formatKrw(s.totalProfit)}
-          <span className="ml-1">{formatPercent(s.profitRate)}</span>
+          {formatSignedKrwWithRate(s.totalProfit, s.profitRate)}
         </span>
       </div>
     </Link>

@@ -9,7 +9,7 @@ import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
-import { formatKrw } from "@/shared/lib/format-number";
+import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
@@ -54,6 +54,7 @@ export function StatsContent() {
   const totalTrades = stats?.totalTrades ?? 0;
   const winRate = stats?.winRate ?? 0;
   const totalProfit = stats?.totalProfit ?? 0;
+  const totalProfitRate = stats?.totalProfitRate ?? 0;
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
   const profitColor = getPnlClass(totalProfit, "text-tx-1");
 
@@ -80,7 +81,7 @@ export function StatsContent() {
           </div>
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated"><TrendingUp className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">총손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatKrw(totalProfit)}</p></div>
+            <div><p className="text-xs text-tx-3 mb-1">총손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatSignedKrwWithRate(totalProfit, totalProfitRate)}</p></div>
           </div>
         </div>
       </Card>
@@ -139,7 +140,7 @@ export function StatsContent() {
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
                       <td className="text-right"><Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge></td>
-                      <td className={`text-right num font-medium ${pos ? "c-up" : "c-down"}`}>{pos ? "+" : ""}{formatKrw(stock.totalProfit)}</td>
+                      <td className={`text-right num font-medium ${pos ? "c-up" : "c-down"}`}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</td>
                       <td className="text-center hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${wr}%`, backgroundColor: wr >= 50 ? COLOR_UP : COLOR_DOWN }} /></div>

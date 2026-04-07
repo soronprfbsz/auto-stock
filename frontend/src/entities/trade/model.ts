@@ -47,8 +47,10 @@ export interface TradeStats {
     lossCount: number;
     winRate: number;
     totalProfit: number;
+    totalProfitRate: number;
     averageProfitRate: number;
     todayTrades: number;
     todayOrders: number;
     todayProfit: number;
+    todayProfitRate: number;
 }

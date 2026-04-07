@@ -9,11 +9,25 @@ const DEFAULT_LABELS: Record<string, string> = {
   breakout: "종가돌파추격",
   scalping: "스캘핑",
   pullback: "눌림목반등",
+  daytrading: "데이트레이딩",
+  default: "기본전략",
   unknown: "전략 미확정",
 };
 
 let _labels: Record<string, string> = { ...DEFAULT_LABELS };
-let _colors: Record<string, string> = {};
+const DEFAULT_COLORS: Record<string, string> = {
+  swing: "blue",
+  swing_rsi_momentum: "purple",
+  closing_price: "orange",
+  breakout: "emerald",
+  scalping: "sky",
+  pullback: "cyan",
+  daytrading: "amber",
+  default: "gray",
+  unknown: "gray",
+};
+
+let _colors: Record<string, string> = { ...DEFAULT_COLORS };
 
 /** DB strategy_config 데이터로 라벨/색상 갱신 */
 export function initStrategyLabels(
@@ -22,7 +36,7 @@ export function initStrategyLabels(
   for (const c of configs) {
     const st = String(c.config.strategy_type ?? c.config.strategyType ?? "");
     if (st && c.displayName) _labels[st] = c.displayName;
-    if (st && c.color) _colors[st] = c.color;
+    if (st && c.color && !(st in DEFAULT_COLORS)) _colors[st] = c.color;
   }
 }
 
@@ -36,6 +50,7 @@ const TEXT_COLOR_MAP: Record<string, string> = {
   purple: "text-purple-400",
   orange: "text-orange-400",
   emerald: "text-emerald-400",
+  sky: "text-sky-400",
   red: "text-red-400",
   cyan: "text-cyan-400",
   amber: "text-amber-400",
@@ -47,6 +62,7 @@ const HEX_COLOR_MAP: Record<string, string> = {
   purple: "#C084FC",
   orange: "#FB923C",
   emerald: "#34D399",
+  sky: "#38BDF8",
   red: "#F87171",
   cyan: "#22D3EE",
   amber: "#FBBF24",
@@ -66,11 +82,17 @@ export function getStrategyColorValue(strategyType: string | null | undefined): 
   return c ? HEX_COLOR_MAP[c] ?? HEX_COLOR_MAP.gray : HEX_COLOR_MAP.gray;
 }
 
+export function getStrategyColorKey(strategyType: string | null | undefined): string {
+  if (!strategyType) return "gray";
+  return _colors[strategyType] ?? "gray";
+}
+
 const BORDER_COLOR_MAP: Record<string, string> = {
   blue: "border-blue-500/40",
   purple: "border-purple-500/40",
   orange: "border-orange-500/40",
   emerald: "border-emerald-500/40",
+  sky: "border-sky-500/40",
   red: "border-red-500/40",
   cyan: "border-cyan-500/40",
   amber: "border-amber-500/40",
@@ -82,6 +104,7 @@ const ACCENT_LINE_MAP: Record<string, string> = {
   purple: "via-purple-400",
   orange: "via-orange-400",
   emerald: "via-emerald-400",
+  sky: "via-sky-400",
   red: "via-red-400",
   cyan: "via-cyan-400",
   amber: "via-amber-400",

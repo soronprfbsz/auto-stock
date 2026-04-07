@@ -89,6 +89,7 @@ class PortfolioService:
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,
             total_profit_loss=balance.total_profit_loss,
+            total_profit_rate=round((balance.total_profit_loss / balance.purchase_amount * 100), 2) if balance.purchase_amount > 0 else 0.0,
             net_asset=balance.net_asset,
             items=items,
         )
@@ -105,8 +106,11 @@ class PortfolioService:
             if summary.total_count > 0:
                 # KIS realized_profit이 0이면 DB에서 보정
                 profit = summary.realized_profit
+                profit_rate = 0.0
                 if profit == 0 and summary.sell_count > 0 and db:
-                    profit = await PortfolioService._calc_realized_profit_from_db(db, mode)
+                    profit, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
+                elif db:
+                    _, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
 
                 return TodayTradesSummaryResponse(
                     buy_count=summary.buy_count,
@@ -115,6 +119,7 @@ class PortfolioService:
                     sell_amount=summary.sell_amount,
                     total_count=summary.total_count,
                     realized_profit=profit,
+                    realized_profit_rate=profit_rate,
                 )
         except Exception:
             pass
@@ -159,16 +164,19 @@ class PortfolioService:
                     buy_avg_map[row.stock_code] = float(row.total_cost / row.total_qty)
 
             realized_profit = 0
+            total_cost_basis = 0.0
             for t in today_trades:
                 if t.side == "sell":
                     avg_buy = buy_avg_map.get(t.stock_code, t.price)
                     realized_profit += calculate_net_profit(avg_buy, float(t.price), t.quantity)
+                    total_cost_basis += avg_buy * t.quantity
 
             return TodayTradesSummaryResponse(
                 buy_count=buy_count, sell_count=sell_count,
                 buy_amount=buy_amount, sell_amount=sell_amount,
                 total_count=buy_count + sell_count,
                 realized_profit=int(realized_profit),
+                realized_profit_rate=round(realized_profit / total_cost_basis * 100, 2) if total_cost_basis > 0 else 0.0,
             )
 
         return TodayTradesSummaryResponse()
@@ -275,8 +283,8 @@ class PortfolioService:
         return items
 
     @staticmethod
-    async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> int:
-        """DB에서 오늘 매도 건의 실현손익 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
+    async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> tuple[int, float]:
+        """DB에서 오늘 매도 건의 실현손익/수익률 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
         from app.api.trade.model import Trade
         from app.common.timezone import KST as _KST
         from app.worker.trading.executor.risk_manager import calculate_net_profit
@@ -292,7 +300,7 @@ class PortfolioService:
         )).scalars().all()
 
         if not today_sells:
-            return 0
+            return 0, 0.0
 
         buy_avg_result = await db.execute(
             select(
@@ -311,10 +319,13 @@ class PortfolioService:
                 buy_avg_map[row.stock_code] = float(row.total_cost / row.total_qty)
 
         profit = 0
+        total_cost_basis = 0.0
         for t in today_sells:
             avg_buy = buy_avg_map.get(t.stock_code, t.price)
             profit += calculate_net_profit(avg_buy, float(t.price), t.quantity)
-        return int(profit)
+            total_cost_basis += avg_buy * t.quantity
+        profit_rate = round(profit / total_cost_basis * 100, 2) if total_cost_basis > 0 else 0.0
+        return int(profit), profit_rate
 
     @staticmethod
     async def get_holdings_detail(

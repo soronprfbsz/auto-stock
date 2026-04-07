@@ -58,6 +58,7 @@ class TodayTradesSummaryResponse(CamelModel):
     sell_amount: int = 0
     total_count: int = 0
     realized_profit: int = 0
+    realized_profit_rate: float = 0.0
 
 
 class ExecutionResponse(CamelModel):
@@ -81,5 +82,6 @@ class BalanceResponse(CamelModel):
     purchase_amount: int = 0
     total_eval_amount: int = 0
     total_profit_loss: int = 0
+    total_profit_rate: float = 0.0
     net_asset: int = 0
     items: list[BalanceItemResponse] = []

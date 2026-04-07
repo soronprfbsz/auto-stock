@@ -9,7 +9,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { strategyApi } from "@/entities/strategy/api";
-import { initStrategyLabels } from "@/shared/lib/strategy-label";
+import { getStrategyColorKey, initStrategyLabels } from "@/shared/lib/strategy-label";
 
 export interface StrategyFilterItem {
   key: string;
@@ -39,7 +39,7 @@ export function useStrategyFilter() {
       .map((c) => ({
         key: String((c.config as any).strategy_type ?? (c.config as any).strategyType ?? ""),
         label: c.displayName,
-        color: c.color ?? "gray",
+        color: getStrategyColorKey(String((c.config as any).strategy_type ?? (c.config as any).strategyType ?? "")),
       }))
       .filter((s) => s.key);
   }, [configs]);

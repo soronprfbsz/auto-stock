@@ -29,10 +29,12 @@ class TradeStatsResponse(CamelModel):
     loss_count: int = 0
     win_rate: float = 0.0
     total_profit: int = 0
+    total_profit_rate: float = 0.0
     average_profit_rate: float = 0.0
     today_trades: int = 0
     today_orders: int = 0
     today_profit: int = 0
+    today_profit_rate: float = 0.0
 
 
 class DailyPnlResponse(CamelModel):
