@@ -48,3 +48,37 @@ export function getStrategyColor(strategyType: string | null | undefined): strin
   if (c) return TEXT_COLOR_MAP[c] ?? `text-${c}-400`;
   return "text-tx-3";
 }
+
+const BORDER_COLOR_MAP: Record<string, string> = {
+  blue: "border-blue-500/40",
+  purple: "border-purple-500/40",
+  orange: "border-orange-500/40",
+  emerald: "border-emerald-500/40",
+  red: "border-red-500/40",
+  cyan: "border-cyan-500/40",
+  amber: "border-amber-500/40",
+  gray: "border-gray-500/40",
+};
+
+const ACCENT_LINE_MAP: Record<string, string> = {
+  blue: "via-blue-400",
+  purple: "via-purple-400",
+  orange: "via-orange-400",
+  emerald: "via-emerald-400",
+  red: "via-red-400",
+  cyan: "via-cyan-400",
+  amber: "via-amber-400",
+  gray: "via-gray-400",
+};
+
+export function getStrategyBorderColor(strategyType: string | null | undefined): string {
+  if (!strategyType) return "";
+  const c = _colors[strategyType];
+  return c ? BORDER_COLOR_MAP[c] ?? "" : "";
+}
+
+export function getStrategyAccentLine(strategyType: string | null | undefined): string {
+  if (!strategyType) return "via-gold";
+  const c = _colors[strategyType];
+  return c ? ACCENT_LINE_MAP[c] ?? "via-gold" : "via-gold";
+}

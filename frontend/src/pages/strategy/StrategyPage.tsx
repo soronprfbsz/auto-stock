@@ -8,6 +8,7 @@ import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
 import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch } from "lucide-react";
+import { getStrategyColor, getStrategyBorderColor, getStrategyAccentLine } from "@/shared/lib/strategy-label";
 
 const TABS = [
   { key: "strategy", label: "매매 전략" },
@@ -287,9 +288,13 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
     },
   });
 
+  const borderColor = config.isActive ? getStrategyBorderColor(strategyType) : "";
+  const accentLine = getStrategyAccentLine(strategyType);
+  const titleColor = getStrategyColor(strategyType);
+
   return (
-    <div className={`ui-card overflow-hidden ${config.isActive ? "border-gold/30" : ""}`}>
-      {config.isActive && <div className="h-px bg-gradient-to-r from-transparent via-gold to-transparent opacity-60" />}
+    <div className={`ui-card overflow-hidden ${borderColor}`}>
+      {config.isActive && <div className={`h-px bg-gradient-to-r from-transparent ${accentLine} to-transparent opacity-60`} />}
       <div className="p-5">
         <div className="flex items-start gap-3 mb-4">
           <div className={`mt-0.5 w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${config.isActive ? "bg-gold/10" : "bg-elevated"}`}>
@@ -297,7 +302,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold text-sm">{config.displayName}</h3>
+              <h3 className={`font-semibold text-sm ${titleColor}`}>{config.displayName}</h3>
               {config.isActive ? <Badge variant="info">사용 중</Badge> : <Badge variant="default">미사용</Badge>}
             </div>
             <p className="text-[10px] text-tx-3 mt-0.5">{guide.summary}</p>
