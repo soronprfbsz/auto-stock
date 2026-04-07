@@ -4,13 +4,13 @@ import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { tradeApi } from "@/entities/trade/api";
-import { formatKrw } from "@/shared/lib/format-number";
+import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
 const PER_PAGE = 10;
 
-function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number } }) {
+function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number } }) {
   const profitClass = getPnlClass(s.totalProfit, "text-tx-2");
   return (
     <Link
@@ -29,6 +29,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
         </span>
         <span className={`font-medium ${profitClass}`}>
           {s.totalProfit > 0 ? "+" : ""}{formatKrw(s.totalProfit)}
+          <span className="ml-1">{formatPercent(s.profitRate)}</span>
         </span>
       </div>
     </Link>

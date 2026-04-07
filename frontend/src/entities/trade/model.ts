@@ -35,6 +35,7 @@ export interface StockStats {
     lossCount: number;
     winRate: number;
     totalProfit: number;
+    profitRate: number;
     avgBuyPrice: number;
     avgSellPrice: number;
 }

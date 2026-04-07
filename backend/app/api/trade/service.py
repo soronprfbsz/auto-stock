@@ -183,6 +183,7 @@ class TradeService:
             sell_count = win + loss
             sc = strategy_counts.get(code, {})
             total_qty = sum(m["quantity"] for m in ms) or 1
+            total_buy_cost = sum(m["buy_price"] * m["quantity"] for m in ms)
             avg_buy_price = int(sum(m["buy_price"] * m["quantity"] for m in ms) / total_qty)
             avg_sell_price = int(sum(m["sell_price"] * m["quantity"] for m in ms) / total_qty)
 
@@ -198,6 +199,7 @@ class TradeService:
                 "total_trades": sell_count,
                 "win_rate": round(win / sell_count * 100, 2) if sell_count > 0 else 0.0,
                 "total_profit": total_profit,
+                "profit_rate": round(total_profit / total_buy_cost * 100, 2) if total_buy_cost > 0 else 0.0,
                 "avg_buy_price": avg_buy_price,
                 "avg_sell_price": avg_sell_price,
             })

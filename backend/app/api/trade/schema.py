@@ -55,5 +55,6 @@ class StockStatsResponse(CamelModel):
     loss_count: int = 0
     win_rate: float = 0.0
     total_profit: int = 0
+    profit_rate: float = 0.0
     avg_buy_price: int = 0
     avg_sell_price: int = 0
