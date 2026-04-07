@@ -388,7 +388,7 @@ class TradingEngine:
                         self._candles[code] = agg
                         loaded += 1
                 except Exception as e:
-                    logger.debug("분봉 사전 로드 실패", stock_code=code, error=str(e))
+                    logger.warning("분봉 사전 로드 실패", stock_code=code, error=str(e))
             if loaded:
                 logger.info("분봉 사전 로드 완료", stocks=loaded, candles={k: len(v.get_closes()) for k, v in self._candles.items()})
         except Exception as e:
@@ -587,6 +587,8 @@ class TradingEngine:
                 try:
                     from app.worker.trading.strategy.scalping.candle import Candle
                     minutes = await self._kis_stock.get_minute_chart(stock_code)
+                    if not minutes:
+                        logger.info("신규 종목 분봉 없음 (장 초반)", stock_code=stock_code)
                     if minutes:
                         candles = [
                             Candle(
@@ -603,7 +605,7 @@ class TradingEngine:
                             agg.preload(candles)
                             logger.info("신규 종목 분봉 사전 로드", stock_code=stock_code, candles=len(candles))
                 except Exception as e:
-                    logger.debug("신규 종목 분봉 로드 실패", stock_code=stock_code, error=str(e))
+                    logger.warning("신규 종목 분봉 로드 실패", stock_code=stock_code, error=str(e))
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
 
