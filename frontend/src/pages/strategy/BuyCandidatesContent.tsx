@@ -5,9 +5,11 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
+import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
+import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 
 interface Disclosure {
@@ -17,18 +19,7 @@ interface Disclosure {
   enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "pullback" | "scalping";
 type StatusFilter = "all" | "actionable" | "entered" | "excluded";
-
-const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
-  { key: "all", label: "전체" },
-  { key: "swing", label: "스윙(공시)" },
-  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
-  { key: "closing_price", label: "Dante" },
-  { key: "breakout", label: "종가돌파추격" },
-  { key: "pullback", label: "눌림목반등" },
-  { key: "scalping", label: "스캘핑 (실시간)" },
-];
 
 interface ScreenerCandidate {
   stockCode: string;
@@ -76,33 +67,29 @@ function getStatusInfo(d: Disclosure): { label: string; variant: "success" | "wa
 }
 
 export function BuyCandidatesContent() {
-  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>("all");
+  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
-  const isScalping = strategyFilter === "scalping";
-
   const { data, isLoading } = useQuery({
-    queryKey: ["buy-candidates", page, strategyFilter, statusFilter],
+    queryKey: ["buy-candidates", page, strategyTypeParam, statusFilter],
     queryFn: () =>
       apiClient
         .get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
           params: {
             page, perPage, scoredOnly: true,
-            ...(strategyFilter !== "all" && strategyFilter !== "scalping" && { strategyType: strategyFilter }),
+            ...(strategyTypeParam && { strategyType: strategyTypeParam }),
             ...(statusFilter !== "all" && { status: statusFilter }),
           },
         })
         .then((r) => r.data),
-    enabled: !isScalping,
   });
 
   const { data: screenerData } = useQuery({
     queryKey: ["screener", "status"],
     queryFn: () => apiClient.get<ScreenerStatus>("/screener/status").then((r) => r.data),
     refetchInterval: 10_000,
-    enabled: isScalping,
   });
 
   const summary = data?.items
@@ -119,16 +106,13 @@ export function BuyCandidatesContent() {
 
       {/* 필터 바 */}
       <div className="flex flex-wrap gap-3">
-        <div className="flex gap-1 bg-bg rounded-lg p-0.5">
-          {STRATEGY_FILTERS.map((f) => (
-            <button
-              key={f.key}
-              onClick={() => setStrategyFilter(f.key)}
-              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${strategyFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
-            >{f.label}</button>
-          ))}
-        </div>
-        {!isScalping && (
+        <StrategyFilterChips
+          strategies={strategies}
+          excluded={excluded}
+          onToggle={toggle}
+          onResetAll={resetAll}
+        />
+        {(
           <div className="flex gap-1 bg-bg rounded-lg p-0.5">
             {STATUS_FILTERS.map((f) => (
               <button
@@ -142,7 +126,7 @@ export function BuyCandidatesContent() {
       </div>
 
       {/* 스캘핑 실시간 후보 */}
-      {isScalping && (
+      {screenerData && (
         <div className="space-y-3">
           <div className="flex items-center gap-3">
             <div className="py-1.5 px-3 rounded-md bg-bg">
@@ -192,7 +176,7 @@ export function BuyCandidatesContent() {
       )}
 
       {/* 요약 (스캘핑 외) */}
-      {!isScalping && summary && (
+      {summary && (
         <div className="flex gap-3">
           <div className="py-1.5 px-3 rounded-md bg-bg">
             <span className="text-[10px] text-tx-3">전체</span>
@@ -210,7 +194,7 @@ export function BuyCandidatesContent() {
       )}
 
       {/* 리스트 (스캘핑 외) */}
-      {isScalping ? null : isLoading ? (
+      {isLoading ? (
         <Spinner />
       ) : !data?.items?.length ? (
         <div className="ui-card">
@@ -322,7 +306,7 @@ export function BuyCandidatesContent() {
       )}
 
       {/* 페이지네이션 (스캘핑 외) */}
-      {!isScalping && data?.pagination && data.pagination.totalCount > 0 && (
+      {data?.pagination && data.pagination.totalCount > 0 && (
         <div className="flex items-center justify-between text-xs">
           <span className="text-tx-3">총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
           <div className="flex items-center gap-3">

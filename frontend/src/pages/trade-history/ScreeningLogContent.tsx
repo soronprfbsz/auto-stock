@@ -1,11 +1,12 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
+import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 
 interface ScanLog {
@@ -22,24 +23,14 @@ interface ScanLog {
   strategyColor: string | null;
 }
 
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "pullback" | "scalping";
-
-const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
-  { key: "all", label: "전체" },
-  { key: "swing", label: "스윙(공시)" },
-  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
-  { key: "closing_price", label: "Dante" },
-  { key: "breakout", label: "종가돌파추격" },
-  { key: "pullback", label: "눌림목반등" },
-  { key: "scalping", label: "스캘핑" },
-];
-
 const COLOR_MAP: Record<string, string> = {
   blue: "text-blue-400",
   purple: "text-purple-400",
   orange: "text-orange-400",
   emerald: "text-emerald-400",
   red: "text-red-400",
+  cyan: "text-cyan-400",
+  amber: "text-amber-400",
 };
 
 function getColorClass(color: string | null): string {
@@ -47,18 +38,18 @@ function getColorClass(color: string | null): string {
 }
 
 export function ScreeningLogContent() {
-  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>("all");
+  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["scan-logs", page, strategyFilter],
+    queryKey: ["scan-logs", page, strategyTypeParam],
     queryFn: () =>
       apiClient
         .get<{ items: ScanLog[]; pagination: { totalCount: number; totalPages: number } }>("/scan-logs", {
           params: {
             page,
             perPage,
-            ...(strategyFilter !== "all" && { strategyType: strategyFilter }),
+            ...(strategyTypeParam && { strategyType: strategyTypeParam }),
           },
         })
         .then((r) => r.data),
@@ -71,15 +62,12 @@ export function ScreeningLogContent() {
       <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 AI 분석 결과를 확인할 수 있습니다.</p>
 
       {/* 전략 필터 */}
-      <div className="flex gap-1 bg-bg rounded-lg p-0.5">
-        {STRATEGY_FILTERS.map((f) => (
-          <button
-            key={f.key}
-            onClick={() => setStrategyFilter(f.key)}
-            className={`px-3 py-1.5 text-xs rounded-md transition-colors ${strategyFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
-          >{f.label}</button>
-        ))}
-      </div>
+      <StrategyFilterChips
+        strategies={strategies}
+        excluded={excluded}
+        onToggle={toggle}
+        onResetAll={resetAll}
+      />
 
       {/* 로그 리스트 */}
       {isLoading ? (

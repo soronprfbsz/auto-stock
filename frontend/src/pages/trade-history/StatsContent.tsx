@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
@@ -8,8 +8,10 @@ import { portfolioApi } from "@/entities/portfolio/api";
 import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { formatKrw } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
+import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
 
@@ -18,34 +20,22 @@ const COLOR_DOWN = "#3B82F6";
 const COLOR_GOLD = "#D4A843";
 const fmtAxis = (v: number) => v === 0 ? "0" : new Intl.NumberFormat("ko-KR").format(v);
 const fmtDate = (v: string) => { const p = v.split("-"); return `${p[1]}/${p[2]}`; };
-type StrategyFilter = "all" | "scalping" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout";
-
-const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
-  { key: "all", label: "전체" },
-  { key: "scalping", label: "스캘핑" },
-  { key: "swing", label: "스윙(공시)" },
-  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
-  { key: "closing_price", label: "Dante" },
-  { key: "breakout", label: "종가돌파추격" },
-];
-
 export function StatsContent() {
-  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>("all");
-  const strategyType = strategyFilter === "all" ? undefined : strategyFilter;
+  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
 
   const { data: statsData } = useQuery({
-    queryKey: ["trades", "stats", strategyFilter],
-    queryFn: () => tradeApi.getStats(strategyType).then((r) => r.data),
+    queryKey: ["trades", "stats", strategyTypeParam],
+    queryFn: () => tradeApi.getStats(strategyTypeParam).then((r) => r.data),
     refetchInterval: 60_000,
   });
   const { data: dailyPnlData } = useQuery({
-    queryKey: ["trades", "daily-pnl", strategyFilter],
-    queryFn: () => tradeApi.getDailyPnl(30, strategyType).then((r) => r.data),
+    queryKey: ["trades", "daily-pnl", strategyTypeParam],
+    queryFn: () => tradeApi.getDailyPnl(30, strategyTypeParam).then((r) => r.data),
     refetchInterval: 60_000,
   });
   const { data: stockStatsData } = useQuery({
-    queryKey: ["trades", "stats-by-stock", strategyFilter],
-    queryFn: () => tradeApi.getStatsByStock(undefined, strategyType).then((r) => r.data),
+    queryKey: ["trades", "stats-by-stock", strategyTypeParam],
+    queryFn: () => tradeApi.getStatsByStock(undefined, strategyTypeParam).then((r) => r.data),
     refetchInterval: 60_000,
   });
   const { data: balanceData } = useQuery({ queryKey: ["portfolio", "balance"], queryFn: () => portfolioApi.getBalance().then((r) => r.data) });
@@ -70,20 +60,12 @@ export function StatsContent() {
   return (
     <div className="space-y-4">
       <Card title="전략 필터">
-        <div className="flex flex-wrap gap-2">
-          {STRATEGY_FILTERS.map((filter) => (
-            <button
-              key={filter.key}
-              type="button"
-              onClick={() => setStrategyFilter(filter.key)}
-              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${
-                strategyFilter === filter.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
-              }`}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
+        <StrategyFilterChips
+          strategies={strategies}
+          excluded={excluded}
+          onToggle={toggle}
+          onResetAll={resetAll}
+        />
       </Card>
 
       <Card title="성과 요약">

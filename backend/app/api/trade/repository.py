@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.trade.model import Trade
+from app.common.strategy_filter import apply_strategy_filter, strategy_type_condition
 from app.common.timezone import KST
 
 
@@ -26,9 +27,8 @@ class TradeRepository:
         if stock_code:
             query = query.where(Trade.stock_code == stock_code)
             count_query = count_query.where(Trade.stock_code == stock_code)
-        if strategy_type:
-            query = query.where(Trade.strategy_type == strategy_type)
-            count_query = count_query.where(Trade.strategy_type == strategy_type)
+        query = apply_strategy_filter(query, Trade.strategy_type, strategy_type)
+        count_query = apply_strategy_filter(count_query, Trade.strategy_type, strategy_type)
         if from_dt:
             query = query.where(Trade.created_at >= from_dt)
             count_query = count_query.where(Trade.created_at >= from_dt)
@@ -56,8 +56,9 @@ class TradeRepository:
             filters.append(period_filter)
         if side:
             filters.append(Trade.side == side)
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(select(Trade).where(*filters))
         return list(result.scalars().all())
 
@@ -66,8 +67,9 @@ class TradeRepository:
         filters = [Trade.status == "filled", Trade.trading_mode == self._trading_mode]
         if period_filter is not None:
             filters.append(period_filter)
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(func.count()).select_from(Trade).where(*filters)
         )
@@ -79,8 +81,9 @@ class TradeRepository:
             Trade.status.in_(["filled", "simulated"]), Trade.side == "buy",
             Trade.trading_mode == self._trading_mode,
         ]
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(
                 Trade.stock_code,
@@ -97,8 +100,9 @@ class TradeRepository:
             Trade.status.in_(["filled", "simulated"]), Trade.side == "sell",
             Trade.trading_mode == self._trading_mode,
         ]
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(
                 Trade.stock_code,
@@ -113,8 +117,9 @@ class TradeRepository:
         """오늘 체결 수"""
         today_start = self._today_start_utc()
         filters = [Trade.status == "filled", Trade.created_at >= today_start, Trade.trading_mode == self._trading_mode]
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(func.count())
             .select_from(Trade)
@@ -131,8 +136,9 @@ class TradeRepository:
             Trade.created_at >= today_start,
             Trade.trading_mode == self._trading_mode,
         ]
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(Trade).where(*filters)
         )
@@ -154,8 +160,9 @@ class TradeRepository:
         """최근 N일간 체결 거래 목록"""
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         filters = [Trade.status == "filled", Trade.created_at >= cutoff, Trade.trading_mode == self._trading_mode]
-        if strategy_type:
-            filters.append(Trade.strategy_type == strategy_type)
+        cond = strategy_type_condition(Trade.strategy_type, strategy_type)
+        if cond is not None:
+            filters.append(cond)
         result = await self._db.execute(
             select(Trade)
             .where(*filters)

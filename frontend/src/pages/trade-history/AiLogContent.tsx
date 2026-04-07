@@ -4,29 +4,20 @@ import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
+import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 
 type Category = "all" | "trade" | "disclosure";
-type StrategyFilter = "all" | "swing" | "swing_rsi_momentum" | "closing_price" | "breakout" | "pullback";
-
 const CATEGORIES: { key: Category; label: string }[] = [
   { key: "all", label: "전체" },
   { key: "trade", label: "매매 판단 (스캘핑)" },
   { key: "disclosure", label: "전략 스크리닝" },
-];
-
-const STRATEGY_FILTERS: { key: StrategyFilter; label: string }[] = [
-  { key: "all", label: "전체" },
-  { key: "swing", label: "스윙(공시)" },
-  { key: "swing_rsi_momentum", label: "스윙(RSI)" },
-  { key: "closing_price", label: "Dante" },
-  { key: "breakout", label: "종가돌파추격" },
-  { key: "pullback", label: "눌림목반등" },
 ];
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
@@ -49,11 +40,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
   const resolvedInitialCategory: Category =
     initialStrategy === "scalping" ? "trade" : initialStrategy ? "disclosure" : "all";
   const [category, setCategory] = useState<Category>(resolvedInitialCategory);
-  const [strategyFilter, setStrategyFilter] = useState<StrategyFilter>(
-    initialStrategy && initialStrategy !== "scalping" && STRATEGY_FILTERS.some((f) => f.key === initialStrategy)
-      ? (initialStrategy as StrategyFilter)
-      : "all",
-  );
+  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const tradePagination = usePagination();
   const disclosurePagination = usePagination();
 
@@ -64,13 +51,13 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
   });
 
   const { data: disclosureData, isLoading: disclosureLoading } = useQuery({
-    queryKey: ["ai-disclosures", disclosurePagination.page, strategyFilter],
+    queryKey: ["ai-disclosures", disclosurePagination.page, strategyTypeParam],
     queryFn: () => apiClient.get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
       params: {
         page: disclosurePagination.page,
         perPage: disclosurePagination.perPage,
         scoredOnly: true,
-        ...(strategyFilter !== "all" && { strategyType: strategyFilter }),
+        ...(strategyTypeParam && { strategyType: strategyTypeParam }),
       },
     }).then((r) => r.data),
     enabled: category !== "trade",
@@ -97,17 +84,12 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
         </div>
         {/* 전략 필터 (스크리닝 탭) */}
         {(category === "all" || category === "disclosure") && (
-          <div className="flex gap-1 bg-bg rounded-lg p-0.5">
-            {STRATEGY_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setStrategyFilter(f.key)}
-                className={`px-3 py-1.5 text-xs rounded-md transition-colors ${
-                  strategyFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
-                }`}
-              >{f.label}</button>
-            ))}
-          </div>
+          <StrategyFilterChips
+            strategies={strategies}
+            excluded={excluded}
+            onToggle={toggle}
+            onResetAll={resetAll}
+          />
         )}
       </div>
 

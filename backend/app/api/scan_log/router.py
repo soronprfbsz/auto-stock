@@ -30,9 +30,9 @@ async def get_scan_logs(
     query = select(ScanLog).where(ScanLog.trading_mode == mode)
     count_query = select(func.count()).select_from(ScanLog).where(ScanLog.trading_mode == mode)
 
-    if strategy_type:
-        query = query.where(ScanLog.strategy_type == strategy_type)
-        count_query = count_query.where(ScanLog.strategy_type == strategy_type)
+    from app.common.strategy_filter import apply_strategy_filter
+    query = apply_strategy_filter(query, ScanLog.strategy_type, strategy_type)
+    count_query = apply_strategy_filter(count_query, ScanLog.strategy_type, strategy_type)
 
     total = (await db.execute(count_query)).scalar() or 0
     logs = (await db.execute(
