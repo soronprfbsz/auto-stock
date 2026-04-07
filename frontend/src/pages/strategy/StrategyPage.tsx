@@ -18,6 +18,15 @@ type TabKey = (typeof TABS)[number]["key"];
 // ── 전략 가이드 ──────────────────────────────────────────────────
 type StrategyGuide = { summary: string; buyTiming: string; holdTiming: string; sellTiming: string };
 
+function pctText(value: unknown, digits = 1, withPlus = false): string {
+  if (value == null || Number.isNaN(Number(value))) return "-";
+  const num = Number(value) * 100;
+  const abs = Math.abs(num).toFixed(digits);
+  if (num > 0 && withPlus) return `+${abs}%`;
+  if (num < 0) return `-${abs}%`;
+  return `${abs}%`;
+}
+
 function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   const cfg = config.config as Record<string, any>;
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
@@ -29,25 +38,42 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const sl = cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
     const tp = cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
     const md = cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
+    const score = cfg.minAiScore ?? cfg.min_ai_score ?? cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score;
     fb = {
-      summary: "DART 공시를 AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다.",
-      buyTiming: `16시에 공시 수집 → AI 30점 만점 점수화 → ${cfg.minAiScore ?? cfg.min_ai_score ?? 18}점 이상 다음 날 09:45에 매수`,
-      holdTiming: "매일 14시에 보유 종목의 손절/익절/기간만료 조건 체크",
-      sellTiming: `손절 ${(sl * 100).toFixed(0)}% / 익절 +${(tp * 100).toFixed(0)}% / 최대 ${md}거래일`,
+      summary: guide.summary || "후보 스캔과 점수 기준을 통과한 종목을 다음 거래일에 진입하는 스윙 전략입니다.",
+      buyTiming: score != null
+        ? `후보를 스캔한 뒤 기준 점수 ${score} 이상 종목만 다음 거래일에 매수`
+        : "후보를 스캔한 뒤 조건을 통과한 종목만 다음 거래일에 매수",
+      holdTiming: "매일 보유 종목의 손절, 익절, 기간만료 조건을 점검",
+      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`,
     };
   } else if (st.includes("scalp")) {
     const tpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct;
+    const partialTpPct = exitRules.partialTakeProfitPct ?? exitRules.partial_take_profit_pct;
+    const minSlPct = exitRules.minStopLossPct ?? exitRules.min_stop_loss_pct;
+    const maxSlPct = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct;
     const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
+    const minSig = cfg.minBuySignalCount ?? cfg.min_buy_signal_count ?? cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
+    const opposing = cfg.maxOpposingSignals ?? cfg.max_opposing_signals;
     fb = {
-      summary: "1분봉 기반 단기 스캘핑. 2개 이상 지표 동의 시 진입.",
-      buyTiming: "RSI, MACD, VWAP, 거래량 신호가 동시에 강해질 때 매수",
-      holdTiming: "손절/익절/트레일링 청산 규칙을 우선 적용",
-      sellTiming: `익절 ${tpPct ? `${(tpPct * 100).toFixed(1)}%` : "-"} / 최대 보유 ${maxMin ?? "-"}분`,
+      summary: guide.summary || "1분봉 기반 단기 스캘핑. 짧은 구간의 모멘텀과 체결 품질을 기준으로 진입합니다.",
+      buyTiming: opposing != null
+        ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하일 때 진입`
+        : `매수 신호 ${minSig}개 이상일 때 진입`,
+      holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
+      sellTiming: `분할 ${pctText(partialTpPct, 1, true)} / 전량 ${pctText(tpPct, 1, true)} / 손절 ${pctText(minSlPct)}~${pctText(maxSlPct)} / 최대 ${maxMin ?? "-"}분`,
     };
   } else {
-    fb = { summary: "추세 추종 전략.", buyTiming: "다중 지표 확인 시 진입", holdTiming: "규칙 기반 청산", sellTiming: "손절/익절/장마감 청산" };
+    const sl = cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const tp = cfg.takeProfitPct ?? cfg.take_profit_pct;
+    fb = {
+      summary: guide.summary || "조건을 만족한 종목을 추세와 패턴 기준으로 진입하는 전략입니다.",
+      buyTiming: "스캐너와 보조 조건을 통과한 종목만 진입",
+      holdTiming: "손절, 익절, 시간 만료 규칙을 기준으로 청산",
+      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`,
+    };
   }
-  return { summary: guide.summary || fb.summary, buyTiming: guide.buyTiming || fb.buyTiming, holdTiming: guide.holdTiming || fb.holdTiming, sellTiming: guide.sellTiming || fb.sellTiming };
+  return fb;
 }
 
 function StrategyTypeIcon({ type, active }: { type: string; active: boolean }) {

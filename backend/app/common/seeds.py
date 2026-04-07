@@ -348,10 +348,19 @@ async def seed_strategy_configs(db: AsyncSession) -> None:
 
 async def reset_to_defaults(db: AsyncSession) -> None:
     """전략 설정을 시스템 기본값으로 초기화"""
-    from sqlalchemy import delete
-    await db.execute(delete(StrategyConfig))
-    await db.commit()
+    existing_configs = await db.execute(select(StrategyConfig))
+    existing_by_name = {cfg.name: cfg for cfg in existing_configs.scalars().all()}
 
     for seed in SEED_CONFIGS:
-        db.add(StrategyConfig(**seed))
+        existing = existing_by_name.get(seed["name"])
+        if existing:
+            existing.display_name = seed["display_name"]
+            existing.category = seed["category"]
+            existing.config = seed["config"]
+            existing.is_active = seed["is_active"]
+            existing.color = seed.get("color")
+            existing.sort_order = seed.get("sort_order", 99)
+            existing.scan_tag = seed.get("scan_tag")
+        else:
+            db.add(StrategyConfig(**seed))
     await db.commit()
