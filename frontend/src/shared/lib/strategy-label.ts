@@ -31,9 +31,20 @@ export function getStrategyLabel(strategyType: string | null | undefined): strin
   return _labels[strategyType] ?? strategyType;
 }
 
+const TEXT_COLOR_MAP: Record<string, string> = {
+  blue: "text-blue-400",
+  purple: "text-purple-400",
+  orange: "text-orange-400",
+  emerald: "text-emerald-400",
+  red: "text-red-400",
+  cyan: "text-cyan-400",
+  amber: "text-amber-400",
+  gray: "text-gray-400",
+};
+
 export function getStrategyColor(strategyType: string | null | undefined): string {
   if (!strategyType) return "text-tx-3";
   const c = _colors[strategyType];
-  if (c) return `text-${c}-400`;
+  if (c) return TEXT_COLOR_MAP[c] ?? `text-${c}-400`;
   return "text-tx-3";
 }

@@ -9,7 +9,7 @@ import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 
@@ -28,12 +28,13 @@ interface Disclosure {
   isActionable: boolean; excludeReason: string | null; createdAt: string;
 }
 
-function getStrategySource(reportNm: string): { label: string; color: string } {
-  if (reportNm.includes("[RSI모멘텀")) return { label: "스윙(RSI)", color: "text-purple-400" };
-  if (reportNm.includes("[종가베팅")) return { label: "Dante", color: "text-orange-400" };
-  if (reportNm.includes("[돌파추격")) return { label: "종가돌파추격", color: "text-emerald-400" };
-  if (reportNm.includes("[눌림목반등")) return { label: "눌림목반등", color: "text-cyan-400" };
-  return { label: "스윙(공시)", color: "text-blue-400" };
+function getStrategyTypeFromReport(reportNm: string): string {
+  if (reportNm.includes("[RSI모멘텀")) return "swing_rsi_momentum";
+  if (reportNm.includes("[종가베팅")) return "closing_price";
+  if (reportNm.includes("[돌파추격")) return "breakout";
+  if (reportNm.includes("[눌림목반등")) return "pullback";
+  if (reportNm.includes("[데이트레이딩")) return "daytrading";
+  return "swing";
 }
 
 export function AiLogContent({ initialStrategy }: { initialStrategy?: string } = {}) {
@@ -167,7 +168,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                       </tr></thead>
                       <tbody>
                         {disclosureData.items.map((d) => {
-                          const source = getStrategySource(d.reportNm);
+                          const st = getStrategyTypeFromReport(d.reportNm);
                           return (
                             <tr key={d.id}>
                               <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
@@ -176,7 +177,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                                   <span className="font-medium">{d.corpName}</span><span className="text-tx-3 text-xs ml-1.5 num">{d.stockCode}</span>
                                 </Link>
                               </td>
-                              <td className="text-center"><span className={`text-[10px] font-medium ${source.color}`}>{source.label}</span></td>
+                              <td className="text-center"><span className={`text-[10px] font-medium ${getStrategyColor(st)}`}>{getStrategyLabel(st)}</span></td>
                               <td className="max-w-[200px]"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
                               <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
                               <td className="text-right">

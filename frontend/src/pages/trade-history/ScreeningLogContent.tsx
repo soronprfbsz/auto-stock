@@ -7,6 +7,7 @@ import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 
 interface ScanLog {
@@ -23,19 +24,6 @@ interface ScanLog {
   strategyColor: string | null;
 }
 
-const COLOR_MAP: Record<string, string> = {
-  blue: "text-blue-400",
-  purple: "text-purple-400",
-  orange: "text-orange-400",
-  emerald: "text-emerald-400",
-  red: "text-red-400",
-  cyan: "text-cyan-400",
-  amber: "text-amber-400",
-};
-
-function getColorClass(color: string | null): string {
-  return color ? COLOR_MAP[color] ?? "text-tx-3" : "text-tx-3";
-}
 
 export function ScreeningLogContent() {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
@@ -90,7 +78,7 @@ export function ScreeningLogContent() {
 
                   {/* 전략 */}
                   <div className="shrink-0 w-20">
-                    <span className={`text-xs font-medium ${getColorClass(log.strategyColor)}`}>
+                    <span className={`text-xs font-medium ${getStrategyColor(log.strategyType)}`}>
                       {log.strategyLabel || log.strategyType}
                     </span>
                   </div>

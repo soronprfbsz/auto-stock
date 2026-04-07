@@ -10,6 +10,7 @@ import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 
 interface Disclosure {
@@ -43,12 +44,13 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
 
-function getStrategySource(reportNm: string): { type: string; label: string; color: string } {
-  if (reportNm.includes("[RSI모멘텀")) return { type: "swing_rsi_momentum", label: "스윙(RSI)", color: "text-purple-400" };
-  if (reportNm.includes("[종가베팅")) return { type: "closing_price", label: "Dante", color: "text-orange-400" };
-  if (reportNm.includes("[돌파추격")) return { type: "breakout", label: "종가돌파추격", color: "text-emerald-400" };
-  if (reportNm.includes("[눌림목반등")) return { type: "pullback", label: "눌림목반등", color: "text-cyan-400" };
-  return { type: "swing", label: "스윙(공시)", color: "text-blue-400" };
+function getStrategyTypeFromReport(reportNm: string): string {
+  if (reportNm.includes("[RSI모멘텀")) return "swing_rsi_momentum";
+  if (reportNm.includes("[종가베팅")) return "closing_price";
+  if (reportNm.includes("[돌파추격")) return "breakout";
+  if (reportNm.includes("[눌림목반등")) return "pullback";
+  if (reportNm.includes("[데이트레이딩")) return "daytrading";
+  return "swing";
 }
 
 function parseRsiMeta(reportNm: string): { rsi?: string; bb?: string; crossType?: string } | null {
@@ -202,7 +204,7 @@ export function BuyCandidatesContent() {
       ) : (
         <div className="space-y-2">
           {data.items.map((d) => {
-            const strategy = getStrategySource(d.reportNm);
+            const strategyType = getStrategyTypeFromReport(d.reportNm);
             const rsiMeta = parseRsiMeta(d.reportNm);
             const status = getStatusInfo(d);
             const isExpanded = expandedId === d.id;
@@ -220,21 +222,21 @@ export function BuyCandidatesContent() {
                           <span className="text-xs text-tx-3 num ml-1.5">{d.stockCode}</span>
                         </Link>
                         <Badge variant={status.variant}>{status.label}</Badge>
-                        <span className={`text-[10px] font-medium ${strategy.color}`}>{strategy.label}</span>
+                        <span className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
                       </div>
 
                       {/* 핵심 지표 */}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-tx-2">
                         <span className="text-tx-3 num">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</span>
 
-                        {strategy.type === "swing" && (
+                        {strategyType === "swing" && (
                           <>
                             {d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}
                             <span className="line-clamp-1 max-w-xs text-tx-3" title={d.reportNm}>{d.reportNm}</span>
                           </>
                         )}
 
-                        {strategy.type === "swing_rsi_momentum" && rsiMeta && (
+                        {strategyType === "swing_rsi_momentum" && rsiMeta && (
                           <>
                             <span>RSI <span className="num font-medium text-tx">{rsiMeta.rsi}</span></span>
                             {rsiMeta.bb && <span>BB상단 <span className="num font-medium">{rsiMeta.bb}</span></span>}
@@ -285,7 +287,7 @@ export function BuyCandidatesContent() {
                           <p className="text-xs text-tx-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">{d.aiReasoning}</p>
                         </div>
                       )}
-                      {strategy.type === "swing" && (
+                      {strategyType === "swing" && (
                         <div className="flex items-center gap-3 text-xs text-tx-3">
                           {d.eventType && <span>이벤트: {EVENT_LABELS[d.eventType] ?? d.eventType}</span>}
                           {d.aiSentiment && <span>감정: {d.aiSentiment}</span>}
