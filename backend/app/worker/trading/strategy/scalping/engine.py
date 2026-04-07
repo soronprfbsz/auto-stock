@@ -579,9 +579,31 @@ class TradingEngine:
             interval_volume = int(data.get("volume", 0))
         self._prev_acc_volume[stock_code] = accumulated_volume
 
-        # 틱 → 1분봉 캔들 집계
+        # 틱 → 1분봉 캔들 집계 (신규 종목은 과거 분봉 사전 로드)
         if stock_code not in self._candles:
-            self._candles[stock_code] = CandleAggregator(max_candles=MAX_CANDLES_TRACKED)
+            agg = CandleAggregator(max_candles=MAX_CANDLES_TRACKED)
+            self._candles[stock_code] = agg
+            if self._kis_stock:
+                try:
+                    from app.worker.trading.strategy.scalping.candle import Candle
+                    minutes = await self._kis_stock.get_minute_chart(stock_code)
+                    if minutes:
+                        candles = [
+                            Candle(
+                                timestamp=datetime.now(KST).replace(
+                                    hour=int(m.time[:2]), minute=int(m.time[2:4]), second=0, microsecond=0,
+                                ),
+                                open=float(m.open_price), high=float(m.high_price),
+                                low=float(m.low_price), close=float(m.close_price),
+                                volume=m.volume,
+                            )
+                            for m in reversed(minutes) if len(m.time) >= 4
+                        ]
+                        if candles:
+                            agg.preload(candles)
+                            logger.info("신규 종목 분봉 사전 로드", stock_code=stock_code, candles=len(candles))
+                except Exception as e:
+                    logger.debug("신규 종목 분봉 로드 실패", stock_code=stock_code, error=str(e))
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
 
