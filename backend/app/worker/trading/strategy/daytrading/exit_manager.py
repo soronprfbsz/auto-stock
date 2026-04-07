@@ -34,6 +34,7 @@ class DayTradingExitManager:
         self._tp1_pct: float = cfg.get("take_profit_1_pct", 0.025)
         self._tp1_ratio: float = cfg.get("take_profit_1_ratio", 0.5)
         self._tp2_pct: float = cfg.get("take_profit_2_pct", 0.045)
+        self._atr_sl_mult: float = cfg.get("stop_loss_atr_multiplier", 1.5)
 
         # 종목별 상태
         self._entry_times: dict[str, datetime] = {}
@@ -58,18 +59,23 @@ class DayTradingExitManager:
         current_price: float,
         buy_price: float,
         intraday_vwap: float = 0.0,
+        atr: float = 0.0,
     ) -> DayExitSignal | None:
         if buy_price <= 0:
             return None
 
         pnl_pct = (current_price - buy_price) / buy_price
 
-        # 1. 고정 손절
-        if pnl_pct <= self._stop_loss_pct:
+        # 1. 고정 손절 (ATR 손절과 좁은 쪽 적용)
+        stop_price = buy_price * (1 + self._stop_loss_pct)
+        if atr > 0 and self._atr_sl_mult > 0:
+            atr_stop = buy_price - atr * self._atr_sl_mult
+            stop_price = max(stop_price, atr_stop)  # 좁은 쪽 (높은 가격)
+        if current_price <= stop_price:
             logger.info("데이트레이딩 손절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}")
             return DayExitSignal(
                 stock_code=stock_code, reason="stop_loss",
-                current_price=current_price, target_price=buy_price * (1 + self._stop_loss_pct),
+                current_price=current_price, target_price=stop_price,
             )
 
         # 2. 빠른 실패: 진입 후 N분 내 OR 고가 재돌파 실패 (현재가 ≤ 매수가)

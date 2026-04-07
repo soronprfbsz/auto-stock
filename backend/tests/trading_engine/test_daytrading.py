@@ -4,6 +4,7 @@ import pytest
 
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
+from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
 from app.worker.trading.strategy.scalping.candle import Candle
 
 
@@ -188,3 +189,111 @@ class TestDayTradingExitManager:
         # 진입 기록이 없으므로 빠른 실패 체크 안 됨
         signal = em.check_exit("005930", 9800, 10000)
         assert signal is None or signal.reason == "stop_loss"
+
+    def test_atr_stop_loss_tighter_than_fixed(self):
+        """ATR 손절이 고정 손절보다 좁을 때 ATR 기준 적용."""
+        em = DayTradingExitManager({
+            "stop_loss_pct": -0.022,
+            "stop_loss_atr_multiplier": 1.5,
+        })
+        em.record_entry("005930", 10000)
+        # ATR=100 → ATR 손절 = 10000 - 150 = 9850
+        # 고정 손절 = 10000 * 0.978 = 9780
+        # 좁은 쪽 = 9850 (ATR)
+        signal = em.check_exit("005930", 9840, 10000, atr=100)
+        assert signal is not None
+        assert signal.reason == "stop_loss"
+
+    def test_atr_stop_loss_wider_than_fixed(self):
+        """ATR 손절이 고정 손절보다 넓을 때 고정 기준 적용."""
+        em = DayTradingExitManager({
+            "stop_loss_pct": -0.022,
+            "stop_loss_atr_multiplier": 1.5,
+        })
+        em.record_entry("005930", 10000)
+        # ATR=200 → ATR 손절 = 10000 - 300 = 9700
+        # 고정 손절 = 9780
+        # 좁은 쪽 = 9780 (고정)
+        signal = em.check_exit("005930", 9770, 10000, atr=200)
+        assert signal is not None
+        assert signal.reason == "stop_loss"
+
+
+# ── VWAP Pullback Detector ────────────────────────────────
+
+
+class TestVwapPullbackDetector:
+    def _make_candles(self, prices: list[tuple[float, float, float, int]]) -> list[Candle]:
+        """(high, low, close, volume) 튜플 리스트에서 Candle 리스트 생성."""
+        from datetime import datetime, timezone
+        return [
+            Candle(
+                timestamp=datetime.now(timezone.utc),
+                open=close - 1, high=high, low=low, close=close, volume=vol,
+            )
+            for high, low, close, vol in prices
+        ]
+
+    def test_vwap_pullback_triggers_on_valid_pattern(self):
+        det = VwapPullbackDetector({"vwap_range_pct": 0.003, "pullback_volume_ratio": 0.5})
+
+        # 상승 구간 (고거래량) → 고점 → 눌림 구간 (저거래량) → 재상승
+        candles = self._make_candles([
+            (1020, 1000, 1010, 5000),  # 상승
+            (1040, 1010, 1035, 6000),  # 상승
+            (1060, 1030, 1055, 7000),  # 상승
+            (1080, 1050, 1075, 8000),  # 고점
+            (1070, 1040, 1045, 2000),  # 눌림 시작
+            (1050, 1020, 1025, 1500),  # 눌림 (VWAP 근처)
+            (1040, 1015, 1020, 1000),  # 눌림 최저점
+            (1035, 1018, 1030, 1200),  # 반등 시작
+            (1045, 1025, 1040, 2000),  # 반등 양봉
+            (1055, 1035, 1050, 2500),  # 반등 양봉
+        ])
+
+        signal = det.check(
+            stock_code="005930",
+            candles=candles,
+            current_price=1050,
+            intraday_vwap=1040,  # 현재가 > VWAP
+            intraday_low=1015,
+        )
+        assert signal is not None
+        assert signal.swing_high == 1080
+
+    def test_vwap_pullback_blocked_below_vwap(self):
+        det = VwapPullbackDetector()
+        candles = self._make_candles([
+            (1080, 1050, 1075, 8000),
+            (1070, 1040, 1045, 2000),
+            (1050, 1020, 1025, 1500),
+        ] + [(1040, 1015, 1020, 1000)] * 7)
+
+        signal = det.check(
+            stock_code="005930",
+            candles=candles,
+            current_price=1030,
+            intraday_vwap=1040,  # 현재가 < VWAP
+            intraday_low=1015,
+        )
+        assert signal is None
+
+    def test_vwap_pullback_triggers_only_once(self):
+        det = VwapPullbackDetector({"vwap_range_pct": 0.01, "pullback_volume_ratio": 0.8})
+        # 상승 3봉(고거래량) → 고점 → 눌림 3봉(저거래량) → 재상승 4봉(양봉)
+        candles = self._make_candles(
+            [(1040, 1010, 1035, 5000),   # 상승
+             (1060, 1030, 1055, 6000),   # 상승
+             (1080, 1050, 1075, 7000),   # 고점 (idx=2)
+             (1050, 1020, 1025, 500),    # 눌림
+             (1045, 1018, 1022, 400),    # 눌림
+             (1042, 1015, 1020, 300),    # 눌림 최저
+             (1048, 1025, 1045, 2000),   # 재상승 양봉
+             (1055, 1035, 1050, 2500),   # 재상승 양봉
+             (1058, 1040, 1055, 2500),   # 재상승 양봉
+             (1060, 1045, 1058, 2500),   # 재상승 양봉
+        ])
+        s1 = det.check("005930", candles, 1058, 1040, 1015)
+        assert s1 is not None
+        s2 = det.check("005930", candles, 1060, 1040, 1015)
+        assert s2 is None

@@ -28,8 +28,11 @@ from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
+from app.worker.trading.strategy.daytrading.regime_detector import RegimeDetector
 from app.worker.trading.strategy.daytrading.scanner import DayTradingScanner
+from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
 from app.worker.trading.strategy.scalping.candle import CandleAggregator
+from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 
 logger = structlog.get_logger()
 
@@ -78,10 +81,15 @@ class DayTradingEngine:
         self._ai_advisor = create_ai_advisor(strategy_type="daytrading")
         self._ai_role = ai_cfg.get("role", "block_only")
         self._ai_top_n = ai_cfg.get("top_n_candidates", 5)
+        self._vwap_pullback = VwapPullbackDetector(self._cfg.get("vwap_pullback", {}))
+        self._regime = RegimeDetector(self._cfg.get("regime", {}))
+        self._atr = AtrIndicator(period=14)
 
         # 시간 윈도우 파싱 (HH:MM → (hour, minute))
         self._orb_start = self._parse_time(windows.get("orb_start", "09:05"))
         self._orb_end = self._parse_time(windows.get("orb_end", "10:30"))
+        self._pb_start = self._parse_time(windows.get("pullback_start", "13:00"))
+        self._pb_end = self._parse_time(windows.get("pullback_end", "14:20"))
         self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:15"))
         self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:20"))
 
@@ -128,6 +136,8 @@ class DayTradingEngine:
             self._orb.reset_daily()
             self._exit_mgr.reset_daily()
             self._order_filter.reset_daily()
+            self._vwap_pullback.reset_daily()
+            self._regime.reset_daily()
             for agg in self._candles.values():
                 agg.reset_intraday()
             logger.info("데이트레이딩 일일 상태 초기화", date=today)
@@ -208,10 +218,14 @@ class DayTradingEngine:
     # ─── 스캔 ─────────────────────────────────────────────
 
     async def _run_scan(self) -> None:
-        """스크리너 실행 → 구독 종목 갱신."""
+        """스크리너 실행 → 횡보장 감지 갱신."""
         held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
         blocked = set(self._order_filter._loss_times.keys())
         candidates = await self._scanner.scan(self._kis_stock, held_codes, blocked)
+
+        # 횡보장 감지 갱신
+        await self._regime.update(self._kis_stock, len(candidates))
+
         if candidates:
             codes = [c.stock_code for c in candidates[:10]]
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), top=codes[:5])
@@ -249,8 +263,16 @@ class DayTradingEngine:
                 candle_lows = list(agg.get_lows())[-3:] if agg else []
                 self._exit_mgr.update_candle_low(stock_code, candle_lows)
 
+                # ATR 계산
+                closes = list(agg.get_closes()) if agg else []
+                atr_val = 0.0
+                if len(closes) >= 15:
+                    atr_result = self._atr.calculate(closes)
+                    atr_val = atr_result.get("atr", 0.0)
+
                 exit_signal = self._exit_mgr.check_exit(
-                    stock_code, current_price, float(h.average_buy_price), vwap,
+                    stock_code, current_price, float(h.average_buy_price),
+                    vwap, atr=atr_val,
                 )
                 if exit_signal:
                     await self._execute_exit(h, current_price, exit_signal)
@@ -258,8 +280,14 @@ class DayTradingEngine:
 
         # ── 2. 신규 진입 조건 ──
 
-        # 시간 윈도우 (MVP: 09:05~10:30만)
-        if not self._in_window(now_min, self._orb_start, self._orb_end):
+        # 시간 윈도우: 1차 ORB (09:05~10:30) 또는 2차 VWAP (13:00~14:20)
+        in_orb_window = self._in_window(now_min, self._orb_start, self._orb_end)
+        in_pb_window = self._in_window(now_min, self._pb_start, self._pb_end)
+        if not in_orb_window and not in_pb_window:
+            return
+
+        # 횡보장이면 신규 진입 제한
+        if self._regime.is_sideways:
             return
 
         # 쿨다운 체크
@@ -307,10 +335,24 @@ class DayTradingEngine:
             min_up_candles=self._cfg.get("entry_filters", {}).get("min_recent_up_candles", 2),
         )
 
-        if not orb_signal:
+        # 2차 윈도우: VWAP 눌림 재개 체크
+        vwap_pb_signal = None
+        if not orb_signal and in_pb_window:
+            intraday_low = min(c.low for c in candles) if candles else current_price
+            vwap_pb_signal = self._vwap_pullback.check(
+                stock_code, candles, current_price, vwap, intraday_low,
+            )
+
+        if not orb_signal and not vwap_pb_signal:
             return
 
-        logger.info("ORB 돌파 감지", stock_code=stock_code, detail=orb_signal.detail)
+        signal_detail = (
+            orb_signal.detail if orb_signal
+            else vwap_pb_signal.detail if vwap_pb_signal
+            else ""
+        )
+        signal_type = "ORB돌파" if orb_signal else "VWAP눌림재개"
+        logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail)
 
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
