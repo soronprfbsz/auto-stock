@@ -13,7 +13,7 @@ import { formatKrw } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 const COLOR_UP = "#EF4444";
 const COLOR_DOWN = "#3B82F6";
@@ -134,7 +134,7 @@ export function StatsContent() {
                   return (
                     <tr key={stock.stockCode}>
                       <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
-                      <td className="text-center">{stock.strategyType && <Badge variant="default">{getStrategyLabel(stock.strategyType)}</Badge>}</td>
+                      <td className="text-center">{stock.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(stock.strategyType)}`}>{getStrategyLabel(stock.strategyType)}</span>}</td>
                       <td className="text-right num text-tx-2">{stock.totalTrades}<span className="text-[10px] text-tx-3 ml-0.5">건</span></td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>

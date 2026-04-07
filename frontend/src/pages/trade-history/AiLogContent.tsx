@@ -126,7 +126,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                                 <span className="num text-gold text-sm">{d.stockCode}</span>
                               )}
                             </td>
-                            <td className="text-center">{d.strategyType && <Badge variant="default">{getStrategyLabel(d.strategyType)}</Badge>}</td>
+                            <td className="text-center">{d.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(d.strategyType)}`}>{getStrategyLabel(d.strategyType)}</span>}</td>
                             <td className="text-center"><DecisionBadge decision={d.decision} /></td>
                             <td className="text-right hidden md:table-cell">
                               {d.confidence ? <span className="num text-gold text-sm">{(d.confidence * 100).toFixed(0)}%</span> : <span className="text-tx-3">-</span>}

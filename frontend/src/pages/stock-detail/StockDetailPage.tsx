@@ -13,7 +13,7 @@ import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatQuantity, formatPercent } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -193,7 +193,7 @@ export function Component() {
                   <tr key={t.id} className="border-b border-border/50 last:border-0">
                     <td className="py-2 text-center num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
                     <td className="py-2 text-center">
-                      {t.strategyType && <Badge variant="default">{getStrategyLabel(t.strategyType)}</Badge>}
+                      {t.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(t.strategyType)}`}>{getStrategyLabel(t.strategyType)}</span>}
                     </td>
                     <td className="py-2 text-center">
                       <Badge variant={t.side === "buy" ? "danger" : "info"}>

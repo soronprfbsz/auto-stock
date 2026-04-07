@@ -3,11 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { Badge } from "@/shared/ui/Badge";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 const PER_PAGE = 10;
 
@@ -62,7 +61,7 @@ export default function TradeTable() {
                       </Link>
                     </td>
                     <td className="text-center whitespace-nowrap hidden sm:table-cell">
-                      {e.strategyType && <Badge variant="default">{getStrategyLabel(e.strategyType)}</Badge>}
+                      {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
                     </td>
                     <td className="text-center whitespace-nowrap">
                       <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>

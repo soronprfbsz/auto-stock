@@ -7,7 +7,7 @@ import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 interface HoldingDetail {
   stockCode: string;
@@ -105,7 +105,7 @@ export function Component() {
                         )}
                       </td>
                       <td className="text-center">
-                        {h.strategyType && <Badge variant="default">{getStrategyLabel(h.strategyType)}</Badge>}
+                        {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
                       </td>
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>

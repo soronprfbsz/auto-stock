@@ -5,7 +5,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
-import { getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 export function HoldingsSummary() {
   const { data } = useQuery({
@@ -29,7 +29,7 @@ export function HoldingsSummary() {
                 <div className="min-w-0">
                   <span className="font-medium">{h.stockName}</span>
                   <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
-                  {h.strategyType && <span className="text-[10px] text-tx-3 ml-1.5">{getStrategyLabel(h.strategyType)}</span>}
+                  {h.strategyType && <span className={`text-[10px] font-medium ml-1.5 ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
                 </div>
                 <div className="flex items-center gap-2 num text-xs shrink-0 ml-2">
                   <span className="text-tx-2">{h.quantity}주</span>
