@@ -17,7 +17,7 @@ export function HoldingsSummary() {
   const items = data?.items ?? [];
 
   return (
-    <Card title="보유 종목" className="h-full">
+    <Card title="보유 종목" className="h-full [&>div:last-child]:pt-0 [&>div:last-child]:px-4 [&>div:last-child]:md:px-5 [&>div:last-child]:pb-3">
       {!items.length ? (
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (

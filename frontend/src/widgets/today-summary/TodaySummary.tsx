@@ -41,7 +41,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
             </span>
           )}
         </div>
-        <div className="text-[11px] text-tx-4 num mt-0.5">{s.stockCode}</div>
+        <div className="text-[11px] text-tx-3 num mt-0.5">{s.stockCode}</div>
       </div>
       <div className="text-right shrink-0 ml-4">
         <div className={`text-[13px] font-semibold num ${profitClass}`}>
@@ -71,7 +71,7 @@ export function TodaySummary() {
   const pageItems = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
   return (
-    <Card title="종목별 성과" className="h-full">
+    <Card title="종목별 성과" className="h-full [&>div:last-child]:pt-0 [&>div:last-child]:px-4 [&>div:last-child]:md:px-5 [&>div:last-child]:pb-3">
       {!sorted.length ? (
         <EmptyState icon="📊" message="매매 데이터 없음" description="거래가 체결되면 종목별 성과가 표시됩니다" className="py-4" />
       ) : (
