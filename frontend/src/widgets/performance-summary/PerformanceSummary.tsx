@@ -37,13 +37,13 @@ export function PerformanceSummary() {
         {/* 매수금 */}
         <div>
           <p className="text-[11px] text-tx-3 mb-1">매수금</p>
-          <p className="text-base font-bold num c-up">{formatKrw(buyAmount)}</p>
+          <p className="text-base font-bold num">{formatKrw(buyAmount)}</p>
         </div>
 
         {/* 매도금 */}
         <div>
           <p className="text-[11px] text-tx-3 mb-1">매도금</p>
-          <p className="text-base font-bold num c-down">{formatKrw(sellAmount)}</p>
+          <p className="text-base font-bold num">{formatKrw(sellAmount)}</p>
         </div>
 
         {/* 오늘 실현손익 */}
