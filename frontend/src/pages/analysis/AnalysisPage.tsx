@@ -5,8 +5,8 @@ import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
 const TABS = [
-  { key: "candidates", label: "매수 대상" },
-  { key: "screening-log", label: "스크리닝 로그" },
+  { key: "screening-log", label: "전략 활동" },
+  { key: "candidates", label: "매수 후보" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -17,7 +17,7 @@ export function Component() {
   const [drilldown, setDrilldown] = useState<{ scanLogId: string; summary: string } | null>(null);
 
   const tabParam = searchParams.get("tab");
-  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "candidates";
+  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "screening-log";
 
   // URL에서 직접 scanLogId가 올 경우 (기존 링크 호환)
   const urlScanLogId = searchParams.get("scanLogId");
