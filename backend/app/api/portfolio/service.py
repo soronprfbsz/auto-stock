@@ -345,14 +345,16 @@ class PortfolioService:
         stop_loss_pct = cfg.get("stop_loss_pct", -0.05)
         take_profit_pct = cfg.get("take_profit_pct", 0.10)
 
-        # Holding 테이블에서 전략 매핑
+        # Holding 테이블에서 전략/매수일 매핑
         mode = await get_trading_mode(redis_client)
         holding_strategy_map: dict[str, str] = {}
+        holding_created_map: dict[str, datetime] = {}
         holdings_result = await db.execute(
             select(Holding).where(Holding.trading_mode == mode)
         )
         for h in holdings_result.scalars().all():
             holding_strategy_map[h.stock_code] = h.strategy_type
+            holding_created_map[h.stock_code] = h.created_at
 
         # 종목별 공시 조회
         stock_codes = [item.stock_code for item in balance.items]
@@ -372,9 +374,9 @@ class PortfolioService:
         result = []
         for item in balance.items:
             disc = disc_map.get(item.stock_code)
-            days_held = 0
-            if disc and disc.entered_at:
-                days_held = (now - disc.entered_at).days
+            # 매수일: Disclosure.entered_at > Holding.created_at 순으로 fallback
+            buy_dt = (disc.entered_at if disc and disc.entered_at else None) or holding_created_map.get(item.stock_code)
+            days_held = (now - buy_dt).days if buy_dt else 0
 
             stop_price = int(item.average_price * (1 + stop_loss_pct))
             tp_price = int(item.average_price * (1 + take_profit_pct))
@@ -396,6 +398,6 @@ class PortfolioService:
                 event_type=disc.event_type if disc else None,
                 report_nm=disc.report_nm if disc else None,
                 ai_score=disc.ai_score if disc else None,
-                entered_at=disc.entered_at.isoformat() if disc and disc.entered_at else None,
+                entered_at=buy_dt.isoformat() if buy_dt else None,
             ))
         return result
