@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
-import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
+import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
@@ -21,26 +21,43 @@ export function HoldingsSummary() {
       {!items.length ? (
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (
-        <div className="space-y-1.5">
-          {items.slice(0, 5).map((h) => {
+        <div className="divide-y divide-border">
+          {items.slice(0, 6).map((h) => {
             const plClass = getPnlClass(h.profitLoss, "text-tx-3");
             return (
-              <Link key={h.stockCode} to={`/stocks/${h.stockCode}`} className="flex items-center justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px] hover:bg-elevated transition-colors">
+              <Link
+                key={h.stockCode}
+                to={`/stocks/${h.stockCode}`}
+                className="flex items-center justify-between py-3.5 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+              >
                 <div className="min-w-0">
-                  <span className="font-medium">{h.stockName}</span>
-                  <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
-                  {h.strategyType && <span className={`text-[10px] font-medium ml-1.5 ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[13px] font-medium text-tx">{h.stockName}</span>
+                    {h.strategyType && (
+                      <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>
+                        {getStrategyLabel(h.strategyType)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-tx-4 num mt-0.5">{h.stockCode}</div>
                 </div>
-                <div className="flex items-center gap-2 num text-xs shrink-0 ml-2">
-                  <span className="text-tx-2">{h.quantity}주</span>
-                  <span className="text-tx-3">{formatKrw(h.currentPrice)}</span>
-                  <span className={`font-medium ${plClass}`}>{formatSignedKrwWithRate(h.profitLoss, h.profitRate)}</span>
+                <div className="text-right shrink-0 ml-4">
+                  <div className={`text-[13px] font-semibold num ${plClass}`}>
+                    {formatPercent(h.profitRate)}
+                  </div>
+                  <div className="text-[11px] text-tx-3 num mt-0.5">
+                    {formatKrw(h.currentPrice * h.quantity)}
+                  </div>
                 </div>
               </Link>
             );
           })}
-          {items.length > 5 && (
-            <p className="text-xs text-tx-3 text-center pt-1">외 {items.length - 5}종목</p>
+          {items.length > 6 && (
+            <div className="pt-2 text-center">
+              <Link to="/holdings" className="text-xs text-tx-3 hover:text-gold transition-colors">
+                외 {items.length - 6}종목 →
+              </Link>
+            </div>
           )}
         </div>
       )}
