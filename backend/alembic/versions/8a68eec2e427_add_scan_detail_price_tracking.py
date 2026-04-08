@@ -1,6 +1,6 @@
 """scan_detail에 가격 추적 컬럼 추가
 
-Revision ID: a1b2c3d4e5f6
+Revision ID: 8a68eec2e427
 Revises: 0f1e2d3c4b5a
 Create Date: 2026-04-08
 """
@@ -8,7 +8,7 @@ Create Date: 2026-04-08
 from alembic import op
 import sqlalchemy as sa
 
-revision = "a1b2c3d4e5f6"
+revision = "8a68eec2e427"
 down_revision = "0f1e2d3c4b5a"
 branch_labels = None
 depends_on = None
