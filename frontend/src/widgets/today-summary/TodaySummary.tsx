@@ -10,7 +10,7 @@ import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label"
 
 const PER_PAGE = 10;
 
-function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number } }) {
+function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number; lastSellAt?: string | null } }) {
   const profitClass = getPnlClass(s.totalProfit, "text-tx-3");
   const strategyColor = getStrategyColor(s.strategyType);
 
@@ -65,7 +65,7 @@ export function TodaySummary() {
   });
 
   const sorted = [...(stockStats?.items ?? [])].sort(
-    (a, b) => b.totalProfit - a.totalProfit,
+    (a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime(),
   );
   const totalPages = Math.ceil(sorted.length / PER_PAGE);
   const pageItems = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);

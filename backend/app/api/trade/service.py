@@ -192,11 +192,16 @@ class TradeService:
             total_buy_cost = sum(m["buy_price"] * m["quantity"] for m in ms)
             avg_buy_price = int(sum(m["buy_price"] * m["quantity"] for m in ms) / total_qty)
             avg_sell_price = int(sum(m["sell_price"] * m["quantity"] for m in ms) / total_qty)
+            last_sell_at = max(
+                (m.get("created_at") for m in ms if m.get("created_at") is not None),
+                default=None,
+            )
 
             result_list.append({
                 "stock_code": code,
                 "stock_name": stock_names.get(code, code),
                 "strategy_type": strategy_type or (max(sc, key=sc.get) if sc else None),
+                "last_sell_at": last_sell_at,
                 "total_orders": order_counts.get(code, {}).get("total_orders", sell_count),
                 "buy_count": order_counts.get(code, {}).get("buy_count", 0),
                 "sell_count": order_counts.get(code, {}).get("sell_count", sell_count),
@@ -210,7 +215,7 @@ class TradeService:
                 "avg_sell_price": avg_sell_price,
             })
 
-        result_list.sort(key=lambda x: x["total_profit"], reverse=True)
+        result_list.sort(key=lambda x: x["last_sell_at"] or datetime.min, reverse=True)
         if stock_code:
             return [r for r in result_list if r["stock_code"] == stock_code]
         return result_list

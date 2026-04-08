@@ -64,11 +64,20 @@ def test_trailing_stop_updates_high(manager):
     # high=10800이면 trailing_stop=10800-250=10550, current=10100 이 조건 충족
     manager.update_trailing("005930", current_price=10500)
     manager.update_trailing("005930", current_price=10800)
+    manager._partial_done.add("005930")
     # trailing_stop = 10800 - (100 * 2.5) = 10550
     # current_price(10100) > buy_price(10000), current_price < take_profit(10200), current_price <= trailing_stop(10550)
     signal = manager.check_exit("005930", current_price=10100, buy_price=10000, atr=100.0)
     assert signal is not None
     assert signal.reason == "trailing_stop"
+
+
+def test_trailing_stop_requires_partial_take_profit_first(manager):
+    manager.update_trailing("005930", current_price=10800)
+
+    signal = manager.check_exit("005930", current_price=10100, buy_price=10000, atr=100.0)
+
+    assert signal is None
 
 
 def test_trailing_stop_not_triggered_below_buy_price(manager):

@@ -631,7 +631,7 @@ class TradingEngine:
                     atr_value = atr_data.get("atr", 0) or 0
 
                 exit_signal = self._exit_manager.check_exit(
-                    h.stock_code, float(current_price), float(h.average_buy_price), atr_value,
+                    h.stock_code, float(current_price), float(h.average_buy_price), atr_value, h.quantity,
                 )
                 if exit_signal:
                     logger.info(
@@ -836,6 +836,7 @@ class TradingEngine:
                     current_price,
                     float(holding.average_buy_price),
                     atr_value,
+                    holding.quantity,
                 )
                 if exit_signal:
                     try:
