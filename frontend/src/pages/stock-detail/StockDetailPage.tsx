@@ -255,7 +255,7 @@ const PHASE_LABEL: Record<string, string> = {
   candidate: "후보 감지", signal: "신호 감지", regime_blocked: "횡보 차단",
   ai_pass: "AI 승인", ai_block: "AI 차단",
   quality_pass: "품질 통과", quality_block: "품질 차단",
-  risk_block: "리스크 차단", entry: "체결",
+  risk_block: "리스크 차단",
   // ai_decision fallback (scan_detail에 미포함된 경우만 표시)
   ai_buy: "AI 승인", ai_sell: "AI 차단", ai_hold: "AI 보류",
 };
@@ -263,7 +263,7 @@ const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | 
   candidate: "default", signal: "info", regime_blocked: "danger",
   ai_pass: "success", ai_block: "warning",
   quality_pass: "success", quality_block: "danger",
-  risk_block: "danger", entry: "success",
+  risk_block: "danger",
   ai_buy: "success", ai_sell: "warning", ai_hold: "default",
 };
 

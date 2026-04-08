@@ -36,7 +36,6 @@ const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger
   quality_block: { label: "품질 차단", variant: "danger", order: 4 },
   quality_pass: { label: "품질 통과", variant: "success", order: 4 },
   risk_block: { label: "리스크 차단", variant: "danger", order: 5 },
-  entry: { label: "체결", variant: "success", order: 6 },
 };
 
 interface StockGroup {

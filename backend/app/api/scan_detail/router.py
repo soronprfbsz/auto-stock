@@ -89,7 +89,7 @@ async def get_scan_details_by_stock(
             ScanDetail.trading_mode == mode,
             ScanDetail.phase.in_(
                 ["ai_pass", "ai_block", "signal", "quality_block",
-                 "quality_pass", "risk_block", "entry", "regime_blocked"]
+                 "quality_pass", "risk_block", "regime_blocked"]
             ),
         )
     )

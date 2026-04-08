@@ -1169,33 +1169,6 @@ class TradingEngine:
                 self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)
-
-                try:
-                    if recent_scan:
-                        await record_scan_detail(
-                            self._db,
-                            scan_log_id=recent_scan.id,
-                            stock_code=stock_code,
-                            stock_name=stock_name,
-                            phase="entry",
-                            signals=signal.signal_names,
-                            score=signal.confidence * 100,
-                            detail=signal.reason if signal else "",
-                            ai_decision_id=ai_decision.id,
-                            trading_mode=self._trading_mode,
-                            price_at_event=current_price,
-                            strategy_type=self._strategy_type,
-                            context=signal.indicators,
-                        )
-                        await self._db.commit()
-                except Exception:
-                    await self._db.rollback()
-                    logger.warning(
-                        "scan_detail 기록 실패 (entry)",
-                        stock_code=stock_code,
-                        exc_info=True,
-                        strategy=self._strategy_type,
-                    )
             elif trade.status == "rejected":
                 if self._is_non_tradable_order_error(trade.error_message or ""):
                     self._block_entry_stock(stock_code, trade.error_message or "매매불가 종목")
