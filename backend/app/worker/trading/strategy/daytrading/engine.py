@@ -256,10 +256,36 @@ class DayTradingEngine:
         )
         self._scan_log_id = scan_log.id
 
-        # scan_detail에 후보 기록
+        # scan_detail에 후보 기록 — 현재 엔진 상태를 detail에 포함
+        now_kst = datetime.now(KST)
+        now_min = now_kst.hour * 60 + now_kst.minute
+        in_orb = self._in_window(now_min, self._orb_start, self._orb_end)
+        in_pb = self._in_window(now_min, self._pb_start, self._pb_end)
+
         for c in candidates:
-            phase = "regime_blocked" if is_regime_blocked else "candidate"
-            block_reason = "횡보장 감지로 신규 진입 차단" if is_regime_blocked else None
+            # 후보가 왜 다음 단계로 안 가는지 상태 설명
+            if is_regime_blocked:
+                phase = "regime_blocked"
+                block_reason = "횡보장 감지로 신규 진입 차단"
+                status_note = ""
+            else:
+                phase = "candidate"
+                block_reason = None
+                notes = []
+                if not in_orb and not in_pb:
+                    notes.append(f"진입 윈도우 외 (현재 {now_kst.strftime('%H:%M')})")
+                elif in_orb:
+                    if not self._orb.has_range(c.stock_code):
+                        notes.append("ORB 범위 수집 대기 중")
+                    else:
+                        notes.append("ORB 돌파 대기 중")
+                elif in_pb:
+                    notes.append("VWAP 눌림 재개 대기 중")
+                status_note = " | ".join(notes) if notes else "진입 조건 평가 대기"
+
+            base_detail = f"등락률={c.change_rate:+.1%} 거래량={c.volume_ratio:.1f}배"
+            detail = f"{base_detail} | {status_note}" if not is_regime_blocked else base_detail
+
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
@@ -268,7 +294,7 @@ class DayTradingEngine:
                 phase=phase,
                 block_reason=block_reason,
                 score=c.change_rate * 100,
-                detail=f"등락률={c.change_rate:+.1%} 거래량={c.volume_ratio:.1f}배",
+                detail=detail,
                 price_at_event=c.current_price,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
