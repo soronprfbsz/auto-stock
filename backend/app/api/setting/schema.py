@@ -52,3 +52,4 @@ class EngineParamsResponse(CamelModel):
     market_open_buffer_min: int
     market_close_exit_time: str
     min_confidence: float
+    market_hours: dict | None = None

@@ -226,10 +226,16 @@ export function Component() {
 
 // ── 거래 환경 ────────────────────────────────────────────────────
 function EnvSection({ engineParams }: { engineParams: any }) {
+  const mh = engineParams?.marketHours;
   const items = [
     { label: "매매 수수료 🔒", value: `${((engineParams?.commissionRate ?? 0.00015) * 100).toFixed(3)}%`, desc: "매수·매도 양방향 (시스템 고정값)" },
     { label: "매도 세금 🔒", value: `${((engineParams?.taxRate ?? 0.0018) * 100).toFixed(2)}%`, desc: "증권거래세 코스닥 0.15% + 농특세 0.03% (시스템 고정값)" },
-    { label: "장 마감 시간 🔒", value: engineParams?.marketCloseExitTime ?? "15:20", desc: "이후 신규 진입 차단 (시스템 고정값)" },
+    { label: "정규장 🔒", value: mh?.regular ?? "09:00~15:30", desc: "KRX 정규 매매 시간" },
+    { label: "진입 시작 🔒", value: mh?.entryStart ?? "09:30", desc: "시초가 변동 회피 후 신규 진입 허용" },
+    { label: "강제 청산 🔒", value: mh?.forceExit ?? "15:20~15:30", desc: "스캘핑/데이트레이딩 당일 포지션 청산" },
+    ...(mh?.preMarket ? [{ label: "장전 시간외", value: mh.preMarket, desc: "전일 종가 기준 체결 (실전만)" }] : []),
+    ...(mh?.afterHoursClose ? [{ label: "장후 시간외", value: mh.afterHoursClose, desc: "당일 종가 기준 체결 (실전만)" }] : []),
+    ...(mh?.afterHoursSingle ? [{ label: "시간외 단일가", value: mh.afterHoursSingle, desc: "10분 단위 단일가 매매 (실전만)" }] : []),
   ];
   return (
     <div className="ui-card">

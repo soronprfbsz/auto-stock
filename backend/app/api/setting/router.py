@@ -53,8 +53,13 @@ async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/engine-params", response_model=EngineParamsResponse)
-async def get_engine_params():
-    """엔진 파라미터 (거래 비용, 장 마감 시간) 조회"""
+async def get_engine_params(
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """엔진 파라미터 (거래 비용, 장 마감 시간, 거래 가능 시간) 조회"""
+    from app.common.market_hours import get_schedule_summary
+    from app.external.kis.auth import get_trading_mode
+    mode = await get_trading_mode(redis)
     return EngineParamsResponse(
         commission_rate=COMMISSION_RATE,
         tax_rate=TAX_RATE,
@@ -62,6 +67,7 @@ async def get_engine_params():
         market_open_buffer_min=MARKET_OPEN_BUFFER_MIN,
         market_close_exit_time=f"{MARKET_CLOSE_EXIT_HOUR}:{MARKET_CLOSE_EXIT_MIN:02d}",
         min_confidence=AI_BLOCK_MIN_CONFIDENCE,
+        market_hours=get_schedule_summary(mode),
     )
 
 
