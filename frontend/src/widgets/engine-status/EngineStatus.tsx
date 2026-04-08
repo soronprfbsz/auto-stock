@@ -4,7 +4,7 @@ import { strategyApi } from "@/entities/strategy/api";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Play, Square, Activity } from "lucide-react";
-import { initStrategyLabels } from "@/shared/lib/strategy-label";
+import { initStrategyLabels, getStrategyColorValue } from "@/shared/lib/strategy-label";
 
 interface StatusData {
   isDataCollectorRunning: boolean;
@@ -141,12 +141,15 @@ export function EngineStatus() {
         {activeStrategies.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[11px] text-tx-3 shrink-0">활성 전략</span>
-            {activeStrategies.map((s) => (
-              <div key={s.type} className="flex items-center gap-1 px-2 py-1 rounded-md bg-bg">
-                <span className="text-xs font-medium text-tx-2">{s.name}</span>
-                <span className="text-[10px] text-tx-3 num">{s.alloc}%</span>
-              </div>
-            ))}
+            {activeStrategies.map((s) => {
+              const color = getStrategyColorValue(s.type);
+              return (
+                <div key={s.type} className="flex items-center gap-1 px-2 py-1 rounded-md" style={{ backgroundColor: `${color}15` }}>
+                  <span className="text-xs font-medium" style={{ color }}>{s.name}</span>
+                  <span className="text-[10px] num" style={{ color: `${color}B3` }}>{s.alloc}%</span>
+                </div>
+              );
+            })}
           </div>
         )}
 
