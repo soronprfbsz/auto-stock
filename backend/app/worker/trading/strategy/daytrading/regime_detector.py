@@ -16,9 +16,9 @@ class RegimeDetector:
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
-        self._index_flat_threshold: float = cfg.get("index_flat_threshold", 0.003)
+        self._index_flat_threshold: float = cfg.get("index_flat_threshold", 0.001)
         self._atr_low_ratio: float = cfg.get("atr_low_ratio", 0.7)
-        self._min_active_stocks: int = cfg.get("min_active_stocks", 3)
+        self._min_active_stocks: int = cfg.get("min_active_stocks", 0)
         self._is_sideways: bool = False
 
     @property
