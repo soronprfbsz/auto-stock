@@ -705,6 +705,25 @@ class DayTradingEngine:
                     if trade and trade.status in ("filled", "simulated"):
                         await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         self._exit_mgr.clear(h.stock_code)
+                    elif trade and trade.status == "rejected":
+                        err = trade.error_message or ""
+                        if "장종료" in err or "장마감" in err:
+                            from app.common.market_hours import get_schedule
+                            schedule = get_schedule(self._trading_mode)
+                            next_open = schedule.next_tradable_time(datetime.now(KST))
+                            logger.info(
+                                "강제 청산 장종료 → 다음 거래 시간에 재시도",
+                                stock_code=h.stock_code,
+                                next_retry=next_open.strftime("%m/%d %H:%M"),
+                                strategy="daytrading",
+                            )
+                        else:
+                            logger.error(
+                                "강제 청산 실패",
+                                stock_code=h.stock_code,
+                                error=err,
+                                strategy="daytrading",
+                            )
                     else:
                         logger.error("강제 청산 실패", stock_code=h.stock_code, strategy="daytrading")
             except Exception as e:
