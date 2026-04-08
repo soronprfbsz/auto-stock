@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
@@ -6,6 +7,8 @@ import { tradeApi } from "@/entities/trade/api";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+
+const PER_PAGE = 5;
 
 function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; strategyTypes?: string[]; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number; lastSellAt?: string | null } }) {
   const profitClass = getPnlClass(s.totalProfit, "text-tx-3");
@@ -56,6 +59,8 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
 }
 
 export function TodaySummary() {
+  const [page, setPage] = useState(1);
+
   const { data: stockStats } = useQuery({
     queryKey: ["trades", "stats-by-stock", "today"],
     queryFn: () => tradeApi.getStatsByStock(undefined, undefined, "today").then((r) => r.data),
@@ -65,6 +70,8 @@ export function TodaySummary() {
   const sorted = [...(stockStats?.items ?? [])].sort(
     (a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime(),
   );
+  const totalPages = Math.ceil(sorted.length / PER_PAGE);
+  const pageItems = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
   return (
     <Card title="종목별 성과" className="h-full [&>div:last-child]:pt-0 [&>div:last-child]:px-4 [&>div:last-child]:md:px-5 [&>div:last-child]:pb-3">
@@ -72,14 +79,19 @@ export function TodaySummary() {
         <EmptyState icon="📊" message="매매 데이터 없음" description="거래가 체결되면 종목별 성과가 표시됩니다" className="py-4" />
       ) : (
         <>
-          <div className="max-h-[270px] overflow-y-auto overflow-x-hidden divide-y divide-border">
-            {sorted.map((s) => <StockRow key={s.stockCode} s={s} />)}
+          <div className="divide-y divide-border">
+            {pageItems.map((s) => <StockRow key={s.stockCode} s={s} />)}
           </div>
-          {sorted.length > 5 && (
-            <div className="text-xs text-tx-3 pt-2 mt-1 border-t border-border text-center">
-              총 <span className="num text-tx-2">{sorted.length}</span>종목
-            </div>
-          )}
+          <div className="flex items-center justify-between text-xs text-tx-3 pt-2 mt-1 border-t border-border">
+            <span>총 <span className="num text-tx-2">{sorted.length}</span>종목</span>
+            {totalPages > 1 && (
+              <div className="flex items-center gap-3">
+                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
+                <span className="num text-tx-2">{page} / {totalPages}</span>
+                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
+              </div>
+            )}
+          </div>
         </>
       )}
     </Card>
