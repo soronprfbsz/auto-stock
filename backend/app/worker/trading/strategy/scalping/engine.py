@@ -104,6 +104,7 @@ class TradingEngine:
         self._quality_block_reasons: dict[str, int] = {}
         self._entry_counts: dict[str, int] = {}
         self._reentry_block_until: dict[str, datetime] = {}
+        self._entry_blocked_stocks: dict[str, str] = {}
         self._exit_retry_after: dict[str, float] = {}
         self._exit_in_progress: set[str] = set()
         self._state_date: str = ""
@@ -243,9 +244,38 @@ class TradingEngine:
         self._state_date = today
         self._entry_counts.clear()
         self._reentry_block_until.clear()
+        self._entry_blocked_stocks.clear()
+
+    @staticmethod
+    def _is_non_tradable_order_error(message: str) -> bool:
+        if not message:
+            return False
+        keywords = (
+            "매매불가",
+            "주문불가",
+            "매수불가",
+            "매도불가",
+            "거래불가",
+            "모의투자 주문처리가 안되었습니다",
+        )
+        return any(keyword in message for keyword in keywords)
+
+    def _block_entry_stock(self, stock_code: str, reason: str) -> None:
+        self._reset_intraday_state_if_needed()
+        self._entry_blocked_stocks[stock_code] = reason
+        logger.warning(
+            "스캘핑 종목 진입 차단 등록",
+            stock_code=stock_code,
+            reason=reason,
+            strategy=self._strategy_type,
+        )
 
     def _can_open_position(self, stock_code: str) -> tuple[bool, str]:
         self._reset_intraday_state_if_needed()
+        blocked_reason = self._entry_blocked_stocks.get(stock_code)
+        if blocked_reason:
+            return False, f"주문 실패 차단 종목 ({blocked_reason})"
+
         cfg = self._active_config
         max_daily_entries = cfg.get("max_daily_entries_per_stock", 2)
         if self._entry_counts.get(stock_code, 0) >= max_daily_entries:
@@ -1101,6 +1131,17 @@ class TradingEngine:
                         exc_info=True,
                         strategy=self._strategy_type,
                     )
+            elif trade.status == "rejected":
+                if self._is_non_tradable_order_error(trade.error_message or ""):
+                    self._block_entry_stock(stock_code, trade.error_message or "매매불가 종목")
+                logger.warning(
+                    "스캘핑 매수 주문 거부",
+                    stock_code=stock_code,
+                    error=trade.error_message,
+                    strategy=self._strategy_type,
+                )
         except Exception as e:
+            if self._is_non_tradable_order_error(str(e)):
+                self._block_entry_stock(stock_code, str(e))
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e), strategy=self._strategy_type)
             await self._db.rollback()

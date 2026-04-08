@@ -127,3 +127,21 @@ def test_orderbook_quality_passes_when_bid_side_is_stronger():
     assert reason == ""
     assert round(top_bid_ratio, 2) == 1.2
     assert round(top3_bid_ratio, 2) == 1.19
+
+
+def test_scalping_blocks_non_tradable_stock_for_the_day():
+    engine = _build_engine()
+
+    engine._block_entry_stock("004410", "모의투자 주문처리가 안되었습니다(매매불가 종목)")
+
+    allowed, reason = engine._can_open_position("004410")
+
+    assert allowed is False
+    assert "주문 실패 차단 종목" in reason
+
+
+def test_non_tradable_order_error_detection():
+    engine = _build_engine()
+
+    assert engine._is_non_tradable_order_error("모의투자 주문처리가 안되었습니다(매매불가 종목)") is True
+    assert engine._is_non_tradable_order_error("잔고 부족") is False
