@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -14,7 +15,7 @@ import { portfolioApi } from "@/entities/portfolio/api";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatQuantity, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColor, getStrategyColorValue } from "@/shared/lib/strategy-label";
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -226,44 +227,7 @@ export function Component() {
 
       {/* 전략 판단 이력 (scan_detail 기반) */}
       {(scanDetailsData?.items?.length ?? 0) > 0 && (
-        <Card title="전략 판단 이력">
-          <div className="divide-y divide-border">
-            {scanDetailsData!.items.map((sd) => {
-              const isBlock = sd.phase.includes("block");
-              const PHASE_LABEL: Record<string, string> = {
-                signal: "신호", ai_pass: "AI 통과", ai_block: "AI 차단",
-                quality_block: "품질 차단", quality_pass: "품질 통과",
-                risk_block: "리스크 차단", entry: "매수", regime_blocked: "횡보 차단",
-              };
-              const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
-                signal: "info", ai_pass: "success", ai_block: "warning",
-                quality_block: "danger", quality_pass: "success",
-                risk_block: "danger", entry: "success", regime_blocked: "danger",
-              };
-              return (
-                <div key={sd.id} className={`py-2.5 ${isBlock ? "opacity-60" : ""}`}>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] num text-tx-4">{formatDateTime(sd.createdAt)}</span>
-                    <Badge variant={PHASE_VARIANT[sd.phase] ?? "default"}>{PHASE_LABEL[sd.phase] ?? sd.phase}</Badge>
-                    {sd.strategyType && (
-                      <span className={`text-[10px] font-medium ${getStrategyColor(sd.strategyType)}`}>
-                        {getStrategyLabel(sd.strategyType)}
-                      </span>
-                    )}
-                    {sd.priceAtEvent && (
-                      <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(sd.priceAtEvent)}</span>
-                    )}
-                  </div>
-                  {(sd.blockReason || sd.detail) && (
-                    <p className={`text-xs mt-1 line-clamp-2 ${isBlock ? "text-red-400" : "text-tx-3"}`}>
-                      {sd.blockReason || sd.detail}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Card>
+        <ScanDetailHistory items={scanDetailsData!.items} />
       )}
 
       {/* AI 판단 이력 (ai_decision — 스캘핑) */}
@@ -288,5 +252,84 @@ export function Component() {
         </Card>
       )}
     </div>
+  );
+}
+
+// ── 전략 판단 이력 (필터 포함) ──────────────────────────────────
+const PHASE_LABEL: Record<string, string> = {
+  signal: "신호", ai_pass: "AI 통과", ai_block: "AI 차단",
+  quality_block: "품질 차단", quality_pass: "품질 통과",
+  risk_block: "리스크 차단", entry: "매수", regime_blocked: "횡보 차단",
+};
+const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
+  signal: "info", ai_pass: "success", ai_block: "warning",
+  quality_block: "danger", quality_pass: "success",
+  risk_block: "danger", entry: "success", regime_blocked: "danger",
+};
+
+function ScanDetailHistory({ items }: { items: Array<{ id: string; phase: string; strategyType?: string | null; createdAt: string; priceAtEvent?: number | null; blockReason?: string | null; detail?: string | null }> }) {
+  const strategyTypes = [...new Set(items.map((sd) => sd.strategyType).filter(Boolean))] as string[];
+  const [activeFilter, setActiveFilter] = useState<string | null>(null);
+
+  const filtered = activeFilter ? items.filter((sd) => sd.strategyType === activeFilter) : items;
+
+  return (
+    <Card title="전략 판단 이력">
+      {/* 전략 필터 칩 */}
+      {strategyTypes.length > 1 && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-3">
+          <button
+            onClick={() => setActiveFilter(null)}
+            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${!activeFilter ? "bg-tx/10 text-tx" : "bg-bg text-tx-3 hover:text-tx-2"}`}
+          >
+            전체
+          </button>
+          {strategyTypes.map((st) => {
+            const color = getStrategyColorValue(st);
+            const isActive = activeFilter === st;
+            return (
+              <button
+                key={st}
+                onClick={() => setActiveFilter(isActive ? null : st)}
+                className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
+                style={{
+                  backgroundColor: isActive ? `${color}25` : undefined,
+                  color: isActive ? color : `${color}B3`,
+                }}
+              >
+                {getStrategyLabel(st)}
+                <span className="ml-1 text-[10px] opacity-70">{items.filter((sd) => sd.strategyType === st).length}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="divide-y divide-border">
+        {filtered.map((sd) => {
+          const isBlock = sd.phase.includes("block");
+          const color = sd.strategyType ? getStrategyColorValue(sd.strategyType) : undefined;
+          return (
+            <div key={sd.id} className={`py-2.5 ${isBlock ? "opacity-60" : ""}`} style={color ? { borderLeftWidth: 2, borderLeftColor: `${color}80`, paddingLeft: 8 } : undefined}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] num text-tx-4">{formatDateTime(sd.createdAt)}</span>
+                <Badge variant={PHASE_VARIANT[sd.phase] ?? "default"}>{PHASE_LABEL[sd.phase] ?? sd.phase}</Badge>
+                {sd.strategyType && (
+                  <span className="text-[10px] font-medium" style={{ color }}>{getStrategyLabel(sd.strategyType)}</span>
+                )}
+                {sd.priceAtEvent && (
+                  <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(sd.priceAtEvent)}</span>
+                )}
+              </div>
+              {(sd.blockReason || sd.detail) && (
+                <p className={`text-xs mt-1 line-clamp-2 ${isBlock ? "text-red-400" : "text-tx-3"}`}>
+                  {sd.blockReason || sd.detail}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
