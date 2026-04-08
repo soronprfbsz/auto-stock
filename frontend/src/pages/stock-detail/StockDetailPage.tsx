@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -8,6 +7,8 @@ import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { PriceHeader } from "@/widgets/price-header/PriceHeader";
 import { PriceLineChart } from "@/widgets/price-chart/PriceLineChart";
+import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
+import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import { stockApi } from "@/entities/stock/api";
 import { tradeApi } from "@/entities/trade/api";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
@@ -30,6 +31,7 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
 export function Component() {
   const { stockCode } = useParams<{ stockCode: string }>();
   const navigate = useNavigate();
+  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
 
   const { data: priceData, isLoading } = useQuery({
     queryKey: ["stockPrice", stockCode],
@@ -57,17 +59,23 @@ export function Component() {
   });
 
   const { data: aiLogs } = useQuery({
-    queryKey: ["aiLogs", stockCode],
-    queryFn: () => aiDecisionApi.getList({ stockCode: stockCode!, perPage: 5 }).then((r) => r.data),
+    queryKey: ["aiLogs", stockCode, strategyTypeParam],
+    queryFn: () => aiDecisionApi.getList({
+      stockCode: stockCode!, perPage: 20,
+      ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+    }).then((r) => r.data),
     enabled: !!stockCode,
   });
 
   const { data: scanDetailsData } = useQuery({
-    queryKey: ["scanDetailsByStock", stockCode],
+    queryKey: ["scanDetailsByStock", stockCode, strategyTypeParam],
     queryFn: () => apiClient.get<{ items: Array<{
       id: string; phase: string; detail: string; blockReason: string | null;
       strategyType: string | null; priceAtEvent: number | null; createdAt: string;
-    }> }>("/scan-details/by-stock", { params: { stockCode: stockCode!, limit: 10 } }).then((r) => r.data),
+    }> }>("/scan-details/by-stock", { params: {
+      stockCode: stockCode!, limit: 30,
+      ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+    } }).then((r) => r.data),
     enabled: !!stockCode,
   });
 
@@ -227,7 +235,14 @@ export function Component() {
 
       {/* 전략 판단 이력 (scan_detail + ai_decision 통합) */}
       {((scanDetailsData?.items?.length ?? 0) > 0 || decisions.length > 0) && (
-        <StrategyJudgmentHistory scanDetails={scanDetailsData?.items ?? []} aiDecisions={decisions} />
+        <StrategyJudgmentHistory
+          scanDetails={scanDetailsData?.items ?? []}
+          aiDecisions={decisions}
+          strategies={strategies}
+          excluded={excluded}
+          onToggle={toggle}
+          onResetAll={resetAll}
+        />
       )}
     </div>
   );
@@ -256,16 +271,17 @@ interface UnifiedEntry {
   isBlock: boolean;
   price?: number | null;
   confidence?: number | null;
-  source: "scan" | "ai";
 }
 
-function StrategyJudgmentHistory({ scanDetails, aiDecisions }: {
+function StrategyJudgmentHistory({ scanDetails, aiDecisions, strategies, excluded, onToggle, onResetAll }: {
   scanDetails: Array<{ id: string; phase: string; strategyType: string | null; createdAt: string; priceAtEvent: number | null; blockReason: string | null; detail: string }>;
   aiDecisions: Array<{ id: string; strategyType: string | null; decision: string; confidence: number | null; responseText: string; decidedAt: string }>;
+  strategies: import("@/shared/lib/useStrategyFilter").StrategyFilterItem[];
+  excluded: Set<string>;
+  onToggle: (key: string) => void;
+  onResetAll: () => void;
 }) {
-  const [activeFilter, setActiveFilter] = useState<string | null>(null);
-
-  // 두 데이터를 통합 타임라인으로 변환
+  // 두 데이터를 통합 타임라인으로 변환 (이미 서버 필터 적용됨)
   const entries: UnifiedEntry[] = [
     ...scanDetails.map((sd): UnifiedEntry => ({
       id: `sd-${sd.id}`,
@@ -275,7 +291,6 @@ function StrategyJudgmentHistory({ scanDetails, aiDecisions }: {
       text: sd.blockReason || sd.detail || "",
       isBlock: sd.phase.includes("block"),
       price: sd.priceAtEvent,
-      source: "scan",
     })),
     ...aiDecisions.map((d): UnifiedEntry => ({
       id: `ai-${d.id}`,
@@ -285,52 +300,21 @@ function StrategyJudgmentHistory({ scanDetails, aiDecisions }: {
       text: d.responseText || "",
       isBlock: d.decision === "sell",
       confidence: d.confidence,
-      source: "ai",
     })),
   ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
-  // 전략 목록 추출
-  const strategyTypes = [...new Set(entries.map((e) => e.strategyType).filter(Boolean))] as string[];
-
-  const filtered = activeFilter ? entries.filter((e) => e.strategyType === activeFilter) : entries;
-
   return (
     <Card title="전략 판단 이력">
-      {/* 전략 필터 칩 */}
-      {strategyTypes.length > 0 && (
-        <div className="flex items-center gap-1.5 flex-wrap mb-3">
-          <button
-            onClick={() => setActiveFilter(null)}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${!activeFilter ? "bg-tx/10 text-tx" : "bg-bg text-tx-3 hover:text-tx-2"}`}
-          >
-            전체 <span className="text-[10px] opacity-70">{entries.length}</span>
-          </button>
-          {strategyTypes.map((st) => {
-            const color = getStrategyColorValue(st);
-            const isActive = activeFilter === st;
-            const count = entries.filter((e) => e.strategyType === st).length;
-            return (
-              <button
-                key={st}
-                onClick={() => setActiveFilter(isActive ? null : st)}
-                className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
-                style={{
-                  backgroundColor: isActive ? `${color}25` : `${color}10`,
-                  color: isActive ? color : `${color}B3`,
-                }}
-              >
-                {getStrategyLabel(st)} <span className="text-[10px] opacity-70">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* 전략 필터 칩 (분석 페이지와 동일) */}
+      <div className="mb-3">
+        <StrategyFilterChips strategies={strategies} excluded={excluded} onToggle={onToggle} onResetAll={onResetAll} />
+      </div>
 
-      {filtered.length === 0 ? (
+      {entries.length === 0 ? (
         <p className="text-xs text-tx-3 text-center py-4">해당 전략의 판단 이력이 없습니다</p>
       ) : (
         <div className="divide-y divide-border">
-          {filtered.map((e) => {
+          {entries.map((e) => {
             const color = e.strategyType ? getStrategyColorValue(e.strategyType) : "#888";
             return (
               <div

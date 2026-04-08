@@ -5,10 +5,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import func as sa_func
+
 from app.api.scan_detail.model import ScanDetail
 from app.api.scan_detail.schema import ScanDetailResponse
 from app.api.scan_log.model import ScanLog
 from app.common.dependency import get_db, get_redis
+from app.common.strategy_filter import parse_strategy_types
 from app.common.schema import ListResponse
 from app.external.kis.auth import get_trading_mode
 
@@ -67,6 +70,7 @@ async def get_scan_details(
 @router.get("/by-stock", response_model=ListResponse[ScanDetailResponse])
 async def get_scan_details_by_stock(
     stock_code: str = Query(..., alias="stockCode"),
+    strategy_type: str | None = Query(None, alias="strategyType"),
     phase: str | None = Query(None),
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
@@ -74,6 +78,9 @@ async def get_scan_details_by_stock(
 ):
     """종목별 AI 판단 이력 조회 (ai_pass, ai_block 등)"""
     mode = await get_trading_mode(redis)
+    # COALESCE: scan_detail.strategy_type 우선, 없으면 scan_log.strategy_type
+    effective_strategy = sa_func.coalesce(ScanDetail.strategy_type, ScanLog.strategy_type)
+
     query = (
         select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
         .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
@@ -86,6 +93,14 @@ async def get_scan_details_by_stock(
             ),
         )
     )
+
+    # 전략 필터
+    types = parse_strategy_types(strategy_type)
+    if types:
+        if len(types) == 1:
+            query = query.where(effective_strategy == types[0])
+        else:
+            query = query.where(effective_strategy.in_(types))
 
     if phase:
         query = query.where(ScanDetail.phase == phase)
