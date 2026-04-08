@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
+from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
 logger = structlog.get_logger()
 
@@ -49,7 +49,10 @@ class DisclosureScanService:
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음", strategy="swing")
             from app.common.scan_logger import record_scan
-            await record_scan(self._db, "swing", status="no_data", message="오늘 신규 공시 없음", trading_mode=self._trading_mode)
+            await record_scan(
+                self._db, "swing", status="no_data",
+                message="오늘 신규 공시 없음", trading_mode=self._trading_mode,
+            )
             return []
 
         positive = [

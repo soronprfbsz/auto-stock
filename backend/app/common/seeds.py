@@ -125,10 +125,10 @@ SEED_CONFIGS = [
             },
             "risk": {
                 "max_position_ratio": 0.2,
-                "daily_max_loss_rate": -0.15,
-                "max_consecutive_losses": 8,
-                "daily_max_trades": 60,
-                "daily_max_order_amount": 10000000,
+                "daily_max_loss_rate": -1.0,
+                "max_consecutive_losses": 999,
+                "daily_max_trades": 999,
+                "daily_max_order_amount": 1000000000,
                 "min_order_interval_sec": 120,
                 "max_concurrent_holdings": 6,
             },
@@ -137,8 +137,14 @@ SEED_CONFIGS = [
                     "1분봉 기반 초단기 모멘텀 추종. "
                     "2개 이상 지표가 같은 방향을 보이고 매수 호가 우위가 확인될 때 진입합니다."
                 ),
-                "buyTiming": "RSI(5), MACD(5,13,6), VWAP, 볼린저밴드, 거래량 신호가 동시에 강해지고 상위 호가 잔량이 매수 우위일 때 매수.",
-                "holdTiming": "호가 스프레드/잔량 필터를 통과한 종목만 진입하고, ATR 기반 동적 손절/트레일링 + 분할 익절 규칙을 적용합니다.",
+                "buyTiming": (
+                    "RSI(5), MACD(5,13,6), VWAP, 볼린저밴드, 거래량 신호가 "
+                    "동시에 강해지고 상위 호가 잔량이 매수 우위일 때 매수."
+                ),
+                "holdTiming": (
+                    "호가 스프레드/잔량 필터를 통과한 종목만 진입하고, "
+                    "ATR 기반 동적 손절/트레일링 + 분할 익절 규칙을 적용합니다."
+                ),
                 "sellTiming": "익절 +2% / 분할 +1% / 손절 -1~-2% / 최대 보유 12분",
             },
         },
@@ -390,14 +396,14 @@ SEED_CONFIGS = [
             },
             "risk": {
                 "max_position_ratio": 0.12,
-                "daily_max_loss_rate": -0.02,
-                "max_consecutive_losses": 3,
+                "daily_max_loss_rate": -1.0,
+                "max_consecutive_losses": 999,
                 "consecutive_loss_cooldown_min": 30,
-                "daily_max_trades": 8,
+                "daily_max_trades": 999,
                 "max_concurrent_holdings": 3,
                 "same_stock_loss_cooldown_min": 20,
                 "max_loss_per_stock_per_day": 2,
-                "daily_max_order_amount": 10_000_000,
+                "daily_max_order_amount": 1_000_000_000,
                 "min_order_interval_sec": 60,
             },
             "ai": {

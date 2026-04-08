@@ -8,8 +8,8 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.setting.repository import SettingRepository
-from app.common.stock_code import normalize_stock_code
 from app.common.database import async_session_factory
+from app.common.stock_code import normalize_stock_code
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -98,7 +98,7 @@ class MultiStrategyEngine:
         gateway_db = async_session_factory()
         self._engine_sessions.append(gateway_db)
         order_gateway = SharedOrderGateway(kis_stock, gateway_db, trading_mode=mode)
-        global_risk = GlobalRiskManager(
+        GlobalRiskManager(
             total_capital=10_000_000,
             allocations=allocations,
         )
@@ -202,7 +202,7 @@ class MultiStrategyEngine:
 
     async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> int:
         """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
-        from sqlalchemy import func, select
+        from sqlalchemy import select
 
         from app.api.portfolio.model import Holding
         from app.api.trade.model import Trade
@@ -244,7 +244,10 @@ class MultiStrategyEngine:
                         ).limit(1)
                     )).scalar_one_or_none()
                     if today_buy and not today_sell:
-                        logger.info("KIS 동기화: 모의투자 당일 매수 holding 보호", stock_code=code, strategy_type=h.strategy_type)
+                        logger.info(
+                            "KIS 동기화: 모의투자 당일 매수 holding 보호",
+                            stock_code=code, strategy_type=h.strategy_type,
+                        )
                         continue
                 await self._db.delete(h)
                 changed += 1

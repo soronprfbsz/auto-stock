@@ -10,10 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
-from app.common.trading_calendar import is_kr_business_day, is_kr_holiday
 from app.api.trade.model import Trade
 from app.common.telegram import send_telegram
 from app.common.timezone import KST
+from app.common.trading_calendar import is_kr_business_day, is_kr_holiday
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
@@ -88,7 +88,7 @@ class SwingEngine:
     def __init__(
         self, db: AsyncSession, redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
-        order_gateway: "SharedOrderGateway | None" = None,
+        order_gateway=None,
     ) -> None:
         self._db = db
         self._redis = redis_client
@@ -164,7 +164,10 @@ class SwingEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
-            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
+            self._order_manager = OrderManager(
+                kis_stock, self._db,
+                strategy_type=self._strategy_type, trading_mode=mode,
+            )
 
     async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
         """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
@@ -275,7 +278,11 @@ class SwingEngine:
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
 
-                if hour == analysis_hour and analysis_min_start <= minute < analysis_min_end and self._analysis_done_today != today:
+                if (
+                    hour == analysis_hour
+                    and analysis_min_start <= minute < analysis_min_end
+                    and self._analysis_done_today != today
+                ):
                     await self._daily_analysis()
                     self._analysis_done_today = today
                     continue
@@ -585,7 +592,9 @@ class SwingEngine:
                         await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         if self._risk_manager:
                             from app.worker.trading.executor.risk_manager import calculate_net_profit
-                            profit = calculate_net_profit(float(h.average_buy_price), float(trade.price), trade.quantity)
+                            profit = calculate_net_profit(
+                                float(h.average_buy_price), float(trade.price), trade.quantity,
+                            )
                             total_asset = await self._portfolio.get_total_asset()
                             self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         pnl_sign = "+" if pnl_pct >= 0 else ""
@@ -771,17 +780,24 @@ class SwingEngine:
                         candidate.stock_code, candidate.corp_name, trade.quantity, trade.price,
                     )
                     if self._risk_manager:
-                        self._risk_manager.record_trade(candidate.stock_code, trade.total_amount, total_asset=total_asset)
+                        self._risk_manager.record_trade(
+                            candidate.stock_code, trade.total_amount,
+                            total_asset=total_asset,
+                        )
 
                     # 이벤트 타입별 보유 만기 계산
                     event_type = candidate.event_type or "other"
-                    max_days = {"earnings": 10, "contract": 15, "buyback": 7, "approval": 10, "other": 5}.get(event_type, 10)
+                    hold_days_map = {"earnings": 10, "contract": 15, "buyback": 7, "approval": 10, "other": 5}
+                    max_days = hold_days_map.get(event_type, 10)
                     candidate.entered_at = datetime.now(timezone.utc)
                     candidate.entered_price = current_price
                     candidate.exit_due_at = _add_business_days(datetime.now(timezone.utc), max_days)
                     await self._db.commit()
 
-                    exit_due_str = candidate.exit_due_at.astimezone(KST).strftime("%m/%d") if candidate.exit_due_at else "-"
+                    exit_due_str = (
+                        candidate.exit_due_at.astimezone(KST).strftime("%m/%d")
+                        if candidate.exit_due_at else "-"
+                    )
                     logger.info(
                         "스윙 매수 체결",
                         strategy=self._strategy_type,
@@ -871,7 +887,11 @@ class SwingEngine:
                         sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
 
                     # 3. 분할 익절 (+6%에서 50%)
-                    if not sell_reason and partial_tp > 0 and pnl_pct >= partial_tp and h.stock_code not in self._partial_done:
+                    if (
+                        not sell_reason and partial_tp > 0
+                        and pnl_pct >= partial_tp
+                        and h.stock_code not in self._partial_done
+                    ):
                         sell_reason = f"1차 익절 ({pnl_pct:.1%})"
                         sell_ratio = partial_ratio
                         self._partial_done.add(h.stock_code)
@@ -881,7 +901,11 @@ class SwingEngine:
                         sell_reason = f"익절 ({pnl_pct:.1%})"
 
                     # 5. 공시 기반 보유 만기
-                    if not sell_reason and disclosure and disclosure.exit_due_at and datetime.now(timezone.utc) >= disclosure.exit_due_at:
+                    if (
+                        not sell_reason and disclosure
+                        and disclosure.exit_due_at
+                        and datetime.now(timezone.utc) >= disclosure.exit_due_at
+                    ):
                         sell_reason = f"공시 만기 ({days_held}거래일)"
 
                     # 6. 하드 리미트 — disclosure 유무와 무관하게 max_hold_days 초과 시 강제 청산
@@ -898,7 +922,9 @@ class SwingEngine:
                     if trade.status in ("filled", "simulated"):
                         await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         if self._risk_manager:
-                            profit = calculate_net_profit(float(h.average_buy_price), float(trade.price), trade.quantity)
+                            profit = calculate_net_profit(
+                                float(h.average_buy_price), float(trade.price), trade.quantity,
+                            )
                             total_asset = await self._portfolio.get_total_asset()
                             self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         if sell_ratio >= 1.0:

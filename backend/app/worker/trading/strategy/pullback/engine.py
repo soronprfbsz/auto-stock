@@ -4,7 +4,7 @@
 """
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime
 
 import redis.asyncio as aioredis
 import structlog
@@ -14,16 +14,16 @@ from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
 from app.common.stock_resolver import ensure_stock_registered, resolve_stock_name
 from app.common.telegram import send_telegram
-from app.common.trading_calendar import is_kr_business_day
 from app.common.timezone import KST
+from app.common.trading_calendar import is_kr_business_day
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.worker.trading.strategy.pullback.scanner import PullbackScanner
 from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
 from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.strategy.pullback.scanner import PullbackScanner
 
 logger = structlog.get_logger()
 
@@ -44,7 +44,7 @@ class PullbackEngine:
     def __init__(
         self, db: AsyncSession, redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
-        order_gateway: "SharedOrderGateway | None" = None,
+        order_gateway=None,
     ) -> None:
         self._db = db
         self._redis = redis_client
@@ -91,7 +91,10 @@ class PullbackEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
-            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
+            self._order_manager = OrderManager(
+                kis_stock, self._db,
+                strategy_type=self._strategy_type, trading_mode=mode,
+            )
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
@@ -260,7 +263,10 @@ class PullbackEngine:
             total_checked=len(raw_candidates) + 50,
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
-            message=f"눌림목반등: {len(raw_candidates) + 50}건 스캔 → {len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보",
+            message=(
+                f"눌림목반등: {len(raw_candidates) + 50}건 스캔 → "
+                f"{len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보"
+            ),
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
@@ -428,7 +434,10 @@ class PullbackEngine:
 
                 # 시간 만료: 잔여 전량 청산
                 if force_exit:
-                    await self._sell_all(h, current_price, kis_stock, f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}")
+                    await self._sell_all(
+                        h, current_price, kis_stock,
+                        f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}",
+                    )
             except Exception as e:
                 logger.error(
                     "눌림목 매도 실패",
@@ -458,6 +467,7 @@ class PullbackEngine:
     async def _restore_candidates_from_db(self) -> list:
         """재기동 시 DB(Disclosure)에서 당일 미진입 후보를 복구"""
         from dataclasses import dataclass
+
         from sqlalchemy import select
 
         today_str = datetime.now(KST).strftime("%Y%m%d")

@@ -11,16 +11,18 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.model import AiDecision
+from app.api.scan_log.model import ScanLog
 from app.api.setting.repository import SettingRepository
-from app.common.trading_calendar import is_kr_business_day
 from app.api.trade.model import Trade as TradeModel
+from app.common.scan_detail_logger import record_scan_detail
+from app.common.stock_resolver import resolve_stock_name
 from app.common.timezone import KST
+from app.common.trading_calendar import is_kr_business_day
 from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.strategy.scalping.candle import CandleAggregator
 from app.worker.trading.constants import (
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
@@ -39,12 +41,10 @@ from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
+from app.worker.trading.strategy.scalping.candle import CandleAggregator
 from app.worker.trading.strategy.scalping.exit_manager import ExitManager
 from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 from app.worker.trading.strategy.scalping.strategies.registry import create_strategy
-from app.common.scan_detail_logger import record_scan_detail
-from app.api.scan_log.model import ScanLog
-from app.common.stock_resolver import resolve_stock_name
 
 logger = structlog.get_logger()
 
@@ -61,7 +61,7 @@ class TradingEngine:
     def __init__(
         self, db: AsyncSession, redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
-        order_gateway: "SharedOrderGateway | None" = None,
+        order_gateway=None,
     ) -> None:
         self._db = db
         self._redis = redis_client
@@ -168,7 +168,10 @@ class TradingEngine:
         rest_client = KisRestClient(auth)
         self._kis_stock = KisDomesticStock(rest_client)
         if not self._order_gateway:
-            self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
+            self._order_manager = OrderManager(
+                self._kis_stock, self._db,
+                strategy_type=self._strategy_type, trading_mode=mode,
+            )
         logger.info("KIS 클라이언트 초기화", mode=mode, strategy=self._strategy_type)
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
@@ -304,7 +307,7 @@ class TradingEngine:
         min_up_candles = cfg.get("min_recent_up_candles", 1)
         momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
         momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
-        momentum_exception_min_volume_change_rate = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
+
         momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
         momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.03)
@@ -341,7 +344,8 @@ class TradingEngine:
             spread = 0.0
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                 spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
-            regular_orderbook_pass, regular_orderbook_reason, top_bid_ratio, top3_bid_ratio = self._get_orderbook_quality(
+            (regular_orderbook_pass, regular_orderbook_reason,
+             top_bid_ratio, top3_bid_ratio) = self._get_orderbook_quality(
                 asking,
                 min_top_bid_ask_ratio=min_top_bid_ask_ratio,
                 min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,

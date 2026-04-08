@@ -4,7 +4,7 @@
 """
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime
 
 import redis.asyncio as aioredis
 import structlog
@@ -15,17 +15,17 @@ from app.api.disclosure.model import Disclosure
 from app.api.setting.repository import SettingRepository
 from app.common.stock_resolver import ensure_stock_registered, resolve_stock_name
 from app.common.telegram import send_telegram
-from app.common.trading_calendar import is_kr_business_day
 from app.common.timezone import KST
+from app.common.trading_calendar import is_kr_business_day
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
-from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
 from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
 from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
+from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
 
 logger = structlog.get_logger()
 
@@ -45,7 +45,7 @@ class ClosingPriceEngine:
     def __init__(
         self, db: AsyncSession, redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
-        order_gateway: "SharedOrderGateway | None" = None,
+        order_gateway=None,
     ) -> None:
         self._db = db
         self._redis = redis_client
@@ -89,7 +89,10 @@ class ClosingPriceEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
-            self._order_manager = OrderManager(kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
+            self._order_manager = OrderManager(
+                kis_stock, self._db,
+                strategy_type=self._strategy_type, trading_mode=mode,
+            )
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
@@ -271,7 +274,10 @@ class ClosingPriceEngine:
             total_checked=len(raw_candidates) + 50,  # scanner에서 필터 전 대략 50
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
-            message=f"{label}: {len(raw_candidates) + 50}건 스캔 → {len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보",
+            message=(
+                f"{label}: {len(raw_candidates) + 50}건 스캔 → "
+                f"{len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보"
+            ),
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
