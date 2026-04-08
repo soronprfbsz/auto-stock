@@ -32,22 +32,18 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
       className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-[13px] font-medium text-tx">{s.stockName}</span>
+          {strategyTypes.map((strategyType) => {
+            const sc = getStrategyColor(strategyType);
+            const bg = chipBgMap[sc] ?? "bg-tx-3/10";
+            return (
+              <span key={strategyType} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${sc} ${bg}`}>
+                {getStrategyLabel(strategyType)}
+              </span>
+            );
+          })}
         </div>
-        {strategyTypes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 mt-1">
-            {strategyTypes.map((strategyType) => {
-              const strategyColor = getStrategyColor(strategyType);
-              const chipBg = chipBgMap[strategyColor] ?? "bg-tx-3/10";
-              return (
-                <span key={strategyType} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${strategyColor} ${chipBg}`}>
-                  {getStrategyLabel(strategyType)}
-                </span>
-              );
-            })}
-          </div>
-        )}
         <div className="text-[11px] text-tx-3 num mt-0.5">{s.stockCode}</div>
       </div>
       <div className="text-right shrink-0 ml-4">
