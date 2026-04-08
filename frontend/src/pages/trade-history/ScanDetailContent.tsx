@@ -5,6 +5,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw } from "@/shared/lib/format-number";
+import dayjs from "dayjs";
 
 interface ScanDetail {
   id: string;
@@ -24,15 +25,15 @@ interface ScanDetail {
 }
 
 const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default"; order: number }> = {
-  candidate: { label: "스크리너 후보", variant: "default", order: 0 },
-  regime_blocked: { label: "횡보장 차단", variant: "danger", order: 1 },
-  signal: { label: "신호 감지", variant: "info", order: 2 },
+  candidate: { label: "후보", variant: "default", order: 0 },
+  regime_blocked: { label: "횡보 차단", variant: "danger", order: 1 },
+  signal: { label: "신호", variant: "info", order: 2 },
   ai_block: { label: "AI 차단", variant: "warning", order: 3 },
   ai_pass: { label: "AI 통과", variant: "success", order: 3 },
   quality_block: { label: "품질 차단", variant: "danger", order: 4 },
   quality_pass: { label: "품질 통과", variant: "success", order: 4 },
   risk_block: { label: "리스크 차단", variant: "danger", order: 5 },
-  entry: { label: "매수 진입", variant: "success", order: 6 },
+  entry: { label: "매수", variant: "success", order: 6 },
 };
 
 interface StockGroup {
@@ -134,25 +135,25 @@ export function ScanDetailContent({ scanLogId, onBack }: { scanLogId: string; on
                 {g.phases.map((p) => {
                   const phaseInfo = PHASE_CONFIG[p.phase] ?? { label: p.phase, variant: "default" as const, order: 99 };
                   const isBlocked = p.phase.includes("block");
+                  const timeStr = dayjs(p.createdAt).format("HH:mm:ss");
                   return (
-                    <div key={p.id} className={`px-4 py-2.5 flex items-start gap-3 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
-                      {/* 단계 인디케이터 */}
-                      <div className="shrink-0 w-20 pt-0.5">
+                    <div key={p.id} className={`px-4 py-2 flex items-start gap-2.5 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
+                      {/* 시간 */}
+                      <span className="shrink-0 w-14 num text-tx-4 pt-0.5">{timeStr}</span>
+
+                      {/* 단계 뱃지 */}
+                      <div className="shrink-0 pt-0.5">
                         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
                       </div>
 
                       {/* 신호 칩 */}
-                      <div className="shrink-0 w-32">
-                        {p.signals?.length ? (
-                          <div className="flex gap-1 flex-wrap">
-                            {p.signals.map((s) => (
-                              <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-tx-4">-</span>
-                        )}
-                      </div>
+                      {p.signals?.length ? (
+                        <div className="flex gap-1 flex-wrap shrink-0">
+                          {p.signals.map((s) => (
+                            <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>
+                          ))}
+                        </div>
+                      ) : null}
 
                       {/* 상세/사유 */}
                       <div className="flex-1 min-w-0">
@@ -160,13 +161,6 @@ export function ScanDetailContent({ scanLogId, onBack }: { scanLogId: string; on
                           <span className="text-red-400 leading-relaxed">{p.blockReason}</span>
                         ) : p.detail ? (
                           <span className="text-tx-3 leading-relaxed">{p.detail}</span>
-                        ) : null}
-                      </div>
-
-                      {/* 점수 */}
-                      <div className="shrink-0 w-12 text-right">
-                        {p.score != null ? (
-                          <span className="num text-gold">{p.score.toFixed(0)}</span>
                         ) : null}
                       </div>
                     </div>
