@@ -25,7 +25,7 @@ interface ScanLog {
 }
 
 
-export function ScreeningLogContent() {
+export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId: string, summary: string) => void } = {}) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
@@ -110,13 +110,17 @@ export function ScreeningLogContent() {
               </div>
             );
 
+            if (hasCandidates && onDrilldown) {
+              const summary = `${formatDateTime(log.scannedAt)}  ${log.strategyLabel || log.strategyType}  ${log.message || ""}`;
+              return (
+                <div key={log.id} onClick={() => onDrilldown(log.id, summary)} className="cursor-pointer">
+                  {content}
+                </div>
+              );
+            }
             if (hasCandidates) {
               return (
-                <Link
-                  key={log.id}
-                  to={`/analysis?tab=scan-detail&scanLogId=${log.id}`}
-                  className="block"
-                >
+                <Link key={log.id} to={`/analysis?tab=screening-log&scanLogId=${log.id}`} className="block">
                   {content}
                 </Link>
               );

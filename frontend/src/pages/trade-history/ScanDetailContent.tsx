@@ -87,7 +87,7 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
   return groups;
 }
 
-export function ScanDetailContent({ scanLogId, onBack }: { scanLogId: string; onBack: () => void }) {
+export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: string; summary?: string; onBack: () => void }) {
   const { data, isLoading } = useQuery({
     queryKey: ["scan-details", scanLogId],
     queryFn: () =>
@@ -103,10 +103,15 @@ export function ScanDetailContent({ scanLogId, onBack }: { scanLogId: string; on
 
   return (
     <div className="space-y-4">
-      <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors">
-        <ArrowLeft size={14} />
-        스크리닝 로그로 돌아가기
-      </button>
+      <div className="flex items-center gap-3">
+        <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors shrink-0">
+          <ArrowLeft size={14} />
+          돌아가기
+        </button>
+        {summary && (
+          <span className="text-xs text-tx-3 truncate">{summary}</span>
+        )}
+      </div>
 
       {!groups.length ? (
         <div className="ui-card"><EmptyState icon="🔍" message="상세 기록이 없습니다" description="이 스캔에 대한 종목별 상세가 기록되지 않았습니다" /></div>

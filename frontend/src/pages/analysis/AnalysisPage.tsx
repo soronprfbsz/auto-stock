@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
@@ -7,7 +8,6 @@ import { AiLogContent } from "../trade-history/AiLogContent";
 const TABS = [
   { key: "candidates", label: "매수 대상" },
   { key: "screening-log", label: "스크리닝 로그" },
-  { key: "scan-detail", label: "스캔 상세" },
   { key: "ai-log", label: "AI 판단 로그" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
@@ -16,14 +16,26 @@ const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
 
 export function Component() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const [drilldown, setDrilldown] = useState<{ scanLogId: string; summary: string } | null>(null);
 
   const tabParam = searchParams.get("tab");
   const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "candidates";
-  const scanLogId = searchParams.get("scanLogId") ?? undefined;
   const initialStrategy = searchParams.get("strategy") ?? undefined;
 
+  // URL에서 직접 scanLogId가 올 경우 (기존 링크 호환)
+  const urlScanLogId = searchParams.get("scanLogId");
+  if (urlScanLogId && !drilldown) {
+    setDrilldown({ scanLogId: urlScanLogId, summary: "" });
+    setSearchParams({ tab: "screening-log" }, { replace: true });
+  }
+
   const handleTabChange = (key: TabKey) => {
+    setDrilldown(null);
     setSearchParams({ tab: key }, { replace: true });
+  };
+
+  const handleDrilldown = (scanLogId: string, summary: string) => {
+    setDrilldown({ scanLogId, summary });
   };
 
   return (
@@ -49,15 +61,18 @@ export function Component() {
 
       <div className="animate-in delay-2">
         {tab === "candidates" && <BuyCandidatesContent />}
-        {tab === "screening-log" && <ScreeningLogContent />}
-        {tab === "scan-detail" && scanLogId && (
-          <ScanDetailContent scanLogId={scanLogId} onBack={() => handleTabChange("screening-log")} />
+
+        {tab === "screening-log" && !drilldown && (
+          <ScreeningLogContent onDrilldown={handleDrilldown} />
         )}
-        {tab === "scan-detail" && !scanLogId && (
-          <div className="ui-card p-8 text-center text-tx-3 text-sm">
-            스크리닝 로그에서 항목을 클릭하면 상세를 볼 수 있습니다.
-          </div>
+        {tab === "screening-log" && drilldown && (
+          <ScanDetailContent
+            scanLogId={drilldown.scanLogId}
+            summary={drilldown.summary}
+            onBack={() => setDrilldown(null)}
+          />
         )}
+
         {tab === "ai-log" && <AiLogContent initialStrategy={initialStrategy} />}
       </div>
     </div>
