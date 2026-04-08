@@ -28,7 +28,7 @@ export function HoldingsSummary() {
               <Link
                 key={h.stockCode}
                 to={`/stocks/${h.stockCode}`}
-                className="flex items-center justify-between py-3.5 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+                className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">

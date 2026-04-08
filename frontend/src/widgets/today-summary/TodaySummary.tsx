@@ -30,7 +30,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
   return (
     <Link
       to={`/stocks/${s.stockCode}`}
-      className="flex items-center justify-between py-3.5 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+      className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
@@ -41,6 +41,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
             </span>
           )}
         </div>
+        <div className="text-[11px] text-tx-4 num mt-0.5">{s.stockCode}</div>
       </div>
       <div className="text-right shrink-0 ml-4">
         <div className={`text-[13px] font-semibold num ${profitClass}`}>
