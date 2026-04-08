@@ -173,8 +173,8 @@ export function Component() {
       {/* 최근 거래 이력 */}
       {trades.length > 0 && (
         <Card title="최근 거래">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+          <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
+            <table className="w-full text-sm min-w-[600px]">
               <thead>
                 <tr className="text-xs text-tx-3 border-b border-border">
                   <th className="text-center py-2 font-medium">일시</th>

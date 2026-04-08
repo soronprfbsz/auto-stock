@@ -147,50 +147,40 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                   const pct10 = hasPrice && p.priceAfter10m ? ((p.priceAfter10m - p.priceAtEvent!) / p.priceAtEvent!) * 100 : null;
 
                   return (
-                    <div key={p.id} className={`px-4 py-2 flex items-start gap-2.5 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
-                      {/* 시간 */}
-                      <span className="shrink-0 w-14 num text-tx-4 pt-0.5">{timeStr}</span>
-
-                      {/* 단계 뱃지 */}
-                      <div className="shrink-0 pt-0.5">
+                    <div key={p.id} className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
+                      {/* 1행: 시간 + 뱃지 + 신호칩 + 가격 */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="num text-tx-4">{timeStr}</span>
                         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
+                        {p.signals?.map((s) => (
+                          <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>
+                        ))}
+                        {hasPrice && (
+                          <span className="num text-tx-3 ml-auto">{formatKrw(p.priceAtEvent!)}</span>
+                        )}
                       </div>
-
-                      {/* 신호 칩 */}
-                      {p.signals?.length ? (
-                        <div className="flex gap-1 flex-wrap shrink-0">
-                          {p.signals.map((s) => (
-                            <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>
-                          ))}
+                      {/* 2행: 상세/사유 */}
+                      {(p.blockReason || p.detail) && (
+                        <div className="mt-1">
+                          {p.blockReason ? (
+                            <p className="text-red-400 leading-relaxed">{p.blockReason}</p>
+                          ) : (
+                            <p className="text-tx-3 leading-relaxed">{p.detail}</p>
+                          )}
                         </div>
-                      ) : null}
-
-                      {/* 상세/사유 */}
-                      <div className="flex-1 min-w-0">
-                        {p.blockReason ? (
-                          <span className="text-red-400 leading-relaxed">{p.blockReason}</span>
-                        ) : p.detail ? (
-                          <span className="text-tx-3 leading-relaxed">{p.detail}</span>
-                        ) : null}
-                      </div>
-
-                      {/* 가격 변동 */}
-                      {hasPrice && (
-                        <div className="shrink-0 text-right num">
-                          <div className="text-tx-3">{formatKrw(p.priceAtEvent!)}</div>
-                          {(pct5 != null || pct10 != null) && (
-                            <div className="flex items-center gap-1.5 mt-0.5 justify-end">
-                              {pct5 != null && (
-                                <span className={`text-[10px] ${pct5 >= 0 ? "text-red-400" : "text-blue-400"}`}>
-                                  5분 {pct5 >= 0 ? "+" : ""}{pct5.toFixed(2)}%
-                                </span>
-                              )}
-                              {pct10 != null && (
-                                <span className={`text-[10px] ${pct10 >= 0 ? "text-red-400" : "text-blue-400"}`}>
-                                  10분 {pct10 >= 0 ? "+" : ""}{pct10.toFixed(2)}%
-                                </span>
-                              )}
-                            </div>
+                      )}
+                      {/* 3행: 가격 변동 (백필 데이터) */}
+                      {(pct5 != null || pct10 != null) && (
+                        <div className="flex items-center gap-2 mt-1 num">
+                          {pct5 != null && (
+                            <span className={`text-[10px] ${pct5 >= 0 ? "text-red-400" : "text-blue-400"}`}>
+                              5분 {pct5 >= 0 ? "+" : ""}{pct5.toFixed(2)}%
+                            </span>
+                          )}
+                          {pct10 != null && (
+                            <span className={`text-[10px] ${pct10 >= 0 ? "text-red-400" : "text-blue-400"}`}>
+                              10분 {pct10 >= 0 ? "+" : ""}{pct10.toFixed(2)}%
+                            </span>
                           )}
                         </div>
                       )}
