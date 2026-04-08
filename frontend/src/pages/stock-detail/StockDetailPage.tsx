@@ -225,111 +225,142 @@ export function Component() {
         </Card>
       )}
 
-      {/* 전략 판단 이력 (scan_detail 기반) */}
-      {(scanDetailsData?.items?.length ?? 0) > 0 && (
-        <ScanDetailHistory items={scanDetailsData!.items} />
-      )}
-
-      {/* AI 판단 이력 (ai_decision — 스캘핑) */}
-      {decisions.length > 0 && (
-        <Card title="AI 실시간 판단 (스캘핑)">
-          <div className="divide-y divide-border">
-            {decisions.map((d) => (
-              <div key={d.id} className="py-2.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] num text-tx-4">{formatDateTime(d.decidedAt)}</span>
-                  <Badge variant={d.decision === "buy" ? "danger" : d.decision === "sell" ? "info" : "default"}>
-                    {d.decision === "buy" ? "매수" : d.decision === "sell" ? "매도" : "보류"}
-                  </Badge>
-                  {d.confidence !== null && (
-                    <span className="text-[10px] num text-tx-3">신뢰도 {(d.confidence * 100).toFixed(0)}%</span>
-                  )}
-                </div>
-                <p className="text-xs text-tx-3 mt-1 line-clamp-2">{d.responseText}</p>
-              </div>
-            ))}
-          </div>
-        </Card>
+      {/* 전략 판단 이력 (scan_detail + ai_decision 통합) */}
+      {((scanDetailsData?.items?.length ?? 0) > 0 || decisions.length > 0) && (
+        <StrategyJudgmentHistory scanDetails={scanDetailsData?.items ?? []} aiDecisions={decisions} />
       )}
     </div>
   );
 }
 
-// ── 전략 판단 이력 (필터 포함) ──────────────────────────────────
+// ── 전략 판단 이력 (scan_detail + ai_decision 통합) ────────────
 const PHASE_LABEL: Record<string, string> = {
   signal: "신호", ai_pass: "AI 통과", ai_block: "AI 차단",
   quality_block: "품질 차단", quality_pass: "품질 통과",
   risk_block: "리스크 차단", entry: "매수", regime_blocked: "횡보 차단",
+  ai_buy: "AI 매수", ai_sell: "AI 매도", ai_hold: "AI 보류",
 };
 const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
   signal: "info", ai_pass: "success", ai_block: "warning",
   quality_block: "danger", quality_pass: "success",
   risk_block: "danger", entry: "success", regime_blocked: "danger",
+  ai_buy: "danger", ai_sell: "info", ai_hold: "default",
 };
 
-function ScanDetailHistory({ items }: { items: Array<{ id: string; phase: string; strategyType?: string | null; createdAt: string; priceAtEvent?: number | null; blockReason?: string | null; detail?: string | null }> }) {
-  const strategyTypes = [...new Set(items.map((sd) => sd.strategyType).filter(Boolean))] as string[];
+interface UnifiedEntry {
+  id: string;
+  timestamp: string;
+  strategyType: string | null;
+  phase: string;
+  text: string;
+  isBlock: boolean;
+  price?: number | null;
+  confidence?: number | null;
+  source: "scan" | "ai";
+}
+
+function StrategyJudgmentHistory({ scanDetails, aiDecisions }: {
+  scanDetails: Array<{ id: string; phase: string; strategyType: string | null; createdAt: string; priceAtEvent: number | null; blockReason: string | null; detail: string }>;
+  aiDecisions: Array<{ id: string; strategyType: string | null; decision: string; confidence: number | null; responseText: string; decidedAt: string }>;
+}) {
   const [activeFilter, setActiveFilter] = useState<string | null>(null);
 
-  const filtered = activeFilter ? items.filter((sd) => sd.strategyType === activeFilter) : items;
+  // 두 데이터를 통합 타임라인으로 변환
+  const entries: UnifiedEntry[] = [
+    ...scanDetails.map((sd): UnifiedEntry => ({
+      id: `sd-${sd.id}`,
+      timestamp: sd.createdAt,
+      strategyType: sd.strategyType,
+      phase: sd.phase,
+      text: sd.blockReason || sd.detail || "",
+      isBlock: sd.phase.includes("block"),
+      price: sd.priceAtEvent,
+      source: "scan",
+    })),
+    ...aiDecisions.map((d): UnifiedEntry => ({
+      id: `ai-${d.id}`,
+      timestamp: d.decidedAt,
+      strategyType: d.strategyType,
+      phase: `ai_${d.decision}`,
+      text: d.responseText || "",
+      isBlock: d.decision === "sell",
+      confidence: d.confidence,
+      source: "ai",
+    })),
+  ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+  // 전략 목록 추출
+  const strategyTypes = [...new Set(entries.map((e) => e.strategyType).filter(Boolean))] as string[];
+
+  const filtered = activeFilter ? entries.filter((e) => e.strategyType === activeFilter) : entries;
 
   return (
     <Card title="전략 판단 이력">
       {/* 전략 필터 칩 */}
-      {strategyTypes.length > 1 && (
+      {strategyTypes.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap mb-3">
           <button
             onClick={() => setActiveFilter(null)}
             className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${!activeFilter ? "bg-tx/10 text-tx" : "bg-bg text-tx-3 hover:text-tx-2"}`}
           >
-            전체
+            전체 <span className="text-[10px] opacity-70">{entries.length}</span>
           </button>
           {strategyTypes.map((st) => {
             const color = getStrategyColorValue(st);
             const isActive = activeFilter === st;
+            const count = entries.filter((e) => e.strategyType === st).length;
             return (
               <button
                 key={st}
                 onClick={() => setActiveFilter(isActive ? null : st)}
                 className="px-2.5 py-1 rounded-md text-xs font-medium transition-colors"
                 style={{
-                  backgroundColor: isActive ? `${color}25` : undefined,
+                  backgroundColor: isActive ? `${color}25` : `${color}10`,
                   color: isActive ? color : `${color}B3`,
                 }}
               >
-                {getStrategyLabel(st)}
-                <span className="ml-1 text-[10px] opacity-70">{items.filter((sd) => sd.strategyType === st).length}</span>
+                {getStrategyLabel(st)} <span className="text-[10px] opacity-70">{count}</span>
               </button>
             );
           })}
         </div>
       )}
 
-      <div className="divide-y divide-border">
-        {filtered.map((sd) => {
-          const isBlock = sd.phase.includes("block");
-          const color = sd.strategyType ? getStrategyColorValue(sd.strategyType) : undefined;
-          return (
-            <div key={sd.id} className={`py-2.5 ${isBlock ? "opacity-60" : ""}`} style={color ? { borderLeftWidth: 2, borderLeftColor: `${color}80`, paddingLeft: 8 } : undefined}>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] num text-tx-4">{formatDateTime(sd.createdAt)}</span>
-                <Badge variant={PHASE_VARIANT[sd.phase] ?? "default"}>{PHASE_LABEL[sd.phase] ?? sd.phase}</Badge>
-                {sd.strategyType && (
-                  <span className="text-[10px] font-medium" style={{ color }}>{getStrategyLabel(sd.strategyType)}</span>
-                )}
-                {sd.priceAtEvent && (
-                  <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(sd.priceAtEvent)}</span>
+      {filtered.length === 0 ? (
+        <p className="text-xs text-tx-3 text-center py-4">해당 전략의 판단 이력이 없습니다</p>
+      ) : (
+        <div className="divide-y divide-border">
+          {filtered.map((e) => {
+            const color = e.strategyType ? getStrategyColorValue(e.strategyType) : "#888";
+            return (
+              <div
+                key={e.id}
+                className={`py-2.5 ${e.isBlock ? "opacity-60" : ""}`}
+                style={{ borderLeftWidth: 2, borderLeftColor: `${color}80`, paddingLeft: 8 }}
+              >
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] num text-tx-4">{formatDateTime(e.timestamp)}</span>
+                  {e.strategyType && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ color, backgroundColor: `${color}15` }}>
+                      {getStrategyLabel(e.strategyType)}
+                    </span>
+                  )}
+                  <Badge variant={PHASE_VARIANT[e.phase] ?? "default"}>{PHASE_LABEL[e.phase] ?? e.phase}</Badge>
+                  {e.confidence != null && (
+                    <span className="text-[10px] num text-tx-3">신뢰도 {(e.confidence * 100).toFixed(0)}%</span>
+                  )}
+                  {e.price != null && (
+                    <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(e.price)}</span>
+                  )}
+                </div>
+                {e.text && (
+                  <p className={`text-xs mt-1 line-clamp-2 ${e.isBlock ? "text-red-400" : "text-tx-3"}`}>{e.text}</p>
                 )}
               </div>
-              {(sd.blockReason || sd.detail) && (
-                <p className={`text-xs mt-1 line-clamp-2 ${isBlock ? "text-red-400" : "text-tx-3"}`}>
-                  {sd.blockReason || sd.detail}
-                </p>
-              )}
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </Card>
   );
 }
