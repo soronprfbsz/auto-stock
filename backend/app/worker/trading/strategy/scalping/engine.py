@@ -1100,6 +1100,25 @@ class TradingEngine:
                 reason=reason,
                 strategy=self._strategy_type,
             )
+            try:
+                if recent_scan:
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=recent_scan.id,
+                        stock_code=stock_code,
+                        stock_name="",
+                        phase="risk_block",
+                        block_reason=reason,
+                        score=signal.confidence,
+                        detail=reason[:200],
+                        price_at_event=current_price,
+                        context=signal.indicators,
+                        strategy_type=self._strategy_type,
+                        trading_mode=self._trading_mode,
+                    )
+                    await self._db.commit()
+            except Exception:
+                pass
             return
 
         # 6. 주문 실행 — buy 신호만 처리 (미보유 상태이므로 sell은 무시)

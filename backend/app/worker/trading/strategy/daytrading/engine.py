@@ -238,24 +238,35 @@ class DayTradingEngine:
         await self._regime.update(self._kis_stock, len(candidates))
 
         # scan_log 생성
+        is_regime_blocked = self._regime.is_sideways
+        status = "regime_blocked" if is_regime_blocked else "success"
+        msg = (
+            f"횡보장 감지 — {len(candidates)}건 후보 있으나 진입 차단"
+            if is_regime_blocked
+            else f"{len(candidates)}건 스캔 통과"
+        )
         scan_log = await record_scan(
             self._db, "daytrading",
             total_checked=100,
             candidates_found=len(candidates),
-            candidates_passed=len(candidates),
-            message=f"{len(candidates)}건 스캔 통과",
+            candidates_passed=0 if is_regime_blocked else len(candidates),
+            status=status,
+            message=msg,
             trading_mode=self._trading_mode,
         )
         self._scan_log_id = scan_log.id
 
         # scan_detail에 후보 기록
         for c in candidates:
+            phase = "regime_blocked" if is_regime_blocked else "candidate"
+            block_reason = "횡보장 감지로 신규 진입 차단" if is_regime_blocked else None
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
                 stock_code=c.stock_code,
                 stock_name=c.stock_name,
-                phase="candidate",
+                phase=phase,
+                block_reason=block_reason,
                 score=c.change_rate * 100,
                 detail=f"등락률={c.change_rate:+.1%} 거래량={c.volume_ratio:.1f}배",
                 price_at_event=c.current_price,
