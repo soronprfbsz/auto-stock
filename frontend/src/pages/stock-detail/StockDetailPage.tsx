@@ -72,6 +72,7 @@ export function Component() {
     queryFn: () => apiClient.get<{ items: Array<{
       id: string; phase: string; detail: string; blockReason: string | null;
       strategyType: string | null; priceAtEvent: number | null; createdAt: string;
+      aiDecisionId: string | null;
     }> }>("/scan-details/by-stock", { params: {
       stockCode: stockCode!, limit: 30,
       ...(strategyTypeParam && { strategyType: strategyTypeParam }),
@@ -249,17 +250,21 @@ export function Component() {
 }
 
 // ── 전략 판단 이력 (scan_detail + ai_decision 통합) ────────────
+// 모든 전략에서 동일한 파이프라인 라벨 사용
 const PHASE_LABEL: Record<string, string> = {
-  signal: "신호", ai_pass: "AI 통과", ai_block: "AI 차단",
-  quality_block: "품질 차단", quality_pass: "품질 통과",
-  risk_block: "리스크 차단", entry: "매수", regime_blocked: "횡보 차단",
-  ai_buy: "AI 매수", ai_sell: "AI 매도", ai_hold: "AI 보류",
+  candidate: "후보 감지", signal: "신호 감지", regime_blocked: "횡보 차단",
+  ai_pass: "AI 승인", ai_block: "AI 차단",
+  quality_pass: "품질 통과", quality_block: "품질 차단",
+  risk_block: "리스크 차단", entry: "체결",
+  // ai_decision fallback (scan_detail에 미포함된 경우만 표시)
+  ai_buy: "AI 승인", ai_sell: "AI 차단", ai_hold: "AI 보류",
 };
 const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
-  signal: "info", ai_pass: "success", ai_block: "warning",
-  quality_block: "danger", quality_pass: "success",
-  risk_block: "danger", entry: "success", regime_blocked: "danger",
-  ai_buy: "danger", ai_sell: "info", ai_hold: "default",
+  candidate: "default", signal: "info", regime_blocked: "danger",
+  ai_pass: "success", ai_block: "warning",
+  quality_pass: "success", quality_block: "danger",
+  risk_block: "danger", entry: "success",
+  ai_buy: "success", ai_sell: "warning", ai_hold: "default",
 };
 
 interface UnifiedEntry {
@@ -274,14 +279,23 @@ interface UnifiedEntry {
 }
 
 function StrategyJudgmentHistory({ scanDetails, aiDecisions, strategies, excluded, onToggle, onResetAll }: {
-  scanDetails: Array<{ id: string; phase: string; strategyType: string | null; createdAt: string; priceAtEvent: number | null; blockReason: string | null; detail: string }>;
+  scanDetails: Array<{ id: string; phase: string; strategyType: string | null; createdAt: string; priceAtEvent: number | null; blockReason: string | null; detail: string; aiDecisionId: string | null }>;
   aiDecisions: Array<{ id: string; strategyType: string | null; decision: string; confidence: number | null; responseText: string; decidedAt: string }>;
   strategies: import("@/shared/lib/useStrategyFilter").StrategyFilterItem[];
   excluded: Set<string>;
   onToggle: (key: string) => void;
   onResetAll: () => void;
 }) {
-  // 두 데이터를 통합 타임라인으로 변환 (이미 서버 필터 적용됨)
+  // scan_detail이 이미 참조한 ai_decision ID를 수집 (중복 제거용)
+  const linkedAiIds = new Set(scanDetails.map((sd) => sd.aiDecisionId).filter(Boolean));
+
+  // ai_decision → scan_detail ai_pass/ai_block에 confidence 매핑
+  const aiConfMap = new Map<string, number>();
+  for (const d of aiDecisions) {
+    if (d.confidence != null) aiConfMap.set(d.id, d.confidence);
+  }
+
+  // 통합 타임라인 (이미 서버 필터 적용됨)
   const entries: UnifiedEntry[] = [
     ...scanDetails.map((sd): UnifiedEntry => ({
       id: `sd-${sd.id}`,
@@ -291,21 +305,25 @@ function StrategyJudgmentHistory({ scanDetails, aiDecisions, strategies, exclude
       text: sd.blockReason || sd.detail || "",
       isBlock: sd.phase.includes("block"),
       price: sd.priceAtEvent,
+      // ai_pass/ai_block에 연결된 ai_decision의 confidence 표시
+      confidence: sd.aiDecisionId ? aiConfMap.get(sd.aiDecisionId) ?? null : null,
     })),
-    ...aiDecisions.map((d): UnifiedEntry => ({
-      id: `ai-${d.id}`,
-      timestamp: d.decidedAt,
-      strategyType: d.strategyType,
-      phase: `ai_${d.decision}`,
-      text: d.responseText || "",
-      isBlock: d.decision === "sell",
-      confidence: d.confidence,
-    })),
+    // scan_detail에 이미 포함된 ai_decision은 제외 (중복 방지)
+    ...aiDecisions
+      .filter((d) => !linkedAiIds.has(d.id))
+      .map((d): UnifiedEntry => ({
+        id: `ai-${d.id}`,
+        timestamp: d.decidedAt,
+        strategyType: d.strategyType,
+        phase: `ai_${d.decision}`,
+        text: d.responseText || "",
+        isBlock: d.decision === "sell",
+        confidence: d.confidence,
+      })),
   ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   return (
     <Card title="전략 판단 이력">
-      {/* 전략 필터 칩 (분석 페이지와 동일) */}
       <div className="mb-3">
         <StrategyFilterChips strategies={strategies} excluded={excluded} onToggle={onToggle} onResetAll={onResetAll} />
       </div>

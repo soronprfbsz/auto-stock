@@ -28,15 +28,15 @@ interface ScanDetail {
 }
 
 const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default"; order: number }> = {
-  candidate: { label: "후보", variant: "default", order: 0 },
+  candidate: { label: "후보 감지", variant: "default", order: 0 },
   regime_blocked: { label: "횡보 차단", variant: "danger", order: 1 },
-  signal: { label: "신호", variant: "info", order: 2 },
+  signal: { label: "신호 감지", variant: "info", order: 2 },
   ai_block: { label: "AI 차단", variant: "warning", order: 3 },
-  ai_pass: { label: "AI 통과", variant: "success", order: 3 },
+  ai_pass: { label: "AI 승인", variant: "success", order: 3 },
   quality_block: { label: "품질 차단", variant: "danger", order: 4 },
   quality_pass: { label: "품질 통과", variant: "success", order: 4 },
   risk_block: { label: "리스크 차단", variant: "danger", order: 5 },
-  entry: { label: "매수", variant: "success", order: 6 },
+  entry: { label: "체결", variant: "success", order: 6 },
 };
 
 interface StockGroup {
