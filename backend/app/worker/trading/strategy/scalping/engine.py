@@ -548,8 +548,13 @@ class TradingEngine:
             if not self._begin_exit_processing(h.stock_code):
                 continue
             try:
-                price_data = await self._kis_stock.get_price(h.stock_code)
-                current_price = price_data.current_price
+                from app.common.stock_code import kis_query_code
+                current_price = 0
+                for qc in kis_query_code(h.stock_code):
+                    price_data = await self._kis_stock.get_price(qc)
+                    if price_data.current_price > 0:
+                        current_price = price_data.current_price
+                        break
                 if current_price <= 0:
                     continue
 
