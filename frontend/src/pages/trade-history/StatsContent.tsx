@@ -42,7 +42,9 @@ export function StatsContent() {
 
   const stats = statsData;
   const dailyPnl = dailyPnlData?.items ?? [];
-  const stockStats = [...(stockStatsData?.items ?? [])].sort((a, b) => b.totalProfit - a.totalProfit);
+  const stockStats = [...(stockStatsData?.items ?? [])].sort(
+    (a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime(),
+  );
   const netAsset = balanceData?.netAsset ?? 0;
 
   const balanceHistory = useMemo(() => {
@@ -132,7 +134,9 @@ export function StatsContent() {
                         <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        {stock.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(stock.strategyType)}`}>{getStrategyLabel(stock.strategyType)}</span>}
+                        {(stock.strategyTypes?.length ? stock.strategyTypes : (stock.strategyType ? [stock.strategyType] : [])).map((strategyType) => (
+                          <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
+                        ))}
                         <span className="text-[10px] text-tx-3 num">{stock.totalTrades}건</span>
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge>
                       </div>
@@ -164,7 +168,13 @@ export function StatsContent() {
                   return (
                     <tr key={stock.stockCode}>
                       <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
-                      <td className="text-center">{stock.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(stock.strategyType)}`}>{getStrategyLabel(stock.strategyType)}</span>}</td>
+                      <td className="text-center">
+                        <div className="flex flex-wrap justify-center gap-1">
+                          {(stock.strategyTypes?.length ? stock.strategyTypes : (stock.strategyType ? [stock.strategyType] : [])).map((strategyType) => (
+                            <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
+                          ))}
+                        </div>
+                      </td>
                       <td className="text-right num text-tx-2">{stock.totalTrades}<span className="text-[10px] text-tx-3 ml-0.5">건</span></td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>

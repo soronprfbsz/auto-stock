@@ -49,6 +49,7 @@ class StockStatsResponse(CamelModel):
     stock_code: str
     stock_name: str
     strategy_type: str | None = None
+    strategy_types: list[str] = []
     last_sell_at: datetime | None = None
     total_trades: int = 0
     total_orders: int = 0

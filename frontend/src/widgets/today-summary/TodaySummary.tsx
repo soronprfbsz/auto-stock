@@ -10,9 +10,9 @@ import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label"
 
 const PER_PAGE = 10;
 
-function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number; lastSellAt?: string | null } }) {
+function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; strategyTypes?: string[]; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number; lastSellAt?: string | null } }) {
   const profitClass = getPnlClass(s.totalProfit, "text-tx-3");
-  const strategyColor = getStrategyColor(s.strategyType);
+  const strategyTypes = s.strategyTypes?.length ? s.strategyTypes : (s.strategyType ? [s.strategyType] : []);
 
   // 전략 칩 배경색 매핑
   const chipBgMap: Record<string, string> = {
@@ -35,12 +35,20 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <span className="text-[13px] font-medium text-tx">{s.stockName}</span>
-          {s.strategyType && (
-            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${strategyColor} ${chipBg}`}>
-              {getStrategyLabel(s.strategyType)}
-            </span>
-          )}
         </div>
+        {strategyTypes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 mt-1">
+            {strategyTypes.map((strategyType) => {
+              const strategyColor = getStrategyColor(strategyType);
+              const chipBg = chipBgMap[strategyColor] ?? "bg-tx-3/10";
+              return (
+                <span key={strategyType} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${strategyColor} ${chipBg}`}>
+                  {getStrategyLabel(strategyType)}
+                </span>
+              );
+            })}
+          </div>
+        )}
         <div className="text-[11px] text-tx-3 num mt-0.5">{s.stockCode}</div>
       </div>
       <div className="text-right shrink-0 ml-4">

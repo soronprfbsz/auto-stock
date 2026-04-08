@@ -27,6 +27,7 @@ export interface StockStats {
     stockCode: string;
     stockName: string;
     strategyType: string | null;
+    strategyTypes: string[];
     lastSellAt: string | null;
     totalTrades: number;
     totalOrders: number;

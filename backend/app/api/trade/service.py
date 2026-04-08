@@ -201,6 +201,7 @@ class TradeService:
                 "stock_code": code,
                 "stock_name": stock_names.get(code, code),
                 "strategy_type": strategy_type or (max(sc, key=sc.get) if sc else None),
+                "strategy_types": sorted(sc.keys(), key=lambda k: sc[k], reverse=True),
                 "last_sell_at": last_sell_at,
                 "total_orders": order_counts.get(code, {}).get("total_orders", sell_count),
                 "buy_count": order_counts.get(code, {}).get("buy_count", 0),
