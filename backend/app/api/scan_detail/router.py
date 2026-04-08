@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.scan_detail.model import ScanDetail
 from app.api.scan_detail.schema import ScanDetailResponse
+from app.api.scan_log.model import ScanLog
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
 from app.external.kis.auth import get_trading_mode
@@ -23,35 +24,39 @@ async def get_scan_details(
 ):
     """특정 스캔의 종목별 상세 조회"""
     mode = await get_trading_mode(redis)
-    query = select(ScanDetail).where(
-        ScanDetail.scan_log_id == scan_log_id,
-        ScanDetail.trading_mode == mode,
+    query = (
+        select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
+        .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
+        .where(
+            ScanDetail.scan_log_id == scan_log_id,
+            ScanDetail.trading_mode == mode,
+        )
     )
 
     if phase:
         query = query.where(ScanDetail.phase == phase)
 
     query = query.order_by(ScanDetail.created_at.asc())
-    results = (await db.execute(query)).scalars().all()
+    results = (await db.execute(query)).all()
 
     items = [
         ScanDetailResponse(
-            id=r.id,
-            scan_log_id=r.scan_log_id,
-            stock_code=r.stock_code,
-            stock_name=r.stock_name,
-            phase=r.phase,
-            signals=r.signals,
-            block_reason=r.block_reason,
-            score=r.score,
-            detail=r.detail,
-            ai_decision_id=r.ai_decision_id,
-            price_at_event=r.price_at_event,
-            price_after_5m=r.price_after_5m,
-            price_after_10m=r.price_after_10m,
-            context=r.context,
-            strategy_type=r.strategy_type,
-            created_at=r.created_at,
+            id=r.ScanDetail.id,
+            scan_log_id=r.ScanDetail.scan_log_id,
+            stock_code=r.ScanDetail.stock_code,
+            stock_name=r.ScanDetail.stock_name,
+            phase=r.ScanDetail.phase,
+            signals=r.ScanDetail.signals,
+            block_reason=r.ScanDetail.block_reason,
+            score=r.ScanDetail.score,
+            detail=r.ScanDetail.detail,
+            ai_decision_id=r.ScanDetail.ai_decision_id,
+            price_at_event=r.ScanDetail.price_at_event,
+            price_after_5m=r.ScanDetail.price_after_5m,
+            price_after_10m=r.ScanDetail.price_after_10m,
+            context=r.ScanDetail.context,
+            strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
+            created_at=r.ScanDetail.created_at,
         )
         for r in results
     ]
@@ -69,39 +74,43 @@ async def get_scan_details_by_stock(
 ):
     """종목별 AI 판단 이력 조회 (ai_pass, ai_block 등)"""
     mode = await get_trading_mode(redis)
-    query = select(ScanDetail).where(
-        ScanDetail.stock_code == stock_code,
-        ScanDetail.trading_mode == mode,
-        ScanDetail.phase.in_(
-            ["ai_pass", "ai_block", "signal", "quality_block",
-             "quality_pass", "risk_block", "entry", "regime_blocked"]
-        ),
+    query = (
+        select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
+        .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
+        .where(
+            ScanDetail.stock_code == stock_code,
+            ScanDetail.trading_mode == mode,
+            ScanDetail.phase.in_(
+                ["ai_pass", "ai_block", "signal", "quality_block",
+                 "quality_pass", "risk_block", "entry", "regime_blocked"]
+            ),
+        )
     )
 
     if phase:
         query = query.where(ScanDetail.phase == phase)
 
     query = query.order_by(ScanDetail.created_at.desc()).limit(limit)
-    results = (await db.execute(query)).scalars().all()
+    results = (await db.execute(query)).all()
 
     items = [
         ScanDetailResponse(
-            id=r.id,
-            scan_log_id=r.scan_log_id,
-            stock_code=r.stock_code,
-            stock_name=r.stock_name,
-            phase=r.phase,
-            signals=r.signals,
-            block_reason=r.block_reason,
-            score=r.score,
-            detail=r.detail,
-            ai_decision_id=r.ai_decision_id,
-            price_at_event=r.price_at_event,
-            price_after_5m=r.price_after_5m,
-            price_after_10m=r.price_after_10m,
-            context=r.context,
-            strategy_type=r.strategy_type,
-            created_at=r.created_at,
+            id=r.ScanDetail.id,
+            scan_log_id=r.ScanDetail.scan_log_id,
+            stock_code=r.ScanDetail.stock_code,
+            stock_name=r.ScanDetail.stock_name,
+            phase=r.ScanDetail.phase,
+            signals=r.ScanDetail.signals,
+            block_reason=r.ScanDetail.block_reason,
+            score=r.ScanDetail.score,
+            detail=r.ScanDetail.detail,
+            ai_decision_id=r.ScanDetail.ai_decision_id,
+            price_at_event=r.ScanDetail.price_at_event,
+            price_after_5m=r.ScanDetail.price_after_5m,
+            price_after_10m=r.ScanDetail.price_after_10m,
+            context=r.ScanDetail.context,
+            strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
+            created_at=r.ScanDetail.created_at,
         )
         for r in results
     ]
