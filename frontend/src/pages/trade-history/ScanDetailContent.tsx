@@ -4,7 +4,6 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
-import { formatKrw } from "@/shared/lib/format-number";
 import dayjs from "dayjs";
 
 interface ScanDetail {
@@ -126,9 +125,6 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                     {g.stockName || g.stockCode}
                   </span>
                   <span className="text-tx-3 text-xs num">{g.stockCode}</span>
-                  {g.priceAtEvent && (
-                    <span className="text-tx-3 text-xs num">{formatKrw(g.priceAtEvent)}</span>
-                  )}
                 </div>
                 <Badge variant={PHASE_CONFIG[g.finalPhase]?.variant ?? "default"}>
                   {PHASE_CONFIG[g.finalPhase]?.label ?? g.finalPhase}
