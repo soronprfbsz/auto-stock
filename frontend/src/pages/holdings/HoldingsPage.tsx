@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
@@ -29,13 +28,6 @@ interface HoldingDetail {
   enteredAt: string | null;
 }
 
-const EVENT_LABELS: Record<string, string> = {
-  earnings: "실적",
-  contract: "수주",
-  buyback: "자사주",
-  approval: "승인",
-  other: "기타",
-};
 
 export function Component() {
   const { data: details, isLoading: isDetailLoading } = useQuery({
@@ -85,7 +77,7 @@ export function Component() {
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
                         <span className="text-[10px] text-tx-3">{h.quantity.toLocaleString()}주</span>
-                        <span className="text-[10px] text-tx-3">{h.daysHeld}일 보유</span>
+                        {h.enteredAt && <span className="text-[10px] text-tx-3">{formatDateTime(h.enteredAt)}</span>}
                       </div>
                     </div>
                     <div className={`num text-sm font-semibold shrink-0 ${plColor}`}>
@@ -118,17 +110,15 @@ export function Component() {
             <table className="ui-table">
               <thead>
                 <tr>
+                  <th>매수일</th>
                   <th>종목</th>
-                  <th className="text-right">수량</th>
                   <th className="text-center">전략</th>
+                  <th className="text-right">수량</th>
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
                   <th className="text-right">손익</th>
-                  <th className="text-center">보유일</th>
-                  <th className="text-center hidden md:table-cell">유형</th>
-                  <th className="text-right hidden md:table-cell">손절선</th>
-                  <th className="text-right hidden md:table-cell">익절선</th>
-                  <th className="text-center hidden lg:table-cell">만기</th>
+                  <th className="text-right">손절선</th>
+                  <th className="text-right">익절선</th>
                 </tr>
               </thead>
               <tbody>
@@ -139,6 +129,9 @@ export function Component() {
 
                   return (
                     <tr key={h.stockCode}>
+                      <td className="num text-xs text-tx-3 whitespace-nowrap">
+                        {h.enteredAt ? formatDateTime(h.enteredAt) : "-"}
+                      </td>
                       <td className="whitespace-nowrap">
                         <Link to={`/stocks/${h.stockCode}`} className="hover:text-gold transition-colors">
                           <span className="font-medium">{h.stockName}</span>
@@ -161,28 +154,11 @@ export function Component() {
                           {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
                         </span>
                       </td>
-                      <td className="text-center">
-                        <span className={`num text-sm font-semibold ${h.daysHeld >= 8 ? "text-gold" : ""}`}>
-                          {h.daysHeld}
-                        </span>
-                        <span className="text-[10px] text-tx-3 ml-0.5">일</span>
-                      </td>
-                      <td className="text-center hidden md:table-cell">
-                        {h.eventType ? (
-                          <Badge variant="info">{EVENT_LABELS[h.eventType] ?? h.eventType}</Badge>
-                        ) : "-"}
-                        {h.aiScore != null && (
-                          <p className="text-[10px] num text-tx-3 mt-0.5">{h.aiScore.toFixed(1)}점</p>
-                        )}
-                      </td>
-                      <td className={`text-right num hidden md:table-cell ${nearStopLoss ? "c-down font-semibold" : "text-tx-3"}`}>
+                      <td className={`text-right num ${nearStopLoss ? "c-down font-semibold" : "text-tx-3"}`}>
                         {formatKrw(h.stopLossPrice)}
                       </td>
-                      <td className={`text-right num hidden md:table-cell ${nearTakeProfit ? "c-up font-semibold" : "text-tx-3"}`}>
+                      <td className={`text-right num ${nearTakeProfit ? "c-up font-semibold" : "text-tx-3"}`}>
                         {formatKrw(h.takeProfitPrice)}
-                      </td>
-                      <td className="text-center num text-xs text-tx-3 hidden lg:table-cell whitespace-nowrap">
-                        {h.exitDueAt ? formatDateTime(h.exitDueAt) : "-"}
                       </td>
                     </tr>
                   );
