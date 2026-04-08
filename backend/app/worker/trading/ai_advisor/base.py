@@ -279,7 +279,8 @@ class AiAdvisorBase(ABC):
         )
         verdict = "buy_ok"
         gap_up = "medium"
-        if result.decision == "sell" or (result.decision == "hold" and result.confidence >= 0.7):
+        # sell + 높은 확신일 때만 skip. hold는 기술적 시그널 우선 (buy_ok)
+        if result.decision == "sell" and result.confidence >= 0.7:
             verdict = "skip"
             gap_up = "low"
         elif result.confidence >= 0.8:
