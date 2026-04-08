@@ -124,7 +124,7 @@ export function StatsContent() {
           <>
           <div className="space-y-2 md:hidden">
             {stockStats.map((stock: StockStats) => {
-              const pos = stock.totalProfit >= 0;
+              const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
               return (
                 <Link key={stock.stockCode} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
                   <div className="flex items-start justify-between gap-3">
@@ -141,8 +141,8 @@ export function StatsContent() {
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge>
                       </div>
                     </div>
-                    <div className={`text-right num font-medium shrink-0 ${pos ? "c-up" : "c-down"}`}>
-                      {formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}
+                    <div className="text-right num font-medium shrink-0">
+                      <span className={profitClass}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</span>
                     </div>
                   </div>
                   <div className="text-[11px] text-tx-3 num mt-2">
@@ -162,9 +162,9 @@ export function StatsContent() {
               </tr></thead>
               <tbody>
                 {stockStats.map((stock: StockStats) => {
-                  const pos = stock.totalProfit >= 0;
                   const sc = stock.winCount + stock.lossCount;
                   const wr = sc > 0 ? (stock.winCount / sc) * 100 : 0;
+                  const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
                   return (
                     <tr key={stock.stockCode}>
                       <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
@@ -179,7 +179,7 @@ export function StatsContent() {
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
                       <td className="text-right"><Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge></td>
-                      <td className={`text-right num font-medium ${pos ? "c-up" : "c-down"}`}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</td>
+                      <td className="text-right num font-medium"><span className={profitClass}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</span></td>
                       <td className="text-center hidden md:table-cell">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${wr}%`, backgroundColor: wr >= 50 ? COLOR_UP : COLOR_DOWN }} /></div>
