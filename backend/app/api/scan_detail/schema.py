@@ -16,4 +16,7 @@ class ScanDetailResponse(CamelModel):
     score: float | None = None
     detail: str = ""
     ai_decision_id: str | None = None
+    price_at_event: int | None = None
+    context: dict | None = None
+    strategy_type: str | None = None
     created_at: datetime

@@ -46,6 +46,9 @@ async def get_scan_details(
             score=r.score,
             detail=r.detail,
             ai_decision_id=r.ai_decision_id,
+            price_at_event=r.price_at_event,
+            context=r.context,
+            strategy_type=r.strategy_type,
             created_at=r.created_at,
         )
         for r in results
