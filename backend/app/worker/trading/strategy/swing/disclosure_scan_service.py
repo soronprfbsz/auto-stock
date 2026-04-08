@@ -73,6 +73,7 @@ class DisclosureScanService:
         min_score = self._cfg.get("min_ai_score", 18)
         candidates: list[DisclosureScanCandidate] = []
 
+        from app.common.ai_decision_logger import save_ai_decision
         for d in positive:
             result = await self._analyzer.analyze(d)
             d.ai_score = result.final_score
@@ -82,6 +83,24 @@ class DisclosureScanService:
             d.risk_flags = _json.dumps(result.risk_flags) if result.risk_flags else None
             d.entry_score = result.final_score
             d.is_actionable = result.final_score >= min_score and not result.risk_flags
+
+            # ai_decision에 기록
+            decision = "buy" if d.is_actionable else "hold"
+            try:
+                await save_ai_decision(
+                    self._db,
+                    stock_code=d.stock_code,
+                    decision=decision,
+                    confidence=min(1.0, result.final_score / 30),
+                    reasoning=result.reasoning[:500],
+                    strategy_type="swing",
+                    trading_mode=self._trading_mode,
+                    indicators={"event_type": result.event_type, "score": result.final_score},
+                    provider="gemini",
+                    model="gemini-2.5-flash",
+                )
+            except Exception:
+                pass  # ai_decision 저장 실패해도 스캔은 계속
 
             candidates.append(DisclosureScanCandidate(
                 stock_code=d.stock_code,

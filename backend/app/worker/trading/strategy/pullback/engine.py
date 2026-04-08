@@ -200,6 +200,7 @@ class PullbackEngine:
             return
 
         # AI 필터: 눌림의 질 + 반등 확률 평가
+        from app.common.ai_decision_logger import save_ai_decision
         filtered = []
         for c in raw_candidates[:10]:
             try:
@@ -207,6 +208,19 @@ class PullbackEngine:
                 advisor = create_ai_advisor(strategy_type=self._strategy_type)
                 assessment = await advisor.safe_assess_pullback(
                     c.stock_code, c.stock_name, c.detail,
+                )
+                decision = "hold" if assessment.verdict == "skip" else "buy"
+                await save_ai_decision(
+                    self._db,
+                    stock_code=c.stock_code,
+                    decision=decision,
+                    confidence=assessment.bounce_score / 100,
+                    reasoning=assessment.reason,
+                    strategy_type=self._strategy_type,
+                    trading_mode=self._trading_mode,
+                    indicators={"scan_detail": c.detail},
+                    provider="gemini",
+                    model="gemini-2.5-flash",
                 )
                 if assessment.verdict == "skip":
                     logger.info(
@@ -217,7 +231,10 @@ class PullbackEngine:
                     )
                     continue
                 c.score += assessment.bounce_score * 0.3
-                c.detail += f" | AI반등={assessment.bounce_score}점({assessment.reason[:40]})"
+                c.detail += (
+                    f" | AI반등={assessment.bounce_score}점"
+                    f"({assessment.reason[:40]})"
+                )
                 filtered.append(c)
             except Exception as e:
                 logger.warning(

@@ -505,28 +505,55 @@ class DayTradingEngine:
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
             try:
-                indicators = {"vwap": vwap, "price": current_price, "or_high": orb_signal.or_high if orb_signal else 0}
+                from app.common.ai_decision_logger import save_ai_decision
+                indicators = {
+                    "vwap": vwap, "price": current_price,
+                    "or_high": orb_signal.or_high if orb_signal else 0,
+                }
                 ai_result = await self._ai_advisor.safe_advise(
                     stock_code=stock_code, indicators=indicators,
+                )
+                # ai_decision에 기록
+                await save_ai_decision(
+                    self._db,
+                    stock_code=stock_code,
+                    decision=ai_result.decision,
+                    confidence=ai_result.confidence,
+                    reasoning=ai_result.reasoning,
+                    strategy_type="daytrading",
+                    trading_mode=self._trading_mode,
+                    indicators=indicators,
+                    provider="gemini",
+                    model="gemini-2.5-flash",
                 )
                 if ai_result.decision == "sell" and ai_result.confidence >= 0.7:
                     logger.info(
                         "AI 차단", stock_code=stock_code,
-                        reason=ai_result.reasoning[:80], strategy="daytrading",
+                        reason=ai_result.reasoning[:80],
+                        strategy="daytrading",
                     )
                     if self._scan_log_id:
                         await record_scan_detail(
-                            self._db, scan_log_id=self._scan_log_id,
-                            stock_code=stock_code, stock_name="",
-                            phase="ai_block", detail=ai_result.reasoning[:200],
-                            price_at_event=current_price, context=ctx,
+                            self._db,
+                            scan_log_id=self._scan_log_id,
+                            stock_code=stock_code,
+                            stock_name="",
+                            phase="ai_block",
+                            detail=ai_result.reasoning[:200],
+                            price_at_event=current_price,
+                            context=ctx,
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
                         )
-                        await self._db.commit()
+                    await self._db.commit()
                     return
             except Exception as e:
-                logger.warning("AI 호출 실패 (진입 허용)", stock_code=stock_code, error=str(e), strategy="daytrading")
+                logger.warning(
+                    "AI 호출 실패 (진입 허용)",
+                    stock_code=stock_code,
+                    error=str(e),
+                    strategy="daytrading",
+                )
 
         # ── 4. 주문 품질 필터 ──
         ok, reason = await self._order_filter.check(

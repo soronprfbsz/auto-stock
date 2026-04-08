@@ -205,6 +205,7 @@ class ClosingPriceEngine:
             return
 
         # AI 필터
+        from app.common.ai_decision_logger import save_ai_decision
         filtered = []
         for c in raw_candidates[:10]:
             try:
@@ -212,6 +213,20 @@ class ClosingPriceEngine:
                 advisor = create_ai_advisor(strategy_type=self._strategy_type)
                 assessment = await advisor.safe_assess_closing_price(
                     c.stock_code, c.stock_name, c.detail,
+                )
+                # ai_decision에 기록
+                decision = "hold" if assessment.verdict == "skip" else "buy"
+                await save_ai_decision(
+                    self._db,
+                    stock_code=c.stock_code,
+                    decision=decision,
+                    confidence=assessment.confidence,
+                    reasoning=assessment.reason,
+                    strategy_type=self._strategy_type,
+                    trading_mode=self._trading_mode,
+                    indicators={"scan_detail": c.detail},
+                    provider="gemini",
+                    model="gemini-2.5-flash",
                 )
                 if assessment.verdict == "skip":
                     logger.info(
@@ -222,7 +237,10 @@ class ClosingPriceEngine:
                     )
                     continue
                 c.score += assessment.confidence * 10
-                c.detail += f" | AI={assessment.verdict}({assessment.reason[:40]})"
+                c.detail += (
+                    f" | AI={assessment.verdict}"
+                    f"({assessment.reason[:40]})"
+                )
                 filtered.append(c)
             except Exception as e:
                 logger.warning(

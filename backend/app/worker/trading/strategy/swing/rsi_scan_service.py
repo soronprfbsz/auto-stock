@@ -157,6 +157,7 @@ class RsiMomentumScanService:
 
                 if result.momentum_score >= 60:
                     try:
+                        from app.common.ai_decision_logger import save_ai_decision
                         from app.worker.trading.ai_advisor.config import create_ai_advisor
                         advisor = create_ai_advisor(strategy_type="swing_rsi_momentum")
                         vkospi = await self._get_vkospi(kis_stock)
@@ -172,6 +173,24 @@ class RsiMomentumScanService:
                         ai_reasoning = (
                             f"{result.detail} | AI={assessment.stock_verdict}"
                             f"({assessment.stock_reason[:60]})"
+                        )
+                        # ai_decision에 기록
+                        decision = "hold" if stock_verdict == "skip" else "buy"
+                        await save_ai_decision(
+                            self._db,
+                            stock_code=stock_code,
+                            decision=decision,
+                            confidence=assessment.confidence,
+                            reasoning=assessment.stock_reason,
+                            strategy_type="swing_rsi_momentum",
+                            trading_mode=self._trading_mode,
+                            indicators={
+                                "rsi": result.rsi_current,
+                                "momentum_score": result.momentum_score,
+                                "market_regime": assessment.market_regime,
+                            },
+                            provider="gemini",
+                            model="gemini-2.5-flash",
                         )
                     except Exception as e:
                         logger.warning(
