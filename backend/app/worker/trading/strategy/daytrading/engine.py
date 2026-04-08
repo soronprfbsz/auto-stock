@@ -140,7 +140,7 @@ class DayTradingEngine:
             self._regime.reset_daily()
             for agg in self._candles.values():
                 agg.reset_intraday()
-            logger.info("데이트레이딩 일일 상태 초기화", date=today)
+            logger.info("데이트레이딩 일일 상태 초기화", date=today, strategy="daytrading")
 
     def _in_window(self, now_min: int, start: tuple[int, int], end: tuple[int, int]) -> bool:
         return self._to_minutes(*start) <= now_min < self._to_minutes(*end)
@@ -213,7 +213,7 @@ class DayTradingEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("데이트레이딩 엔진 오류", error=str(e))
+                logger.error("데이트레이딩 엔진 오류", error=str(e), strategy="daytrading")
                 await asyncio.sleep(1)
 
         logger.info("엔진 종료", strategy_type=self._strategy_type)
@@ -234,7 +234,7 @@ class DayTradingEngine:
 
         if candidates:
             codes = [c.stock_code for c in candidates[:10]]
-            logger.info("데이트레이딩 스캔 후보", count=len(candidates), top=codes[:5])
+            logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
 
     # ─── 틱 처리 ──────────────────────────────────────────
 
@@ -358,7 +358,7 @@ class DayTradingEngine:
             else ""
         )
         signal_type = "ORB돌파" if orb_signal else "VWAP눌림재개"
-        logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail)
+        logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail, strategy="daytrading")
 
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
@@ -368,10 +368,13 @@ class DayTradingEngine:
                     stock_code=stock_code, indicators=indicators,
                 )
                 if ai_result.decision == "sell" and ai_result.confidence >= 0.7:
-                    logger.info("AI 차단", stock_code=stock_code, reason=ai_result.reasoning[:80])
+                    logger.info(
+                        "AI 차단", stock_code=stock_code,
+                        reason=ai_result.reasoning[:80], strategy="daytrading",
+                    )
                     return
             except Exception as e:
-                logger.warning("AI 호출 실패 (진입 허용)", stock_code=stock_code, error=str(e))
+                logger.warning("AI 호출 실패 (진입 허용)", stock_code=stock_code, error=str(e), strategy="daytrading")
 
         # ── 4. 주문 품질 필터 ──
         ok, reason = await self._order_filter.check(
@@ -379,7 +382,7 @@ class DayTradingEngine:
             vwap, intraday_high, recent_up,
         )
         if not ok:
-            logger.info("진입 품질 차단", stock_code=stock_code, reason=reason)
+            logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
             return
 
         # ── 5. 매수 실행 ──
@@ -413,7 +416,7 @@ class DayTradingEngine:
                 "데이트레이딩 매수",
                 stock_code=stock_code, stock_name=stock_name,
                 price=actual_price, quantity=trade.quantity,
-            )
+                strategy="daytrading")
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> None:
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
@@ -445,7 +448,10 @@ class DayTradingEngine:
                 max_consec = self._cfg.get("risk", {}).get("max_consecutive_losses", 3)
                 if self._consecutive_losses >= max_consec:
                     self._cooldown_until = time.monotonic() + cooldown_min * 60
-                    logger.warning("연속 손실 쿨다운", count=self._consecutive_losses, minutes=cooldown_min)
+                    logger.warning(
+                        "연속 손실 쿨다운", count=self._consecutive_losses,
+                        minutes=cooldown_min, strategy="daytrading",
+                    )
             else:
                 self._consecutive_losses = 0
 
@@ -456,7 +462,7 @@ class DayTradingEngine:
                 "데이트레이딩 청산",
                 stock_code=holding.stock_code, reason=exit_signal.reason,
                 price=trade.price, profit=profit,
-            )
+                strategy="daytrading")
 
     # ─── 보유 종목 주기 청산 체크 ─────────────────────────
 
@@ -486,7 +492,7 @@ class DayTradingEngine:
         for h in holdings:
             try:
                 stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
-                logger.warning("강제 청산", stock_code=h.stock_code, quantity=h.quantity)
+                logger.warning("강제 청산", stock_code=h.stock_code, quantity=h.quantity, strategy="daytrading")
                 if self._order_gateway:
                     trade = await self._order_gateway.execute_sell(
                         strategy_type=self._strategy_type,
@@ -499,6 +505,6 @@ class DayTradingEngine:
                         await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
                         self._exit_mgr.clear(h.stock_code)
                     else:
-                        logger.error("강제 청산 실패", stock_code=h.stock_code)
+                        logger.error("강제 청산 실패", stock_code=h.stock_code, strategy="daytrading")
             except Exception as e:
-                logger.error("강제 청산 오류", stock_code=h.stock_code, error=str(e))
+                logger.error("강제 청산 오류", stock_code=h.stock_code, error=str(e), strategy="daytrading")

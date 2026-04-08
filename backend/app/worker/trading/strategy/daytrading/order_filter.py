@@ -74,7 +74,7 @@ class DayTradingOrderFilter:
                 if spread > self._max_spread_pct:
                     return False, f"스프레드 과다 ({spread:.2%})"
         except Exception as e:
-            logger.warning("호가 조회 실패", stock_code=stock_code, error=str(e))
+            logger.warning("호가 조회 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
 
         return True, ""
 

@@ -72,7 +72,7 @@ class DayTradingExitManager:
             atr_stop = buy_price - atr * self._atr_sl_mult
             stop_price = max(stop_price, atr_stop)  # 좁은 쪽 (높은 가격)
         if current_price <= stop_price:
-            logger.info("데이트레이딩 손절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}")
+            logger.info("데이트레이딩 손절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
             return DayExitSignal(
                 stock_code=stock_code, reason="stop_loss",
                 current_price=current_price, target_price=stop_price,
@@ -84,14 +84,20 @@ class DayTradingExitManager:
             if elapsed_sec <= self._fast_fail_minutes * 60 and current_price <= buy_price:
                 # 3분 이내에 매수가도 못 넘기면 실패
                 if elapsed_sec >= self._fast_fail_minutes * 60:
-                    logger.info("데이트레이딩 빠른 실패", stock_code=stock_code, elapsed=f"{elapsed_sec:.0f}s")
+                    logger.info(
+                        "데이트레이딩 빠른 실패", stock_code=stock_code,
+                        elapsed=f"{elapsed_sec:.0f}s", strategy="daytrading",
+                    )
                     return DayExitSignal(
                         stock_code=stock_code, reason="fast_fail",
                         current_price=current_price, target_price=buy_price,
                     )
             # 정확히 3분 경과 시점에 매수가 이하면 청산
             if elapsed_sec >= self._fast_fail_minutes * 60 and current_price <= buy_price:
-                logger.info("데이트레이딩 빠른 실패", stock_code=stock_code, elapsed=f"{elapsed_sec:.0f}s")
+                logger.info(
+                    "데이트레이딩 빠른 실패", stock_code=stock_code,
+                    elapsed=f"{elapsed_sec:.0f}s", strategy="daytrading",
+                )
                 return DayExitSignal(
                     stock_code=stock_code, reason="fast_fail",
                     current_price=current_price, target_price=buy_price,
@@ -104,7 +110,7 @@ class DayTradingExitManager:
                 logger.info(
                     "데이트레이딩 VWAP+저점 이탈",
                     stock_code=stock_code, price=current_price, vwap=intraday_vwap, low=recent_low,
-                )
+                    strategy="daytrading")
                 return DayExitSignal(
                     stock_code=stock_code, reason="vwap_exit",
                     current_price=current_price, target_price=intraday_vwap,
@@ -114,7 +120,7 @@ class DayTradingExitManager:
         if stock_code not in self._partial_done and pnl_pct >= self._tp1_pct:
             if self._has_net_profit(buy_price, current_price):
                 self._partial_done.add(stock_code)
-                logger.info("데이트레이딩 1차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}")
+                logger.info("데이트레이딩 1차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
                 return DayExitSignal(
                     stock_code=stock_code, reason="partial_tp",
                     current_price=current_price,
@@ -125,7 +131,7 @@ class DayTradingExitManager:
         # 5. 2차 전량 익절 (+4.5%)
         if pnl_pct >= self._tp2_pct:
             if self._has_net_profit(buy_price, current_price):
-                logger.info("데이트레이딩 2차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}")
+                logger.info("데이트레이딩 2차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
                 return DayExitSignal(
                     stock_code=stock_code, reason="full_tp",
                     current_price=current_price,
@@ -135,14 +141,14 @@ class DayTradingExitManager:
         # 6. 분할 익절 후 잔량 청산 (VWAP 이탈 또는 3봉 저점 이탈)
         if stock_code in self._partial_done:
             if intraday_vwap > 0 and current_price < intraday_vwap:
-                logger.info("분할 후 VWAP 이탈 청산", stock_code=stock_code)
+                logger.info("분할 후 VWAP 이탈 청산", stock_code=stock_code, strategy="daytrading")
                 return DayExitSignal(
                     stock_code=stock_code, reason="post_partial_exit",
                     current_price=current_price, target_price=intraday_vwap,
                 )
             recent_low = self._recent_lows.get(stock_code)
             if recent_low and current_price < recent_low:
-                logger.info("분할 후 저점 이탈 청산", stock_code=stock_code)
+                logger.info("분할 후 저점 이탈 청산", stock_code=stock_code, strategy="daytrading")
                 return DayExitSignal(
                     stock_code=stock_code, reason="post_partial_exit",
                     current_price=current_price, target_price=recent_low,

@@ -50,9 +50,9 @@ class RegimeDetector:
         prev = self._is_sideways
         self._is_sideways = sideways_signals >= 2
         if self._is_sideways and not prev:
-            logger.info("횡보장 감지 — 신규 진입 제한", signals=sideways_signals)
+            logger.info("횡보장 감지 — 신규 진입 제한", strategy="daytrading", signals=sideways_signals)
         elif not self._is_sideways and prev:
-            logger.info("횡보장 해제 — 신규 진입 허용")
+            logger.info("횡보장 해제 — 신규 진입 허용", strategy="daytrading")
 
         return self._is_sideways
 
