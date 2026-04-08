@@ -21,45 +21,45 @@ export function HoldingsSummary() {
       {!items.length ? (
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (
-        <div className="divide-y divide-border">
-          {items.slice(0, 6).map((h) => {
-            const plClass = getPnlClass(h.profitLoss, "text-tx-3");
-            return (
-              <Link
-                key={h.stockCode}
-                to={`/stocks/${h.stockCode}`}
-                className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[13px] font-medium text-tx">{h.stockName}</span>
-                    {h.strategyType && (
-                      <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>
-                        {getStrategyLabel(h.strategyType)}
-                      </span>
-                    )}
+        <>
+          <div className="max-h-[240px] overflow-y-auto divide-y divide-border">
+            {items.map((h) => {
+              const plClass = getPnlClass(h.profitLoss, "text-tx-3");
+              return (
+                <Link
+                  key={h.stockCode}
+                  to={`/stocks/${h.stockCode}`}
+                  className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-medium text-tx">{h.stockName}</span>
+                      {h.strategyType && (
+                        <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>
+                          {getStrategyLabel(h.strategyType)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-tx-3 num mt-0.5">{h.stockCode}</div>
                   </div>
-                  <div className="text-[11px] text-tx-4 num mt-0.5">{h.stockCode}</div>
-                </div>
-                <div className="text-right shrink-0 ml-4">
-                  <div className={`text-[13px] font-semibold num ${plClass}`}>
-                    {formatPercent(h.profitRate)}
+                  <div className="text-right shrink-0 ml-4">
+                    <div className={`text-[13px] font-semibold num ${plClass}`}>
+                      {formatPercent(h.profitRate)}
+                    </div>
+                    <div className="text-[11px] text-tx-3 num mt-0.5">
+                      {formatKrw(h.currentPrice * h.quantity)}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-tx-3 num mt-0.5">
-                    {formatKrw(h.currentPrice * h.quantity)}
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-          {items.length > 6 && (
-            <div className="pt-2 text-center">
-              <Link to="/holdings" className="text-xs text-tx-3 hover:text-gold transition-colors">
-                외 {items.length - 6}종목 →
-              </Link>
+                </Link>
+              );
+            })}
+          </div>
+          {items.length > 5 && (
+            <div className="text-xs text-tx-3 pt-2 mt-1 border-t border-border text-center">
+              총 <span className="num text-tx-2">{items.length}</span>종목
             </div>
           )}
-        </div>
+        </>
       )}
     </Card>
   );
