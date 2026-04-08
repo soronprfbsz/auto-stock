@@ -44,10 +44,10 @@ class DisclosureScanService:
         """스캔 실행 — DART 공시 수집 + AI 분석 + 후보 선정"""
         import json as _json
 
-        logger.info("공시 스캔 시작 (수동/자동)")
+        logger.info("공시 스캔 시작 (수동/자동)", strategy="swing")
         new_disclosures = await self._collector.collect_today()
         if not new_disclosures:
-            logger.info("오늘 신규 공시 없음")
+            logger.info("오늘 신규 공시 없음", strategy="swing")
             from app.common.scan_logger import record_scan
             await record_scan(self._db, "swing", status="no_data", message="오늘 신규 공시 없음", trading_mode=self._trading_mode)
             return []
@@ -57,7 +57,7 @@ class DisclosureScanService:
             if not d.exclude_reason
             and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
         ]
-        logger.info("긍정 공시 필터링", total=len(new_disclosures), positive=len(positive))
+        logger.info("긍정 공시 필터링", strategy="swing", total=len(new_disclosures), positive=len(positive))
         if not positive:
             from app.common.scan_logger import record_scan
             await record_scan(
@@ -94,6 +94,7 @@ class DisclosureScanService:
             if d.is_actionable:
                 logger.info(
                     "스윙 매수 후보",
+                    strategy="swing",
                     stock_code=d.stock_code, corp_name=d.corp_name,
                     score=d.ai_score, event_type=d.event_type,
                 )
@@ -112,7 +113,7 @@ class DisclosureScanService:
                 )
             await send_telegram(msg)
 
-        logger.info("공시 스캔 완료", total=len(candidates), actionable=len(actionable))
+        logger.info("공시 스캔 완료", strategy="swing", total=len(candidates), actionable=len(actionable))
         from app.common.scan_logger import record_scan
         scan_log = await record_scan(
             self._db, "swing",

@@ -50,6 +50,7 @@ def _merge_quant(result: SwingScoreResult, hints: QuantHints) -> SwingScoreResul
     if overrides:
         logger.info(
             "정량 수치 파서→결과 override",
+            strategy="swing",
             overrides={k: round(float(v), 4) for k, v in overrides.items()},  # type: ignore[arg-type]
             hints=hints.raw_hits,
         )
@@ -82,6 +83,7 @@ class SwingAnalyzer:
         if quant_hints.has_any:
             logger.info(
                 "정량 수치 사전 추출",
+                strategy="swing",
                 rcept_no=disclosure.rcept_no,
                 hits=quant_hints.raw_hits,
             )

@@ -80,7 +80,7 @@ class ClosingPriceEngine:
 
         risk_config = config.get("risk", {}) if config else {}
         self._risk_manager = RiskManager(risk_config)
-        logger.info("종가베팅 설정 로드", config=self._cfg)
+        logger.info("종가베팅 설정 로드", config=self._cfg, strategy=self._strategy_type)
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
@@ -166,7 +166,7 @@ class ClosingPriceEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("종가베팅 엔진 오류", error=str(e))
+                logger.error("종가베팅 엔진 오류", error=str(e), strategy=self._strategy_type)
                 await asyncio.sleep(60)
 
     async def stop(self) -> None:
@@ -181,7 +181,7 @@ class ClosingPriceEngine:
         label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
 
-        logger.info(f"{label} 스캔 시작")
+        logger.info(f"{label} 스캔 시작", strategy=self._strategy_type)
         kis_stock = await self._get_kis_stock()
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
         if self._strategy_type == "breakout":
@@ -191,7 +191,7 @@ class ClosingPriceEngine:
         raw_candidates = await scanner.scan(kis_stock)
 
         if not raw_candidates:
-            logger.info(f"{label}: 조건 충족 종목 없음")
+            logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
             self._candidates = []
             await record_scan(
                 self._db, self._strategy_type, total_checked=50,
@@ -211,13 +211,23 @@ class ClosingPriceEngine:
                     c.stock_code, c.stock_name, c.detail,
                 )
                 if assessment.verdict == "skip":
-                    logger.info("종가베팅 AI 차단", stock_code=c.stock_code, reason=assessment.reason)
+                    logger.info(
+                        "종가베팅 AI 차단",
+                        stock_code=c.stock_code,
+                        reason=assessment.reason,
+                        strategy=self._strategy_type,
+                    )
                     continue
                 c.score += assessment.confidence * 10
                 c.detail += f" | AI={assessment.verdict}({assessment.reason[:40]})"
                 filtered.append(c)
             except Exception as e:
-                logger.warning("종가베팅 AI 평가 실패", stock_code=c.stock_code, error=str(e))
+                logger.warning(
+                    "종가베팅 AI 평가 실패",
+                    stock_code=c.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
                 filtered.append(c)  # AI 실패 시 기술적 시그널 우선
 
         self._candidates = filtered[:self._cfg["max_holdings"]]
@@ -254,7 +264,7 @@ class ClosingPriceEngine:
                 msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
             await send_telegram(msg)
 
-        logger.info(f"{label} 스캔 완료", candidates=len(self._candidates))
+        logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
         from app.common.scan_logger import record_scan
         scan_log = await record_scan(
             self._db, self._strategy_type,
@@ -290,7 +300,7 @@ class ClosingPriceEngine:
             self._candidates = await self._restore_candidates_from_db()
 
         if not self._candidates:
-            logger.info("종가베팅: 매수 후보 없음")
+            logger.info("종가베팅: 매수 후보 없음", strategy=self._strategy_type)
             return
 
         current_holdings = await self._portfolio.get_holdings_count()
@@ -324,7 +334,12 @@ class ClosingPriceEngine:
                         c.stock_code, current_price * quantity, total_asset, current_holdings,
                     )
                     if not is_ok:
-                        logger.warning("종가베팅 리스크 거부", stock_code=c.stock_code, reason=reason)
+                        logger.warning(
+                            "종가베팅 리스크 거부",
+                            stock_code=c.stock_code,
+                            reason=reason,
+                            strategy=self._strategy_type,
+                        )
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
@@ -345,9 +360,15 @@ class ClosingPriceEngine:
                         "종가베팅 매수",
                         stock_code=c.stock_code, stock_name=stock_name,
                         price=current_price, quantity=quantity,
+                        strategy=self._strategy_type,
                     )
             except Exception as e:
-                logger.error("종가베팅 매수 실패", stock_code=c.stock_code, error=str(e))
+                logger.error(
+                    "종가베팅 매수 실패",
+                    stock_code=c.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
 
     # ── 매도 ─────────────────────────────────────────────
 
@@ -383,7 +404,12 @@ class ClosingPriceEngine:
 
                 if reason:
                     stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
-                    logger.info("종가베팅 매도", stock_code=h.stock_code, reason=reason)
+                    logger.info(
+                        "종가베팅 매도",
+                        stock_code=h.stock_code,
+                        reason=reason,
+                        strategy=self._strategy_type,
+                    )
                     trade = await self._execute_sell(
                         h.stock_code, h.quantity, current_price,
                         stock_name=stock_name,
@@ -397,7 +423,12 @@ class ClosingPriceEngine:
                                 h.stock_code, trade.total_amount, profit, total_asset,
                             )
             except Exception as e:
-                logger.error("종가베팅 매도 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "종가베팅 매도 실패",
+                    stock_code=h.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
 
     async def _restore_candidates_from_db(self) -> list:
         """재기동 시 DB(Disclosure)에서 당일 미진입 후보를 복구"""
@@ -435,5 +466,5 @@ class ClosingPriceEngine:
             for r in rows
         ]
         label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
-        logger.info(f"{label} DB에서 당일 후보 복구", count=len(candidates))
+        logger.info(f"{label} DB에서 당일 후보 복구", count=len(candidates), strategy=self._strategy_type)
         return candidates

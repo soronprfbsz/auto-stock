@@ -31,7 +31,7 @@ from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderF
 from app.worker.trading.strategy.daytrading.regime_detector import RegimeDetector
 from app.worker.trading.strategy.daytrading.scanner import DayTradingScanner
 from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
-from app.worker.trading.strategy.scalping.candle import CandleAggregator
+from app.worker.trading.strategy.scalping.candle import Candle, CandleAggregator
 from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 
 logger = structlog.get_logger()
@@ -109,6 +109,7 @@ class DayTradingEngine:
         self._scan_interval_sec: int = 300
         self._state_date: str = ""
         self._force_exit_done_today: bool = False
+        self._preloaded_stocks: set[str] = set()
 
     @staticmethod
     def _parse_time(s: str) -> tuple[int, int]:
@@ -133,6 +134,7 @@ class DayTradingEngine:
             self._consecutive_losses = 0
             self._cooldown_until = 0.0
             self._force_exit_done_today = False
+            self._preloaded_stocks.clear()
             self._orb.reset_daily()
             self._exit_mgr.reset_daily()
             self._order_filter.reset_daily()
@@ -236,6 +238,61 @@ class DayTradingEngine:
             codes = [c.stock_code for c in candidates[:10]]
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
 
+    async def _maybe_preload_intraday_state(self, stock_code: str, now: datetime) -> None:
+        """장중 재기동 시 ORB/VWAP 계산을 위해 당일 1분봉을 복원한다."""
+        if not self._kis_stock or stock_code in self._preloaded_stocks:
+            return
+        if now.hour < 9 or (now.hour == 9 and now.minute < 5):
+            return
+
+        self._preloaded_stocks.add(stock_code)
+        try:
+            minutes = await self._kis_stock.get_today_full_minutes(stock_code)
+        except Exception as e:
+            logger.debug("데이트레이딩 분봉 백필 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
+            return
+
+        candles: list[Candle] = []
+        opening_candles: list[Candle] = []
+        orb_count = self._cfg.get("orb_candle_count", 5)
+        current_hhmm = now.strftime("%H%M")
+
+        for item in minutes:
+            if not item.time or item.time < "090000" or item.time[:4] > current_hhmm:
+                continue
+            ts = datetime(
+                now.year, now.month, now.day,
+                int(item.time[:2]), int(item.time[2:4]),
+                tzinfo=KST,
+            )
+            candle = Candle(
+                timestamp=ts,
+                open=float(item.open_price),
+                high=float(item.high_price),
+                low=float(item.low_price),
+                close=float(item.close_price),
+                volume=int(item.volume),
+            )
+            candles.append(candle)
+            if item.time < "090500":
+                opening_candles.append(candle)
+
+        if not candles:
+            return
+
+        agg = self._candles.setdefault(stock_code, CandleAggregator(max_candles=200))
+        agg.reset_intraday()
+        agg.preload(candles)
+
+        if len(opening_candles) >= orb_count and self._orb.try_set_range(stock_code, opening_candles[:orb_count]):
+            logger.info(
+                "데이트레이딩 ORB/VWAP 복원",
+                stock_code=stock_code,
+                candles=len(candles),
+                opening_candles=len(opening_candles),
+                strategy="daytrading",
+            )
+
     # ─── 틱 처리 ──────────────────────────────────────────
 
     async def _process_tick(self, data: dict, now: datetime) -> None:
@@ -260,6 +317,10 @@ class DayTradingEngine:
         agg.update(current_price, volume)
 
         now_min = now.hour * 60 + now.minute
+
+        if not self._orb.has_range(stock_code):
+            await self._maybe_preload_intraday_state(stock_code, now)
+            agg = self._candles[stock_code]
 
         # ── 1. 보유 종목 청산 체크 ──
         holdings = await self._portfolio.get_holdings()

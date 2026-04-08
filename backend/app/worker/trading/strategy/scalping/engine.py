@@ -133,7 +133,11 @@ class TradingEngine:
             self._entry_min_candles = max(1, int(config.get("min_data_length", MIN_CANDLES_FOR_EVAL)))
             exit_config = config.get("exit_rules", {})
             self._exit_manager = ExitManager(exit_config)
-            logger.info("전략 설정 로드", type=config.get("strategy_type"))
+            logger.info(
+                "전략 설정 로드",
+                type=config.get("strategy_type"),
+                strategy=self._strategy_type,
+            )
         else:
             self._active_config = {}
             from app.worker.trading.strategy.scalping.indicators.registry import create_default_registry
@@ -144,7 +148,7 @@ class TradingEngine:
             self._strategy = DefaultStrategy(registry, self._ai_advisor)
             self._exit_manager = ExitManager()
             self._entry_min_candles = MIN_CANDLES_FOR_EVAL
-            logger.info("기본 전략 사용 (DB 설정 없음)")
+            logger.info("기본 전략 사용 (DB 설정 없음)", strategy=self._strategy_type)
 
         # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
         risk_config = {}
@@ -165,7 +169,7 @@ class TradingEngine:
         self._kis_stock = KisDomesticStock(rest_client)
         if not self._order_gateway:
             self._order_manager = OrderManager(self._kis_stock, self._db, strategy_type=self._strategy_type, trading_mode=mode)
-        logger.info("KIS 클라이언트 초기화", mode=mode)
+        logger.info("KIS 클라이언트 초기화", mode=mode, strategy=self._strategy_type)
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
         """청산 실행. 성공 시 True 반환."""
@@ -186,7 +190,12 @@ class TradingEngine:
             return True
         elif trade.status == "rejected":
             self._schedule_exit_retry(holding.stock_code, trade.error_message or "order_rejected")
-            logger.warning("청산 주문 거부", stock_code=holding.stock_code, error=trade.error_message)
+            logger.warning(
+                "청산 주문 거부",
+                stock_code=holding.stock_code,
+                error=trade.error_message,
+                strategy=self._strategy_type,
+            )
         return False
 
     def _can_check_exit_now(self, now_kst: datetime) -> bool:
@@ -209,6 +218,7 @@ class TradingEngine:
             stock_code=stock_code,
             delay_sec=delay_sec,
             reason=reason,
+            strategy=self._strategy_type,
         )
 
     def _clear_exit_retry(self, stock_code: str) -> None:
@@ -368,7 +378,12 @@ class TradingEngine:
                     return False, regular_orderbook_reason
                 return False, "모멘텀 예외 조건 미충족"
         except Exception as e:
-            logger.warning("스캘핑 진입 품질 조회 실패", stock_code=stock_code, error=str(e))
+            logger.warning(
+                "스캘핑 진입 품질 조회 실패",
+                stock_code=stock_code,
+                error=str(e),
+                strategy=self._strategy_type,
+            )
             return False, "진입 품질 조회 실패"
 
         if len(recent_closes) >= 3:
@@ -443,11 +458,21 @@ class TradingEngine:
                         self._candles[code] = agg
                         loaded += 1
                 except Exception as e:
-                    logger.warning("분봉 사전 로드 실패", stock_code=code, error=str(e))
+                    logger.warning(
+                        "분봉 사전 로드 실패",
+                        stock_code=code,
+                        error=str(e),
+                        strategy=self._strategy_type,
+                    )
             if loaded:
-                logger.info("분봉 사전 로드 완료", stocks=loaded, candles={k: len(v.get_closes()) for k, v in self._candles.items()})
+                logger.info(
+                    "분봉 사전 로드 완료",
+                    stocks=loaded,
+                    candles={k: len(v.get_closes()) for k, v in self._candles.items()},
+                    strategy=self._strategy_type,
+                )
         except Exception as e:
-            logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e))
+            logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e), strategy=self._strategy_type)
 
     async def _get_latest_scan_log(self) -> ScanLog | None:
         return (await self._db.execute(
@@ -472,7 +497,7 @@ class TradingEngine:
             if self._exit_manager:
                 await self._exit_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
         except Exception as e:
-            logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e))
+            logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e), strategy=self._strategy_type)
         await self._redis.set("engine:status", "running")
 
         # 기존 구독 종목의 과거 분봉 사전 로드 (재기동 시 즉시 지표 계산 가능)
@@ -502,7 +527,7 @@ class TradingEngine:
                     try:
                         await self._check_held_positions()
                     except Exception as e:
-                        logger.error("보유종목 주기 체크 실패", error=str(e))
+                        logger.error("보유종목 주기 체크 실패", error=str(e), strategy=self._strategy_type)
 
                 messages = await self._redis.xreadgroup(
                     CONSUMER_GROUP,
@@ -518,7 +543,7 @@ class TradingEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("Trading Engine 오류", error=str(e))
+                logger.error("Trading Engine 오류", error=str(e), strategy=self._strategy_type)
                 await asyncio.sleep(1)
 
         logger.info("엔진 종료", strategy_type=self._strategy_type, label="스캘핑")
@@ -575,11 +600,22 @@ class TradingEngine:
                     h.stock_code, float(current_price), float(h.average_buy_price), atr_value,
                 )
                 if exit_signal:
-                    logger.info("보유종목 청산 (주기 체크)", stock_code=h.stock_code, reason=exit_signal.reason, price=current_price)
+                    logger.info(
+                        "보유종목 청산 (주기 체크)",
+                        stock_code=h.stock_code,
+                        reason=exit_signal.reason,
+                        price=current_price,
+                        strategy=self._strategy_type,
+                    )
                     await self._execute_exit(h, current_price, exit_signal)
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
-                logger.error("보유종목 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "보유종목 청산 체크 실패",
+                    stock_code=h.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
             finally:
                 self._end_exit_processing(h.stock_code)
 
@@ -601,7 +637,13 @@ class TradingEngine:
                 if self._is_exit_retry_blocked(h.stock_code, time.monotonic()):
                     continue
                 stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
-                logger.warning("장마감 일괄 청산", stock_code=h.stock_code, stock_name=stock_name, quantity=h.quantity)
+                logger.warning(
+                    "장마감 일괄 청산",
+                    stock_code=h.stock_code,
+                    stock_name=stock_name,
+                    quantity=h.quantity,
+                    strategy=self._strategy_type,
+                )
                 trade = await self._execute_sell(
                     h.stock_code,
                     h.quantity, 0, estimated_price=h.average_buy_price,
@@ -614,10 +656,20 @@ class TradingEngine:
                         self._exit_manager.clear(h.stock_code)
                 elif trade.status == "rejected":
                     self._schedule_exit_retry(h.stock_code, trade.error_message or "market_close_rejected")
-                    logger.warning("장마감 청산 거부", stock_code=h.stock_code, error=trade.error_message)
+                    logger.warning(
+                        "장마감 청산 거부",
+                        stock_code=h.stock_code,
+                        error=trade.error_message,
+                        strategy=self._strategy_type,
+                    )
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
-                logger.error("장마감 청산 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "장마감 청산 실패",
+                    stock_code=h.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
 
     async def _process_tick(self, data: dict) -> None:
         """틱 데이터 → 1분봉 캔들 변환 → 청산 체크 → 매매 판단 → 주문 실행"""
@@ -643,6 +695,7 @@ class TradingEngine:
                 signals=self._signal_count,
                 quality_blocked=self._quality_block_count,
                 block_reasons=self._quality_block_reasons or None,
+                strategy=self._strategy_type,
             )
             self._last_status_log = now_mono
 
@@ -663,7 +716,11 @@ class TradingEngine:
                     from app.worker.trading.strategy.scalping.candle import Candle
                     minutes = await self._kis_stock.get_minute_chart(stock_code)
                     if not minutes:
-                        logger.info("신규 종목 분봉 없음 (장 초반)", stock_code=stock_code)
+                        logger.info(
+                            "신규 종목 분봉 없음 (장 초반)",
+                            stock_code=stock_code,
+                            strategy=self._strategy_type,
+                        )
                     if minutes:
                         candles = [
                             Candle(
@@ -678,9 +735,19 @@ class TradingEngine:
                         ]
                         if candles:
                             agg.preload(candles)
-                            logger.info("신규 종목 분봉 사전 로드", stock_code=stock_code, candles=len(candles))
+                            logger.info(
+                                "신규 종목 분봉 사전 로드",
+                                stock_code=stock_code,
+                                candles=len(candles),
+                                strategy=self._strategy_type,
+                            )
                 except Exception as e:
-                    logger.warning("신규 종목 분봉 로드 실패", stock_code=stock_code, error=str(e))
+                    logger.warning(
+                        "신규 종목 분봉 로드 실패",
+                        stock_code=stock_code,
+                        error=str(e),
+                        strategy=self._strategy_type,
+                    )
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
 
@@ -693,7 +760,12 @@ class TradingEngine:
             if self._is_exit_retry_blocked(stock_code, time.monotonic()):
                 return
             s_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
-            logger.info("장마감 강제 청산", stock_code=stock_code, stock_name=s_name)
+            logger.info(
+                "장마감 강제 청산",
+                stock_code=stock_code,
+                stock_name=s_name,
+                strategy=self._strategy_type,
+            )
             trade = await self._execute_sell(
                 stock_code,
                 holding.quantity, 0, estimated_price=current_price,
@@ -736,7 +808,12 @@ class TradingEngine:
                         await self._execute_exit(holding, current_price, exit_signal)
                     except Exception as e:
                         self._schedule_exit_retry(stock_code, str(e))
-                        logger.error("틱 기반 청산 실패", stock_code=stock_code, error=str(e))
+                        logger.error(
+                            "틱 기반 청산 실패",
+                            stock_code=stock_code,
+                            error=str(e),
+                            strategy=self._strategy_type,
+                        )
                     return
             finally:
                 self._end_exit_processing(stock_code)
@@ -829,7 +906,12 @@ class TradingEngine:
                     await self._db.commit()
         except Exception:
             await self._db.rollback()
-            logger.warning("scan_detail 기록 실패 (signal/ai_block)", stock_code=stock_code, exc_info=True)
+            logger.warning(
+                "scan_detail 기록 실패 (signal/ai_block)",
+                stock_code=stock_code,
+                exc_info=True,
+                strategy=self._strategy_type,
+            )
 
         if signal.evaluation_stage == "ai_block" or signal.action != "buy":
             return
@@ -850,7 +932,12 @@ class TradingEngine:
                 await self._db.commit()
         except Exception:
             await self._db.rollback()
-            logger.warning("scan_detail 기록 실패 (ai_pass)", stock_code=stock_code, exc_info=True)
+            logger.warning(
+                "scan_detail 기록 실패 (ai_pass)",
+                stock_code=stock_code,
+                exc_info=True,
+                strategy=self._strategy_type,
+            )
 
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
         if not passed_quality:
@@ -875,9 +962,19 @@ class TradingEngine:
                     await self._db.commit()
             except Exception:
                 await self._db.rollback()
-                logger.warning("scan_detail 기록 실패 (quality_block)", stock_code=stock_code, exc_info=True)
+                logger.warning(
+                    "scan_detail 기록 실패 (quality_block)",
+                    stock_code=stock_code,
+                    exc_info=True,
+                    strategy=self._strategy_type,
+                )
 
-            logger.info("스캘핑 진입 품질 차단", stock_code=stock_code, reason=quality_reason)
+            logger.info(
+                "스캘핑 진입 품질 차단",
+                stock_code=stock_code,
+                reason=quality_reason,
+                strategy=self._strategy_type,
+            )
             return
 
         try:
@@ -896,7 +993,12 @@ class TradingEngine:
                 await self._db.commit()
         except Exception:
             await self._db.rollback()
-            logger.warning("scan_detail 기록 실패 (quality_pass)", stock_code=stock_code, exc_info=True)
+            logger.warning(
+                "scan_detail 기록 실패 (quality_pass)",
+                stock_code=stock_code,
+                exc_info=True,
+                strategy=self._strategy_type,
+            )
 
         # AI 판단 결과 DB 저장
         ai_decision = AiDecision(
@@ -920,7 +1022,13 @@ class TradingEngine:
         self._db.add(ai_decision)
         await self._db.commit()
         await self._db.refresh(ai_decision)
-        logger.info("AI 판단 결과 저장", stock_code=stock_code, action=signal.action, confidence=signal.confidence)
+        logger.info(
+            "AI 판단 결과 저장",
+            stock_code=stock_code,
+            action=signal.action,
+            confidence=signal.confidence,
+            strategy=self._strategy_type,
+        )
 
         # 5. 리스크 검증 및 수량 계산
         total_asset = await self._portfolio.get_total_asset()
@@ -936,7 +1044,12 @@ class TradingEngine:
             stock_code, order_amount, total_asset, current_holding_count,
         )
         if not is_ok:
-            logger.warning("리스크 한도로 거래 거부", stock_code=stock_code, reason=reason)
+            logger.warning(
+                "리스크 한도로 거래 거부",
+                stock_code=stock_code,
+                reason=reason,
+                strategy=self._strategy_type,
+            )
             return
 
         # 6. 주문 실행 — buy 신호만 처리 (미보유 상태이므로 sell은 무시)
@@ -978,7 +1091,12 @@ class TradingEngine:
                         await self._db.commit()
                 except Exception:
                     await self._db.rollback()
-                    logger.warning("scan_detail 기록 실패 (entry)", stock_code=stock_code, exc_info=True)
+                    logger.warning(
+                        "scan_detail 기록 실패 (entry)",
+                        stock_code=stock_code,
+                        exc_info=True,
+                        strategy=self._strategy_type,
+                    )
         except Exception as e:
-            logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e))
+            logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e), strategy=self._strategy_type)
             await self._db.rollback()

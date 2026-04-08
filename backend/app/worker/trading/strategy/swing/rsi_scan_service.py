@@ -66,7 +66,7 @@ class RsiMomentumScanService:
     async def run(self) -> list[RsiScanCandidate]:
         """스캔 실행 — 결과를 Disclosure 테이블에 저장하고 후보 목록 반환"""
         self._trading_mode = await get_trading_mode(self._redis)
-        logger.info("RSI 모멘텀 스캔 시작 (수동/자동)")
+        logger.info("RSI 모멘텀 스캔 시작 (수동/자동)", strategy="swing_rsi_momentum")
 
         # strategy_config_id 조회
         from app.api.setting.repository import SettingRepository
@@ -78,22 +78,22 @@ class RsiMomentumScanService:
         try:
             rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=120))
         except Exception as e:
-            logger.warning("등락률 상위 조회 실패", error=str(e))
+            logger.warning("등락률 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
         try:
             lower_rank = await kis_stock.get_change_rank(is_upper=False, count=120)
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
         except Exception as e:
-            logger.warning("등락률 하위 조회 실패", error=str(e))
+            logger.warning("등락률 하위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
         try:
             vol_rank = await kis_stock.get_volume_rank()
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
         except Exception as e:
-            logger.warning("거래량 상위 조회 실패", error=str(e))
+            logger.warning("거래량 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
 
         if not rank_items:
-            logger.info("RSI 모멘텀 스캔: 대상 종목 없음")
+            logger.info("RSI 모멘텀 스캔: 대상 종목 없음", strategy="swing_rsi_momentum")
             from app.common.scan_logger import record_scan
             await record_scan(
                 self._db, "swing_rsi_momentum", status="no_data",
@@ -174,10 +174,14 @@ class RsiMomentumScanService:
                             f"({assessment.stock_reason[:60]})"
                         )
                     except Exception as e:
-                        logger.warning("RSI 모멘텀 AI 평가 실패", stock_code=stock_code, error=str(e))
+                        logger.warning(
+                            "RSI 모멘텀 AI 평가 실패",
+                            strategy="swing_rsi_momentum",
+                            stock_code=stock_code, error=str(e),
+                        )
 
                 if stock_verdict == "skip":
-                    logger.info("RSI 모멘텀 AI 차단", stock_code=stock_code)
+                    logger.info("RSI 모멘텀 AI 차단", strategy="swing_rsi_momentum", stock_code=stock_code)
                     continue
 
                 bb_info = f"BB상단={result.bb_upper:,.0f}" if result.bb_upper else ""
@@ -213,12 +217,16 @@ class RsiMomentumScanService:
                 ))
                 logger.info(
                     "RSI 모멘텀 매수 후보",
+                    strategy="swing_rsi_momentum",
                     stock_code=stock_code, corp_name=corp_name,
                     rsi=result.rsi_current, score=result.momentum_score,
                     perf_3m=f"{result.performance_3m:+.1%}",
                 )
             except Exception as e:
-                logger.error("RSI 모멘텀 스캔 개별 실패", stock_code=stock_code, error=str(e))
+                logger.error(
+                    "RSI 모멘텀 스캔 개별 실패",
+                    strategy="swing_rsi_momentum", stock_code=stock_code, error=str(e),
+                )
 
         await self._db.commit()
 
@@ -234,7 +242,7 @@ class RsiMomentumScanService:
                 )
             await send_telegram(msg)
 
-        logger.info("RSI 모멘텀 스캔 완료", candidates=len(candidates))
+        logger.info("RSI 모멘텀 스캔 완료", strategy="swing_rsi_momentum", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
         from app.common.scan_logger import record_scan
         scan_log = await record_scan(

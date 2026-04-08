@@ -145,7 +145,7 @@ class SwingEngine:
             if custom_prompt:
                 ai = create_ai_advisor(strategy_type="swing", custom_prompt=custom_prompt)
                 self._analyzer = SwingAnalyzer(ai=ai)
-            logger.info("스윙 설정 로드", config=self._cfg)
+            logger.info("스윙 설정 로드", strategy=self._strategy_type, config=self._cfg)
 
         # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
         risk_config = {}
@@ -219,6 +219,7 @@ class SwingEngine:
                 self._partial_done.add(h.stock_code)
                 logger.info(
                     "분할익절 상태 복구",
+                    strategy=self._strategy_type,
                     stock_code=h.stock_code,
                     buy_qty=latest_buy.quantity,
                     sold_qty=total_sold,
@@ -233,7 +234,10 @@ class SwingEngine:
             kis_stock = await self._get_kis_stock()
             await verify_today_trades(self._db, kis_stock, self._trading_mode)
         except Exception as e:
-            logger.error("시작 시 동기화/검증 실패 (엔진은 계속 실행)", error=str(e))
+            logger.error(
+                "시작 시 동기화/검증 실패 (엔진은 계속 실행)",
+                strategy=self._strategy_type, error=str(e),
+            )
         await self._restore_partial_done()
         strategy_label = "스윙(RSI)" if self._is_rsi_momentum else "스윙(공시)"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
@@ -311,7 +315,7 @@ class SwingEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("스윙 엔진 오류", error=str(e))
+                logger.error("스윙 엔진 오류", strategy=self._strategy_type, error=str(e))
                 await asyncio.sleep(60)
 
     # ── 분석 ──────────────────────────────────────────────
@@ -378,7 +382,7 @@ class SwingEngine:
             self._rsi_market_regime = "elevated"
 
         if self._rsi_market_regime == "crisis":
-            logger.info("RSI 모멘텀 진입 보류 — 시장 레짐 crisis")
+            logger.info("RSI 모멘텀 진입 보류 — 시장 레짐 crisis", strategy=self._strategy_type)
             return
 
         position_multiplier = 0.5 if self._rsi_market_regime == "elevated" else 1.0
@@ -404,7 +408,11 @@ class SwingEngine:
                 if prev_close > 0:
                     gap_pct = (current_price - prev_close) / prev_close
                     if gap_pct < -0.03:
-                        logger.info("RSI 모멘텀 갭다운 차단", stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}")
+                        logger.info(
+                            "RSI 모멘텀 갭다운 차단",
+                            strategy=self._strategy_type,
+                            stock_code=candidate.stock_code, gap=f"{gap_pct:.1%}",
+                        )
                         continue
 
                 # 포지션 크기 결정 — 스코어 연동 + 레짐 조정
@@ -429,7 +437,11 @@ class SwingEngine:
                         candidate.stock_code, current_price * quantity, total_asset, current_holdings,
                     )
                     if not is_ok:
-                        logger.warning("RSI 모멘텀 리스크 거부", stock_code=candidate.stock_code, reason=reason)
+                        logger.warning(
+                            "RSI 모멘텀 리스크 거부",
+                            strategy=self._strategy_type,
+                            stock_code=candidate.stock_code, reason=reason,
+                        )
                         continue
 
                 trade = await self._execute_buy(
@@ -455,6 +467,7 @@ class SwingEngine:
                     regime_tag = f"(레짐:{self._rsi_market_regime})" if self._rsi_market_regime != "normal" else ""
                     logger.info(
                         "RSI 모멘텀 매수 체결",
+                        strategy=self._strategy_type,
                         stock_code=candidate.stock_code, name=candidate.corp_name,
                         quantity=quantity, price=current_price,
                         position_ratio=position_ratio, regime=self._rsi_market_regime,
@@ -467,7 +480,11 @@ class SwingEngine:
                     )
                     current_holdings += 1
             except Exception as e:
-                logger.error("RSI 모멘텀 매수 실패", stock_code=candidate.stock_code, error=str(e))
+                logger.error(
+                    "RSI 모멘텀 매수 실패",
+                    strategy=self._strategy_type,
+                    stock_code=candidate.stock_code, error=str(e),
+                )
 
     async def _rsi_momentum_check_exits(self) -> None:
         """RSI 모멘텀 청산 체크 — 매일 14:00~14:10
@@ -572,7 +589,11 @@ class SwingEngine:
                             total_asset = await self._portfolio.get_total_asset()
                             self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         pnl_sign = "+" if pnl_pct >= 0 else ""
-                        logger.info("RSI 모멘텀 청산", stock_code=h.stock_code, reason=sell_reason, pnl=f"{pnl_pct:.1%}")
+                        logger.info(
+                            "RSI 모멘텀 청산",
+                            strategy=self._strategy_type, stock_code=h.stock_code,
+                            reason=sell_reason, pnl=f"{pnl_pct:.1%}",
+                        )
                         await send_telegram(
                             f"[RSI모멘텀 매도] {h.stock_code}\n"
                             f"  수량: {h.quantity:,}주 | 가격: {current_price:,}원\n"
@@ -580,7 +601,10 @@ class SwingEngine:
                             f"  사유: {sell_reason}"
                         )
             except Exception as e:
-                logger.error("RSI 모멘텀 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "RSI 모멘텀 청산 체크 실패",
+                    strategy=self._strategy_type, stock_code=h.stock_code, error=str(e),
+                )
 
     # ── 진입 품질 검사 ────────────────────────────────────
 
@@ -688,7 +712,11 @@ class SwingEngine:
 
                 passed, block_reason = await self._entry_quality_check(candidate, price_data, kis_stock)
                 if not passed:
-                    logger.info("진입 품질 차단", stock_code=candidate.stock_code, reason=block_reason)
+                    logger.info(
+                        "진입 품질 차단",
+                        strategy=self._strategy_type,
+                        stock_code=candidate.stock_code, reason=block_reason,
+                    )
                     continue
 
                 # 오후 보조 진입: 추가 보수적 필터
@@ -697,7 +725,11 @@ class SwingEngine:
                         candidate, price_data, kis_stock,
                     )
                     if not pm_passed:
-                        logger.info("오후 진입 차단", stock_code=candidate.stock_code, reason=pm_reason)
+                        logger.info(
+                            "오후 진입 차단",
+                            strategy=self._strategy_type,
+                            stock_code=candidate.stock_code, reason=pm_reason,
+                        )
                         continue
 
                 # final_score 연동 포지션 크기
@@ -722,7 +754,11 @@ class SwingEngine:
                         candidate.stock_code, order_amount, total_asset, current_holdings,
                     )
                     if not is_ok:
-                        logger.warning("스윙 리스크 거부", stock_code=candidate.stock_code, reason=reason)
+                        logger.warning(
+                            "스윙 리스크 거부",
+                            strategy=self._strategy_type,
+                            stock_code=candidate.stock_code, reason=reason,
+                        )
                         continue
 
                 trade = await self._execute_buy(
@@ -748,6 +784,7 @@ class SwingEngine:
                     exit_due_str = candidate.exit_due_at.astimezone(KST).strftime("%m/%d") if candidate.exit_due_at else "-"
                     logger.info(
                         "스윙 매수 체결",
+                        strategy=self._strategy_type,
                         stock_code=candidate.stock_code, name=candidate.corp_name,
                         quantity=quantity, price=current_price,
                         position_ratio=position_ratio, event_type=event_type,
@@ -763,7 +800,11 @@ class SwingEngine:
                     )
                     current_holdings += 1
             except Exception as e:
-                logger.error("스윙 매수 실패", stock_code=candidate.stock_code, error=str(e))
+                logger.error(
+                    "스윙 매수 실패",
+                    strategy=self._strategy_type,
+                    stock_code=candidate.stock_code, error=str(e),
+                )
 
     # ── 청산 ──────────────────────────────────────────────
 
@@ -862,7 +903,11 @@ class SwingEngine:
                             self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
                         if sell_ratio >= 1.0:
                             self._partial_done.discard(h.stock_code)
-                        logger.info("스윙 청산", stock_code=h.stock_code, reason=sell_reason, days=days_held, pnl=f"{pnl_pct:.1%}")
+                        logger.info(
+                            "스윙 청산",
+                            strategy=self._strategy_type, stock_code=h.stock_code,
+                            reason=sell_reason, days=days_held, pnl=f"{pnl_pct:.1%}",
+                        )
 
                         pnl_sign = "+" if pnl_pct >= 0 else ""
                         await send_telegram(
@@ -872,7 +917,10 @@ class SwingEngine:
                             f"  사유: {sell_reason}"
                         )
             except Exception as e:
-                logger.error("스윙 청산 체크 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "스윙 청산 체크 실패",
+                    strategy=self._strategy_type, stock_code=h.stock_code, error=str(e),
+                )
 
     async def _afternoon_quality_gate(
         self, candidate, price_data, kis_stock,

@@ -40,7 +40,13 @@ class DefaultStrategy(StrategyBase):
             return None  # 방향 불일치
 
         primary_direction = "buy" if buy_count > sell_count else "sell"
-        logger.info("기술지표 신호 감지", stock_code=stock_code, direction=primary_direction, signals=len(signals))
+        logger.info(
+            "기술지표 신호 감지",
+            stock_code=stock_code,
+            direction=primary_direction,
+            signals=len(signals),
+            strategy="scalping",
+        )
 
         # 2차: AI 판단 (safe_advise: 장애 시 hold 반환)
         ai_result = await self._ai.safe_advise(
@@ -50,7 +56,7 @@ class DefaultStrategy(StrategyBase):
         )
 
         if ai_result.decision == "hold":
-            logger.info("AI 판단: 관망", stock_code=stock_code, reasoning=ai_result.reasoning)
+            logger.info("AI 판단: 관망", stock_code=stock_code, reasoning=ai_result.reasoning, strategy="scalping")
             return Signal(
                 stock_code=stock_code,
                 action="skip",
@@ -64,7 +70,12 @@ class DefaultStrategy(StrategyBase):
             )
 
         if ai_result.confidence < MIN_CONFIDENCE:
-            logger.info("AI 신뢰도 낮음, 패스", stock_code=stock_code, confidence=ai_result.confidence)
+            logger.info(
+                "AI 신뢰도 낮음, 패스",
+                stock_code=stock_code,
+                confidence=ai_result.confidence,
+                strategy="scalping",
+            )
             return Signal(
                 stock_code=stock_code,
                 action="skip",
@@ -83,6 +94,7 @@ class DefaultStrategy(StrategyBase):
                 stock_code=stock_code,
                 indicator_direction=primary_direction,
                 ai_decision=ai_result.decision,
+                strategy="scalping",
             )
             return Signal(
                 stock_code=stock_code,

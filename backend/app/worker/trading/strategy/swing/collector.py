@@ -74,7 +74,7 @@ class SwingDisclosureCollector:
 
         if saved:
             await self._db.commit()
-            logger.info("공시 수집 완료", count=len(saved), date=today)
+            logger.info("공시 수집 완료", strategy="swing", count=len(saved), date=today)
 
         return saved
 

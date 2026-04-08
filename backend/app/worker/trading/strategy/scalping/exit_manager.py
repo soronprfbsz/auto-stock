@@ -66,7 +66,12 @@ class ExitManager:
         if self._max_hold_minutes > 0 and stock_code in self._entry_times:
             elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
             if elapsed >= self._max_hold_minutes * 60:
-                logger.info("시간 초과 강제 청산", stock_code=stock_code, minutes=round(elapsed / 60, 1))
+                logger.info(
+                    "시간 초과 강제 청산",
+                    stock_code=stock_code,
+                    minutes=round(elapsed / 60, 1),
+                    strategy="scalping",
+                )
                 return ExitSignal(
                     stock_code=stock_code, reason="time_exit",
                     current_price=current_price, target_price=current_price,
@@ -81,7 +86,13 @@ class ExitManager:
         else:
             stop_loss_price = buy_price * (1 + self._min_sl_pct)
         if current_price <= stop_loss_price:
-            logger.info("손절", stock_code=stock_code, price=current_price, stop=round(stop_loss_price))
+            logger.info(
+                "손절",
+                stock_code=stock_code,
+                price=current_price,
+                stop=round(stop_loss_price),
+                strategy="scalping",
+            )
             return ExitSignal(
                 stock_code=stock_code, reason="stop_loss",
                 current_price=current_price, target_price=stop_loss_price,
@@ -98,6 +109,7 @@ class ExitManager:
                     price=current_price,
                     target=round(partial_target),
                     ratio=self._partial_tp_ratio,
+                    strategy="scalping",
                 )
                 return ExitSignal(
                     stock_code=stock_code, reason="partial_take_profit",
@@ -109,7 +121,13 @@ class ExitManager:
         if self._tp_pct > 0:
             pct_target = buy_price * (1 + self._tp_pct)
             if current_price >= pct_target and self._has_net_profit(buy_price, current_price):
-                logger.info("익절", stock_code=stock_code, price=current_price, target=round(pct_target))
+                logger.info(
+                    "익절",
+                    stock_code=stock_code,
+                    price=current_price,
+                    target=round(pct_target),
+                    strategy="scalping",
+                )
                 return ExitSignal(
                     stock_code=stock_code, reason="take_profit",
                     current_price=current_price, target_price=pct_target,
@@ -117,7 +135,13 @@ class ExitManager:
         elif atr > 0:
             take_profit_price = buy_price + (atr * self._tp_atr_mult)
             if current_price >= take_profit_price:
-                logger.info("ATR 익절", stock_code=stock_code, price=current_price, target=round(take_profit_price))
+                logger.info(
+                    "ATR 익절",
+                    stock_code=stock_code,
+                    price=current_price,
+                    target=round(take_profit_price),
+                    strategy="scalping",
+                )
                 return ExitSignal(
                     stock_code=stock_code, reason="take_profit",
                     current_price=current_price, target_price=take_profit_price,
@@ -131,7 +155,13 @@ class ExitManager:
                 current_price <= trailing_stop_price
                 and self._has_net_profit(buy_price, current_price)
             ):
-                logger.info("트레일링 스탑", stock_code=stock_code, price=current_price, high=round(high))
+                logger.info(
+                    "트레일링 스탑",
+                    stock_code=stock_code,
+                    price=current_price,
+                    high=round(high),
+                    strategy="scalping",
+                )
                 return ExitSignal(
                     stock_code=stock_code, reason="trailing_stop",
                     current_price=current_price, target_price=trailing_stop_price,
@@ -205,4 +235,5 @@ class ExitManager:
                     stock_code=h.stock_code,
                     entry_time=entry_time.isoformat(),
                     partial_done=h.stock_code in self._partial_done,
+                    strategy="scalping",
                 )

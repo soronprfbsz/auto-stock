@@ -53,7 +53,7 @@ class PullbackScanner:
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[PullbackCandidate]:
         """눌림목 반등 후보 스캔"""
-        logger.info("눌림목 반등 스캔 시작")
+        logger.info("눌림목 반등 스캔 시작", strategy="pullback")
 
         # 등락률 상위 + 거래량 상위 종목 풀
         rank_items = []
@@ -61,13 +61,13 @@ class PullbackScanner:
             change_rank = await kis_stock.get_change_rank(is_upper=True)
             rank_items.extend(change_rank)
         except Exception as e:
-            logger.warning("등락률 순위 조회 실패", error=str(e))
+            logger.warning("등락률 순위 조회 실패", error=str(e), strategy="pullback")
         try:
             vol_rank = await kis_stock.get_volume_rank()
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
         except Exception as e:
-            logger.warning("거래량 순위 조회 실패", error=str(e))
+            logger.warning("거래량 순위 조회 실패", error=str(e), strategy="pullback")
 
         if not rank_items:
             return []
@@ -84,7 +84,12 @@ class PullbackScanner:
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
-        logger.info("눌림목 반등 스캔 완료", total_checked=min(100, len(rank_items)), passed=len(result))
+        logger.info(
+            "눌림목 반등 스캔 완료",
+            total_checked=min(100, len(rank_items)),
+            passed=len(result),
+            strategy="pullback",
+        )
         return result
 
     async def _evaluate(

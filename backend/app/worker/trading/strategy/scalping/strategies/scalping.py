@@ -66,6 +66,7 @@ class ScalpingStrategy(StrategyBase):
                 stock_code=stock_code,
                 buy_count=buy_count,
                 sell_count=sell_count,
+                strategy="scalping",
             )
             return None
 
@@ -75,6 +76,7 @@ class ScalpingStrategy(StrategyBase):
             direction=primary_direction,
             strength=signal_strength,
             signals=[s["indicator"] for s in signals],
+            strategy="scalping",
         )
         signal_names = [s["indicator"] for s in signals]
 
@@ -100,6 +102,7 @@ class ScalpingStrategy(StrategyBase):
                         ai=ai_result.decision,
                         confidence=ai_result.confidence,
                         reason=ai_result.reasoning,
+                        strategy="scalping",
                     )
                     return Signal(
                         stock_code=stock_code,
@@ -118,6 +121,7 @@ class ScalpingStrategy(StrategyBase):
                     stock_code=stock_code,
                     ai=ai_result.decision,
                     confidence=ai_result.confidence,
+                    strategy="scalping",
                 )
             elif ai_result.decision == "hold":
                 return Signal(

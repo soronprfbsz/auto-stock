@@ -82,7 +82,7 @@ class PullbackEngine:
 
         risk_config = config.get("risk", {}) if config else {}
         self._risk_manager = RiskManager(risk_config)
-        logger.info("눌림목 반등 설정 로드", config=self._cfg)
+        logger.info("눌림목 반등 설정 로드", config=self._cfg, strategy=self._strategy_type)
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
@@ -122,7 +122,7 @@ class PullbackEngine:
 
                 if not is_kr_business_day(now):
                     if self._non_business_day_logged != today:
-                        logger.info("비영업일로 눌림목 엔진 대기", date=today)
+                        logger.info("비영업일로 눌림목 엔진 대기", date=today, strategy=self._strategy_type)
                         self._non_business_day_logged = today
                     await asyncio.sleep(300)
                     continue
@@ -165,7 +165,7 @@ class PullbackEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("눌림목 엔진 오류", error=str(e))
+                logger.error("눌림목 엔진 오류", error=str(e), strategy=self._strategy_type)
                 await asyncio.sleep(60)
 
     async def stop(self) -> None:
@@ -179,14 +179,14 @@ class PullbackEngine:
 
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
 
-        logger.info("눌림목 반등 스캔 시작")
+        logger.info("눌림목 반등 스캔 시작", strategy=self._strategy_type)
         kis_stock = await self._get_kis_stock()
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
         scanner = PullbackScanner(scanner_cfg)
         raw_candidates = await scanner.scan(kis_stock)
 
         if not raw_candidates:
-            logger.info("눌림목 반등: 조건 충족 종목 없음")
+            logger.info("눌림목 반등: 조건 충족 종목 없음", strategy=self._strategy_type)
             self._candidates = []
             await record_scan(
                 self._db, self._strategy_type, total_checked=50,
@@ -206,13 +206,23 @@ class PullbackEngine:
                     c.stock_code, c.stock_name, c.detail,
                 )
                 if assessment.verdict == "skip":
-                    logger.info("눌림목 AI 차단", stock_code=c.stock_code, reason=assessment.reason)
+                    logger.info(
+                        "눌림목 AI 차단",
+                        stock_code=c.stock_code,
+                        reason=assessment.reason,
+                        strategy=self._strategy_type,
+                    )
                     continue
                 c.score += assessment.bounce_score * 0.3
                 c.detail += f" | AI반등={assessment.bounce_score}점({assessment.reason[:40]})"
                 filtered.append(c)
             except Exception as e:
-                logger.warning("눌림목 AI 평가 실패", stock_code=c.stock_code, error=str(e))
+                logger.warning(
+                    "눌림목 AI 평가 실패",
+                    stock_code=c.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
                 filtered.append(c)
 
         self._candidates = filtered[: self._cfg["max_holdings"]]
@@ -244,7 +254,7 @@ class PullbackEngine:
                 msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
             await send_telegram(msg)
 
-        logger.info("눌림목 반등 스캔 완료", candidates=len(self._candidates))
+        logger.info("눌림목 반등 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
         scan_log = await record_scan(
             self._db, self._strategy_type,
             total_checked=len(raw_candidates) + 50,
@@ -279,7 +289,7 @@ class PullbackEngine:
             self._candidates = await self._restore_candidates_from_db()
 
         if not self._candidates:
-            logger.info("눌림목 반등: 매수 후보 없음")
+            logger.info("눌림목 반등: 매수 후보 없음", strategy=self._strategy_type)
             return
 
         current_holdings = await self._portfolio.get_holdings_count()
@@ -313,7 +323,12 @@ class PullbackEngine:
                         c.stock_code, current_price * quantity, total_asset, current_holdings,
                     )
                     if not is_ok:
-                        logger.warning("눌림목 리스크 거부", stock_code=c.stock_code, reason=reason)
+                        logger.warning(
+                            "눌림목 리스크 거부",
+                            stock_code=c.stock_code,
+                            reason=reason,
+                            strategy=self._strategy_type,
+                        )
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
@@ -335,9 +350,15 @@ class PullbackEngine:
                         "눌림목 매수",
                         stock_code=c.stock_code, stock_name=stock_name,
                         price=current_price, quantity=quantity,
+                        strategy=self._strategy_type,
                     )
             except Exception as e:
-                logger.error("눌림목 매수 실패", stock_code=c.stock_code, error=str(e))
+                logger.error(
+                    "눌림목 매수 실패",
+                    stock_code=c.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
 
     # ── 매도 (분할 익절) ─────────────────────────────────
 
@@ -389,6 +410,7 @@ class PullbackEngine:
                         stock_code=h.stock_code, level=f"+{level_pct:.0f}%",
                         step=f"{done_level + 1}/{total_parts}",
                         quantity=sell_qty, pnl=f"{pnl_pct:.1%}",
+                        strategy=self._strategy_type,
                     )
                     trade = await self._execute_sell(
                         h.stock_code, sell_qty, current_price, stock_name=stock_name,
@@ -408,12 +430,17 @@ class PullbackEngine:
                 if force_exit:
                     await self._sell_all(h, current_price, kis_stock, f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}")
             except Exception as e:
-                logger.error("눌림목 매도 실패", stock_code=h.stock_code, error=str(e))
+                logger.error(
+                    "눌림목 매도 실패",
+                    stock_code=h.stock_code,
+                    error=str(e),
+                    strategy=self._strategy_type,
+                )
 
     async def _sell_all(self, holding, current_price: int, kis_stock, reason: str) -> None:
         """전량 매도 헬퍼"""
         stock_name = await resolve_stock_name(self._db, holding.stock_code, kis_stock)
-        logger.info("눌림목 매도", stock_code=holding.stock_code, reason=reason)
+        logger.info("눌림목 매도", stock_code=holding.stock_code, reason=reason, strategy=self._strategy_type)
         trade = await self._execute_sell(
             holding.stock_code, holding.quantity, current_price, stock_name=stock_name,
         )
@@ -463,5 +490,5 @@ class PullbackEngine:
             )
             for r in rows
         ]
-        logger.info("눌림목반등 DB에서 당일 후보 복구", count=len(candidates))
+        logger.info("눌림목반등 DB에서 당일 후보 복구", count=len(candidates), strategy=self._strategy_type)
         return candidates
