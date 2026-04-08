@@ -26,7 +26,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
   return (
     <Link
       to={`/stocks/${s.stockCode}`}
-      className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+      className="flex items-center justify-between py-2 hover:bg-elevated/50 transition-colors rounded"
     >
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -72,7 +72,7 @@ export function TodaySummary() {
         <EmptyState icon="📊" message="매매 데이터 없음" description="거래가 체결되면 종목별 성과가 표시됩니다" className="py-4" />
       ) : (
         <>
-          <div className="max-h-[240px] overflow-y-auto divide-y divide-border">
+          <div className="max-h-[270px] overflow-y-auto overflow-x-hidden divide-y divide-border">
             {sorted.map((s) => <StockRow key={s.stockCode} s={s} />)}
           </div>
           {sorted.length > 5 && (

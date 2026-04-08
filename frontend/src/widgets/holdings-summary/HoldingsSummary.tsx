@@ -22,14 +22,14 @@ export function HoldingsSummary() {
         <EmptyState icon="💼" message="보유 종목 없음" description="매수가 체결되면 표시됩니다" className="py-6" />
       ) : (
         <>
-          <div className="max-h-[240px] overflow-y-auto divide-y divide-border">
+          <div className="max-h-[270px] overflow-y-auto overflow-x-hidden divide-y divide-border">
             {items.map((h) => {
               const plClass = getPnlClass(h.profitLoss, "text-tx-3");
               return (
                 <Link
                   key={h.stockCode}
                   to={`/stocks/${h.stockCode}`}
-                  className="flex items-center justify-between py-2 px-1 hover:bg-elevated/50 transition-colors -mx-1 rounded"
+                  className="flex items-center justify-between py-2 hover:bg-elevated/50 transition-colors rounded"
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
