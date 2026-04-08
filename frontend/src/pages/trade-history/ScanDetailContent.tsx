@@ -6,6 +6,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
 import dayjs from "dayjs";
 
 interface ScanDetail {
@@ -38,13 +39,21 @@ const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger
   risk_block: { label: "리스크 차단", variant: "danger", order: 5 },
 };
 
+// 후보 감지만 있는 경우 파이프라인 종료 사유
+const PIPELINE_END_REASON: Record<string, string> = {
+  candidate: "매수 신호가 발생하지 않아 다음 단계로 진행되지 않았습니다",
+  signal: "AI 판단 요청 전에 조건이 충족되지 않았습니다",
+};
+
 interface StockGroup {
   stockCode: string;
   stockName: string;
+  strategyType: string | null;
   priceAtEvent: number | null;
   phases: ScanDetail[];
   finalPhase: string;
   isTerminalBlock: boolean;
+  endReason: string | null;
 }
 
 function groupByStock(items: ScanDetail[]): StockGroup[] {
@@ -57,7 +66,6 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
 
   const groups: StockGroup[] = [];
   for (const [stockCode, phases] of map) {
-    // phase order로 정렬
     phases.sort((a, b) => {
       const oa = PHASE_CONFIG[a.phase]?.order ?? 99;
       const ob = PHASE_CONFIG[b.phase]?.order ?? 99;
@@ -67,22 +75,28 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
     const last = phases[phases.length - 1];
     const isTerminalBlock = last.phase.includes("block");
     const price = phases.find((p) => p.priceAtEvent)?.priceAtEvent ?? null;
+    // 파이프라인이 중간에서 끝난 경우 (block이 아닌데 최종 단계가 아닌 경우)
+    const endReason = !isTerminalBlock && !["ai_pass", "quality_pass"].includes(last.phase)
+      ? PIPELINE_END_REASON[last.phase] ?? null
+      : null;
 
     groups.push({
       stockCode,
       stockName: phases.find((p) => p.stockName)?.stockName ?? "",
+      strategyType: phases[0]?.strategyType ?? null,
       priceAtEvent: price,
       phases,
       finalPhase: last.phase,
       isTerminalBlock,
+      endReason,
     });
   }
 
-  // 진입 > AI통과 > 신호 > 차단 > 후보 순서
+  // AI승인 > 품질통과 > 신호 > 차단 > 후보 순서
   groups.sort((a, b) => {
     const oa = PHASE_CONFIG[a.finalPhase]?.order ?? 99;
     const ob = PHASE_CONFIG[b.finalPhase]?.order ?? 99;
-    if (ob !== oa) return ob - oa; // 높은 order가 위로
+    if (ob !== oa) return ob - oa;
     return (b.phases.length) - (a.phases.length);
   });
 
@@ -103,6 +117,10 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
 
   if (isLoading) return <Spinner />;
 
+  // 전략 정보 (모든 항목이 같은 스캔에서 왔으므로 첫 번째에서 추출)
+  const strategyType = groups[0]?.strategyType ?? null;
+  const strategyColor = strategyType ? getStrategyColorValue(strategyType) : undefined;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
@@ -110,17 +128,27 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
           <ArrowLeft size={14} />
           돌아가기
         </button>
-        {summary && (
-          <span className="text-xs text-tx-3 truncate">{summary}</span>
-        )}
+        {/* 전략 라벨 + 요약 */}
+        <div className="flex items-center gap-2 min-w-0">
+          {strategyType && (
+            <span className="text-xs font-semibold px-2 py-0.5 rounded shrink-0" style={{ color: strategyColor, backgroundColor: `${strategyColor}15` }}>
+              {getStrategyLabel(strategyType)}
+            </span>
+          )}
+          {summary && (
+            <span className="text-xs text-tx-3 truncate">{summary}</span>
+          )}
+        </div>
       </div>
 
       {!groups.length ? (
         <div className="ui-card"><EmptyState icon="🔍" message="상세 기록이 없습니다" description="이 스캔에 대한 종목별 상세가 기록되지 않았습니다" /></div>
       ) : (
         <div className="space-y-2">
-          {groups.map((g) => (
-            <div key={g.stockCode} className={`ui-card overflow-hidden ${g.isTerminalBlock ? "opacity-70" : ""}`}>
+          {groups.map((g) => {
+            const gColor = g.strategyType ? getStrategyColorValue(g.strategyType) : undefined;
+            return (
+            <div key={g.stockCode} className={`ui-card overflow-hidden ${g.isTerminalBlock ? "opacity-70" : ""}`} style={gColor ? { borderLeftWidth: 2, borderLeftColor: `${gColor}60` } : undefined}>
               {/* 종목 헤더 */}
               <div className="px-4 py-3 flex items-center justify-between">
                 <Link to={`/stocks/${g.stockCode}`} className="flex items-center gap-2 hover:text-gold transition-colors">
@@ -129,9 +157,14 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                   </span>
                   <span className="text-tx-3 text-xs num">{g.stockCode}</span>
                 </Link>
-                <Badge variant={PHASE_CONFIG[g.finalPhase]?.variant ?? "default"}>
-                  {PHASE_CONFIG[g.finalPhase]?.label ?? g.finalPhase}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  {g.strategyType && strategyType !== g.strategyType && (
+                    <span className="text-[10px] font-medium" style={{ color: gColor }}>{getStrategyLabel(g.strategyType)}</span>
+                  )}
+                  <Badge variant={PHASE_CONFIG[g.finalPhase]?.variant ?? "default"}>
+                    {PHASE_CONFIG[g.finalPhase]?.label ?? g.finalPhase}
+                  </Badge>
+                </div>
               </div>
 
               {/* 파이프라인 단계 */}
@@ -187,9 +220,16 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                     </div>
                   );
                 })}
+                {/* 파이프라인 종료 사유 */}
+                {g.endReason && (
+                  <div className="px-3 md:px-4 py-2 text-xs text-tx-4 bg-bg/50">
+                    ⏹ {g.endReason}
+                  </div>
+                )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
