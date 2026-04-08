@@ -3,12 +3,10 @@ import { useSearchParams } from "react-router-dom";
 import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
-import { AiLogContent } from "../trade-history/AiLogContent";
 
 const TABS = [
   { key: "candidates", label: "매수 대상" },
   { key: "screening-log", label: "스크리닝 로그" },
-  { key: "ai-log", label: "AI 판단 로그" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
@@ -20,7 +18,6 @@ export function Component() {
 
   const tabParam = searchParams.get("tab");
   const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "candidates";
-  const initialStrategy = searchParams.get("strategy") ?? undefined;
 
   // URL에서 직접 scanLogId가 올 경우 (기존 링크 호환)
   const urlScanLogId = searchParams.get("scanLogId");
@@ -73,7 +70,6 @@ export function Component() {
           />
         )}
 
-        {tab === "ai-log" && <AiLogContent initialStrategy={initialStrategy} />}
       </div>
     </div>
   );
