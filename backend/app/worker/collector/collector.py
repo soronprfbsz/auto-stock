@@ -183,7 +183,13 @@ class DataCollector:
                                 stock_name=c.stock_name,
                                 phase="candidate",
                                 score=c.volume_change_rate,
-                                detail=f"등락률={c.change_rate:+.1%} 거래량변화={c.volume_change_rate:.0f}%",
+                                detail=(
+                                    f"등락률={c.change_rate:+.1%} "
+                                    f"거래량변화={c.volume_change_rate:.0f}% "
+                                    f"| 틱 감시 등록 — 지표 신호 대기 중"
+                                ),
+                                price_at_event=c.current_price,
+                                strategy_type="scalping",
                                 trading_mode=self._trading_mode,
                             )
                         await self._db.commit()
