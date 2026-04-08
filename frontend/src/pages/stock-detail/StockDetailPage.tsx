@@ -323,7 +323,7 @@ function StrategyJudgmentHistory({ scanDetails, aiDecisions, strategies, exclude
   ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   return (
-    <Card title="전략 판단 이력">
+    <Card title="AI 판단 이력">
       <div className="mb-3">
         <StrategyFilterChips strategies={strategies} excluded={excluded} onToggle={onToggle} onResetAll={onResetAll} />
       </div>
