@@ -61,6 +61,16 @@ class KisWebSocketClient:
             await asyncio.sleep(self._reconnect_delay)
             self._reconnect_delay = min(self._reconnect_delay * 2, self._max_reconnect_delay)
 
+    async def close(self) -> None:
+        """WebSocket 연결 종료"""
+        self._is_connected = False
+        if self._ws:
+            try:
+                await self._ws.close()
+            except Exception:
+                pass
+            self._ws = None
+
     async def subscribe(self, stock_code: str, data_type: str = "tick") -> bool:
         """종목 구독 (최대 40종목)"""
         tr_id = WS_TR_ID.get(data_type, WS_TR_ID["tick"])
