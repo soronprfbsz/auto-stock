@@ -11,6 +11,7 @@ import { stockApi } from "@/entities/stock/api";
 import { tradeApi } from "@/entities/trade/api";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { portfolioApi } from "@/entities/portfolio/api";
+import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatQuantity, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
@@ -57,6 +58,15 @@ export function Component() {
   const { data: aiLogs } = useQuery({
     queryKey: ["aiLogs", stockCode],
     queryFn: () => aiDecisionApi.getList({ stockCode: stockCode!, perPage: 5 }).then((r) => r.data),
+    enabled: !!stockCode,
+  });
+
+  const { data: scanDetailsData } = useQuery({
+    queryKey: ["scanDetailsByStock", stockCode],
+    queryFn: () => apiClient.get<{ items: Array<{
+      id: string; phase: string; detail: string; blockReason: string | null;
+      strategyType: string | null; priceAtEvent: number | null; createdAt: string;
+    }> }>("/scan-details/by-stock", { params: { stockCode: stockCode!, limit: 10 } }).then((r) => r.data),
     enabled: !!stockCode,
   });
 
@@ -214,25 +224,64 @@ export function Component() {
         </Card>
       )}
 
-      {/* AI 판단 이력 */}
-      {decisions.length > 0 && (
-        <Card title="AI 판단 이력">
-          <div className="space-y-3">
-            {decisions.map((d) => (
-              <div key={d.id} className="flex items-start gap-3 py-2 border-b border-border/50 last:border-0">
-                <Badge variant={d.decision === "buy" ? "danger" : d.decision === "sell" ? "info" : "default"}>
-                  {d.decision === "buy" ? "매수" : d.decision === "sell" ? "매도" : "보류"}
-                </Badge>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 text-xs text-tx-3 mb-1">
-                    <span className="num">{formatDateTime(d.decidedAt)}</span>
-                    {d.confidence !== null && (
-                      <span className="num">신뢰도 {(d.confidence * 100).toFixed(0)}%</span>
+      {/* 전략 판단 이력 (scan_detail 기반) */}
+      {(scanDetailsData?.items?.length ?? 0) > 0 && (
+        <Card title="전략 판단 이력">
+          <div className="divide-y divide-border">
+            {scanDetailsData!.items.map((sd) => {
+              const isBlock = sd.phase.includes("block");
+              const PHASE_LABEL: Record<string, string> = {
+                signal: "신호", ai_pass: "AI 통과", ai_block: "AI 차단",
+                quality_block: "품질 차단", quality_pass: "품질 통과",
+                risk_block: "리스크 차단", entry: "매수", regime_blocked: "횡보 차단",
+              };
+              const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
+                signal: "info", ai_pass: "success", ai_block: "warning",
+                quality_block: "danger", quality_pass: "success",
+                risk_block: "danger", entry: "success", regime_blocked: "danger",
+              };
+              return (
+                <div key={sd.id} className={`py-2.5 ${isBlock ? "opacity-60" : ""}`}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] num text-tx-4">{formatDateTime(sd.createdAt)}</span>
+                    <Badge variant={PHASE_VARIANT[sd.phase] ?? "default"}>{PHASE_LABEL[sd.phase] ?? sd.phase}</Badge>
+                    {sd.strategyType && (
+                      <span className={`text-[10px] font-medium ${getStrategyColor(sd.strategyType)}`}>
+                        {getStrategyLabel(sd.strategyType)}
+                      </span>
                     )}
-                    <span>{d.provider}/{d.model}</span>
+                    {sd.priceAtEvent && (
+                      <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(sd.priceAtEvent)}</span>
+                    )}
                   </div>
-                  <p className="text-xs text-tx-2 line-clamp-2">{d.responseText}</p>
+                  {(sd.blockReason || sd.detail) && (
+                    <p className={`text-xs mt-1 line-clamp-2 ${isBlock ? "text-red-400" : "text-tx-3"}`}>
+                      {sd.blockReason || sd.detail}
+                    </p>
+                  )}
                 </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {/* AI 판단 이력 (ai_decision — 스캘핑) */}
+      {decisions.length > 0 && (
+        <Card title="AI 실시간 판단 (스캘핑)">
+          <div className="divide-y divide-border">
+            {decisions.map((d) => (
+              <div key={d.id} className="py-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] num text-tx-4">{formatDateTime(d.decidedAt)}</span>
+                  <Badge variant={d.decision === "buy" ? "danger" : d.decision === "sell" ? "info" : "default"}>
+                    {d.decision === "buy" ? "매수" : d.decision === "sell" ? "매도" : "보류"}
+                  </Badge>
+                  {d.confidence !== null && (
+                    <span className="text-[10px] num text-tx-3">신뢰도 {(d.confidence * 100).toFixed(0)}%</span>
+                  )}
+                </div>
+                <p className="text-xs text-tx-3 mt-1 line-clamp-2">{d.responseText}</p>
               </div>
             ))}
           </div>

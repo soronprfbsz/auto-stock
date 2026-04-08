@@ -57,3 +57,53 @@ async def get_scan_details(
     ]
 
     return ListResponse(items=items)
+
+
+@router.get("/by-stock", response_model=ListResponse[ScanDetailResponse])
+async def get_scan_details_by_stock(
+    stock_code: str = Query(..., alias="stockCode"),
+    phase: str | None = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """종목별 AI 판단 이력 조회 (ai_pass, ai_block 등)"""
+    mode = await get_trading_mode(redis)
+    query = select(ScanDetail).where(
+        ScanDetail.stock_code == stock_code,
+        ScanDetail.trading_mode == mode,
+        ScanDetail.phase.in_(
+            ["ai_pass", "ai_block", "signal", "quality_block",
+             "quality_pass", "risk_block", "entry", "regime_blocked"]
+        ),
+    )
+
+    if phase:
+        query = query.where(ScanDetail.phase == phase)
+
+    query = query.order_by(ScanDetail.created_at.desc()).limit(limit)
+    results = (await db.execute(query)).scalars().all()
+
+    items = [
+        ScanDetailResponse(
+            id=r.id,
+            scan_log_id=r.scan_log_id,
+            stock_code=r.stock_code,
+            stock_name=r.stock_name,
+            phase=r.phase,
+            signals=r.signals,
+            block_reason=r.block_reason,
+            score=r.score,
+            detail=r.detail,
+            ai_decision_id=r.ai_decision_id,
+            price_at_event=r.price_at_event,
+            price_after_5m=r.price_after_5m,
+            price_after_10m=r.price_after_10m,
+            context=r.context,
+            strategy_type=r.strategy_type,
+            created_at=r.created_at,
+        )
+        for r in results
+    ]
+
+    return ListResponse(items=items)
