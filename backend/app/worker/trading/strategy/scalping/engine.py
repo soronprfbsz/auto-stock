@@ -689,13 +689,41 @@ class TradingEngine:
                     if self._exit_manager:
                         self._exit_manager.clear(h.stock_code)
                 elif trade.status == "rejected":
-                    self._schedule_exit_retry(h.stock_code, trade.error_message or "market_close_rejected")
-                    logger.warning(
-                        "장마감 청산 거부",
-                        stock_code=h.stock_code,
-                        error=trade.error_message,
-                        strategy=self._strategy_type,
-                    )
+                    err = trade.error_message or ""
+                    if "장종료" in err or "장마감" in err:
+                        # 모의투자 장 종료: 다음 장 시작(09:30)까지 대기
+                        now = datetime.now(KST)
+                        tomorrow_open = now.replace(
+                            hour=9, minute=30, second=0, microsecond=0,
+                        )
+                        if now.hour >= 16:
+                            tomorrow_open += timedelta(days=1)
+                        wait_sec = max(
+                            600,
+                            int((tomorrow_open - now).total_seconds()),
+                        )
+                        self._schedule_exit_retry(
+                            h.stock_code,
+                            f"장종료 — 다음 장({tomorrow_open.strftime('%m/%d %H:%M')}) 대기",
+                            delay_sec=wait_sec,
+                        )
+                        logger.info(
+                            "장종료 청산 대기 → 다음 장 시작 시 재시도",
+                            stock_code=h.stock_code,
+                            next_retry=tomorrow_open.strftime("%m/%d %H:%M"),
+                            strategy=self._strategy_type,
+                        )
+                    else:
+                        self._schedule_exit_retry(
+                            h.stock_code,
+                            err or "market_close_rejected",
+                        )
+                        logger.warning(
+                            "장마감 청산 거부",
+                            stock_code=h.stock_code,
+                            error=err,
+                            strategy=self._strategy_type,
+                        )
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error(
