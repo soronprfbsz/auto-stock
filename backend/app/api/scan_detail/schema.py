@@ -17,6 +17,8 @@ class ScanDetailResponse(CamelModel):
     detail: str = ""
     ai_decision_id: str | None = None
     price_at_event: int | None = None
+    price_after_5m: int | None = None
+    price_after_10m: int | None = None
     context: dict | None = None
     strategy_type: str | None = None
     created_at: datetime

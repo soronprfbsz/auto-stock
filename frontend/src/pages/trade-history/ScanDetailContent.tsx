@@ -4,6 +4,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
+import { formatKrw } from "@/shared/lib/format-number";
 import dayjs from "dayjs";
 
 interface ScanDetail {
@@ -18,6 +19,8 @@ interface ScanDetail {
   detail: string;
   aiDecisionId: string | null;
   priceAtEvent: number | null;
+  priceAfter5m: number | null;
+  priceAfter10m: number | null;
   context: Record<string, unknown> | null;
   strategyType: string | null;
   createdAt: string;
@@ -137,6 +140,12 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                   const phaseInfo = PHASE_CONFIG[p.phase] ?? { label: p.phase, variant: "default" as const, order: 99 };
                   const isBlocked = p.phase.includes("block");
                   const timeStr = dayjs(p.createdAt).format("HH:mm:ss");
+
+                  // 가격 변동 계산
+                  const hasPrice = p.priceAtEvent && p.priceAtEvent > 0;
+                  const pct5 = hasPrice && p.priceAfter5m ? ((p.priceAfter5m - p.priceAtEvent!) / p.priceAtEvent!) * 100 : null;
+                  const pct10 = hasPrice && p.priceAfter10m ? ((p.priceAfter10m - p.priceAtEvent!) / p.priceAtEvent!) * 100 : null;
+
                   return (
                     <div key={p.id} className={`px-4 py-2 flex items-start gap-2.5 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
                       {/* 시간 */}
@@ -164,6 +173,27 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                           <span className="text-tx-3 leading-relaxed">{p.detail}</span>
                         ) : null}
                       </div>
+
+                      {/* 가격 변동 */}
+                      {hasPrice && (
+                        <div className="shrink-0 text-right num">
+                          <div className="text-tx-3">{formatKrw(p.priceAtEvent!)}</div>
+                          {(pct5 != null || pct10 != null) && (
+                            <div className="flex items-center gap-1.5 mt-0.5 justify-end">
+                              {pct5 != null && (
+                                <span className={`text-[10px] ${pct5 >= 0 ? "text-red-400" : "text-blue-400"}`}>
+                                  5분 {pct5 >= 0 ? "+" : ""}{pct5.toFixed(2)}%
+                                </span>
+                              )}
+                              {pct10 != null && (
+                                <span className={`text-[10px] ${pct10 >= 0 ? "text-red-400" : "text-blue-400"}`}>
+                                  10분 {pct10 >= 0 ? "+" : ""}{pct10.toFixed(2)}%
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

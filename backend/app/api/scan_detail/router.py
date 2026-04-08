@@ -47,6 +47,8 @@ async def get_scan_details(
             detail=r.detail,
             ai_decision_id=r.ai_decision_id,
             price_at_event=r.price_at_event,
+            price_after_5m=r.price_after_5m,
+            price_after_10m=r.price_after_10m,
             context=r.context,
             strategy_type=r.strategy_type,
             created_at=r.created_at,
