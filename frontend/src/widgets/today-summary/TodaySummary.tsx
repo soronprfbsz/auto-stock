@@ -25,7 +25,6 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
     "text-amber-400": "bg-amber-500/10",
     "text-fuchsia-400": "bg-fuchsia-500/10",
   };
-  const chipBg = chipBgMap[strategyColor] ?? "bg-tx-3/10";
 
   return (
     <Link
