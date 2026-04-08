@@ -68,7 +68,7 @@ SEED_CONFIGS = [
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
             "min_data_length": 5,
-            "max_daily_entries_per_stock": 2,
+            "max_daily_entries_per_stock": 8,
             "loss_reentry_cooldown_minutes": 30,
             "min_trading_value": 300000000,
             "max_spread_pct": 0.015,
