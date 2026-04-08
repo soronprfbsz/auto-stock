@@ -453,9 +453,34 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
-// ── 편집 폼 (전체 JSON 편집) ─────────────────────────────────────
+// ── 편집 폼 (공통 설정 + 고급 JSON) ─────────────────────────────
+type EditTab = "common" | "json";
+
+function pctToNum(val: unknown): string {
+  if (val == null) return "";
+  return String(Math.round(Number(val) * 10000) / 100);
+}
+
+const COMMON_FIELDS: { key: string; label: string; type: "pct" | "negpct" | "int"; desc: string; min?: number; max?: number; step?: number }[] = [
+  { key: "capital_allocation_pct", label: "자금 배분", type: "pct", desc: "전체 자금 중 이 전략에 할당할 비율", min: 0, max: 100, step: 1 },
+  { key: "position_ratio", label: "종목당 투자 비율", type: "pct", desc: "배분 자금 내 1종목당 최대 투자 비율", min: 0, max: 100, step: 1 },
+  { key: "max_holdings", label: "최대 보유 종목", type: "int", desc: "동시에 보유할 수 있는 최대 종목 수", min: 1, max: 30, step: 1 },
+  { key: "stop_loss_pct", label: "손절 기준", type: "negpct", desc: "매수가 대비 손절 매도 기준 (음수)", min: -30, max: 0, step: 0.5 },
+  { key: "take_profit_pct", label: "익절 기준", type: "pct", desc: "매수가 대비 전량 익절 기준", min: 0, max: 50, step: 0.5 },
+];
+
+const RISK_FIELDS: { key: string; label: string; type: "pct" | "negpct" | "int"; desc: string; min?: number; max?: number; step?: number }[] = [
+  { key: "max_position_ratio", label: "종목당 최대 비율", type: "pct", desc: "포트폴리오 내 단일 종목 최대 비중", min: 0, max: 100, step: 1 },
+  { key: "daily_max_loss_rate", label: "일일 손실 한도", type: "negpct", desc: "일일 최대 허용 손실률 (음수)", min: -100, max: 0, step: 1 },
+  { key: "max_consecutive_losses", label: "연속 손실 한도", type: "int", desc: "연속 손실 허용 횟수 (초과 시 거래 중지)", min: 1, max: 999, step: 1 },
+  { key: "daily_max_trades", label: "일일 최대 거래", type: "int", desc: "하루 최대 매매 횟수", min: 1, max: 999, step: 1 },
+  { key: "max_concurrent_holdings", label: "최대 동시 보유", type: "int", desc: "동시에 보유할 수 있는 최대 포지션 수", min: 1, max: 30, step: 1 },
+];
+
 function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
-  const [json, setJson] = useState(JSON.stringify(config.config, null, 2));
+  const [editTab, setEditTab] = useState<EditTab>("common");
+  const [cfg, setCfg] = useState<Record<string, any>>(() => JSON.parse(JSON.stringify(config.config)));
+  const [json, setJson] = useState(() => JSON.stringify(config.config, null, 2));
   const [err, setErr] = useState("");
 
   const qc = useQueryClient();
@@ -464,27 +489,136 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); onClose(); },
   });
 
+  // 탭 전환 시 동기화
+  const switchTab = (next: EditTab) => {
+    if (editTab === "json" && next === "common") {
+      try { setCfg(JSON.parse(json)); setErr(""); } catch { setErr("유효한 JSON 형식이 아닙니다."); return; }
+    } else if (editTab === "common" && next === "json") {
+      setJson(JSON.stringify(cfg, null, 2));
+    }
+    setEditTab(next);
+  };
+
+  const updateField = (key: string, val: unknown) => {
+    setCfg((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const updateRiskField = (key: string, val: unknown) => {
+    setCfg((prev) => ({ ...prev, risk: { ...(prev.risk || {}), [key]: val } }));
+  };
+
   const save = () => {
     try {
-      const parsed = JSON.parse(json);
-      setErr(""); m.mutate(parsed);
+      const data = editTab === "json" ? JSON.parse(json) : cfg;
+      setErr(""); m.mutate(data);
     } catch { setErr("유효한 JSON 형식이 아닙니다."); }
   };
 
+  const hasField = (key: string) => key in cfg;
+  const hasRisk = cfg.risk && typeof cfg.risk === "object";
+
   return (
     <div className="space-y-4">
-      <p className="text-xs text-tx-3">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
-      <textarea
-        className="ui-input h-[500px] font-mono text-xs resize-y"
-        value={json}
-        onChange={(e) => setJson(e.target.value)}
-        spellCheck={false}
-      />
+      {/* 탭 헤더 */}
+      <div className="flex gap-1 bg-bg rounded-lg p-1">
+        <button onClick={() => switchTab("common")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "common" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>공통 설정</button>
+        <button onClick={() => switchTab("json")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "json" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>고급 설정 (JSON)</button>
+      </div>
+
+      {editTab === "common" ? (
+        <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
+          {/* 기본 파라미터 */}
+          <div>
+            <p className="text-xs font-semibold text-tx-2 mb-3">기본 파라미터</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {COMMON_FIELDS.filter((f) => hasField(f.key)).map((f) => (
+                <FieldInput key={f.key} field={f} value={cfg[f.key]} onChange={(v) => updateField(f.key, v)} />
+              ))}
+            </div>
+          </div>
+
+          {/* 리스크 관리 */}
+          {hasRisk && (
+            <div className="pt-4 border-t border-border">
+              <p className="text-xs font-semibold text-tx-2 mb-3">리스크 관리</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {RISK_FIELDS.filter((f) => f.key in (cfg.risk || {})).map((f) => (
+                  <FieldInput key={f.key} field={f} value={cfg.risk[f.key]} onChange={(v) => updateRiskField(f.key, v)} />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div>
+          <p className="text-xs text-tx-3 mb-2">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
+          <textarea
+            className="ui-input h-[500px] font-mono text-xs resize-y"
+            value={json}
+            onChange={(e) => setJson(e.target.value)}
+            spellCheck={false}
+          />
+        </div>
+      )}
+
       {err && <p className="text-sm text-red">{err}</p>}
       <div className="flex gap-2 justify-end">
         <Button variant="secondary" onClick={onClose}>취소</Button>
         <Button onClick={save} disabled={m.isPending}>{m.isPending ? "저장 중..." : "저장"}</Button>
       </div>
+    </div>
+  );
+}
+
+// ── 필드 입력 컴포넌트 ──────────────────────────────────────────
+function FieldInput({ field, value, onChange }: {
+  field: { key: string; label: string; type: "pct" | "negpct" | "int"; desc: string; min?: number; max?: number; step?: number };
+  value: unknown;
+  onChange: (v: number) => void;
+}) {
+  const isPct = field.type === "pct" || field.type === "negpct";
+  const displayVal = isPct ? pctToNum(value) : String(value ?? "");
+
+  const handleChange = (raw: string) => {
+    const n = Number(raw);
+    if (raw === "" || isNaN(n)) return;
+    onChange(isPct ? n / 100 : n);
+  };
+
+  const displayMin = field.min ?? (field.type === "negpct" ? -100 : 0);
+  const displayMax = field.max ?? 100;
+  const displayStep = field.step ?? (isPct ? 0.5 : 1);
+
+  return (
+    <div className="py-2.5 px-3 rounded-lg bg-bg">
+      <div className="flex items-center justify-between mb-1.5">
+        <label className="text-xs font-medium text-tx-2">{field.label}</label>
+        <div className="flex items-center gap-1">
+          <input
+            type="number"
+            min={displayMin}
+            max={displayMax}
+            step={displayStep}
+            value={displayVal}
+            onChange={(e) => handleChange(e.target.value)}
+            className="w-20 h-7 px-2 text-xs text-right num bg-card border border-border rounded-md focus:outline-none focus:border-gold transition-colors"
+          />
+          {isPct && <span className="text-xs text-tx-3">%</span>}
+          {field.type === "int" && field.key.includes("holdings") && <span className="text-xs text-tx-3">개</span>}
+          {field.type === "int" && field.key.includes("losses") && <span className="text-xs text-tx-3">회</span>}
+          {field.type === "int" && field.key.includes("trades") && <span className="text-xs text-tx-3">건</span>}
+        </div>
+      </div>
+      <input
+        type="range"
+        min={displayMin}
+        max={displayMax}
+        step={displayStep}
+        value={Number(displayVal) || 0}
+        onChange={(e) => handleChange(e.target.value)}
+        className="w-full h-1.5 bg-border rounded-full appearance-none cursor-pointer accent-gold"
+      />
+      <p className="text-[10px] text-tx-3 mt-1">{field.desc}</p>
     </div>
   );
 }
