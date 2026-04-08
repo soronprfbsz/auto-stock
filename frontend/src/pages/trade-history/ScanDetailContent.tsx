@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -123,12 +124,12 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
             <div key={g.stockCode} className={`ui-card overflow-hidden ${g.isTerminalBlock ? "opacity-70" : ""}`}>
               {/* 종목 헤더 */}
               <div className="px-4 py-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
+                <Link to={`/stocks/${g.stockCode}`} className="flex items-center gap-2 hover:text-gold transition-colors">
                   <span className="font-semibold text-sm">
                     {g.stockName || g.stockCode}
                   </span>
                   <span className="text-tx-3 text-xs num">{g.stockCode}</span>
-                </div>
+                </Link>
                 <Badge variant={PHASE_CONFIG[g.finalPhase]?.variant ?? "default"}>
                   {PHASE_CONFIG[g.finalPhase]?.label ?? g.finalPhase}
                 </Badge>
