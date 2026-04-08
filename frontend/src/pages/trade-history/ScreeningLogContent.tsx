@@ -80,42 +80,24 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
 
             const content = (
               <div className={`ui-card overflow-hidden ${hasCandidates ? "border-gold/20 cursor-pointer hover:bg-elevated" : ""}`}>
-                <div className="p-4 flex items-center gap-4">
-                  {/* 시간 */}
-                  <div className="shrink-0 w-36">
-                    <p className="text-xs num text-tx-3">{formatDateTime(log.scannedAt)}</p>
-                  </div>
-
-                  {/* 전략 */}
-                  <div className="shrink-0 w-20">
-                    <span className={`text-xs font-medium ${getStrategyColor(log.strategyType)}`}>
-                      {log.strategyLabel || log.strategyType}
-                    </span>
-                  </div>
-
-                  {/* 결과 요약 */}
-                  <div className="flex-1 min-w-0">
-                    <p className={`text-sm ${statusColor}`}>{log.message || "스캔 완료"}</p>
-                  </div>
-
-                  {/* 수치 */}
-                  <div className="flex items-center gap-3 shrink-0 text-xs num">
-                    <div className="text-center">
-                      <p className="text-tx-3">스캔</p>
-                      <p className="text-tx-2 font-medium">{log.totalChecked}</p>
+                <div className="p-3 md:p-4">
+                  {/* 모바일: 세로 스택 / 데스크톱: 가로 */}
+                  <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
+                    <div className="flex items-center gap-2 md:gap-4">
+                      <span className="text-[11px] num text-tx-3 shrink-0">{formatDateTime(log.scannedAt)}</span>
+                      <span className={`text-xs font-medium shrink-0 ${getStrategyColor(log.strategyType)}`}>
+                        {log.strategyLabel || log.strategyType}
+                      </span>
                     </div>
-                    <div className="text-center">
-                      <p className="text-tx-3">후보</p>
-                      <p className={`font-medium ${hasCandidates ? "text-gold" : "text-tx-3"}`}>{log.candidatesPassed}</p>
+                    <p className={`text-xs md:text-sm md:flex-1 md:min-w-0 ${statusColor}`}>{log.message || "스캔 완료"}</p>
+                    <div className="flex items-center justify-between md:justify-end gap-3">
+                      <div className="flex items-center gap-3 text-[11px] num">
+                        <span className="text-tx-3">스캔 <span className="text-tx-2 font-medium">{log.totalChecked}</span></span>
+                        <span className="text-tx-3">후보 <span className={`font-medium ${hasCandidates ? "text-gold" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
+                      </div>
+                      {hasCandidates && <ChevronRight size={14} className="text-tx-3 shrink-0" />}
                     </div>
                   </div>
-
-                  {/* 드릴다운 화살표 */}
-                  {hasCandidates ? (
-                    <ChevronRight size={16} className="text-tx-3 shrink-0" />
-                  ) : (
-                    <div className="w-4 shrink-0" />
-                  )}
                 </div>
               </div>
             );

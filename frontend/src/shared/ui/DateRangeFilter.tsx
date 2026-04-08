@@ -51,7 +51,7 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
   }, [onChange]);
 
   return (
-    <div className="flex items-center gap-2 flex-wrap">
+    <div className="flex items-center gap-1.5 flex-wrap">
       {/* 프리셋 버튼 */}
       <div className="flex gap-1 bg-bg rounded-lg p-0.5">
         {PRESETS.map((p) => (
