@@ -56,8 +56,11 @@ function getStatusInfo(d: Disclosure): { label: string; variant: "success" | "wa
   return { label: "미달", variant: "default" };
 }
 
+const REALTIME_STRATEGIES = new Set(["scalping", "daytrading"]);
+
 export function BuyCandidatesContent() {
-  const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
+  const { strategies: allStrategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
+  const strategies = allStrategies.filter((s) => !REALTIME_STRATEGIES.has(s.key));
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [expandedId, setExpandedId] = useState<string | null>(null);
