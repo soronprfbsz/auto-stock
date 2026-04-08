@@ -47,7 +47,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
           {formatPercent(s.profitRate)}
         </div>
         <div className="text-[11px] text-tx-3 num mt-0.5">
-          {formatKrw(s.totalProfit)}
+          {formatKrw(s.totalProfit)} · {s.totalTrades}건
         </div>
       </div>
     </Link>
