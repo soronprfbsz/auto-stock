@@ -1,5 +1,7 @@
 """스크리닝 로그 API"""
 
+from datetime import datetime
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -20,6 +22,8 @@ async def get_scan_logs(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, alias="perPage", ge=1, le=100),
     strategy_type: str | None = Query(None, alias="strategyType"),
+    from_dt: datetime | None = Query(None, alias="from"),
+    to_dt: datetime | None = Query(None, alias="to"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
@@ -33,6 +37,13 @@ async def get_scan_logs(
     from app.common.strategy_filter import apply_strategy_filter
     query = apply_strategy_filter(query, ScanLog.strategy_type, strategy_type)
     count_query = apply_strategy_filter(count_query, ScanLog.strategy_type, strategy_type)
+
+    if from_dt:
+        query = query.where(ScanLog.scanned_at >= from_dt)
+        count_query = count_query.where(ScanLog.scanned_at >= from_dt)
+    if to_dt:
+        query = query.where(ScanLog.scanned_at < to_dt)
+        count_query = count_query.where(ScanLog.scanned_at < to_dt)
 
     total = (await db.execute(count_query)).scalar() or 0
     logs = (await db.execute(

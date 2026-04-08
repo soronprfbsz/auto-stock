@@ -12,8 +12,11 @@ class AiLogService:
     async def get_paginated(
         self, page: int = 1, per_page: int = 20,
         stock_code: str | None = None, strategy_type: str | None = None,
+        from_dt=None, to_dt=None,
     ) -> tuple[list[AiDecision], int]:
-        return await self._repo.find_paginated(page, per_page, stock_code, strategy_type)
+        return await self._repo.find_paginated(
+            page, per_page, stock_code, strategy_type, from_dt, to_dt,
+        )
 
     async def get_by_id(self, decision_id: str) -> AiDecision:
         decision = await self._repo.find_by_id(decision_id)

@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
+import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
@@ -28,9 +30,11 @@ interface ScanLog {
 export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId: string, summary: string) => void } = {}) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
+  const [dateRange, setDateRange] = useState(getDefaultDateRange);
 
+  const dtParams = dateRangeToParams(dateRange);
   const { data, isLoading } = useQuery({
-    queryKey: ["scan-logs", page, strategyTypeParam],
+    queryKey: ["scan-logs", page, strategyTypeParam, dateRange],
     queryFn: () =>
       apiClient
         .get<{ items: ScanLog[]; pagination: { totalCount: number; totalPages: number } }>("/scan-logs", {
@@ -38,6 +42,8 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
             page,
             perPage,
             ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+            from: dtParams.from,
+            to: dtParams.to,
           },
         })
         .then((r) => r.data),
@@ -49,13 +55,17 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
     <div className="space-y-4">
       <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 AI 분석 결과를 확인할 수 있습니다.</p>
 
-      {/* 전략 필터 */}
-      <StrategyFilterChips
-        strategies={strategies}
-        excluded={excluded}
-        onToggle={toggle}
-        onResetAll={resetAll}
-      />
+      {/* 필터 영역 */}
+      <div className="flex flex-wrap items-center gap-3">
+        <StrategyFilterChips
+          strategies={strategies}
+          excluded={excluded}
+          onToggle={toggle}
+          onResetAll={resetAll}
+        />
+        <div className="w-px h-5 bg-border" />
+        <DateRangeFilter value={dateRange} onChange={setDateRange} />
+      </div>
 
       {/* 로그 리스트 */}
       {isLoading ? (

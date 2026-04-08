@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,12 +20,16 @@ async def get_ai_logs(
     per_page: int = Query(20, ge=1, le=100, alias="perPage"),
     stock_code: str | None = Query(None, alias="stockCode"),
     strategy_type: str | None = Query(None, alias="strategyType"),
+    from_dt: datetime | None = Query(None, alias="from"),
+    to_dt: datetime | None = Query(None, alias="to"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
     mode = await get_trading_mode(redis)
     service = AiLogService(db, trading_mode=mode)
-    decisions, total = await service.get_paginated(page, per_page, stock_code, strategy_type)
+    decisions, total = await service.get_paginated(
+        page, per_page, stock_code, strategy_type, from_dt, to_dt,
+    )
     name_map = await load_stock_name_map(db)
     items = [
         AiLogResponse(

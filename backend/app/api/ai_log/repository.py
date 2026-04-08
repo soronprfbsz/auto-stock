@@ -13,6 +13,7 @@ class AiLogRepository:
     async def find_paginated(
         self, page: int = 1, per_page: int = 20,
         stock_code: str | None = None, strategy_type: str | None = None,
+        from_dt=None, to_dt=None,
     ) -> tuple[list[AiDecision], int]:
         mode_filter = AiDecision.trading_mode == self._trading_mode
         count_query = select(func.count()).select_from(AiDecision).where(mode_filter)
@@ -23,6 +24,12 @@ class AiLogRepository:
             query = query.where(AiDecision.stock_code == stock_code)
         query = apply_strategy_filter(query, AiDecision.strategy_type, strategy_type)
         count_query = apply_strategy_filter(count_query, AiDecision.strategy_type, strategy_type)
+        if from_dt:
+            query = query.where(AiDecision.decided_at >= from_dt)
+            count_query = count_query.where(AiDecision.decided_at >= from_dt)
+        if to_dt:
+            query = query.where(AiDecision.decided_at < to_dt)
+            count_query = count_query.where(AiDecision.decided_at < to_dt)
 
         total = (await self._db.execute(count_query)).scalar() or 0
         query = query.offset((page - 1) * per_page).limit(per_page)

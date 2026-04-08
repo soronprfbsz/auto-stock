@@ -5,6 +5,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
+import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
 import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
 import { aiDecisionApi } from "@/entities/ai-decision/api";
 import { apiClient } from "@/shared/api/client";
@@ -42,26 +43,32 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
     initialStrategy === "scalping" ? "trade" : initialStrategy ? "disclosure" : "all";
   const [category, setCategory] = useState<Category>(resolvedInitialCategory);
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
+  const [dateRange, setDateRange] = useState(getDefaultDateRange);
+  const dtParams = dateRangeToParams(dateRange);
   const tradePagination = usePagination();
   const disclosurePagination = usePagination();
 
   const { data: tradeData, isLoading: tradeLoading } = useQuery({
-    queryKey: ["ai-logs", tradePagination.page, strategyTypeParam],
+    queryKey: ["ai-logs", tradePagination.page, strategyTypeParam, dateRange],
     queryFn: () => aiDecisionApi.getList({
       page: tradePagination.page, perPage: tradePagination.perPage,
       ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+      from: dtParams.from,
+      to: dtParams.to,
     }).then((r) => r.data),
     enabled: category !== "disclosure",
   });
 
   const { data: disclosureData, isLoading: disclosureLoading } = useQuery({
-    queryKey: ["ai-disclosures", disclosurePagination.page, strategyTypeParam],
+    queryKey: ["ai-disclosures", disclosurePagination.page, strategyTypeParam, dateRange],
     queryFn: () => apiClient.get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
       params: {
         page: disclosurePagination.page,
         perPage: disclosurePagination.perPage,
         scoredOnly: true,
         ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+        from: dtParams.from,
+        to: dtParams.to,
       },
     }).then((r) => r.data),
     enabled: category !== "trade",
@@ -93,6 +100,8 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
           onToggle={toggle}
           onResetAll={resetAll}
         />
+        <div className="w-px h-5 bg-border" />
+        <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
       {isLoading ? <Spinner /> : (

@@ -6,6 +6,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
+import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
@@ -71,11 +72,13 @@ function getStatusInfo(d: Disclosure): { label: string; variant: "success" | "wa
 export function BuyCandidatesContent() {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
 
+  const dtParams = dateRangeToParams(dateRange);
   const { data, isLoading } = useQuery({
-    queryKey: ["buy-candidates", page, strategyTypeParam, statusFilter],
+    queryKey: ["buy-candidates", page, strategyTypeParam, statusFilter, dateRange],
     queryFn: () =>
       apiClient
         .get<{ items: Disclosure[]; pagination: { totalCount: number; totalPages: number } }>("/disclosures", {
@@ -83,6 +86,8 @@ export function BuyCandidatesContent() {
             page, perPage, scoredOnly: true,
             ...(strategyTypeParam && { strategyType: strategyTypeParam }),
             ...(statusFilter !== "all" && { status: statusFilter }),
+            from: dtParams.from,
+            to: dtParams.to,
           },
         })
         .then((r) => r.data),
@@ -124,6 +129,8 @@ export function BuyCandidatesContent() {
             >{f.label}</button>
           ))}
         </div>
+        <div className="w-px h-5 bg-border" />
+        <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
       {/* 스캘핑 실시간 후보 */}
