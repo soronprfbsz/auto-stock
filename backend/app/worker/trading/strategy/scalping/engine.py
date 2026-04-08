@@ -924,6 +924,9 @@ class TradingEngine:
                     score=signal.confidence * 100,
                     detail=signal.reason,
                     trading_mode=self._trading_mode,
+                    price_at_event=current_price,
+                    strategy_type=self._strategy_type,
+                    context=signal.indicators,
                 )
                 if signal.evaluation_stage == "ai_block":
                     await record_scan_detail(
@@ -937,6 +940,9 @@ class TradingEngine:
                         score=signal.confidence * 100,
                         detail=signal.reason,
                         trading_mode=self._trading_mode,
+                        price_at_event=current_price,
+                        strategy_type=self._strategy_type,
+                        context=signal.indicators,
                     )
                     await self._db.commit()
         except Exception:
@@ -963,6 +969,9 @@ class TradingEngine:
                     score=signal.confidence * 100,
                     detail=signal.ai_reasoning or signal.reason,
                     trading_mode=self._trading_mode,
+                    price_at_event=current_price,
+                    strategy_type=self._strategy_type,
+                    context=signal.indicators,
                 )
                 await self._db.commit()
         except Exception:
@@ -993,6 +1002,9 @@ class TradingEngine:
                         score=signal.confidence * 100,
                         detail=signal.reason,
                         trading_mode=self._trading_mode,
+                        price_at_event=current_price,
+                        strategy_type=self._strategy_type,
+                        context=signal.indicators,
                     )
                     await self._db.commit()
             except Exception:
@@ -1024,6 +1036,9 @@ class TradingEngine:
                     score=signal.confidence * 100,
                     detail=signal.reason,
                     trading_mode=self._trading_mode,
+                    price_at_event=current_price,
+                    strategy_type=self._strategy_type,
+                    context=signal.indicators,
                 )
                 await self._db.commit()
         except Exception:
@@ -1122,6 +1137,9 @@ class TradingEngine:
                             detail=signal.reason if signal else "",
                             ai_decision_id=ai_decision.id,
                             trading_mode=self._trading_mode,
+                            price_at_event=current_price,
+                            strategy_type=self._strategy_type,
+                            context=signal.indicators,
                         )
                         await self._db.commit()
                 except Exception:

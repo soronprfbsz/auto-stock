@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, Float, ForeignKey, String, Text, func
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,6 +28,13 @@ class ScanDetail(Base):
     ai_decision_id: Mapped[str | None] = mapped_column(
         UUID(as_uuid=False), ForeignKey("ai_decision.id", ondelete="SET NULL"),
     )
+    # 가격 추적 (전략 개선 분석용)
+    price_at_event: Mapped[int | None] = mapped_column(BigInteger, comment="이벤트 발생 시점 현재가")
+    context: Mapped[dict | None] = mapped_column(JSONB, comment="진입 판단 맥락")
+    price_after_5m: Mapped[int | None] = mapped_column(BigInteger, comment="5분 후 가격 (배치 백필)")
+    price_after_10m: Mapped[int | None] = mapped_column(BigInteger, comment="10분 후 가격 (배치 백필)")
+    strategy_type: Mapped[str | None] = mapped_column(String(32), comment="전략 타입")
+
     trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

@@ -15,6 +15,8 @@ import redis.asyncio as aioredis
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.scan_detail_logger import record_scan_detail
+from app.common.scan_logger import record_scan
 from app.common.stock_resolver import resolve_stock_name
 from app.common.timezone import KST
 from app.common.trading_calendar import is_kr_business_day
@@ -110,6 +112,7 @@ class DayTradingEngine:
         self._state_date: str = ""
         self._force_exit_done_today: bool = False
         self._preloaded_stocks: set[str] = set()
+        self._scan_log_id: str | None = None
 
     @staticmethod
     def _parse_time(s: str) -> tuple[int, int]:
@@ -226,13 +229,40 @@ class DayTradingEngine:
     # ─── 스캔 ─────────────────────────────────────────────
 
     async def _run_scan(self) -> None:
-        """스크리너 실행 → 횡보장 감지 갱신."""
+        """스크리너 실행 → 횡보장 감지 갱신 → scan_log 기록."""
         held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
         blocked = set(self._order_filter._loss_times.keys())
         candidates = await self._scanner.scan(self._kis_stock, held_codes, blocked)
 
         # 횡보장 감지 갱신
         await self._regime.update(self._kis_stock, len(candidates))
+
+        # scan_log 생성
+        scan_log = await record_scan(
+            self._db, "daytrading",
+            total_checked=100,
+            candidates_found=len(candidates),
+            candidates_passed=len(candidates),
+            message=f"{len(candidates)}건 스캔 통과",
+            trading_mode=self._trading_mode,
+        )
+        self._scan_log_id = scan_log.id
+
+        # scan_detail에 후보 기록
+        for c in candidates:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.stock_name,
+                phase="candidate",
+                score=c.change_rate * 100,
+                detail=f"등락률={c.change_rate:+.1%} 거래량={c.volume_ratio:.1f}배",
+                price_at_event=c.current_price,
+                strategy_type="daytrading",
+                trading_mode=self._trading_mode,
+            )
+        await self._db.commit()
 
         if candidates:
             codes = [c.stock_code for c in candidates[:10]]
@@ -421,10 +451,24 @@ class DayTradingEngine:
         signal_type = "ORB돌파" if orb_signal else "VWAP눌림재개"
         logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail, strategy="daytrading")
 
+        # scan_detail: 신호 감지
+        ctx = {"vwap": vwap, "high": intraday_high, "volume": volume, "up_candles": recent_up}
+        if orb_signal:
+            ctx["or_high"] = orb_signal.or_high
+            ctx["or_low"] = orb_signal.or_low
+        if self._scan_log_id:
+            await record_scan_detail(
+                self._db, scan_log_id=self._scan_log_id,
+                stock_code=stock_code, stock_name="",
+                phase="signal", detail=signal_detail[:200],
+                price_at_event=current_price, context=ctx,
+                strategy_type="daytrading", trading_mode=self._trading_mode,
+            )
+
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
             try:
-                indicators = {"vwap": vwap, "price": current_price, "or_high": orb_signal.or_high}
+                indicators = {"vwap": vwap, "price": current_price, "or_high": orb_signal.or_high if orb_signal else 0}
                 ai_result = await self._ai_advisor.safe_advise(
                     stock_code=stock_code, indicators=indicators,
                 )
@@ -433,6 +477,16 @@ class DayTradingEngine:
                         "AI 차단", stock_code=stock_code,
                         reason=ai_result.reasoning[:80], strategy="daytrading",
                     )
+                    if self._scan_log_id:
+                        await record_scan_detail(
+                            self._db, scan_log_id=self._scan_log_id,
+                            stock_code=stock_code, stock_name="",
+                            phase="ai_block", detail=ai_result.reasoning[:200],
+                            price_at_event=current_price, context=ctx,
+                            strategy_type="daytrading",
+                            trading_mode=self._trading_mode,
+                        )
+                        await self._db.commit()
                     return
             except Exception as e:
                 logger.warning("AI 호출 실패 (진입 허용)", stock_code=stock_code, error=str(e), strategy="daytrading")
@@ -444,7 +498,29 @@ class DayTradingEngine:
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
+            if self._scan_log_id:
+                await record_scan_detail(
+                    self._db, scan_log_id=self._scan_log_id,
+                    stock_code=stock_code, stock_name="",
+                    phase="quality_block", block_reason=reason,
+                    price_at_event=current_price, context=ctx,
+                    strategy_type="daytrading",
+                    trading_mode=self._trading_mode,
+                )
+                await self._db.commit()
             return
+
+        # scan_detail: AI+품질 통과
+        if self._scan_log_id:
+            await record_scan_detail(
+                self._db, scan_log_id=self._scan_log_id,
+                stock_code=stock_code, stock_name="",
+                phase="ai_pass", detail=signal_detail[:200],
+                price_at_event=current_price, context=ctx,
+                strategy_type="daytrading",
+                trading_mode=self._trading_mode,
+            )
+            await self._db.commit()
 
         # ── 5. 매수 실행 ──
         await self._execute_buy(stock_code, current_price)

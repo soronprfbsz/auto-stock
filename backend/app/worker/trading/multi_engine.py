@@ -137,9 +137,12 @@ class MultiStrategyEngine:
         sync_task = asyncio.create_task(
             self._periodic_kis_sync(kis_stock, is_mock=is_mock), name="kis-sync",
         )
+        backfill_task = asyncio.create_task(
+            self._periodic_price_backfill(), name="price-backfill",
+        )
 
-        # 엔진 tasks + reload watcher + sync 동시 실행
-        all_tasks = self._tasks + [reload_task, sync_task]
+        # 엔진 tasks + reload watcher + sync + backfill 동시 실행
+        all_tasks = self._tasks + [reload_task, sync_task, backfill_task]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
         # reload가 트리거됐으면 모든 엔진 정지
@@ -372,6 +375,21 @@ class MultiStrategyEngine:
                 return
             except Exception as e:
                 logger.debug("KIS 주기 동기화 실패", error=str(e))
+
+    async def _periodic_price_backfill(self) -> None:
+        """5분마다 scan_detail의 price_after_5m/10m을 백필."""
+        from app.worker.trading.price_backfill import backfill_prices
+
+        while True:
+            await asyncio.sleep(300)  # 5분
+            try:
+                updated = await backfill_prices(self._db, batch_size=50)
+                if updated:
+                    logger.info("가격 백필 완료", updated=updated)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.debug("가격 백필 실패", error=str(e))
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
