@@ -16,13 +16,21 @@ class TradeRepository:
         self._trading_mode = trading_mode
 
     async def find_paginated(
-        self, page: int = 1, per_page: int = 20,
-        from_dt: datetime | None = None, to_dt: datetime | None = None,
+        self,
+        page: int = 1,
+        per_page: int = 20,
+        from_dt: datetime | None = None,
+        to_dt: datetime | None = None,
         stock_code: str | None = None,
         strategy_type: str | None = None,
     ) -> tuple[list[Trade], int]:
-        query = select(Trade).where(Trade.trading_mode == self._trading_mode).order_by(Trade.created_at.desc())
-        count_query = select(func.count()).select_from(Trade).where(Trade.trading_mode == self._trading_mode)
+        # 체결 완료(filled/simulated)만 조회 — rejected/pending은 실제 거래가 아니므로 제외
+        base_cond = (
+            Trade.trading_mode == self._trading_mode,
+            Trade.status.in_(["filled", "simulated"]),
+        )
+        query = select(Trade).where(*base_cond).order_by(Trade.created_at.desc())
+        count_query = select(func.count()).select_from(Trade).where(*base_cond)
 
         if stock_code:
             query = query.where(Trade.stock_code == stock_code)
@@ -48,7 +56,10 @@ class TradeRepository:
         return result.scalar_one_or_none()
 
     async def get_filled_trades_by_period(
-        self, period_filter=None, side: str | None = None, strategy_type: str | None = None,
+        self,
+        period_filter=None,
+        side: str | None = None,
+        strategy_type: str | None = None,
     ) -> list[Trade]:
         """기간/side 조건에 맞는 체결 거래 목록 반환"""
         filters = [Trade.status == "filled", Trade.trading_mode == self._trading_mode]
@@ -70,15 +81,14 @@ class TradeRepository:
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)
-        result = await self._db.execute(
-            select(func.count()).select_from(Trade).where(*filters)
-        )
+        result = await self._db.execute(select(func.count()).select_from(Trade).where(*filters))
         return result.scalar() or 0
 
     async def get_buy_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 buy 가중평균가 (수량 가중)"""
         filters = [
-            Trade.status.in_(["filled", "simulated"]), Trade.side == "buy",
+            Trade.status.in_(["filled", "simulated"]),
+            Trade.side == "buy",
             Trade.trading_mode == self._trading_mode,
         ]
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
@@ -97,7 +107,8 @@ class TradeRepository:
     async def get_sell_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 sell 가중평균가 (수량 가중)"""
         filters = [
-            Trade.status.in_(["filled", "simulated"]), Trade.side == "sell",
+            Trade.status.in_(["filled", "simulated"]),
+            Trade.side == "sell",
             Trade.trading_mode == self._trading_mode,
         ]
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
@@ -120,11 +131,7 @@ class TradeRepository:
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)
-        result = await self._db.execute(
-            select(func.count())
-            .select_from(Trade)
-            .where(*filters)
-        )
+        result = await self._db.execute(select(func.count()).select_from(Trade).where(*filters))
         return result.scalar() or 0
 
     async def get_today_sell_trades(self, strategy_type: str | None = None) -> list[Trade]:
@@ -139,9 +146,7 @@ class TradeRepository:
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)
-        result = await self._db.execute(
-            select(Trade).where(*filters)
-        )
+        result = await self._db.execute(select(Trade).where(*filters))
         return list(result.scalars().all())
 
     async def get_ai_buy_trades(self) -> list[Trade]:
@@ -163,11 +168,7 @@ class TradeRepository:
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)
-        result = await self._db.execute(
-            select(Trade)
-            .where(*filters)
-            .order_by(Trade.created_at)
-        )
+        result = await self._db.execute(select(Trade).where(*filters).order_by(Trade.created_at))
         return list(result.scalars().all())
 
     @staticmethod
@@ -178,11 +179,17 @@ class TradeRepository:
             start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         elif period == "week":
             start = (now - timedelta(days=7)).replace(
-                hour=0, minute=0, second=0, microsecond=0,
+                hour=0,
+                minute=0,
+                second=0,
+                microsecond=0,
             )
         elif period == "month":
             start = (now - timedelta(days=30)).replace(
-                hour=0, minute=0, second=0, microsecond=0,
+                hour=0,
+                minute=0,
+                second=0,
+                microsecond=0,
             )
         else:
             return None
