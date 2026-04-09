@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .venv/
 *.egg-info/
+.pytest_cache
+.ruff_cache
 
 # Env
 .env
@@ -12,6 +14,11 @@ __pycache__/
 # IDE
 .vscode/
 .idea/
+
+# Claude Code (개인 설정·스킬은 트래킹 불필요, CLAUDE.md는 별도 관리)
+.claude/settings.json
+.claude/settings.local.json
+.claude/skills/
 
 # OS
 .DS_Store
