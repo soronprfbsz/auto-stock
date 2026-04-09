@@ -5,6 +5,7 @@ import asyncio
 import redis.asyncio as aioredis
 import structlog
 
+import app.bootstrap  # noqa: F401 — 로깅 KST 설정 (모든 import보다 먼저)
 from app.api.screener.screener import StockScreener
 from app.api.setting.repository import SettingRepository
 from app.common.database import async_session_factory, import_models
@@ -12,7 +13,6 @@ from app.config import settings
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.middleware.logging import setup_logging
 from app.worker.collector.collector import DataCollector
 from app.worker.trading.multi_engine import TICK_BASED_STRATEGIES
 
@@ -20,7 +20,6 @@ logger = structlog.get_logger().bind(strategy="collector")
 
 
 async def run() -> None:
-    setup_logging(settings.app_env)
     import_models()
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     async with async_session_factory() as db:

@@ -5,10 +5,10 @@ from fastapi.exceptions import RequestValidationError
 
 from app.api.ai_log.router import router as ai_log_router
 from app.api.dashboard.router import router as dashboard_router
-from app.api.scan_detail.router import router as scan_detail_router
-from app.api.scan_log.router import router as scan_log_router
 from app.api.disclosure.router import router as disclosure_router
 from app.api.portfolio.router import router as portfolio_router
+from app.api.scan_detail.router import router as scan_detail_router
+from app.api.scan_log.router import router as scan_log_router
 from app.api.screener.router import router as screener_router
 from app.api.setting.router import router as setting_router
 from app.api.stock.router import router as stock_router
@@ -23,10 +23,12 @@ from app.middleware.error_handler import app_exception_handler, generic_exceptio
 from app.middleware.logging import setup_logging
 from app.middleware.request_id import RequestIdMiddleware
 
+# API 서버도 import 시점에 KST 로깅 적용
+setup_logging(settings.app_env)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    setup_logging(settings.app_env)
     async with async_session_factory() as db:
         await seed_strategy_configs(db)
     yield

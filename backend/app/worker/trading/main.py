@@ -5,15 +5,14 @@ import asyncio
 import redis.asyncio as aioredis
 import structlog
 
+import app.bootstrap  # noqa: F401 — 로깅 KST 설정 (모든 import보다 먼저)
 from app.common.database import async_session_factory, import_models
 from app.config import settings
-from app.middleware.logging import setup_logging
 
 logger = structlog.get_logger()
 
 
 async def run() -> None:
-    setup_logging(settings.app_env)
     import_models()
     logger.info("Trading Engine 프로세스 시작 (멀티 전략 모드)")
 
