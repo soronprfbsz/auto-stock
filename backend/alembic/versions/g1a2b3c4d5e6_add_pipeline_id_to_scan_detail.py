@@ -1,7 +1,7 @@
 """add pipeline_id to scan_detail
 
 Revision ID: g1a2b3c4d5e6
-Revises: f8a9b0c1d2e3
+Revises: 8a68eec2e427
 Create Date: 2026-04-09
 """
 
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "g1a2b3c4d5e6"
-down_revision = "f8a9b0c1d2e3"
+down_revision = "8a68eec2e427"
 branch_labels = None
 depends_on = None
 
