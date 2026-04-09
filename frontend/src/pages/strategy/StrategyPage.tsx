@@ -91,7 +91,19 @@ function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   if (st === "daytrading") {
     const intervalSec = cfg.scan_interval_sec ?? cfg.scanIntervalSec ?? 300;
     const intervalLabel = intervalSec >= 60 ? `${Math.round(intervalSec / 60)}분` : `${intervalSec}초`;
-    return { scanTime: `장중 실시간 (${intervalLabel} 간격)`, entryWindow: "ORB 09:05~10:30 / VWAP 13:00~14:20", exitTime: "15:15 ~ 15:20 강제청산", mode: "realtime" };
+    const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};
+    const orbStart = tw.orb_start ?? tw.orbStart ?? "09:05";
+    const orbEnd = tw.orb_end ?? tw.orbEnd ?? "10:30";
+    const pbStart = tw.pullback_start ?? tw.pullbackStart ?? "13:00";
+    const pbEnd = tw.pullback_end ?? tw.pullbackEnd ?? "14:20";
+    const feStart = tw.force_exit_start ?? tw.forceExitStart ?? "15:15";
+    const feEnd = tw.force_exit_end ?? tw.forceExitEnd ?? "15:20";
+    return {
+      scanTime: `장중 실시간 (${intervalLabel} 간격)`,
+      entryWindow: `ORB ${orbStart}~${orbEnd} / VWAP ${pbStart}~${pbEnd}`,
+      exitTime: `${feStart} ~ ${feEnd} 강제청산`,
+      mode: "realtime",
+    };
   }
   if (st === "swing") {
     return { scanTime: "16:00 ~ 16:05 (장 마감 후)", entryWindow: "익일 09:45~09:55 / 13:00~13:15", exitTime: "14:00 ~ 14:05", mode: "scheduled" };
