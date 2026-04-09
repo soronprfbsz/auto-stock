@@ -178,7 +178,7 @@ export function StatsContent() {
                       <td className="text-right num text-tx-2">{stock.totalTrades}<span className="text-[10px] text-tx-3 ml-0.5">건</span></td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
                       <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
-                      <td className="text-right"><Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge></td>
+                      <td className="text-right"><div className="flex justify-end"><Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge></div></td>
                       <td className="text-right num font-medium"><span className={profitClass}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</span></td>
                       <td className="text-center hidden md:table-cell">
                         <div className="flex items-center gap-2">
