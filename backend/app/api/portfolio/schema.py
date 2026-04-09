@@ -30,6 +30,7 @@ class BalanceItemResponse(CamelModel):
 
 class HoldingDetailResponse(CamelModel):
     """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
+
     stock_code: str
     stock_name: str
     strategy_type: str | None = None
@@ -63,6 +64,7 @@ class TodayTradesSummaryResponse(CamelModel):
 
 class ExecutionResponse(CamelModel):
     """KIS 체결 내역 + DB 전략 정보"""
+
     order_no: str
     stock_code: str
     stock_name: str
@@ -81,6 +83,7 @@ class BalanceResponse(CamelModel):
     d2_settlement_amount: int = 0
     purchase_amount: int = 0
     total_eval_amount: int = 0
+    stock_eval_amount: int = 0
     total_profit_loss: int = 0
     total_profit_rate: float = 0.0
     net_asset: int = 0

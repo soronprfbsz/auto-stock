@@ -29,6 +29,7 @@ class ApprovalKeyResponse(BaseModel):
 # 시세
 class StockPrice(BaseModel):
     """현재가 시세"""
+
     stock_code: str
     stock_name: str = ""
     current_price: int = 0
@@ -43,15 +44,17 @@ class StockPrice(BaseModel):
 
 class AskingPrice(BaseModel):
     """호가 정보"""
+
     stock_code: str
-    ask_prices: list[int] = []    # 매도 호가 (1~10)
-    bid_prices: list[int] = []    # 매수 호가 (1~10)
-    ask_volumes: list[int] = []   # 매도 잔량
-    bid_volumes: list[int] = []   # 매수 잔량
+    ask_prices: list[int] = []  # 매도 호가 (1~10)
+    bid_prices: list[int] = []  # 매수 호가 (1~10)
+    ask_volumes: list[int] = []  # 매도 잔량
+    bid_volumes: list[int] = []  # 매수 잔량
 
 
 class DailyPrice(BaseModel):
     """일자별 시세"""
+
     date: str
     close_price: int = 0
     open_price: int = 0
@@ -62,6 +65,7 @@ class DailyPrice(BaseModel):
 
 class MinutePrice(BaseModel):
     """분봉 데이터"""
+
     time: str
     close_price: int = 0
     open_price: int = 0
@@ -72,6 +76,7 @@ class MinutePrice(BaseModel):
 
 class RankItem(BaseModel):
     """순위분석 결과 항목"""
+
     stock_code: str
     stock_name: str
     current_price: int
@@ -84,6 +89,7 @@ class RankItem(BaseModel):
 # 주문
 class OrderRequest(BaseModel):
     """주문 요청"""
+
     stock_code: str
     quantity: int
     price: int = 0
@@ -92,6 +98,7 @@ class OrderRequest(BaseModel):
 
 class OrderResponse(BaseModel):
     """주문 응답"""
+
     order_no: str = ""
     order_time: str = ""
     is_success: bool = False
@@ -101,11 +108,12 @@ class OrderResponse(BaseModel):
 # 체결내역
 class ExecutionItem(BaseModel):
     """당일 체결 내역"""
+
     order_date: str = ""
     order_no: str = ""
     stock_code: str = ""
     stock_name: str = ""
-    side: str = ""          # "buy" or "sell"
+    side: str = ""  # "buy" or "sell"
     quantity: int = 0
     price: int = 0
     total_amount: int = 0
@@ -114,6 +122,7 @@ class ExecutionItem(BaseModel):
 
 class ExecutionSummary(BaseModel):
     """당일 체결 요약 (KIS output2)"""
+
     buy_count: int = 0
     sell_count: int = 0
     buy_amount: int = 0
@@ -126,6 +135,7 @@ class ExecutionSummary(BaseModel):
 # 잔고
 class BalanceItem(BaseModel):
     """보유 종목"""
+
     stock_code: str
     stock_name: str = ""
     quantity: int = 0
@@ -138,11 +148,13 @@ class BalanceItem(BaseModel):
 
 class BalanceSummary(BaseModel):
     """계좌 잔고 요약"""
-    total_eval_amount: int = 0       # 총 평가금액 (주식 + 현금)
-    total_profit_loss: int = 0       # 평가손익 합계
-    deposit: int = 0                 # 예수금 총액 (입금 총액)
-    next_day_settlement_amount: int = 0   # 익일정산금액 (D+1)
-    d2_settlement_amount: int = 0         # 가수도정산금액 (실무상 D+2 정산 성격)
-    purchase_amount: int = 0         # 매입금액 합계
-    net_asset: int = 0               # 순자산금액
+
+    total_eval_amount: int = 0  # 총 평가금액 (주식 + 현금)
+    stock_eval_amount: int = 0  # 유가증권 평가금액 (주식만)
+    total_profit_loss: int = 0  # 평가손익 합계
+    deposit: int = 0  # 예수금 총액 (입금 총액)
+    next_day_settlement_amount: int = 0  # 익일정산금액 (D+1)
+    d2_settlement_amount: int = 0  # 가수도정산금액 (실무상 D+2 정산 성격)
+    purchase_amount: int = 0  # 매입금액 합계
+    net_asset: int = 0  # 순자산금액
     items: list[BalanceItem] = []

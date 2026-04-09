@@ -56,6 +56,7 @@ export interface AccountBalance {
     d2SettlementAmount: number;
     purchaseAmount: number;
     totalEvalAmount: number;
+    stockEvalAmount: number;
     totalProfitLoss: number;
     totalProfitRate: number;
     netAsset: number;

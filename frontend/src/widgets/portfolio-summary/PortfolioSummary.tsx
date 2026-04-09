@@ -10,7 +10,7 @@ export function PortfolioSummary() {
   });
 
   const netAsset = balanceData?.netAsset ?? 0;
-  const totalEval = balanceData?.totalEvalAmount ?? 0;
+  const stockEval = balanceData?.stockEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
   const d2Settlement = balanceData?.d2SettlementAmount ?? 0;
 
@@ -20,7 +20,7 @@ export function PortfolioSummary() {
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
       <StatCard label="순자산" value={formatKrw(netAsset)} mono />
-      <StatCard label="평가 금액" value={formatKrw(totalEval)} mono />
+      <StatCard label="평가 금액" value={formatKrw(stockEval)} mono />
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
       <StatCard label="D+2 예수금" value={formatSignedKrw(d2Settlement)} mono colorClass={d2Color} />
     </div>

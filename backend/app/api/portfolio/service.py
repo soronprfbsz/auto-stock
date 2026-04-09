@@ -95,6 +95,7 @@ class PortfolioService:
             d2_settlement_amount=balance.d2_settlement_amount,
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,
+            stock_eval_amount=balance.stock_eval_amount + extra_eval,
             total_profit_loss=balance.total_profit_loss,
             total_profit_rate=round((balance.total_profit_loss / balance.purchase_amount * 100), 2)
             if balance.purchase_amount > 0

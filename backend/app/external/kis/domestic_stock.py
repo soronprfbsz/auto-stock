@@ -266,6 +266,7 @@ class KisDomesticStock:
         purchase_amount = int(summary_data.get("pchs_amt_smtl_amt", 0))
         return BalanceSummary(
             total_eval_amount=int(summary_data.get("tot_evlu_amt", 0)),
+            stock_eval_amount=int(summary_data.get("scts_evlu_amt", 0)),
             total_profit_loss=int(summary_data.get("evlu_pfls_smtl_amt", 0)),
             deposit=deposit,
             next_day_settlement_amount=int(summary_data.get("nxdy_excc_amt", 0)),
@@ -284,6 +285,7 @@ class KisDomesticStock:
         """당일 체결 요약 — output1(개별) + output2(합계)"""
         from app.common.timezone import now_kst as _now_kst
         from app.external.kis.models import ExecutionSummary
+
         now_kst = _now_kst()
         today = now_kst.strftime("%Y%m%d")
 
@@ -292,10 +294,10 @@ class KisDomesticStock:
             "ACNT_PRDT_CD": self._acnt_prdt_cd,
             "INQR_STRT_DT": today,
             "INQR_END_DT": today,
-            "SLL_BUY_DVSN_CD": "00",   # 00: 전체
-            "INQR_DVSN": "00",         # 00: 역순
+            "SLL_BUY_DVSN_CD": "00",  # 00: 전체
+            "INQR_DVSN": "00",  # 00: 역순
             "PDNO": "",
-            "CCLD_DVSN": "01",         # 01: 체결
+            "CCLD_DVSN": "01",  # 01: 체결
             "ORD_GNO_BRNO": "",
             "ODNO": "",
             "INQR_DVSN_3": "00",
@@ -394,7 +396,10 @@ class KisDomesticStock:
         ]
 
     async def get_change_rank(
-        self, market: str = "J", is_upper: bool = True, count: int = 60,
+        self,
+        market: str = "J",
+        is_upper: bool = True,
+        count: int = 60,
     ) -> list[RankItem]:
         """등락률 순위 조회"""
         params = {
