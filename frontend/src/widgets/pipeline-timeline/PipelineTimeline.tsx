@@ -28,6 +28,7 @@ export interface PipelineEntry {
   priceAfter10m: number | null;
   context: Record<string, unknown> | null;
   strategyType: string | null;
+  pipelineId: string | null;
   createdAt: string;
   confidence?: number | null;
 }
@@ -61,28 +62,47 @@ interface Pipeline {
 }
 
 export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
-  const sorted = [...items].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  // 1. pipeline_id가 있는 항목은 확정적 그룹핑
+  const byPipelineId = new Map<string, PipelineEntry[]>();
+  const noPipelineId: PipelineEntry[] = [];
 
-  const pipelines: Pipeline[] = [];
-  let current: PipelineEntry[] = [];
-
-  for (const item of sorted) {
-    if (current.length === 0) { current.push(item); continue; }
-    const lastTime = new Date(current[current.length - 1].createdAt).getTime();
-    const thisTime = new Date(item.createdAt).getTime();
-    const lastPhase = current[current.length - 1].phase;
-    const sameGroup = thisTime - lastTime < 5000 && item.scanLogId === current[0].scanLogId;
-    const lastWasTerminal = TERMINAL_PHASES.has(lastPhase);
-
-    if (sameGroup && !lastWasTerminal) {
-      current.push(item);
+  for (const item of items) {
+    if (item.pipelineId) {
+      if (!byPipelineId.has(item.pipelineId)) byPipelineId.set(item.pipelineId, []);
+      byPipelineId.get(item.pipelineId)!.push(item);
     } else {
-      pipelines.push(buildPipeline(current));
-      current = [item];
+      noPipelineId.push(item);
     }
   }
-  if (current.length > 0) pipelines.push(buildPipeline(current));
-  return pipelines.reverse();
+
+  const pipelines: Pipeline[] = [];
+  for (const group of byPipelineId.values()) {
+    pipelines.push(buildPipeline(group));
+  }
+
+  // 2. pipeline_id가 없는 항목은 시간 기반 fallback (기존 데이터 호환)
+  if (noPipelineId.length > 0) {
+    const sorted = [...noPipelineId].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    let current: PipelineEntry[] = [];
+    for (const item of sorted) {
+      if (current.length === 0) { current.push(item); continue; }
+      const lastTime = new Date(current[current.length - 1].createdAt).getTime();
+      const thisTime = new Date(item.createdAt).getTime();
+      const lastPhase = current[current.length - 1].phase;
+      const sameGroup = thisTime - lastTime < 5000 && item.scanLogId === current[0].scanLogId;
+      const lastWasTerminal = TERMINAL_PHASES.has(lastPhase);
+      if (sameGroup && !lastWasTerminal) {
+        current.push(item);
+      } else {
+        pipelines.push(buildPipeline(current));
+        current = [item];
+      }
+    }
+    if (current.length > 0) pipelines.push(buildPipeline(current));
+  }
+
+  // 최신 파이프라인이 위
+  return pipelines.sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
 }
 
 function buildPipeline(steps: PipelineEntry[]): Pipeline {

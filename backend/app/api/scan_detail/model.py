@@ -15,7 +15,10 @@ class ScanDetail(Base):
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     scan_log_id: Mapped[str] = mapped_column(
-        UUID(as_uuid=False), ForeignKey("scan_log.id", ondelete="CASCADE"), nullable=False, index=True,
+        UUID(as_uuid=False),
+        ForeignKey("scan_log.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     stock_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     stock_name: Mapped[str] = mapped_column(String(60), nullable=False, default="")
@@ -26,7 +29,8 @@ class ScanDetail(Base):
     score: Mapped[float | None] = mapped_column(Float)
     detail: Mapped[str] = mapped_column(Text, default="")
     ai_decision_id: Mapped[str | None] = mapped_column(
-        UUID(as_uuid=False), ForeignKey("ai_decision.id", ondelete="SET NULL"),
+        UUID(as_uuid=False),
+        ForeignKey("ai_decision.id", ondelete="SET NULL"),
     )
     # 가격 추적 (전략 개선 분석용)
     price_at_event: Mapped[int | None] = mapped_column(BigInteger, comment="이벤트 발생 시점 현재가")
@@ -34,6 +38,11 @@ class ScanDetail(Base):
     price_after_5m: Mapped[int | None] = mapped_column(BigInteger, comment="5분 후 가격 (배치 백필)")
     price_after_10m: Mapped[int | None] = mapped_column(BigInteger, comment="10분 후 가격 (배치 백필)")
     strategy_type: Mapped[str | None] = mapped_column(String(32), comment="전략 타입")
+    pipeline_id: Mapped[str | None] = mapped_column(
+        UUID(as_uuid=False),
+        index=True,
+        comment="파이프라인 그룹 식별자 (같은 종목의 candidate~terminal을 묶음)",
+    )
 
     trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

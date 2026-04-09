@@ -118,6 +118,7 @@ class DayTradingEngine:
         self._preloaded_stocks: set[str] = set()
         self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
+        self._pipeline_ids: dict[str, str] = {}  # stock_code -> pipeline_id
 
     @staticmethod
     def _parse_time(s: str) -> tuple[int, int]:
@@ -271,7 +272,11 @@ class DayTradingEngine:
         in_orb = self._in_window(now_min, self._orb_start, self._orb_end)
         in_pb = self._in_window(now_min, self._pb_start, self._pb_end)
 
+        from uuid import uuid4
+
         for c in candidates:
+            pipe_id = str(uuid4())
+            self._pipeline_ids[c.stock_code] = pipe_id
             # 후보가 왜 다음 단계로 안 가는지 상태 설명
             if is_regime_blocked:
                 phase = "regime_blocked"
@@ -307,6 +312,7 @@ class DayTradingEngine:
                 price_at_event=c.current_price,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
+                pipeline_id=pipe_id,
             )
         await self._db.commit()
 
@@ -578,6 +584,7 @@ class DayTradingEngine:
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
+                pipeline_id=self._pipeline_ids.get(stock_code),
             )
 
         # ── 3. AI 차단 필터 ──
@@ -626,6 +633,7 @@ class DayTradingEngine:
                             context=ctx,
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
+                            pipeline_id=self._pipeline_ids.get(stock_code),
                         )
                     await self._db.commit()
                     return
@@ -660,6 +668,7 @@ class DayTradingEngine:
                     context=ctx,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
+                    pipeline_id=self._pipeline_ids.get(stock_code),
                 )
                 await self._db.commit()
             return
@@ -677,6 +686,7 @@ class DayTradingEngine:
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
+                pipeline_id=self._pipeline_ids.get(stock_code),
             )
             await self._db.commit()
 

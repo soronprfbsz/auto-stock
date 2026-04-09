@@ -43,7 +43,9 @@ class ClosingPriceEngine:
     """종가베팅 엔진 (단테 Core)"""
 
     def __init__(
-        self, db: AsyncSession, redis_client: aioredis.Redis,
+        self,
+        db: AsyncSession,
+        redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
     ) -> None:
@@ -90,8 +92,10 @@ class ClosingPriceEngine:
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
             self._order_manager = OrderManager(
-                kis_stock, self._db,
-                strategy_type=self._strategy_type, trading_mode=mode,
+                kis_stock,
+                self._db,
+                strategy_type=self._strategy_type,
+                trading_mode=mode,
             )
 
     async def _get_kis_stock(self) -> KisDomesticStock:
@@ -131,7 +135,7 @@ class ClosingPriceEngine:
                     continue
 
                 # 15:10~15:18 — 종가형 조건을 더 정확히 보기 위해 장 후반에 스캔
-                if ((hour == 15 and 10 <= minute < 19)) and self._scan_done_today != today:
+                if (hour == 15 and 10 <= minute < 19) and self._scan_done_today != today:
                     await self._scan_candidates()
                     self._scan_done_today = today
                     continue
@@ -197,8 +201,11 @@ class ClosingPriceEngine:
             logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
             self._candidates = []
             await record_scan(
-                self._db, self._strategy_type, total_checked=50,
-                status="no_data", message=f"{label}: 조건 충족 종목 없음",
+                self._db,
+                self._strategy_type,
+                total_checked=50,
+                status="no_data",
+                message=f"{label}: 조건 충족 종목 없음",
                 strategy_config_id=strategy_config_id,
                 trading_mode=self._trading_mode,
             )
@@ -252,13 +259,10 @@ class ClosingPriceEngine:
                 )
                 continue
             c.score += assessment.confidence * 10
-            c.detail += (
-                f" | AI={assessment.verdict}"
-                f"({assessment.reason[:40]})"
-            )
+            c.detail += f" | AI={assessment.verdict}({assessment.reason[:40]})"
             filtered.append(c)
 
-        self._candidates = filtered[:self._cfg["max_holdings"]]
+        self._candidates = filtered[: self._cfg["max_holdings"]]
 
         # Disclosure에 후보 저장 (strategy_config_id는 _scan_candidates 시작 시 조회됨)
 
@@ -267,22 +271,24 @@ class ClosingPriceEngine:
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
         for c in self._candidates:
             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
-            self._db.add(Disclosure(
-                strategy_config_id=strategy_config_id,
-                stock_code=c.stock_code,
-                corp_name=c.stock_name,
-                corp_cls="Y",
-                report_nm=f"{tag} {c.detail[:60]}",
-                rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
-                rcept_dt=today_str,
-                ai_score=min(30, int(c.score)),
-                ai_sentiment="positive",
-                ai_reasoning=c.detail[:500],
-                event_type="other",
-                entry_score=int(c.score),
-                is_actionable=True,
-                trading_mode=self._trading_mode,
-            ))
+            self._db.add(
+                Disclosure(
+                    strategy_config_id=strategy_config_id,
+                    stock_code=c.stock_code,
+                    corp_name=c.stock_name,
+                    corp_cls="Y",
+                    report_nm=f"{tag} {c.detail[:60]}",
+                    rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
+                    rcept_dt=today_str,
+                    ai_score=min(30, int(c.score)),
+                    ai_sentiment="positive",
+                    ai_reasoning=c.detail[:500],
+                    event_type="other",
+                    entry_score=int(c.score),
+                    is_actionable=True,
+                    trading_mode=self._trading_mode,
+                )
+            )
         await self._db.commit()
 
         if self._candidates:
@@ -294,8 +300,10 @@ class ClosingPriceEngine:
 
         logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
         from app.common.scan_logger import record_scan
+
         scan_log = await record_scan(
-            self._db, self._strategy_type,
+            self._db,
+            self._strategy_type,
             total_checked=len(raw_candidates) + 50,  # scanner에서 필터 전 대략 50
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
@@ -307,7 +315,10 @@ class ClosingPriceEngine:
             trading_mode=self._trading_mode,
         )
 
+        from uuid import uuid4
+
         from app.common.scan_detail_logger import record_scan_detail
+
         for c in raw_candidates:
             is_passed = c in self._candidates
             await record_scan_detail(
@@ -319,6 +330,7 @@ class ClosingPriceEngine:
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
+                pipeline_id=str(uuid4()),
             )
         await self._db.commit()
 
@@ -362,7 +374,10 @@ class ClosingPriceEngine:
 
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
-                        c.stock_code, current_price * quantity, total_asset, current_holdings,
+                        c.stock_code,
+                        current_price * quantity,
+                        total_asset,
+                        current_holdings,
                     )
                     if not is_ok:
                         logger.warning(
@@ -375,22 +390,32 @@ class ClosingPriceEngine:
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
                 trade = await self._execute_buy(
-                    c.stock_code, quantity, current_price,
-                    estimated_price=current_price, stock_name=stock_name,
+                    c.stock_code,
+                    quantity,
+                    current_price,
+                    estimated_price=current_price,
+                    stock_name=stock_name,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        c.stock_code, stock_name, trade.quantity, trade.price,
+                        c.stock_code,
+                        stock_name,
+                        trade.quantity,
+                        trade.price,
                     )
                     if self._risk_manager:
                         self._risk_manager.record_trade(
-                            c.stock_code, trade.total_amount, total_asset=total_asset,
+                            c.stock_code,
+                            trade.total_amount,
+                            total_asset=total_asset,
                         )
                     current_holdings += 1
                     logger.info(
                         "종가베팅 매수",
-                        stock_code=c.stock_code, stock_name=stock_name,
-                        price=current_price, quantity=quantity,
+                        stock_code=c.stock_code,
+                        stock_name=stock_name,
+                        price=current_price,
+                        quantity=quantity,
                         strategy=self._strategy_type,
                     )
             except Exception as e:
@@ -442,7 +467,9 @@ class ClosingPriceEngine:
                         strategy=self._strategy_type,
                     )
                     trade = await self._execute_sell(
-                        h.stock_code, h.quantity, current_price,
+                        h.stock_code,
+                        h.quantity,
+                        current_price,
                         stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
@@ -451,7 +478,10 @@ class ClosingPriceEngine:
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
                             self._risk_manager.record_trade(
-                                h.stock_code, trade.total_amount, profit, total_asset,
+                                h.stock_code,
+                                trade.total_amount,
+                                profit,
+                                total_asset,
                             )
             except Exception as e:
                 logger.error(
@@ -469,12 +499,14 @@ class ClosingPriceEngine:
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
 
         result = await self._db.execute(
-            select(Disclosure).where(
+            select(Disclosure)
+            .where(
                 Disclosure.rcept_no.like(f"{prefix}_%_{today_str}"),
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
                 Disclosure.trading_mode == self._trading_mode,
-            ).order_by(Disclosure.entry_score.desc())
+            )
+            .order_by(Disclosure.entry_score.desc())
         )
         rows = result.scalars().all()
         if not rows:

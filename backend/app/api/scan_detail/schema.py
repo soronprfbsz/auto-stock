@@ -21,4 +21,5 @@ class ScanDetailResponse(CamelModel):
     price_after_10m: int | None = None
     context: dict | None = None
     strategy_type: str | None = None
+    pipeline_id: str | None = None
     created_at: datetime

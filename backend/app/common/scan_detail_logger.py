@@ -21,6 +21,7 @@ async def record_scan_detail(
     price_at_event: int | None = None,
     context: dict | None = None,
     strategy_type: str | None = None,
+    pipeline_id: str | None = None,
 ) -> ScanDetail:
     """종목별 스크리닝 상세를 scan_detail 테이블에 기록
 
@@ -41,6 +42,7 @@ async def record_scan_detail(
         price_at_event=price_at_event,
         context=context,
         strategy_type=strategy_type,
+        pipeline_id=pipeline_id,
         trading_mode=trading_mode,
     )
     db.add(record)

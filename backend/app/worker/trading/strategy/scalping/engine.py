@@ -1018,6 +1018,8 @@ class TradingEngine:
             return
 
         self._signal_count += 1
+        # 콜렉터가 candidate 기록 시 생성한 pipeline_id를 Redis에서 조회
+        pipe_id = await self._redis.get(f"pipeline:scalping:{stock_code}")
         recent_scan = None
         try:
             recent_scan = await self._get_latest_scan_log()
@@ -1035,6 +1037,7 @@ class TradingEngine:
                     price_at_event=current_price,
                     strategy_type=self._strategy_type,
                     context=signal.indicators,
+                    pipeline_id=pipe_id,
                 )
                 if signal.evaluation_stage == "ai_block":
                     await record_scan_detail(
@@ -1051,6 +1054,7 @@ class TradingEngine:
                         price_at_event=current_price,
                         strategy_type=self._strategy_type,
                         context=signal.indicators,
+                        pipeline_id=pipe_id,
                     )
                     await self._safe_commit()
         except Exception:
@@ -1080,6 +1084,7 @@ class TradingEngine:
                     price_at_event=current_price,
                     strategy_type=self._strategy_type,
                     context=signal.indicators,
+                    pipeline_id=pipe_id,
                 )
                 await self._safe_commit()
         except Exception:
@@ -1113,6 +1118,7 @@ class TradingEngine:
                         price_at_event=current_price,
                         strategy_type=self._strategy_type,
                         context=signal.indicators,
+                        pipeline_id=pipe_id,
                     )
                     await self._safe_commit()
             except Exception:
@@ -1147,6 +1153,7 @@ class TradingEngine:
                     price_at_event=current_price,
                     strategy_type=self._strategy_type,
                     context=signal.indicators,
+                    pipeline_id=pipe_id,
                 )
                 await self._safe_commit()
         except Exception:
@@ -1225,6 +1232,7 @@ class TradingEngine:
                         detail=reason[:200],
                         price_at_event=current_price,
                         context=signal.indicators,
+                        pipeline_id=pipe_id,
                         strategy_type=self._strategy_type,
                         trading_mode=self._trading_mode,
                     )

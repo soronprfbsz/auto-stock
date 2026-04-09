@@ -36,6 +36,7 @@ class DisclosureScanService:
         custom_prompt = strategy_config.get("ai_prompt")
         if custom_prompt:
             from app.worker.trading.ai_advisor.config import create_ai_advisor
+
             ai = create_ai_advisor(strategy_type="swing", custom_prompt=custom_prompt)
             self._analyzer = SwingAnalyzer(ai=ai)
         else:
@@ -50,22 +51,29 @@ class DisclosureScanService:
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음", strategy="swing")
             from app.common.scan_logger import record_scan
+
             await record_scan(
-                self._db, "swing", status="no_data",
-                message="오늘 신규 공시 없음", trading_mode=self._trading_mode,
+                self._db,
+                "swing",
+                status="no_data",
+                message="오늘 신규 공시 없음",
+                trading_mode=self._trading_mode,
             )
             return []
 
         positive = [
-            d for d in new_disclosures
-            if not d.exclude_reason
-            and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
+            d
+            for d in new_disclosures
+            if not d.exclude_reason and SwingDisclosureCollector.is_positive_disclosure(d.report_nm)
         ]
         logger.info("긍정 공시 필터링", strategy="swing", total=len(new_disclosures), positive=len(positive))
         if not positive:
             from app.common.scan_logger import record_scan
+
             await record_scan(
-                self._db, "swing", total_checked=len(new_disclosures),
+                self._db,
+                "swing",
+                total_checked=len(new_disclosures),
                 message=f"{len(new_disclosures)}건 수집, 긍정 공시 없음",
                 trading_mode=self._trading_mode,
             )
@@ -114,28 +122,33 @@ class DisclosureScanService:
             except Exception:
                 pass  # ai_decision 저장 실패해도 스캔은 계속
 
-            candidates.append(DisclosureScanCandidate(
-                stock_code=d.stock_code,
-                corp_name=d.corp_name,
-                report_nm=d.report_nm,
-                ai_score=result.final_score,
-                event_type=result.event_type,
-                sentiment=result.sentiment,
-                reasoning=result.reasoning[:300],
-                is_actionable=d.is_actionable,
-            ))
+            candidates.append(
+                DisclosureScanCandidate(
+                    stock_code=d.stock_code,
+                    corp_name=d.corp_name,
+                    report_nm=d.report_nm,
+                    ai_score=result.final_score,
+                    event_type=result.event_type,
+                    sentiment=result.sentiment,
+                    reasoning=result.reasoning[:300],
+                    is_actionable=d.is_actionable,
+                )
+            )
 
             if d.is_actionable:
                 logger.info(
                     "스윙 매수 후보",
                     strategy="swing",
-                    stock_code=d.stock_code, corp_name=d.corp_name,
-                    score=d.ai_score, event_type=d.event_type,
+                    stock_code=d.stock_code,
+                    corp_name=d.corp_name,
+                    score=d.ai_score,
+                    event_type=d.event_type,
                 )
 
         await self._db.commit()
 
         from app.common.telegram import send_telegram
+
         actionable = [c for c in candidates if c.is_actionable]
         if actionable:
             msg = f"📋 스윙 매수 후보 {len(actionable)}건\n\n"
@@ -149,8 +162,10 @@ class DisclosureScanService:
 
         logger.info("공시 스캔 완료", strategy="swing", total=len(candidates), actionable=len(actionable))
         from app.common.scan_logger import record_scan
+
         scan_log = await record_scan(
-            self._db, "swing",
+            self._db,
+            "swing",
             total_checked=len(new_disclosures),
             candidates_found=len(positive),
             candidates_passed=len(actionable),
@@ -158,7 +173,10 @@ class DisclosureScanService:
             trading_mode=self._trading_mode,
         )
 
+        from uuid import uuid4
+
         from app.common.scan_detail_logger import record_scan_detail
+
         for c in candidates:
             await record_scan_detail(
                 self._db,
@@ -169,6 +187,7 @@ class DisclosureScanService:
                 score=c.ai_score,
                 detail=c.report_nm[:200],
                 trading_mode=self._trading_mode,
+                pipeline_id=str(uuid4()),
             )
         await self._db.commit()
 

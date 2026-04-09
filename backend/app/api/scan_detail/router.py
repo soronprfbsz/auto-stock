@@ -60,6 +60,7 @@ async def get_scan_details(
             price_after_10m=r.ScanDetail.price_after_10m,
             context=r.ScanDetail.context,
             strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
+            pipeline_id=r.ScanDetail.pipeline_id,
             created_at=r.ScanDetail.created_at,
         )
 
@@ -168,6 +169,7 @@ async def get_scan_details_by_stock(
             price_after_10m=r.ScanDetail.price_after_10m,
             context=r.ScanDetail.context,
             strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
+            pipeline_id=r.ScanDetail.pipeline_id,
             created_at=r.ScanDetail.created_at,
         )
         for r in results

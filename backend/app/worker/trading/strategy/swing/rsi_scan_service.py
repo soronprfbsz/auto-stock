@@ -71,6 +71,7 @@ class RsiMomentumScanService:
 
         # strategy_config_id 조회
         from app.api.setting.repository import SettingRepository
+
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type("swing_rsi_momentum")
 
         kis_stock = await self._get_kis_stock()
@@ -96,9 +97,13 @@ class RsiMomentumScanService:
         if not rank_items:
             logger.info("RSI 모멘텀 스캔: 대상 종목 없음", strategy="swing_rsi_momentum")
             from app.common.scan_logger import record_scan
+
             await record_scan(
-                self._db, "swing_rsi_momentum", status="no_data",
-                message="대상 종목 없음", strategy_config_id=strategy_config_id,
+                self._db,
+                "swing_rsi_momentum",
+                status="no_data",
+                message="대상 종목 없음",
+                strategy_config_id=strategy_config_id,
                 trading_mode=self._trading_mode,
             )
             return []
@@ -118,8 +123,10 @@ class RsiMomentumScanService:
 
                 candles = [
                     {
-                        "open": c.open_price, "high": c.high_price,
-                        "low": c.low_price, "close": c.close_price,
+                        "open": c.open_price,
+                        "high": c.high_price,
+                        "low": c.low_price,
+                        "close": c.close_price,
                         "volume": c.volume,
                     }
                     for c in daily_prices
@@ -129,42 +136,50 @@ class RsiMomentumScanService:
                 if result is None or result.momentum_score < min_score:
                     continue
 
-                existing = (await self._db.execute(
-                    select(Disclosure).where(
-                        Disclosure.stock_code == stock_code,
-                        Disclosure.is_actionable == True,  # noqa: E712
-                        Disclosure.entered_at.is_(None),
-                        Disclosure.rcept_dt == today_str,
-                        Disclosure.trading_mode == self._trading_mode,
+                existing = (
+                    await self._db.execute(
+                        select(Disclosure).where(
+                            Disclosure.stock_code == stock_code,
+                            Disclosure.is_actionable == True,  # noqa: E712
+                            Disclosure.entered_at.is_(None),
+                            Disclosure.rcept_dt == today_str,
+                            Disclosure.trading_mode == self._trading_mode,
+                        )
                     )
-                )).scalar_one_or_none()
+                ).scalar_one_or_none()
                 if existing:
-                    candidates.append(RsiScanCandidate(
-                        stock_code=stock_code,
-                        corp_name=item.stock_name or stock_code,
-                        rsi=result.rsi_current,
-                        is_new_crossover=result.is_new_crossover,
-                        momentum_score=result.momentum_score,
-                        performance_3m=result.performance_3m,
-                        bb_upper=result.bb_upper,
-                        ai_verdict="already_registered",
-                        detail=result.detail,
-                    ))
+                    candidates.append(
+                        RsiScanCandidate(
+                            stock_code=stock_code,
+                            corp_name=item.stock_name or stock_code,
+                            rsi=result.rsi_current,
+                            is_new_crossover=result.is_new_crossover,
+                            momentum_score=result.momentum_score,
+                            performance_3m=result.performance_3m,
+                            bb_upper=result.bb_upper,
+                            ai_verdict="already_registered",
+                            detail=result.detail,
+                        )
+                    )
                     continue
 
-                pre_assessed.append({
-                    "stock_code": stock_code,
-                    "corp_name": item.stock_name or stock_code,
-                    "result": result,
-                    "ai_score": min(30, int(result.momentum_score / 100 * 30)),
-                    "needs_ai": result.momentum_score >= 60,
-                    "stock_verdict": "buy_ok",
-                    "ai_reasoning": result.detail,
-                })
+                pre_assessed.append(
+                    {
+                        "stock_code": stock_code,
+                        "corp_name": item.stock_name or stock_code,
+                        "result": result,
+                        "ai_score": min(30, int(result.momentum_score / 100 * 30)),
+                        "needs_ai": result.momentum_score >= 60,
+                        "stock_verdict": "buy_ok",
+                        "ai_reasoning": result.detail,
+                    }
+                )
             except Exception as e:
                 logger.error(
                     "RSI 모멘텀 스캔 개별 실패",
-                    strategy="swing_rsi_momentum", stock_code=stock_code, error=str(e),
+                    strategy="swing_rsi_momentum",
+                    stock_code=stock_code,
+                    error=str(e),
                 )
 
         # Phase 2: AI 판단 병렬 처리 (momentum_score >= 60 대상만)
@@ -194,14 +209,14 @@ class RsiMomentumScanService:
                     logger.warning(
                         "RSI 모멘텀 AI 평가 실패",
                         strategy="swing_rsi_momentum",
-                        stock_code=p["stock_code"], error=str(assessment),
+                        stock_code=p["stock_code"],
+                        error=str(assessment),
                     )
                     continue
                 p["stock_verdict"] = assessment.stock_verdict
                 self._market_regime = assessment.market_regime
                 p["ai_reasoning"] = (
-                    f"{p['result'].detail} | AI={assessment.stock_verdict}"
-                    f"({assessment.stock_reason[:60]})"
+                    f"{p['result'].detail} | AI={assessment.stock_verdict}({assessment.stock_reason[:60]})"
                 )
                 decision = "hold" if assessment.stock_verdict == "skip" else "buy"
                 await save_ai_decision(
@@ -232,38 +247,44 @@ class RsiMomentumScanService:
             cross_tag = "[신규크로스]" if result.is_new_crossover else "[지속]"
             report_nm = f"[RSI모멘텀{cross_tag}] RSI={result.rsi_current:.1f} {bb_info}"
 
-            self._db.add(Disclosure(
-                strategy_config_id=strategy_config_id,
-                stock_code=p["stock_code"],
-                corp_name=p["corp_name"],
-                corp_cls="Y",
-                report_nm=report_nm[:80],
-                rcept_no=f"rsi_momentum_{p['stock_code']}_{today_str}",
-                rcept_dt=today_str,
-                ai_score=p["ai_score"],
-                ai_sentiment="positive",
-                ai_reasoning=p["ai_reasoning"][:500],
-                event_type="other",
-                entry_score=p["ai_score"],
-                is_actionable=True,
-                trading_mode=self._trading_mode,
-            ))
-            candidates.append(RsiScanCandidate(
-                stock_code=p["stock_code"],
-                corp_name=p["corp_name"],
-                rsi=result.rsi_current,
-                is_new_crossover=result.is_new_crossover,
-                momentum_score=result.momentum_score,
-                performance_3m=result.performance_3m,
-                bb_upper=result.bb_upper,
-                ai_verdict=p["stock_verdict"],
-                detail=p["ai_reasoning"],
-            ))
+            self._db.add(
+                Disclosure(
+                    strategy_config_id=strategy_config_id,
+                    stock_code=p["stock_code"],
+                    corp_name=p["corp_name"],
+                    corp_cls="Y",
+                    report_nm=report_nm[:80],
+                    rcept_no=f"rsi_momentum_{p['stock_code']}_{today_str}",
+                    rcept_dt=today_str,
+                    ai_score=p["ai_score"],
+                    ai_sentiment="positive",
+                    ai_reasoning=p["ai_reasoning"][:500],
+                    event_type="other",
+                    entry_score=p["ai_score"],
+                    is_actionable=True,
+                    trading_mode=self._trading_mode,
+                )
+            )
+            candidates.append(
+                RsiScanCandidate(
+                    stock_code=p["stock_code"],
+                    corp_name=p["corp_name"],
+                    rsi=result.rsi_current,
+                    is_new_crossover=result.is_new_crossover,
+                    momentum_score=result.momentum_score,
+                    performance_3m=result.performance_3m,
+                    bb_upper=result.bb_upper,
+                    ai_verdict=p["stock_verdict"],
+                    detail=p["ai_reasoning"],
+                )
+            )
             logger.info(
                 "RSI 모멘텀 매수 후보",
                 strategy="swing_rsi_momentum",
-                stock_code=p["stock_code"], corp_name=p["corp_name"],
-                rsi=result.rsi_current, score=result.momentum_score,
+                stock_code=p["stock_code"],
+                corp_name=p["corp_name"],
+                rsi=result.rsi_current,
+                score=result.momentum_score,
                 perf_3m=f"{result.performance_3m:+.1%}",
             )
 
@@ -284,8 +305,10 @@ class RsiMomentumScanService:
         logger.info("RSI 모멘텀 스캔 완료", strategy="swing_rsi_momentum", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
         from app.common.scan_logger import record_scan
+
         scan_log = await record_scan(
-            self._db, "swing_rsi_momentum",
+            self._db,
+            "swing_rsi_momentum",
             total_checked=len(rank_items),
             candidates_found=len(candidates),
             candidates_passed=len(new_candidates),
@@ -294,7 +317,10 @@ class RsiMomentumScanService:
             trading_mode=self._trading_mode,
         )
 
+        from uuid import uuid4
+
         from app.common.scan_detail_logger import record_scan_detail
+
         for c in candidates:
             await record_scan_detail(
                 self._db,
@@ -305,6 +331,7 @@ class RsiMomentumScanService:
                 score=c.momentum_score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
+                pipeline_id=str(uuid4()),
             )
         await self._db.commit()
 

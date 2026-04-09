@@ -181,7 +181,10 @@ class DataCollector:
                     )
 
                     if candidates and scan_log:
+                        from uuid import uuid4
+
                         for c in candidates:
+                            pipe_id = str(uuid4())
                             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
                             await record_scan_detail(
                                 self._db,
@@ -198,6 +201,13 @@ class DataCollector:
                                 price_at_event=c.current_price,
                                 strategy_type="scalping",
                                 trading_mode=self._trading_mode,
+                                pipeline_id=pipe_id,
+                            )
+                            # 스캘핑 엔진이 동일 pipeline_id를 사용하도록 Redis에 저장 (TTL 30분)
+                            await self._redis.set(
+                                f"pipeline:scalping:{c.stock_code}",
+                                pipe_id,
+                                ex=1800,
                             )
                         await self._db.commit()
             except Exception as e:

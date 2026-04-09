@@ -42,7 +42,9 @@ class PullbackEngine:
     """종가 눌림목 반등 엔진"""
 
     def __init__(
-        self, db: AsyncSession, redis_client: aioredis.Redis,
+        self,
+        db: AsyncSession,
+        redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
     ) -> None:
@@ -92,8 +94,10 @@ class PullbackEngine:
         kis_stock = KisDomesticStock(KisRestClient(auth))
         if not self._order_gateway:
             self._order_manager = OrderManager(
-                kis_stock, self._db,
-                strategy_type=self._strategy_type, trading_mode=mode,
+                kis_stock,
+                self._db,
+                strategy_type=self._strategy_type,
+                trading_mode=mode,
             )
 
     async def _get_kis_stock(self) -> KisDomesticStock:
@@ -192,8 +196,11 @@ class PullbackEngine:
             logger.info("눌림목 반등: 조건 충족 종목 없음", strategy=self._strategy_type)
             self._candidates = []
             await record_scan(
-                self._db, self._strategy_type, total_checked=50,
-                status="no_data", message="눌림목반등: 조건 충족 종목 없음",
+                self._db,
+                self._strategy_type,
+                total_checked=50,
+                status="no_data",
+                message="눌림목반등: 조건 충족 종목 없음",
                 strategy_config_id=strategy_config_id,
                 trading_mode=self._trading_mode,
             )
@@ -247,10 +254,7 @@ class PullbackEngine:
                 )
                 continue
             c.score += assessment.bounce_score * 0.3
-            c.detail += (
-                f" | AI반등={assessment.bounce_score}점"
-                f"({assessment.reason[:40]})"
-            )
+            c.detail += f" | AI반등={assessment.bounce_score}점({assessment.reason[:40]})"
             filtered.append(c)
 
         self._candidates = filtered[: self._cfg["max_holdings"]]
@@ -258,22 +262,24 @@ class PullbackEngine:
         today_str = datetime.now(KST).strftime("%Y%m%d")
         for c in self._candidates:
             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
-            self._db.add(Disclosure(
-                strategy_config_id=strategy_config_id,
-                stock_code=c.stock_code,
-                corp_name=c.stock_name,
-                corp_cls="Y",
-                report_nm=f"[눌림목반등] {c.detail[:60]}",
-                rcept_no=f"pullback_{c.stock_code}_{today_str}",
-                rcept_dt=today_str,
-                ai_score=min(30, int(c.score)),
-                ai_sentiment="positive",
-                ai_reasoning=c.detail[:500],
-                event_type="other",
-                entry_score=int(c.score),
-                is_actionable=True,
-                trading_mode=self._trading_mode,
-            ))
+            self._db.add(
+                Disclosure(
+                    strategy_config_id=strategy_config_id,
+                    stock_code=c.stock_code,
+                    corp_name=c.stock_name,
+                    corp_cls="Y",
+                    report_nm=f"[눌림목반등] {c.detail[:60]}",
+                    rcept_no=f"pullback_{c.stock_code}_{today_str}",
+                    rcept_dt=today_str,
+                    ai_score=min(30, int(c.score)),
+                    ai_sentiment="positive",
+                    ai_reasoning=c.detail[:500],
+                    event_type="other",
+                    entry_score=int(c.score),
+                    is_actionable=True,
+                    trading_mode=self._trading_mode,
+                )
+            )
         await self._db.commit()
 
         if self._candidates:
@@ -284,7 +290,8 @@ class PullbackEngine:
 
         logger.info("눌림목 반등 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
         scan_log = await record_scan(
-            self._db, self._strategy_type,
+            self._db,
+            self._strategy_type,
             total_checked=len(raw_candidates) + 50,
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
@@ -296,7 +303,10 @@ class PullbackEngine:
             trading_mode=self._trading_mode,
         )
 
+        from uuid import uuid4
+
         from app.common.scan_detail_logger import record_scan_detail
+
         for c in raw_candidates:
             is_passed = c in self._candidates
             await record_scan_detail(
@@ -308,6 +318,7 @@ class PullbackEngine:
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
+                pipeline_id=str(uuid4()),
             )
         await self._db.commit()
 
@@ -351,7 +362,10 @@ class PullbackEngine:
 
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
-                        c.stock_code, current_price * quantity, total_asset, current_holdings,
+                        c.stock_code,
+                        current_price * quantity,
+                        total_asset,
+                        current_holdings,
                     )
                     if not is_ok:
                         logger.warning(
@@ -364,23 +378,33 @@ class PullbackEngine:
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
                 trade = await self._execute_buy(
-                    c.stock_code, quantity, current_price,
-                    estimated_price=current_price, stock_name=stock_name,
+                    c.stock_code,
+                    quantity,
+                    current_price,
+                    estimated_price=current_price,
+                    stock_name=stock_name,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
-                        c.stock_code, stock_name, trade.quantity, trade.price,
+                        c.stock_code,
+                        stock_name,
+                        trade.quantity,
+                        trade.price,
                     )
                     self._partial_exit_done[c.stock_code] = 0
                     if self._risk_manager:
                         self._risk_manager.record_trade(
-                            c.stock_code, trade.total_amount, total_asset=total_asset,
+                            c.stock_code,
+                            trade.total_amount,
+                            total_asset=total_asset,
                         )
                     current_holdings += 1
                     logger.info(
                         "눌림목 매수",
-                        stock_code=c.stock_code, stock_name=stock_name,
-                        price=current_price, quantity=quantity,
+                        stock_code=c.stock_code,
+                        stock_name=stock_name,
+                        price=current_price,
+                        quantity=quantity,
                         strategy=self._strategy_type,
                     )
             except Exception as e:
@@ -438,13 +462,18 @@ class PullbackEngine:
                     level_pct = levels[done_level] * 100
                     logger.info(
                         "눌림목 분할 익절",
-                        stock_code=h.stock_code, level=f"+{level_pct:.0f}%",
+                        stock_code=h.stock_code,
+                        level=f"+{level_pct:.0f}%",
                         step=f"{done_level + 1}/{total_parts}",
-                        quantity=sell_qty, pnl=f"{pnl_pct:.1%}",
+                        quantity=sell_qty,
+                        pnl=f"{pnl_pct:.1%}",
                         strategy=self._strategy_type,
                     )
                     trade = await self._execute_sell(
-                        h.stock_code, sell_qty, current_price, stock_name=stock_name,
+                        h.stock_code,
+                        sell_qty,
+                        current_price,
+                        stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
                         await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
@@ -452,7 +481,10 @@ class PullbackEngine:
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
                             self._risk_manager.record_trade(
-                                h.stock_code, trade.total_amount, profit, total_asset,
+                                h.stock_code,
+                                trade.total_amount,
+                                profit,
+                                total_asset,
                             )
                         self._partial_exit_done[h.stock_code] = done_level + 1
                     continue
@@ -460,7 +492,9 @@ class PullbackEngine:
                 # 시간 만료: 잔여 전량 청산
                 if force_exit:
                     await self._sell_all(
-                        h, current_price, kis_stock,
+                        h,
+                        current_price,
+                        kis_stock,
                         f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}",
                     )
             except Exception as e:
@@ -476,7 +510,10 @@ class PullbackEngine:
         stock_name = await resolve_stock_name(self._db, holding.stock_code, kis_stock)
         logger.info("눌림목 매도", stock_code=holding.stock_code, reason=reason, strategy=self._strategy_type)
         trade = await self._execute_sell(
-            holding.stock_code, holding.quantity, current_price, stock_name=stock_name,
+            holding.stock_code,
+            holding.quantity,
+            current_price,
+            stock_name=stock_name,
         )
         if trade.status in ("filled", "simulated"):
             buy_price = float(holding.average_buy_price)
@@ -485,7 +522,10 @@ class PullbackEngine:
             total_asset = await self._portfolio.get_total_asset()
             if self._risk_manager:
                 self._risk_manager.record_trade(
-                    holding.stock_code, trade.total_amount, profit, total_asset,
+                    holding.stock_code,
+                    trade.total_amount,
+                    profit,
+                    total_asset,
                 )
             self._partial_exit_done.pop(holding.stock_code, None)
 
@@ -498,12 +538,14 @@ class PullbackEngine:
         today_str = datetime.now(KST).strftime("%Y%m%d")
 
         result = await self._db.execute(
-            select(Disclosure).where(
+            select(Disclosure)
+            .where(
                 Disclosure.rcept_no.like(f"pullback_%_{today_str}"),
                 Disclosure.is_actionable == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
                 Disclosure.trading_mode == self._trading_mode,
-            ).order_by(Disclosure.entry_score.desc())
+            )
+            .order_by(Disclosure.entry_score.desc())
         )
         rows = result.scalars().all()
         if not rows:
