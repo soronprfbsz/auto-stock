@@ -21,6 +21,7 @@ class TradeService:
 
     async def _load_stock_name_map(self) -> dict[str, str]:
         from app.common.stock_resolver import load_stock_name_map
+
         return await load_stock_name_map(self._db)
 
     def _fix_name(self, trade_name: str, stock_code: str, name_map: dict[str, str]) -> str:
@@ -30,13 +31,21 @@ class TradeService:
         return trade_name
 
     async def get_paginated(
-        self, page: int = 1, per_page: int = 20,
-        from_dt: datetime | None = None, to_dt: datetime | None = None,
+        self,
+        page: int = 1,
+        per_page: int = 20,
+        from_dt: datetime | None = None,
+        to_dt: datetime | None = None,
         stock_code: str | None = None,
         strategy_type: str | None = None,
     ) -> tuple[list[Trade], int]:
         trades, total = await self._repo.find_paginated(
-            page, per_page, from_dt, to_dt, stock_code, strategy_type,
+            page,
+            per_page,
+            from_dt,
+            to_dt,
+            stock_code,
+            strategy_type,
         )
         # stock_name 보정
         name_map = await self._load_stock_name_map()
@@ -62,7 +71,9 @@ class TradeService:
         # period 필터 적용 (매칭 결과에서)
         if period_filter is not None:
             period_trades = await self._repo.get_filled_trades_by_period(
-                period_filter, side="sell", strategy_type=strategy_type,
+                period_filter,
+                side="sell",
+                strategy_type=strategy_type,
             )
             period_sell_times = {t.created_at for t in period_trades}
             matches = [m for m in matches if m.get("created_at") in period_sell_times]
@@ -76,8 +87,11 @@ class TradeService:
 
         # 오늘 통계
         today_orders = await self._repo.get_today_filled_count(strategy_type)
-        today_matches = [m for m in self._fifo_match(all_trades)
-                         if m.get("created_at") and m["created_at"].date() == datetime.now(KST).date()]
+        today_matches = [
+            m
+            for m in self._fifo_match(all_trades)
+            if m.get("created_at") and m["created_at"].date() == datetime.now(KST).date()
+        ]
         today_profit = sum(m["profit"] for m in today_matches)
         today_buy_cost = sum(m["buy_price"] * m["quantity"] for m in today_matches)
         today_profit_rate = (today_profit / today_buy_cost * 100) if today_buy_cost > 0 else 0.0
@@ -112,8 +126,11 @@ class TradeService:
             date_str = kst_dt.strftime("%Y-%m-%d")
             if date_str not in daily:
                 daily[date_str] = {
-                    "date": date_str, "trades": 0, "profit": 0,
-                    "buy_count": 0, "sell_count": 0,
+                    "date": date_str,
+                    "trades": 0,
+                    "profit": 0,
+                    "buy_count": 0,
+                    "sell_count": 0,
                 }
             daily[date_str]["trades"] += 1
             if t.side == "buy":
@@ -133,9 +150,12 @@ class TradeService:
         return sorted(daily.values(), key=lambda x: x["date"])
 
     async def get_stats_by_stock(
-        self, stock_code: str | None = None, strategy_type: str | None = None, period: str = "all",
+        self,
+        stock_code: str | None = None,
+        strategy_type: str | None = None,
+        period: str = "all",
     ) -> list[dict]:
-        """종목별 거래 통계 (FIFO 매칭 기반)"""
+        """종목+전략별 거래 통계 (FIFO 매칭 기반, 전략별 독립 집계)"""
         period_filter = TradeRepository.build_period_filter(period)
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
@@ -143,7 +163,9 @@ class TradeService:
 
         if period_filter is not None:
             period_sell_trades = await self._repo.get_filled_trades_by_period(
-                period_filter, side="sell", strategy_type=strategy_type,
+                period_filter,
+                side="sell",
+                strategy_type=strategy_type,
             )
             period_sell_ids = {t.id for t in period_sell_trades if getattr(t, "id", None) is not None}
             matches = [m for m in matches if m.get("sell_trade_id") in period_sell_ids]
@@ -151,43 +173,35 @@ class TradeService:
         else:
             period_trades = all_trades
 
-        # 종목별 주문 수 + 전략 집계
-        order_counts: dict[str, dict] = {}
-        strategy_counts: dict[str, dict[str, int]] = {}
+        # (종목, 전략)별 주문 수 집계
+        order_counts: dict[tuple[str, str], dict] = {}
         stock_names: dict[str, str] = {}
         for t in period_trades:
-            if t.stock_code not in order_counts:
-                order_counts[t.stock_code] = {"total_orders": 0, "buy_count": 0, "sell_count": 0}
-                strategy_counts[t.stock_code] = {}
-                stock_names[t.stock_code] = self._fix_name(t.stock_name, t.stock_code, name_map)
-            order_counts[t.stock_code]["total_orders"] += 1
+            key = (t.stock_code, t.strategy_type or "")
+            if key not in order_counts:
+                order_counts[key] = {"total_orders": 0, "buy_count": 0, "sell_count": 0}
+            stock_names[t.stock_code] = self._fix_name(t.stock_name, t.stock_code, name_map)
+            order_counts[key]["total_orders"] += 1
             if t.side == "buy":
-                order_counts[t.stock_code]["buy_count"] += 1
+                order_counts[key]["buy_count"] += 1
             elif t.side == "sell":
-                order_counts[t.stock_code]["sell_count"] += 1
-            if t.strategy_type:
-                sc = strategy_counts[t.stock_code]
-                sc[t.strategy_type] = sc.get(t.strategy_type, 0) + 1
+                order_counts[key]["sell_count"] += 1
 
-        # FIFO 매칭 결과를 종목별로 집계
-        stock_matches: dict[str, list[dict]] = {}
+        # FIFO 매칭 결과를 (종목, 전략)별로 집계
+        grouped: dict[tuple[str, str], list[dict]] = {}
         for m in matches:
-            stock_matches.setdefault(m["stock_code"], []).append(m)
+            key = (m["stock_code"], m.get("strategy_type") or "")
+            grouped.setdefault(key, []).append(m)
 
         result_list = []
-        for code, ms in stock_matches.items():
+        for (code, strat), ms in grouped.items():
             if code not in stock_names:
                 stock_names[code] = name_map.get(code, code)
-            if code not in order_counts:
-                order_counts[code] = {"total_orders": len(ms), "buy_count": 0, "sell_count": len(ms)}
-                strategy_counts[code] = {}
 
-            ms = stock_matches.get(code, [])
             win = sum(1 for m in ms if m["profit"] > 0)
             loss = sum(1 for m in ms if m["profit"] <= 0)
             total_profit = sum(m["profit"] for m in ms)
             sell_count = win + loss
-            sc = strategy_counts.get(code, {})
             total_qty = sum(m["quantity"] for m in ms) or 1
             total_buy_cost = sum(m["buy_price"] * m["quantity"] for m in ms)
             avg_buy_price = int(sum(m["buy_price"] * m["quantity"] for m in ms) / total_qty)
@@ -196,25 +210,28 @@ class TradeService:
                 (m.get("created_at") for m in ms if m.get("created_at") is not None),
                 default=None,
             )
+            oc = order_counts.get((code, strat), {})
 
-            result_list.append({
-                "stock_code": code,
-                "stock_name": stock_names.get(code, code),
-                "strategy_type": strategy_type or (max(sc, key=sc.get) if sc else None),
-                "strategy_types": sorted(sc.keys(), key=lambda k: sc[k], reverse=True),
-                "last_sell_at": last_sell_at,
-                "total_orders": order_counts.get(code, {}).get("total_orders", sell_count),
-                "buy_count": order_counts.get(code, {}).get("buy_count", 0),
-                "sell_count": order_counts.get(code, {}).get("sell_count", sell_count),
-                "win_count": win,
-                "loss_count": loss,
-                "total_trades": sell_count,
-                "win_rate": round(win / sell_count * 100, 2) if sell_count > 0 else 0.0,
-                "total_profit": total_profit,
-                "profit_rate": round(total_profit / total_buy_cost * 100, 2) if total_buy_cost > 0 else 0.0,
-                "avg_buy_price": avg_buy_price,
-                "avg_sell_price": avg_sell_price,
-            })
+            result_list.append(
+                {
+                    "stock_code": code,
+                    "stock_name": stock_names.get(code, code),
+                    "strategy_type": strat or None,
+                    "strategy_types": [strat] if strat else [],
+                    "last_sell_at": last_sell_at,
+                    "total_orders": oc.get("total_orders", sell_count),
+                    "buy_count": oc.get("buy_count", 0),
+                    "sell_count": oc.get("sell_count", sell_count),
+                    "win_count": win,
+                    "loss_count": loss,
+                    "total_trades": sell_count,
+                    "win_rate": round(win / sell_count * 100, 2) if sell_count > 0 else 0.0,
+                    "total_profit": total_profit,
+                    "profit_rate": round(total_profit / total_buy_cost * 100, 2) if total_buy_cost > 0 else 0.0,
+                    "avg_buy_price": avg_buy_price,
+                    "avg_sell_price": avg_sell_price,
+                }
+            )
 
         result_list.sort(key=lambda x: x["last_sell_at"] or datetime.min, reverse=True)
         if stock_code:
@@ -225,24 +242,24 @@ class TradeService:
     def _fifo_match(all_trades: list[Trade]) -> list[dict]:
         """FIFO 매수→매도 쌍 매칭으로 개별 거래 수익 계산.
 
-        매수를 시간순으로 큐에 쌓고, 매도 시 가장 오래된 매수부터 소진.
-        반환: [{"stock_code", "buy_price", "sell_price", "quantity", "profit", "rate"}, ...]
+        종목+전략별 독립 큐로 매칭하여 전략 간 매수/매도가 섞이지 않음.
+        반환: [{"stock_code", "strategy_type", "buy_price", "sell_price", "quantity", "profit", "rate"}, ...]
         """
         from collections import deque
 
-        # 종목별 매수 큐 (FIFO)
-        buy_queues: dict[str, deque] = {}
+        # (종목, 전략)별 매수 큐 (FIFO)
+        buy_queues: dict[tuple[str, str], deque] = {}
         results: list[dict] = []
 
-        # 시간순 정렬
         sorted_trades = sorted(all_trades, key=lambda t: t.created_at or t.executed_at or datetime.min)
 
         for t in sorted_trades:
+            key = (t.stock_code, t.strategy_type or "")
             if t.side == "buy":
-                q = buy_queues.setdefault(t.stock_code, deque())
+                q = buy_queues.setdefault(key, deque())
                 q.append({"price": t.price, "remaining": t.quantity})
             elif t.side == "sell":
-                q = buy_queues.get(t.stock_code, deque())
+                q = buy_queues.get(key, deque())
                 sell_remaining = t.quantity
                 total_buy_cost_basis = 0.0
 
@@ -266,16 +283,19 @@ class TradeService:
                 profit = gross - buy_comm - sell_comm
                 rate = profit / (avg_buy * actual_qty) if avg_buy > 0 else 0.0
 
-                results.append({
-                    "stock_code": t.stock_code,
-                    "buy_price": int(avg_buy),
-                    "sell_price": t.price,
-                    "quantity": actual_qty,
-                    "profit": int(profit),
-                    "rate": rate,
-                    "created_at": t.created_at,
-                    "sell_trade_id": t.id,
-                })
+                results.append(
+                    {
+                        "stock_code": t.stock_code,
+                        "strategy_type": t.strategy_type,
+                        "buy_price": int(avg_buy),
+                        "sell_price": t.price,
+                        "quantity": actual_qty,
+                        "profit": int(profit),
+                        "rate": rate,
+                        "created_at": t.created_at,
+                        "sell_trade_id": t.id,
+                    }
+                )
 
         return results
 

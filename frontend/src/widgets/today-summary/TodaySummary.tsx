@@ -23,7 +23,7 @@ export function TodaySummary() {
 
   return (
     <StockListCard
-      title="종목별 성과"
+      title="전략별 성과"
       items={items}
       emptyIcon="📊"
       emptyMessage="매매 데이터 없음"
