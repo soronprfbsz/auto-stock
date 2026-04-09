@@ -1,8 +1,12 @@
-"""데이트레이딩 엔진 — ORB 중심 장중 모멘텀 매매
+"""데이트레이딩 엔진 — ORB 돌파 + VWAP 눌림 재개 장중 매매
 
-Phase 1 MVP:
-- 09:00~09:05 오프닝 레인지 수집
-- 09:05~10:30 ORB 돌파 진입
+진입 경로:
+- 1차 ORB 돌파 (09:05~10:30): 개장 5분 레인지 수집 → 돌파 진입
+- 2차 VWAP 눌림 재개 (13:00~14:20): 추세 고점 형성 후 VWAP 눌림→복귀 시 진입
+  - ORB range 미설정(장중 재기동 등) 시 VWAP fallback 경로로 오후 진입 가능
+  - fallback은 강화 필터 적용 (min_candles, min_recent_up_candles)
+
+청산:
 - 장중 청산 (손절/빠른실패/VWAP이탈/분할익절)
 - 15:15~15:20 강제 청산
 """
@@ -494,11 +498,30 @@ class DayTradingEngine:
 
         # 2차 윈도우: VWAP 눌림 재개 체크 (ORB 없어도 독립 동작)
         vwap_pb_signal = None
+        is_vwap_fallback = False
         if not orb_signal and in_pb_window:
             intraday_low = min(c.low for c in candles) if candles else current_price
             vwap_pb_signal = self._vwap_pullback.check(
                 stock_code, candles, current_price, vwap, intraday_low,
             )
+            # ORB 없이 VWAP만으로 진입하는 fallback 경로: 강화 필터
+            if vwap_pb_signal and not self._orb.has_range(stock_code):
+                is_vwap_fallback = True
+                fb_filters = self._cfg.get("vwap_fallback_filters", {})
+                fb_min_up = fb_filters.get("min_recent_up_candles", 3)
+                fb_min_candles = fb_filters.get("min_candles", 15)
+                fb_up_window = fb_filters.get("lookback_candles", 5)
+                recent_fb = candles[-fb_up_window:] if len(candles) >= fb_up_window else []
+                fb_up_count = sum(1 for c in recent_fb if c.close > c.open)
+                if len(candles) < fb_min_candles or fb_up_count < fb_min_up:
+                    logger.info(
+                        "VWAP fallback 강화 필터 차단",
+                        stock_code=stock_code,
+                        candles=len(candles), up_count=fb_up_count,
+                        required_candles=fb_min_candles, required_up=fb_min_up,
+                        strategy="daytrading",
+                    )
+                    vwap_pb_signal = None
 
         if not orb_signal and not vwap_pb_signal:
             return
@@ -508,11 +531,12 @@ class DayTradingEngine:
             else vwap_pb_signal.detail if vwap_pb_signal
             else ""
         )
-        signal_type = "ORB돌파" if orb_signal else "VWAP눌림재개"
+        signal_type = "ORB돌파" if orb_signal else ("VWAP눌림재개(fallback)" if is_vwap_fallback else "VWAP눌림재개")
         logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail, strategy="daytrading")
 
-        # scan_detail: 신호 감지
-        ctx = {"vwap": vwap, "high": intraday_high, "volume": volume, "up_candles": recent_up}
+        # scan_detail: 신호 감지 — entry_type으로 ORB/VWAP/fallback 구분
+        entry_type = "orb_breakout" if orb_signal else ("vwap_fallback" if is_vwap_fallback else "vwap_pullback")
+        ctx = {"vwap": vwap, "high": intraday_high, "volume": volume, "up_candles": recent_up, "entry_type": entry_type}
         if orb_signal:
             ctx["or_high"] = orb_signal.or_high
             ctx["or_low"] = orb_signal.or_low
