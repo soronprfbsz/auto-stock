@@ -147,15 +147,21 @@ class DataCollector:
     def _is_trading_hours(self) -> bool:
         """스크리닝 가능 시간: 장 개장(09:00) ~ 장 마감(15:30)"""
         from app.common.timezone import now_kst as _now_kst
+
         now_kst = _now_kst()
         t = now_kst.hour * 60 + now_kst.minute
         return MARKET_OPEN_HOUR * 60 <= t <= MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE
 
     async def _sync_subscription_loop(self) -> None:
-        """구독 동기화 루프 — 스크리너 결과 기반"""
+        """구독 동기화 루프 — 스크리너 결과 기반 (시작 시 즉시 1회 실행)"""
+        first_run = True
         while self._is_running:
             interval = self._screener.polling_interval if self._screener else 120
-            await asyncio.sleep(interval)
+            if first_run:
+                await asyncio.sleep(3)  # WebSocket 연결 안정화 대기
+                first_run = False
+            else:
+                await asyncio.sleep(interval)
             try:
                 if self._screener and self._is_trading_hours():
                     candidates = await self._screener.screen_once()
@@ -199,6 +205,7 @@ class DataCollector:
     async def _cleanup_old_prices_loop(self) -> None:
         """시세 데이터 정리 루프 — 일 1회 장 마감 후 90일 이상 된 데이터 삭제"""
         from app.common.timezone import KST as _KST
+
         cleaned_today = ""
         while self._is_running:
             await asyncio.sleep(300)  # 5분마다 체크
@@ -208,14 +215,13 @@ class DataCollector:
             if now_kst.hour == 16 and now_kst.minute >= 30 and cleaned_today != today:
                 try:
                     cutoff = datetime.now(timezone.utc) - timedelta(days=PRICE_HISTORY_RETENTION_DAYS)
-                    result = await self._db.execute(
-                        delete(PriceHistory).where(PriceHistory.created_at < cutoff)
-                    )
+                    result = await self._db.execute(delete(PriceHistory).where(PriceHistory.created_at < cutoff))
                     await self._db.commit()
                     deleted = result.rowcount
                     if deleted > 0:
                         logger.info(
-                            "시세 데이터 정리 완료", deleted=deleted,
+                            "시세 데이터 정리 완료",
+                            deleted=deleted,
                             retention_days=PRICE_HISTORY_RETENTION_DAYS,
                         )
                 except Exception as e:
