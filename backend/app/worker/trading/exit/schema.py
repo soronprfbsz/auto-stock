@@ -1,0 +1,101 @@
+"""공통 exit_rules JSON 스키마 (Pydantic v2)
+
+모든 전략의 매도/청산 설정을 하나의 구조로 표현한다.
+각 전략은 필요한 규칙만 enabled=True로 켜고, 나머지는 비활성 상태로 둔다.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class StopLossConfig(BaseModel):
+    """손절 설정"""
+
+    is_enabled: bool = True
+    mode: str = "fixed"  # fixed | atr
+    pct: float = Field(default=-0.05, description="고정 손절 비율 (음수)")
+    atr_multiplier: float = Field(default=1.5, description="ATR 배수")
+    min_pct: float = Field(default=0.0, description="ATR 손절 최소 비율 (예: -0.01)")
+    max_pct: float = Field(default=0.0, description="ATR 손절 최대 비율 (예: -0.03)")
+
+
+class TakeProfitConfig(BaseModel):
+    """익절 설정"""
+
+    is_enabled: bool = True
+    mode: str = "fixed"  # fixed | atr
+    pct: float = Field(default=0.05, description="고정 익절 비율 (양수)")
+    atr_multiplier: float = Field(default=2.0, description="ATR 배수")
+
+
+class PartialLevel(BaseModel):
+    """분할 익절 단계"""
+
+    pct: float = Field(description="목표 수익률")
+    sell_ratio: float = Field(description="매도 비율 (0~1)")
+
+
+class PartialTakeProfitConfig(BaseModel):
+    """분할 익절 설정"""
+
+    is_enabled: bool = False
+    levels: list[PartialLevel] = Field(default_factory=list)
+
+
+class TrailingStopConfig(BaseModel):
+    """트레일링 스탑 설정"""
+
+    is_enabled: bool = False
+    atr_multiplier: float = Field(default=2.5, description="ATR 배수")
+    is_activate_after_partial: bool = Field(default=True, description="분할 익절 후에만 활성화")
+
+
+class MaxHoldConfig(BaseModel):
+    """최대 보유 기간 설정"""
+
+    is_enabled: bool = False
+    mode: str = "days"  # days | minutes
+    value: int = Field(default=10, description="보유 기간 (일 또는 분)")
+
+
+class NoReactionConfig(BaseModel):
+    """무반응 청산 설정 (스윙 전용)"""
+
+    is_enabled: bool = False
+    days: int = Field(default=3, description="무반응 판정 일수")
+    min_profit_pct: float = Field(default=0.01, description="이 수익률 미만이면 무반응 판정")
+
+
+class FastFailConfig(BaseModel):
+    """빠른 실패 설정 (데이트레이딩 전용)"""
+
+    is_enabled: bool = False
+    minutes: int = Field(default=3, description="판정 시간 (분)")
+    threshold_pct: float = Field(default=0.0, description="이 수익률 이하면 실패 (0 = 매수가)")
+
+
+class ForceExitConfig(BaseModel):
+    """시간 강제 청산 설정 (종가/돌파/눌림목 전용)"""
+
+    is_enabled: bool = False
+    hour: int = Field(default=10, description="청산 시각 (시)")
+    minute: int = Field(default=0, description="청산 시각 (분)")
+
+
+class ExitRulesConfig(BaseModel):
+    """전략 공통 매도 규칙 설정
+
+    모든 전략이 동일한 구조를 사용하되, 각자 필요한 규칙만 활성화한다.
+    custom 필드로 전략 고유 조건(VWAP 이탈, RSI 임계값 등)을 확장할 수 있다.
+    """
+
+    stop_loss: StopLossConfig = Field(default_factory=StopLossConfig)
+    take_profit: TakeProfitConfig = Field(default_factory=TakeProfitConfig)
+    partial_take_profit: PartialTakeProfitConfig = Field(default_factory=PartialTakeProfitConfig)
+    trailing_stop: TrailingStopConfig = Field(default_factory=TrailingStopConfig)
+    max_hold: MaxHoldConfig = Field(default_factory=MaxHoldConfig)
+    no_reaction: NoReactionConfig = Field(default_factory=NoReactionConfig)
+    fast_fail: FastFailConfig = Field(default_factory=FastFailConfig)
+    force_exit: ForceExitConfig = Field(default_factory=ForceExitConfig)
+    custom: dict = Field(default_factory=dict)
