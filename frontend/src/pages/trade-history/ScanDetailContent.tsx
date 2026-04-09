@@ -92,8 +92,12 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
     });
   }
 
-  // AI승인 > 품질통과 > 신호 > 차단 > 후보 순서
+  // 최신 활동이 위에 오도록 시간 역순 정렬 (동일 시간이면 AI승인 > 품질통과 순)
+  const latestTime = (g: StockGroup) =>
+    Math.max(...g.phases.map((p) => new Date(p.createdAt).getTime()));
   groups.sort((a, b) => {
+    const timeDiff = latestTime(b) - latestTime(a);
+    if (timeDiff !== 0) return timeDiff;
     const oa = PHASE_CONFIG[a.finalPhase]?.order ?? 99;
     const ob = PHASE_CONFIG[b.finalPhase]?.order ?? 99;
     if (ob !== oa) return ob - oa;

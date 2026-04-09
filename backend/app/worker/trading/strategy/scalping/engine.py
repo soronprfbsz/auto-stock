@@ -110,6 +110,19 @@ class TradingEngine:
         self._state_date: str = ""
         self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
+        # 종목별 병렬 틱 처리를 위한 락
+        self._stock_locks: dict[str, asyncio.Lock] = {}
+        self._db_lock = asyncio.Lock()
+
+    async def _safe_commit(self) -> None:
+        """DB commit을 락으로 보호 — 종목별 병렬 처리 시 세션 안전 보장"""
+        async with self._db_lock:
+            await self._db.commit()
+
+    async def _safe_rollback(self) -> None:
+        async with self._db_lock:
+            await self._db.rollback()
+
     async def _load_config(self) -> None:
         """DB에서 활성 전략/리스크/청산 설정 로드 (injected config이 있으면 우선 사용)"""
         repo = SettingRepository(self._db)
@@ -570,10 +583,31 @@ class TradingEngine:
                     count=10,
                     block=1000,
                 )
+
+                # 종목별로 그룹화하여 병렬 처리
+                stock_batches: dict[str, list[tuple[bytes, dict]]] = {}
                 for stream, entries in messages:
                     for msg_id, data in entries:
-                        await self._process_tick(data)
-                        await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, msg_id)
+                        sc = data.get(b"stock_code", b"").decode()
+                        stock_batches.setdefault(sc, []).append((msg_id, data))
+
+                async def _process_stock_batch(ticks: list[tuple[bytes, dict]]) -> None:
+                    sc = ticks[0][1].get(b"stock_code", b"").decode()
+                    if sc not in self._stock_locks:
+                        self._stock_locks[sc] = asyncio.Lock()
+                    async with self._stock_locks[sc]:
+                        for mid, d in ticks:
+                            try:
+                                await self._process_tick(d)
+                            except Exception as e:
+                                logger.error("틱 처리 오류", stock_code=sc, error=str(e), strategy=self._strategy_type)
+                            await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, mid)
+
+                if stock_batches:
+                    await asyncio.gather(*[
+                        _process_stock_batch(ticks)
+                        for ticks in stock_batches.values()
+                    ], return_exceptions=True)
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -971,9 +1005,9 @@ class TradingEngine:
                         strategy_type=self._strategy_type,
                         context=signal.indicators,
                     )
-                    await self._db.commit()
+                    await self._safe_commit()
         except Exception:
-            await self._db.rollback()
+            await self._safe_rollback()
             logger.warning(
                 "scan_detail 기록 실패 (signal/ai_block)",
                 stock_code=stock_code,
@@ -1000,9 +1034,9 @@ class TradingEngine:
                     strategy_type=self._strategy_type,
                     context=signal.indicators,
                 )
-                await self._db.commit()
+                await self._safe_commit()
         except Exception:
-            await self._db.rollback()
+            await self._safe_rollback()
             logger.warning(
                 "scan_detail 기록 실패 (ai_pass)",
                 stock_code=stock_code,
@@ -1033,9 +1067,9 @@ class TradingEngine:
                         strategy_type=self._strategy_type,
                         context=signal.indicators,
                     )
-                    await self._db.commit()
+                    await self._safe_commit()
             except Exception:
-                await self._db.rollback()
+                await self._safe_rollback()
                 logger.warning(
                     "scan_detail 기록 실패 (quality_block)",
                     stock_code=stock_code,
@@ -1067,9 +1101,9 @@ class TradingEngine:
                     strategy_type=self._strategy_type,
                     context=signal.indicators,
                 )
-                await self._db.commit()
+                await self._safe_commit()
         except Exception:
-            await self._db.rollback()
+            await self._safe_rollback()
             logger.warning(
                 "scan_detail 기록 실패 (quality_pass)",
                 stock_code=stock_code,
@@ -1097,8 +1131,9 @@ class TradingEngine:
             trading_mode=self._trading_mode,
         )
         self._db.add(ai_decision)
-        await self._db.commit()
-        await self._db.refresh(ai_decision)
+        await self._safe_commit()
+        async with self._db_lock:
+            await self._db.refresh(ai_decision)
         logger.info(
             "AI 판단 결과 저장",
             stock_code=stock_code,
@@ -1143,7 +1178,7 @@ class TradingEngine:
                         strategy_type=self._strategy_type,
                         trading_mode=self._trading_mode,
                     )
-                    await self._db.commit()
+                    await self._safe_commit()
             except Exception:
                 pass
             return
@@ -1182,4 +1217,4 @@ class TradingEngine:
             if self._is_non_tradable_order_error(str(e)):
                 self._block_entry_stock(stock_code, str(e))
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e), strategy=self._strategy_type)
-            await self._db.rollback()
+            await self._safe_rollback()

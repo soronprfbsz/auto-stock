@@ -2,17 +2,16 @@
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from sqlalchemy import func as sa_func
 
 from app.api.scan_detail.model import ScanDetail
 from app.api.scan_detail.schema import ScanDetailResponse
 from app.api.scan_log.model import ScanLog
 from app.common.dependency import get_db, get_redis
-from app.common.strategy_filter import parse_strategy_types
 from app.common.schema import ListResponse
+from app.common.strategy_filter import parse_strategy_types
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
@@ -39,7 +38,7 @@ async def get_scan_details(
     if phase:
         query = query.where(ScanDetail.phase == phase)
 
-    query = query.order_by(ScanDetail.created_at.asc())
+    query = query.order_by(ScanDetail.created_at.desc())
     results = (await db.execute(query)).all()
 
     items = [
