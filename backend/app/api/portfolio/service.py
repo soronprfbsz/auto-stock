@@ -58,10 +58,16 @@ class PortfolioService:
             for item in balance.items
         ]
 
-        # 모의투자: KIS에 없지만 DB holding에 있는 종목 추가 (장 마감 후 미반영 보완)
+        # 모의투자 장중: KIS에 없지만 DB holding에 있는 종목 추가 (KIS 미반영 보완)
+        # 장외 시간에는 KIS 잔고를 신뢰하고 DB-only 종목을 추가하지 않음
+        from app.common.timezone import now_kst as _now_kst
+
+        now_kst = _now_kst()
+        now_min = now_kst.hour * 60 + now_kst.minute
+        is_during_market = 9 * 60 <= now_min <= 15 * 60 + 30
         extra_purchase = 0
         extra_eval = 0
-        if mode == "mock":
+        if mode == "mock" and is_during_market:
             for code, h in db_holdings.items():
                 if code not in kis_codes:
                     cost = int(h.average_buy_price) * h.quantity

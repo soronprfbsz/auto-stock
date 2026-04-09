@@ -227,16 +227,22 @@ class MultiStrategyEngine:
         db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
         changed = 0
 
-        # DB에만 있고 KIS에 없음 → 삭제 (단, 당일 매수 종목은 보호)
+        # DB에만 있고 KIS에 없음 → 삭제
+        # 모의투자 장중에만 "당일 매수" 보호 (장외 시간에는 KIS를 source of truth로 신뢰)
         from datetime import datetime, timezone
 
+        from app.common.timezone import now_kst as _now_kst
+
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        now_kst = _now_kst()
+        now_min = now_kst.hour * 60 + now_kst.minute
+        is_during_market = 9 * 60 <= now_min <= 15 * 60 + 30  # 09:00~15:30
         for code, h in db_map.items():
             if code not in kis_map:
-                # 정규화 이전 trade 레코드 매칭을 위해 원본+정규화 코드 모두 검색
                 code_variants = {code, h.stock_code}
-                # 모의투자: 당일 매수 기록이 있으면 유령 삭제 방지 (KIS 잔고 미반영 보호)
-                if is_mock:
+                # 모의투자 + 장중: 당일 매수 기록이 있고 매도가 없으면 보호
+                # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제
+                if is_mock and is_during_market:
                     today_buy = (
                         await self._db.execute(
                             select(Trade)
@@ -265,7 +271,7 @@ class MultiStrategyEngine:
                     ).scalar_one_or_none()
                     if today_buy and not today_sell:
                         logger.info(
-                            "KIS 동기화: 모의투자 당일 매수 holding 보호",
+                            "KIS 동기화: 장중 당일 매수 holding 보호",
                             stock_code=code,
                             strategy_type=h.strategy_type,
                         )
