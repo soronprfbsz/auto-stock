@@ -204,52 +204,59 @@ class ClosingPriceEngine:
             )
             return
 
-        # AI 필터
+        # AI 필터 — 병렬 처리
         from app.common.ai_decision_logger import save_ai_decision
-        filtered = []
-        for c in raw_candidates[:10]:
-            try:
-                from app.worker.trading.ai_advisor.config import create_ai_advisor
+        from app.worker.trading.ai_advisor.config import create_ai_advisor
+
+        sem = asyncio.Semaphore(5)
+        targets = raw_candidates[:10]
+
+        async def _assess(c):
+            async with sem:
                 advisor = create_ai_advisor(strategy_type=self._strategy_type)
-                assessment = await advisor.safe_assess_closing_price(
-                    c.stock_code, c.stock_name, c.detail,
-                )
-                # ai_decision에 기록
-                decision = "hold" if assessment.verdict == "skip" else "buy"
-                await save_ai_decision(
-                    self._db,
-                    stock_code=c.stock_code,
-                    decision=decision,
-                    confidence=assessment.confidence,
-                    reasoning=assessment.reason,
-                    strategy_type=self._strategy_type,
-                    trading_mode=self._trading_mode,
-                    indicators={"scan_detail": c.detail},
-                    provider="gemini",
-                    model="gemini-2.5-flash",
-                )
-                if assessment.verdict == "skip":
-                    logger.info(
-                        "종가베팅 AI 차단",
-                        stock_code=c.stock_code,
-                        reason=assessment.reason,
-                        strategy=self._strategy_type,
-                    )
-                    continue
-                c.score += assessment.confidence * 10
-                c.detail += (
-                    f" | AI={assessment.verdict}"
-                    f"({assessment.reason[:40]})"
-                )
-                filtered.append(c)
-            except Exception as e:
+                return await advisor.safe_assess_closing_price(c.stock_code, c.stock_name, c.detail)
+
+        assessments = await asyncio.gather(*[_assess(c) for c in targets], return_exceptions=True)
+
+        filtered = []
+        for c, result in zip(targets, assessments):
+            if isinstance(result, BaseException):
                 logger.warning(
                     "종가베팅 AI 평가 실패",
                     stock_code=c.stock_code,
-                    error=str(e),
+                    error=str(result),
                     strategy=self._strategy_type,
                 )
                 filtered.append(c)  # AI 실패 시 기술적 시그널 우선
+                continue
+            assessment = result
+            decision = "hold" if assessment.verdict == "skip" else "buy"
+            await save_ai_decision(
+                self._db,
+                stock_code=c.stock_code,
+                decision=decision,
+                confidence=assessment.confidence,
+                reasoning=assessment.reason,
+                strategy_type=self._strategy_type,
+                trading_mode=self._trading_mode,
+                indicators={"scan_detail": c.detail},
+                provider="gemini",
+                model="gemini-2.5-flash",
+            )
+            if assessment.verdict == "skip":
+                logger.info(
+                    "종가베팅 AI 차단",
+                    stock_code=c.stock_code,
+                    reason=assessment.reason,
+                    strategy=self._strategy_type,
+                )
+                continue
+            c.score += assessment.confidence * 10
+            c.detail += (
+                f" | AI={assessment.verdict}"
+                f"({assessment.reason[:40]})"
+            )
+            filtered.append(c)
 
         self._candidates = filtered[:self._cfg["max_holdings"]]
 

@@ -1,5 +1,6 @@
 """RSI 과매도 + 모멘텀 스캔 서비스 — SwingEngine과 API 엔드포인트에서 공유"""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -106,6 +107,8 @@ class RsiMomentumScanService:
         candidates: list[RsiScanCandidate] = []
         today_str = datetime.now(KST).strftime("%Y%m%d")
 
+        # Phase 1: KIS 데이터 조회 + 스코어링 (순차 — KIS rate limit)
+        pre_assessed: list[dict] = []
         for item in rank_items:
             stock_code = item.stock_code
             try:
@@ -126,7 +129,6 @@ class RsiMomentumScanService:
                 if result is None or result.momentum_score < min_score:
                     continue
 
-                # 당일 이미 등록된 후보 중복 제거
                 existing = (await self._db.execute(
                     select(Disclosure).where(
                         Disclosure.stock_code == stock_code,
@@ -150,102 +152,120 @@ class RsiMomentumScanService:
                     ))
                     continue
 
-                corp_name = item.stock_name or stock_code
-                ai_score = min(30, int(result.momentum_score / 100 * 30))
-                stock_verdict = "buy_ok"
-                ai_reasoning = result.detail
-
-                if result.momentum_score >= 60:
-                    try:
-                        from app.common.ai_decision_logger import save_ai_decision
-                        from app.worker.trading.ai_advisor.config import create_ai_advisor
-                        advisor = create_ai_advisor(strategy_type="swing_rsi_momentum")
-                        vkospi = await self._get_vkospi(kis_stock)
-                        assessment = await advisor.safe_assess_rsi_momentum(
-                            stock_code=stock_code,
-                            corp_name=corp_name,
-                            rsi=result.rsi_current,
-                            momentum_score=result.momentum_score,
-                            vkospi=vkospi,
-                        )
-                        stock_verdict = assessment.stock_verdict
-                        self._market_regime = assessment.market_regime
-                        ai_reasoning = (
-                            f"{result.detail} | AI={assessment.stock_verdict}"
-                            f"({assessment.stock_reason[:60]})"
-                        )
-                        # ai_decision에 기록
-                        decision = "hold" if stock_verdict == "skip" else "buy"
-                        await save_ai_decision(
-                            self._db,
-                            stock_code=stock_code,
-                            decision=decision,
-                            confidence=assessment.confidence,
-                            reasoning=assessment.stock_reason,
-                            strategy_type="swing_rsi_momentum",
-                            trading_mode=self._trading_mode,
-                            indicators={
-                                "rsi": result.rsi_current,
-                                "momentum_score": result.momentum_score,
-                                "market_regime": assessment.market_regime,
-                            },
-                            provider="gemini",
-                            model="gemini-2.5-flash",
-                        )
-                    except Exception as e:
-                        logger.warning(
-                            "RSI 모멘텀 AI 평가 실패",
-                            strategy="swing_rsi_momentum",
-                            stock_code=stock_code, error=str(e),
-                        )
-
-                if stock_verdict == "skip":
-                    logger.info("RSI 모멘텀 AI 차단", strategy="swing_rsi_momentum", stock_code=stock_code)
-                    continue
-
-                bb_info = f"BB상단={result.bb_upper:,.0f}" if result.bb_upper else ""
-                cross_tag = "[신규크로스]" if result.is_new_crossover else "[지속]"
-                report_nm = f"[RSI모멘텀{cross_tag}] RSI={result.rsi_current:.1f} {bb_info}"
-
-                self._db.add(Disclosure(
-                    strategy_config_id=strategy_config_id,
-                    stock_code=stock_code,
-                    corp_name=corp_name,
-                    corp_cls="Y",
-                    report_nm=report_nm[:80],
-                    rcept_no=f"rsi_momentum_{stock_code}_{today_str}",
-                    rcept_dt=today_str,
-                    ai_score=ai_score,
-                    ai_sentiment="positive",
-                    ai_reasoning=ai_reasoning[:500],
-                    event_type="other",
-                    entry_score=ai_score,
-                    is_actionable=True,
-                    trading_mode=self._trading_mode,
-                ))
-                candidates.append(RsiScanCandidate(
-                    stock_code=stock_code,
-                    corp_name=corp_name,
-                    rsi=result.rsi_current,
-                    is_new_crossover=result.is_new_crossover,
-                    momentum_score=result.momentum_score,
-                    performance_3m=result.performance_3m,
-                    bb_upper=result.bb_upper,
-                    ai_verdict=stock_verdict,
-                    detail=ai_reasoning,
-                ))
-                logger.info(
-                    "RSI 모멘텀 매수 후보",
-                    strategy="swing_rsi_momentum",
-                    stock_code=stock_code, corp_name=corp_name,
-                    rsi=result.rsi_current, score=result.momentum_score,
-                    perf_3m=f"{result.performance_3m:+.1%}",
-                )
+                pre_assessed.append({
+                    "stock_code": stock_code,
+                    "corp_name": item.stock_name or stock_code,
+                    "result": result,
+                    "ai_score": min(30, int(result.momentum_score / 100 * 30)),
+                    "needs_ai": result.momentum_score >= 60,
+                    "stock_verdict": "buy_ok",
+                    "ai_reasoning": result.detail,
+                })
             except Exception as e:
                 logger.error(
                     "RSI 모멘텀 스캔 개별 실패",
                     strategy="swing_rsi_momentum", stock_code=stock_code, error=str(e),
                 )
+
+        # Phase 2: AI 판단 병렬 처리 (momentum_score >= 60 대상만)
+        ai_items = [p for p in pre_assessed if p["needs_ai"]]
+        if ai_items:
+            from app.common.ai_decision_logger import save_ai_decision
+            from app.worker.trading.ai_advisor.config import create_ai_advisor
+
+            vkospi = await self._get_vkospi(kis_stock)
+            sem = asyncio.Semaphore(5)
+
+            async def _assess(p):
+                async with sem:
+                    advisor = create_ai_advisor(strategy_type="swing_rsi_momentum")
+                    return await advisor.safe_assess_rsi_momentum(
+                        stock_code=p["stock_code"],
+                        corp_name=p["corp_name"],
+                        rsi=p["result"].rsi_current,
+                        momentum_score=p["result"].momentum_score,
+                        vkospi=vkospi,
+                    )
+
+            assessments = await asyncio.gather(*[_assess(p) for p in ai_items], return_exceptions=True)
+
+            for p, assessment in zip(ai_items, assessments):
+                if isinstance(assessment, BaseException):
+                    logger.warning(
+                        "RSI 모멘텀 AI 평가 실패",
+                        strategy="swing_rsi_momentum",
+                        stock_code=p["stock_code"], error=str(assessment),
+                    )
+                    continue
+                p["stock_verdict"] = assessment.stock_verdict
+                self._market_regime = assessment.market_regime
+                p["ai_reasoning"] = (
+                    f"{p['result'].detail} | AI={assessment.stock_verdict}"
+                    f"({assessment.stock_reason[:60]})"
+                )
+                decision = "hold" if assessment.stock_verdict == "skip" else "buy"
+                await save_ai_decision(
+                    self._db,
+                    stock_code=p["stock_code"],
+                    decision=decision,
+                    confidence=assessment.confidence,
+                    reasoning=assessment.stock_reason,
+                    strategy_type="swing_rsi_momentum",
+                    trading_mode=self._trading_mode,
+                    indicators={
+                        "rsi": p["result"].rsi_current,
+                        "momentum_score": p["result"].momentum_score,
+                        "market_regime": assessment.market_regime,
+                    },
+                    provider="gemini",
+                    model="gemini-2.5-flash",
+                )
+
+        # Phase 3: Disclosure/후보 생성 (순차)
+        for p in pre_assessed:
+            if p["stock_verdict"] == "skip":
+                logger.info("RSI 모멘텀 AI 차단", strategy="swing_rsi_momentum", stock_code=p["stock_code"])
+                continue
+
+            result = p["result"]
+            bb_info = f"BB상단={result.bb_upper:,.0f}" if result.bb_upper else ""
+            cross_tag = "[신규크로스]" if result.is_new_crossover else "[지속]"
+            report_nm = f"[RSI모멘텀{cross_tag}] RSI={result.rsi_current:.1f} {bb_info}"
+
+            self._db.add(Disclosure(
+                strategy_config_id=strategy_config_id,
+                stock_code=p["stock_code"],
+                corp_name=p["corp_name"],
+                corp_cls="Y",
+                report_nm=report_nm[:80],
+                rcept_no=f"rsi_momentum_{p['stock_code']}_{today_str}",
+                rcept_dt=today_str,
+                ai_score=p["ai_score"],
+                ai_sentiment="positive",
+                ai_reasoning=p["ai_reasoning"][:500],
+                event_type="other",
+                entry_score=p["ai_score"],
+                is_actionable=True,
+                trading_mode=self._trading_mode,
+            ))
+            candidates.append(RsiScanCandidate(
+                stock_code=p["stock_code"],
+                corp_name=p["corp_name"],
+                rsi=result.rsi_current,
+                is_new_crossover=result.is_new_crossover,
+                momentum_score=result.momentum_score,
+                performance_3m=result.performance_3m,
+                bb_upper=result.bb_upper,
+                ai_verdict=p["stock_verdict"],
+                detail=p["ai_reasoning"],
+            ))
+            logger.info(
+                "RSI 모멘텀 매수 후보",
+                strategy="swing_rsi_momentum",
+                stock_code=p["stock_code"], corp_name=p["corp_name"],
+                rsi=result.rsi_current, score=result.momentum_score,
+                perf_3m=f"{result.performance_3m:+.1%}",
+            )
 
         await self._db.commit()
 

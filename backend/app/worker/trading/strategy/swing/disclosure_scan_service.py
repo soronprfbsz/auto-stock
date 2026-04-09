@@ -1,5 +1,6 @@
 """공시 기반 스윙 스캔 서비스 — SwingEngine과 API 엔드포인트에서 공유"""
 
+import asyncio
 from dataclasses import dataclass
 
 import structlog
@@ -73,9 +74,21 @@ class DisclosureScanService:
         min_score = self._cfg.get("min_ai_score", 18)
         candidates: list[DisclosureScanCandidate] = []
 
+        # AI 분석 — 병렬 처리
         from app.common.ai_decision_logger import save_ai_decision
-        for d in positive:
-            result = await self._analyzer.analyze(d)
+
+        sem = asyncio.Semaphore(5)
+
+        async def _analyze(d):
+            async with sem:
+                return await self._analyzer.analyze(d)
+
+        analyses = await asyncio.gather(*[_analyze(d) for d in positive], return_exceptions=True)
+
+        for d, result in zip(positive, analyses):
+            if isinstance(result, BaseException):
+                logger.warning("스윙 AI 분석 실패", stock_code=d.stock_code, error=str(result))
+                continue
             d.ai_score = result.final_score
             d.ai_sentiment = result.sentiment
             d.ai_reasoning = result.reasoning
@@ -84,7 +97,6 @@ class DisclosureScanService:
             d.entry_score = result.final_score
             d.is_actionable = result.final_score >= min_score and not result.risk_flags
 
-            # ai_decision에 기록
             decision = "buy" if d.is_actionable else "hold"
             try:
                 await save_ai_decision(

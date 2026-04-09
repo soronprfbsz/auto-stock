@@ -199,51 +199,59 @@ class PullbackEngine:
             )
             return
 
-        # AI 필터: 눌림의 질 + 반등 확률 평가
+        # AI 필터: 눌림의 질 + 반등 확률 평가 — 병렬 처리
         from app.common.ai_decision_logger import save_ai_decision
-        filtered = []
-        for c in raw_candidates[:10]:
-            try:
-                from app.worker.trading.ai_advisor.config import create_ai_advisor
+        from app.worker.trading.ai_advisor.config import create_ai_advisor
+
+        sem = asyncio.Semaphore(5)
+        targets = raw_candidates[:10]
+
+        async def _assess(c):
+            async with sem:
                 advisor = create_ai_advisor(strategy_type=self._strategy_type)
-                assessment = await advisor.safe_assess_pullback(
-                    c.stock_code, c.stock_name, c.detail,
-                )
-                decision = "hold" if assessment.verdict == "skip" else "buy"
-                await save_ai_decision(
-                    self._db,
-                    stock_code=c.stock_code,
-                    decision=decision,
-                    confidence=assessment.bounce_score / 100,
-                    reasoning=assessment.reason,
-                    strategy_type=self._strategy_type,
-                    trading_mode=self._trading_mode,
-                    indicators={"scan_detail": c.detail},
-                    provider="gemini",
-                    model="gemini-2.5-flash",
-                )
-                if assessment.verdict == "skip":
-                    logger.info(
-                        "눌림목 AI 차단",
-                        stock_code=c.stock_code,
-                        reason=assessment.reason,
-                        strategy=self._strategy_type,
-                    )
-                    continue
-                c.score += assessment.bounce_score * 0.3
-                c.detail += (
-                    f" | AI반등={assessment.bounce_score}점"
-                    f"({assessment.reason[:40]})"
-                )
-                filtered.append(c)
-            except Exception as e:
+                return await advisor.safe_assess_pullback(c.stock_code, c.stock_name, c.detail)
+
+        assessments = await asyncio.gather(*[_assess(c) for c in targets], return_exceptions=True)
+
+        filtered = []
+        for c, result in zip(targets, assessments):
+            if isinstance(result, BaseException):
                 logger.warning(
                     "눌림목 AI 평가 실패",
                     stock_code=c.stock_code,
-                    error=str(e),
+                    error=str(result),
                     strategy=self._strategy_type,
                 )
                 filtered.append(c)
+                continue
+            assessment = result
+            decision = "hold" if assessment.verdict == "skip" else "buy"
+            await save_ai_decision(
+                self._db,
+                stock_code=c.stock_code,
+                decision=decision,
+                confidence=assessment.bounce_score / 100,
+                reasoning=assessment.reason,
+                strategy_type=self._strategy_type,
+                trading_mode=self._trading_mode,
+                indicators={"scan_detail": c.detail},
+                provider="gemini",
+                model="gemini-2.5-flash",
+            )
+            if assessment.verdict == "skip":
+                logger.info(
+                    "눌림목 AI 차단",
+                    stock_code=c.stock_code,
+                    reason=assessment.reason,
+                    strategy=self._strategy_type,
+                )
+                continue
+            c.score += assessment.bounce_score * 0.3
+            c.detail += (
+                f" | AI반등={assessment.bounce_score}점"
+                f"({assessment.reason[:40]})"
+            )
+            filtered.append(c)
 
         self._candidates = filtered[: self._cfg["max_holdings"]]
 
