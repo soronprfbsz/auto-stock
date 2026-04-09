@@ -112,6 +112,7 @@ class DayTradingEngine:
         self._state_date: str = ""
         self._force_exit_done_today: bool = False
         self._preloaded_stocks: set[str] = set()
+        self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
 
     @staticmethod
@@ -138,6 +139,7 @@ class DayTradingEngine:
             self._cooldown_until = 0.0
             self._force_exit_done_today = False
             self._preloaded_stocks.clear()
+            self._preload_attempts.clear()
             self._orb.reset_daily()
             self._exit_mgr.reset_daily()
             self._order_filter.reset_daily()
@@ -312,16 +314,22 @@ class DayTradingEngine:
         if now.hour < 9 or (now.hour == 9 and now.minute < 5):
             return
 
-        self._preloaded_stocks.add(stock_code)
+        # 재시도 간격 제한: 5분에 1회
+        last_attempt = self._preload_attempts.get(stock_code, 0)
+        if time.monotonic() - last_attempt < 300:
+            return
+        self._preload_attempts[stock_code] = time.monotonic()
+
+        orb_count = self._cfg.get("orb_candle_count", 5)
+
         try:
             minutes = await self._kis_stock.get_today_full_minutes(stock_code)
         except Exception as e:
-            logger.debug("데이트레이딩 분봉 백필 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
+            logger.warning("데이트레이딩 분봉 백필 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
             return
 
         candles: list[Candle] = []
         opening_candles: list[Candle] = []
-        orb_count = self._cfg.get("orb_candle_count", 5)
         current_hhmm = now.strftime("%H%M")
 
         for item in minutes:
@@ -345,6 +353,10 @@ class DayTradingEngine:
                 opening_candles.append(candle)
 
         if not candles:
+            logger.warning(
+                "데이트레이딩 ORB 복원 실패 — 분봉 데이터 없음",
+                stock_code=stock_code, strategy="daytrading",
+            )
             return
 
         agg = self._candles.setdefault(stock_code, CandleAggregator(max_candles=200))
@@ -352,11 +364,20 @@ class DayTradingEngine:
         agg.preload(candles)
 
         if len(opening_candles) >= orb_count and self._orb.try_set_range(stock_code, opening_candles[:orb_count]):
+            self._preloaded_stocks.add(stock_code)  # 성공 시에만 완료 처리
             logger.info(
                 "데이트레이딩 ORB/VWAP 복원",
                 stock_code=stock_code,
                 candles=len(candles),
                 opening_candles=len(opening_candles),
+                strategy="daytrading",
+            )
+        else:
+            logger.warning(
+                "데이트레이딩 ORB 복원 실패 — 개장 캔들 부족",
+                stock_code=stock_code,
+                opening_candles=len(opening_candles),
+                required=orb_count,
                 strategy="daytrading",
             )
 
