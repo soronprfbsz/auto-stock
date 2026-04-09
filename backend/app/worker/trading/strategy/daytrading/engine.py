@@ -467,30 +467,32 @@ class DayTradingEngine:
         if not self._orb.has_range(stock_code) and len(candles) >= self._cfg.get("orb_candle_count", 5):
             self._orb.try_set_range(stock_code, candles)
 
-        if not self._orb.has_range(stock_code):
+        # ORB 윈도우에서는 ORB range 필수, VWAP 윈도우에서는 없어도 진입 가능
+        if not self._orb.has_range(stock_code) and not in_pb_window:
             return
 
-        # ORB 돌파 체크
         vwap = agg.get_intraday_vwap() if agg else 0
         recent_candles = candles[-3:] if len(candles) >= 3 else candles
         recent_up = sum(1 for c in recent_candles if c.close > c.open)
         intraday_high = max(c.high for c in candles) if candles else current_price
 
-        # 스프레드는 order_filter에서 재확인하므로 여기선 0으로 패스
-        orb_signal = self._orb.check_breakout(
-            stock_code=stock_code,
-            current_price=current_price,
-            current_volume=volume,
-            intraday_vwap=vwap,
-            recent_up_candles=recent_up,
-            spread_pct=0,  # order_filter에서 재확인
-            intraday_high=intraday_high,
-            max_spread_pct=999,  # 여기선 스킵
-            max_pullback_pct=self._cfg.get("entry_filters", {}).get("max_intraday_pullback_pct", 0.04),
-            min_up_candles=self._cfg.get("entry_filters", {}).get("min_recent_up_candles", 2),
-        )
+        # ORB 돌파 체크 (ORB range가 설정된 경우에만)
+        orb_signal = None
+        if self._orb.has_range(stock_code):
+            orb_signal = self._orb.check_breakout(
+                stock_code=stock_code,
+                current_price=current_price,
+                current_volume=volume,
+                intraday_vwap=vwap,
+                recent_up_candles=recent_up,
+                spread_pct=0,  # order_filter에서 재확인
+                intraday_high=intraday_high,
+                max_spread_pct=999,  # 여기선 스킵
+                max_pullback_pct=self._cfg.get("entry_filters", {}).get("max_intraday_pullback_pct", 0.04),
+                min_up_candles=self._cfg.get("entry_filters", {}).get("min_recent_up_candles", 2),
+            )
 
-        # 2차 윈도우: VWAP 눌림 재개 체크
+        # 2차 윈도우: VWAP 눌림 재개 체크 (ORB 없어도 독립 동작)
         vwap_pb_signal = None
         if not orb_signal and in_pb_window:
             intraday_low = min(c.low for c in candles) if candles else current_price
