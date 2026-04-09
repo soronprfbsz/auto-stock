@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 ## Project Overview
 
 한국투자증권(KIS) Open API 기반 AI 자동매매 시스템. FastAPI + React + PostgreSQL + Redis + Docker.
@@ -74,11 +76,12 @@ docker compose down
 
 ## Architecture
 
-- **backend/app/**: FastAPI 애플리케이션 (도메인 기반 구조)
-- **backend/app/kis_client/**: 한투 API 클라이언트 (독립 모듈)
-- **backend/app/data_collector/**: 실시간 시세 수집 프로세스
-- **backend/app/trading_engine/**: 매매 판단 + 주문 실행 프로세스
-- **backend/app/{domain}/**: API 도메인별 router/schema/service/repository/model
+- **backend/app/api/{domain}/**: 도메인별 router/schema/service/repository/model
+- **backend/app/worker/trading/**: 매매 엔진 (멀티 전략: scalping, daytrading, swing, closing_price, pullback, breakout)
+- **backend/app/worker/collector/**: 실시간 시세 수집 (WebSocket → Redis Streams → PostgreSQL)
+- **backend/app/external/kis/**: 한투 API 클라이언트 (REST + WebSocket)
+- **backend/app/external/dart/**: DART 공시 수집
+- **backend/app/bootstrap.py**: 로깅 KST 설정 (모든 워커의 첫 import)
 - **frontend/src/**: React FSD 구조 (app/pages/widgets/features/entities/shared)
 
 ## Conventions (MUST FOLLOW)
@@ -145,8 +148,9 @@ docker compose down
 - Python: `datetime.now(timezone.utc)` 사용 (naive datetime 금지)
 
 ### Logging
-- structlog JSON 형식, stdout 출력
-- 필수 필드: timestamp, level, logger, message, request_id, service
+- structlog + KstPrefixRenderer로 `[YYYY-MM-DD HH:MM:SS][level] message key=value` 형식 출력
+- 모든 워커는 `import app.bootstrap`으로 KST 타임스탬프 적용
+- 워커별 `strategy=` 필드 필수: collector, ws_client, scalping, daytrading, swing 등
 - 민감정보 (토큰, 비밀번호) 로깅 절대 금지
 
 ### Git
@@ -156,9 +160,11 @@ docker compose down
 
 ## Key Decisions
 - KIS 실전/모의 전환: `KIS_IS_REAL` 환경변수로 도메인+tr_id 자동 매핑
-- AI Provider: `AI_PROVIDER` 환경변수로 claude/openai 선택
+- AI Provider: `AI_PROVIDER` 환경변수로 claude/openai/gemini 선택
 - Redis Streams 사용 (Pub/Sub 아님 - 메시지 유실 방지)
 - Alembic 마이그레이션은 api-server 컨테이너 시작 시 자동 실행
+- 배포: GitLab CI → main 브랜치 push 시 Oracle 서버에 자동 배포 (docker compose)
+- Python 패키지 관리: uv (pyproject.toml + uv.lock)
 
 ## Reference Documents
 - 설계 문서: `/mnt/c/Soronprfbs/obsidian/1.Project/Auto-Stock/00-설계문서.md`
