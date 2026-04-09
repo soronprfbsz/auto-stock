@@ -29,6 +29,19 @@ SEED_CONFIGS = [
             "min_ai_score": 15,
             "gap_limit_pct": 0.08,
             "dart_polling_interval_sec": 120,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.10},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [{"pct": 0.06, "sell_ratio": 0.5}],
+                },
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": True, "mode": "days", "value": 10},
+                "no_reaction": {"is_enabled": True, "days": 3, "min_profit_pct": 0.01},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": False},
+            },
             "risk": {
                 "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.08,
@@ -40,8 +53,7 @@ SEED_CONFIGS = [
             },
             "guide": {
                 "summary": (
-                    "DART 공시(잠정실적, 수주, 자사주 매입 등)를 "
-                    "AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다."
+                    "DART 공시(잠정실적, 수주, 자사주 매입 등)를 AI가 분석하여 1~2주 보유 스윙 매매를 수행합니다."
                 ),
                 "buyTiming": (
                     "장 종료 후 16시에 당일 공시를 수집하고 AI가 30점 만점으로 점수화합니다. "
@@ -94,16 +106,27 @@ SEED_CONFIGS = [
                 "atr": {"period": 14},
             },
             "exit_rules": {
-                "stop_loss_atr_multiplier": 2.0,
-                "take_profit_atr_multiplier": 2.0,
-                "take_profit_pct": 0.02,
-                "partial_take_profit_pct": 0.01,
-                "partial_take_profit_ratio": 0.4,
-                "min_stop_loss_pct": -0.01,
-                "max_stop_loss_pct": -0.02,
-                "trailing_stop_enabled": True,
-                "trailing_stop_atr_multiplier": 1.5,
-                "max_hold_minutes": 12,
+                "stop_loss": {
+                    "is_enabled": True,
+                    "mode": "atr",
+                    "atr_multiplier": 2.0,
+                    "min_pct": -0.01,
+                    "max_pct": -0.02,
+                },
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.02, "atr_multiplier": 2.0},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [{"pct": 0.01, "sell_ratio": 0.4}],
+                },
+                "trailing_stop": {
+                    "is_enabled": True,
+                    "atr_multiplier": 1.5,
+                    "is_activate_after_partial": True,
+                },
+                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 12},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": False},
             },
             "screener": {
                 "polling_interval_sec": 60,
@@ -171,6 +194,17 @@ SEED_CONFIGS = [
                 "min_3m_performance": -0.05,
             },
             "scan_universe_limit": 120,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.03},
+                "partial_take_profit": {"is_enabled": False, "levels": []},
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": True, "mode": "days", "value": 10},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": False},
+                "custom": {"rsi_exit_threshold": 70, "bollinger_upper_exit": True},
+            },
             "risk": {
                 "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.08,
@@ -214,6 +248,16 @@ SEED_CONFIGS = [
             "morning_exit_minute": 0,
             "position_ratio": 0.15,
             "max_holdings": 6,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.05},
+                "partial_take_profit": {"is_enabled": False, "levels": []},
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": False},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": True, "hour": 10, "minute": 0},
+            },
             "scanner": {
                 "volume_ratio_max": 0.8,
                 "high_change_min": 0.07,
@@ -238,8 +282,7 @@ SEED_CONFIGS = [
                     "다음 날 시초가~오전장에서 +3~5% 수익 실현. 보유 최대 1일."
                 ),
                 "buyTiming": (
-                    "15:10 거래량 감소+당일 급등+이평선 위+볼린저 하단 조건으로 스캔. "
-                    "AI 필터 후 15:20~15:30 종가 매수."
+                    "15:10 거래량 감소+당일 급등+이평선 위+볼린저 하단 조건으로 스캔. AI 필터 후 15:20~15:30 종가 매수."
                 ),
                 "holdTiming": "다음 날 09:00부터 손절(-5%)/익절(+3~5%) 체크",
                 "sellTiming": "손절 -5% / 익절 +3~5% / 10:00 미상승 시 전량 매도",
@@ -264,6 +307,16 @@ SEED_CONFIGS = [
             "morning_exit_minute": 0,
             "position_ratio": 0.15,
             "max_holdings": 6,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.03},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.07},
+                "partial_take_profit": {"is_enabled": False, "levels": []},
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": False},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": True, "hour": 10, "minute": 0},
+            },
             "scanner": {
                 "min_change_rate": 0.03,
                 "max_change_rate": 0.25,
@@ -289,8 +342,7 @@ SEED_CONFIGS = [
                     "다음 날 갭업 수익을 실현. 보유 최대 1일."
                 ),
                 "buyTiming": (
-                    "15:10 등락률/거래량 상위에서 전고점 돌파+강한 종가 스캔. "
-                    "AI가 돌파 강도 판단 후 15:20~15:30 매수."
+                    "15:10 등락률/거래량 상위에서 전고점 돌파+강한 종가 스캔. AI가 돌파 강도 판단 후 15:20~15:30 매수."
                 ),
                 "holdTiming": "다음 날 09:00부터 손절(-3%)/익절(+5~10%) 체크",
                 "sellTiming": "손절 -3% / 익절 +5~10% / 10:00 미상승 시 전량 매도",
@@ -316,6 +368,23 @@ SEED_CONFIGS = [
             "morning_exit_minute": 30,
             "max_holdings": 6,
             "position_ratio": 0.15,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.04},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.05},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [
+                        {"pct": 0.02, "sell_ratio": 0.33},
+                        {"pct": 0.04, "sell_ratio": 0.33},
+                        {"pct": 0.05, "sell_ratio": 1.0},
+                    ],
+                },
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": False},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": True, "hour": 10, "minute": 30},
+            },
             "scanner": {
                 "high_change_min": 0.07,
                 "pullback_min": 0.04,
@@ -341,8 +410,7 @@ SEED_CONFIGS = [
                     "추세를 유지하는 종목에 종가 매수하여 익일 반등을 노리는 전략."
                 ),
                 "buyTiming": (
-                    "15:10 등락률/거래량 상위에서 눌림 패턴 스캔. "
-                    "AI가 눌림의 질 평가(70점 이상) 후 15:20~15:30 매수."
+                    "15:10 등락률/거래량 상위에서 눌림 패턴 스캔. AI가 눌림의 질 평가(70점 이상) 후 15:20~15:30 매수."
                 ),
                 "holdTiming": "다음 날 09:00부터 분할 익절(+2%/+4%/+5%) 또는 손절(-4%)",
                 "sellTiming": "손절 -4% / 분할 익절 3단계 / 10:30 미상승 시 전량 매도",
@@ -388,11 +456,18 @@ SEED_CONFIGS = [
                 "max_rsi": 75,
             },
             "exit_rules": {
-                "stop_loss_pct": -0.022,
-                "fast_fail_minutes": 3,
-                "take_profit_1_pct": 0.025,
-                "take_profit_1_ratio": 0.5,
-                "take_profit_2_pct": 0.045,
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 1.5},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.045},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [{"pct": 0.025, "sell_ratio": 0.5}],
+                },
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": False},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
+                "force_exit": {"is_enabled": False},
+                "custom": {"vwap_exit": True, "post_partial_vwap_exit": True},
             },
             "risk": {
                 "max_position_ratio": 0.12,
@@ -419,14 +494,8 @@ SEED_CONFIGS = [
                     "09:00~09:05 오프닝 레인지 계산 후 09:05~10:30에 "
                     "OR 고가 돌파 + VWAP 위 + 거래량 1.5배 확인 시 매수."
                 ),
-                "holdTiming": (
-                    "손절 -2.2% / 빠른 실패 3분 / VWAP+저점 이탈 / "
-                    "분할 익절 +2.5%(50%) + +4.5%(전량)."
-                ),
-                "sellTiming": (
-                    "15:15 미청산 포지션 강제 청산 시작, "
-                    "15:20까지 전량 종료. overnight 보유 금지."
-                ),
+                "holdTiming": ("손절 -2.2% / 빠른 실패 3분 / VWAP+저점 이탈 / 분할 익절 +2.5%(50%) + +4.5%(전량)."),
+                "sellTiming": ("15:15 미청산 포지션 강제 청산 시작, 15:20까지 전량 종료. overnight 보유 금지."),
             },
         },
     },
