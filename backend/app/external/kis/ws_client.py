@@ -30,14 +30,15 @@ class KisWebSocketClient:
     async def connect(self, on_message: Callable[[dict], Coroutine[Any, Any, None]]) -> None:
         """WebSocket 연결 및 메시지 수신 루프"""
         self._on_message_callback = on_message
-        approval_key = await self._auth.get_approval_key()
 
         while True:
             try:
+                # 매 재연결마다 approval key를 새로 발급받아 만료 키 사용 방지
+                approval_key = await self._auth.get_approval_key()
+
                 async with websockets.connect(self._ws_url, ping_interval=30) as ws:
                     self._ws = ws
                     self._is_connected = True
-                    self._reconnect_delay = 1.0
                     logger.info("KIS WebSocket 연결 성공", url=self._ws_url)
 
                     # 기존 구독 복원
@@ -45,12 +46,13 @@ class KisWebSocketClient:
                         tr_id, stock_code = sub_key.split("|")
                         await self._send_subscribe(ws, tr_id, stock_code, approval_key)
 
-                    # 메시지 수신 루프
+                    # 메시지 수신 루프 — 데이터를 정상 수신하면 backoff 리셋
                     async for message in ws:
+                        self._reconnect_delay = 1.0
                         await self._handle_message(str(message))
 
-            except websockets.ConnectionClosed:
-                logger.warning("KIS WebSocket 연결 끊김, 재연결 시도")
+            except websockets.ConnectionClosed as e:
+                logger.warning("KIS WebSocket 연결 끊김, 재연결 시도", code=e.code, reason=e.reason)
             except Exception as e:
                 logger.error("KIS WebSocket 오류", error=str(e))
             finally:
@@ -58,6 +60,7 @@ class KisWebSocketClient:
                 self._ws = None
 
             # Exponential backoff 재연결
+            logger.info("WebSocket 재연결 대기", delay_sec=self._reconnect_delay)
             await asyncio.sleep(self._reconnect_delay)
             self._reconnect_delay = min(self._reconnect_delay * 2, self._max_reconnect_delay)
 
@@ -145,6 +148,11 @@ class KisWebSocketClient:
             header = data.get("header", {})
             if header.get("tr_id") == "PINGPONG":
                 return  # PING/PONG 무시
+            # 구독 응답·에러 등 JSON 메시지 로깅
+            tr_id = header.get("tr_id", "")
+            msg_cd = data.get("body", {}).get("msg_cd", header.get("msg_cd", ""))
+            msg1 = data.get("body", {}).get("msg1", header.get("msg1", ""))
+            logger.info("KIS WebSocket 메시지", tr_id=tr_id, msg_cd=msg_cd, msg1=msg1)
             return
 
         # | 구분 텍스트 (실시간 데이터)
