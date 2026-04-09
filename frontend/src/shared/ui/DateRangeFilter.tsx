@@ -94,10 +94,10 @@ export function getDefaultDateRange(): DateRange {
   return getPresetRange(7);
 }
 
-/** DateRange → API 파라미터 변환 */
+/** DateRange → API 파라미터 변환 (KST 기준 00:00:00 ~ 23:59:59) */
 export function dateRangeToParams(range: DateRange): { from?: string; to?: string } {
   return {
-    from: dayjs(range.from).startOf("day").toISOString(),
-    to: dayjs(range.to).endOf("day").toISOString(),
+    from: `${range.from}T00:00:00+09:00`,
+    to: `${range.to}T23:59:59.999+09:00`,
   };
 }
