@@ -204,17 +204,19 @@ class DayTradingEngine:
                     await self._check_held_positions(now)
 
                 # 종목 스캔 (5분 간격, 09:05~14:20)
-                if (
-                    now_mono - self._last_scan >= self._scan_interval_sec
-                    and self._to_minutes(9, 5) <= now_min < self._to_minutes(14, 20)
-                ):
+                if now_mono - self._last_scan >= self._scan_interval_sec and self._to_minutes(
+                    9, 5
+                ) <= now_min < self._to_minutes(14, 20):
                     self._last_scan = now_mono
                     await self._run_scan()
 
                 # Redis Stream 틱 수신
                 messages = await self._redis.xreadgroup(
-                    CONSUMER_GROUP, CONSUMER_NAME,
-                    {STREAM_KEY: ">"}, count=10, block=1000,
+                    CONSUMER_GROUP,
+                    CONSUMER_NAME,
+                    {STREAM_KEY: ">"},
+                    count=10,
+                    block=1000,
                 )
                 for stream, entries in messages:
                     for msg_id, data in entries:
@@ -252,7 +254,8 @@ class DayTradingEngine:
             else f"{len(candidates)}건 스캔 통과"
         )
         scan_log = await record_scan(
-            self._db, "daytrading",
+            self._db,
+            "daytrading",
             total_checked=100,
             candidates_found=len(candidates),
             candidates_passed=0 if is_regime_blocked else len(candidates),
@@ -311,6 +314,20 @@ class DayTradingEngine:
             codes = [c.stock_code for c in candidates[:10]]
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
 
+            # 콜렉터에 구독 요청 — 콜렉터가 WebSocket에 추가 구독하여 틱 발행
+            from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+
+            try:
+                import json
+
+                await self._redis.publish(
+                    SUBSCRIBE_REQUEST_CHANNEL,
+                    json.dumps({"codes": codes, "source": "daytrading"}),
+                )
+                logger.info("콜렉터 구독 요청 전송", codes=codes, strategy="daytrading")
+            except Exception as e:
+                logger.warning("콜렉터 구독 요청 실패", error=str(e), strategy="daytrading")
+
     async def _maybe_preload_intraday_state(self, stock_code: str, now: datetime) -> None:
         """장중 재기동 시 ORB/VWAP 계산을 위해 당일 1분봉을 복원한다."""
         if not self._kis_stock or stock_code in self._preloaded_stocks:
@@ -340,8 +357,11 @@ class DayTradingEngine:
             if not item.time or item.time < "090000" or item.time[:4] > current_hhmm:
                 continue
             ts = datetime(
-                now.year, now.month, now.day,
-                int(item.time[:2]), int(item.time[2:4]),
+                now.year,
+                now.month,
+                now.day,
+                int(item.time[:2]),
+                int(item.time[2:4]),
                 tzinfo=KST,
             )
             candle = Candle(
@@ -359,7 +379,8 @@ class DayTradingEngine:
         if not candles:
             logger.warning(
                 "데이트레이딩 ORB 복원 실패 — 분봉 데이터 없음",
-                stock_code=stock_code, strategy="daytrading",
+                stock_code=stock_code,
+                strategy="daytrading",
             )
             return
 
@@ -430,8 +451,11 @@ class DayTradingEngine:
                     atr_val = atr_result.get("atr", 0.0)
 
                 exit_signal = self._exit_mgr.check_exit(
-                    stock_code, current_price, float(h.average_buy_price),
-                    vwap, atr=atr_val,
+                    stock_code,
+                    current_price,
+                    float(h.average_buy_price),
+                    vwap,
+                    atr=atr_val,
                 )
                 if exit_signal:
                     await self._execute_exit(h, current_price, exit_signal)
@@ -502,7 +526,11 @@ class DayTradingEngine:
         if not orb_signal and in_pb_window:
             intraday_low = min(c.low for c in candles) if candles else current_price
             vwap_pb_signal = self._vwap_pullback.check(
-                stock_code, candles, current_price, vwap, intraday_low,
+                stock_code,
+                candles,
+                current_price,
+                vwap,
+                intraday_low,
             )
             # ORB 없이 VWAP만으로 진입하는 fallback 경로: 강화 필터
             if vwap_pb_signal and not self._orb.has_range(stock_code):
@@ -517,8 +545,10 @@ class DayTradingEngine:
                     logger.info(
                         "VWAP fallback 강화 필터 차단",
                         stock_code=stock_code,
-                        candles=len(candles), up_count=fb_up_count,
-                        required_candles=fb_min_candles, required_up=fb_min_up,
+                        candles=len(candles),
+                        up_count=fb_up_count,
+                        required_candles=fb_min_candles,
+                        required_up=fb_min_up,
                         strategy="daytrading",
                     )
                     vwap_pb_signal = None
@@ -526,11 +556,7 @@ class DayTradingEngine:
         if not orb_signal and not vwap_pb_signal:
             return
 
-        signal_detail = (
-            orb_signal.detail if orb_signal
-            else vwap_pb_signal.detail if vwap_pb_signal
-            else ""
-        )
+        signal_detail = orb_signal.detail if orb_signal else vwap_pb_signal.detail if vwap_pb_signal else ""
         signal_type = "ORB돌파" if orb_signal else ("VWAP눌림재개(fallback)" if is_vwap_fallback else "VWAP눌림재개")
         logger.info(f"{signal_type} 감지", stock_code=stock_code, detail=signal_detail, strategy="daytrading")
 
@@ -542,23 +568,31 @@ class DayTradingEngine:
             ctx["or_low"] = orb_signal.or_low
         if self._scan_log_id:
             await record_scan_detail(
-                self._db, scan_log_id=self._scan_log_id,
-                stock_code=stock_code, stock_name="",
-                phase="signal", detail=signal_detail[:200],
-                price_at_event=current_price, context=ctx,
-                strategy_type="daytrading", trading_mode=self._trading_mode,
+                self._db,
+                scan_log_id=self._scan_log_id,
+                stock_code=stock_code,
+                stock_name="",
+                phase="signal",
+                detail=signal_detail[:200],
+                price_at_event=current_price,
+                context=ctx,
+                strategy_type="daytrading",
+                trading_mode=self._trading_mode,
             )
 
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
             try:
                 from app.common.ai_decision_logger import save_ai_decision
+
                 indicators = {
-                    "vwap": vwap, "price": current_price,
+                    "vwap": vwap,
+                    "price": current_price,
                     "or_high": orb_signal.or_high if orb_signal else 0,
                 }
                 ai_result = await self._ai_advisor.safe_advise(
-                    stock_code=stock_code, indicators=indicators,
+                    stock_code=stock_code,
+                    indicators=indicators,
                 )
                 # ai_decision에 기록
                 await save_ai_decision(
@@ -575,7 +609,8 @@ class DayTradingEngine:
                 )
                 if ai_result.decision == "sell" and ai_result.confidence >= 0.7:
                     logger.info(
-                        "AI 차단", stock_code=stock_code,
+                        "AI 차단",
+                        stock_code=stock_code,
                         reason=ai_result.reasoning[:80],
                         strategy="daytrading",
                     )
@@ -604,17 +639,25 @@ class DayTradingEngine:
 
         # ── 4. 주문 품질 필터 ──
         ok, reason = await self._order_filter.check(
-            self._kis_stock, stock_code, current_price,
-            vwap, intraday_high, recent_up,
+            self._kis_stock,
+            stock_code,
+            current_price,
+            vwap,
+            intraday_high,
+            recent_up,
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
             if self._scan_log_id:
                 await record_scan_detail(
-                    self._db, scan_log_id=self._scan_log_id,
-                    stock_code=stock_code, stock_name="",
-                    phase="quality_block", block_reason=reason,
-                    price_at_event=current_price, context=ctx,
+                    self._db,
+                    scan_log_id=self._scan_log_id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="quality_block",
+                    block_reason=reason,
+                    price_at_event=current_price,
+                    context=ctx,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
                 )
@@ -624,10 +667,14 @@ class DayTradingEngine:
         # scan_detail: AI+품질 통과
         if self._scan_log_id:
             await record_scan_detail(
-                self._db, scan_log_id=self._scan_log_id,
-                stock_code=stock_code, stock_name="",
-                phase="ai_pass", detail=signal_detail[:200],
-                price_at_event=current_price, context=ctx,
+                self._db,
+                scan_log_id=self._scan_log_id,
+                stock_code=stock_code,
+                stock_name="",
+                phase="ai_pass",
+                detail=signal_detail[:200],
+                price_at_event=current_price,
+                context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
             )
@@ -662,9 +709,12 @@ class DayTradingEngine:
             self._daily_trade_count += 1
             logger.info(
                 "데이트레이딩 매수",
-                stock_code=stock_code, stock_name=stock_name,
-                price=actual_price, quantity=trade.quantity,
-                strategy="daytrading")
+                stock_code=stock_code,
+                stock_name=stock_name,
+                price=actual_price,
+                quantity=trade.quantity,
+                strategy="daytrading",
+            )
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> None:
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
@@ -697,8 +747,10 @@ class DayTradingEngine:
                 if self._consecutive_losses >= max_consec:
                     self._cooldown_until = time.monotonic() + cooldown_min * 60
                     logger.warning(
-                        "연속 손실 쿨다운", count=self._consecutive_losses,
-                        minutes=cooldown_min, strategy="daytrading",
+                        "연속 손실 쿨다운",
+                        count=self._consecutive_losses,
+                        minutes=cooldown_min,
+                        strategy="daytrading",
                     )
             else:
                 self._consecutive_losses = 0
@@ -708,9 +760,12 @@ class DayTradingEngine:
 
             logger.info(
                 "데이트레이딩 청산",
-                stock_code=holding.stock_code, reason=exit_signal.reason,
-                price=trade.price, profit=profit,
-                strategy="daytrading")
+                stock_code=holding.stock_code,
+                reason=exit_signal.reason,
+                price=trade.price,
+                profit=profit,
+                strategy="daytrading",
+            )
 
     # ─── 보유 종목 주기 청산 체크 ─────────────────────────
 
@@ -725,7 +780,10 @@ class DayTradingEngine:
                 vwap = agg.get_intraday_vwap() if agg else 0
 
                 exit_signal = self._exit_mgr.check_exit(
-                    h.stock_code, current_price, float(h.average_buy_price), vwap,
+                    h.stock_code,
+                    current_price,
+                    float(h.average_buy_price),
+                    vwap,
                 )
                 if exit_signal:
                     await self._execute_exit(h, current_price, exit_signal)
@@ -756,6 +814,7 @@ class DayTradingEngine:
                         err = trade.error_message or ""
                         if "장종료" in err or "장마감" in err:
                             from app.common.market_hours import get_schedule
+
                             schedule = get_schedule(self._trading_mode)
                             next_open = schedule.next_tradable_time(datetime.now(KST))
                             logger.info(

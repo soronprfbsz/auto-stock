@@ -83,6 +83,7 @@ class DataCollector:
                 asyncio.create_task(self._ws_receive_loop(), name="ws-recv"),
                 asyncio.create_task(self._bulk_save_loop(), name="bulk-save"),
                 asyncio.create_task(self._sync_subscription_loop(), name="sync-sub"),
+                asyncio.create_task(self._external_subscribe_loop(), name="ext-sub"),
                 asyncio.create_task(self._cleanup_old_prices_loop(), name="cleanup"),
                 asyncio.create_task(_reload_listener(), name="reload"),
             ]
@@ -201,6 +202,51 @@ class DataCollector:
                         await self._db.commit()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
+
+    async def _external_subscribe_loop(self) -> None:
+        """외부 전략 엔진의 구독 요청 수신 — Redis Pub/Sub 기반"""
+        import json
+
+        from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+
+        pubsub = self._redis.pubsub()
+        await pubsub.subscribe(SUBSCRIBE_REQUEST_CHANNEL)
+        try:
+            async for message in pubsub.listen():
+                if not self._is_running:
+                    break
+                if message["type"] != "message":
+                    continue
+                try:
+                    data = json.loads(message["data"])
+                    codes = data.get("codes", [])
+                    source = data.get("source", "unknown")
+                    if not codes or not self._sub_manager:
+                        continue
+
+                    added = []
+                    for code in codes:
+                        if code in self._sub_manager.subscribed_codes:
+                            continue
+                        ok = await self._ws_client.subscribe(code)
+                        if ok:
+                            self._sub_manager._subscribed.add(code)
+                            added.append(code)
+
+                    if added:
+                        logger.info(
+                            "외부 구독 요청 처리",
+                            source=source,
+                            added=added,
+                            total=self._sub_manager.subscribed_count,
+                        )
+                except Exception as e:
+                    logger.warning("외부 구독 요청 처리 실패", error=str(e))
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await pubsub.unsubscribe(SUBSCRIBE_REQUEST_CHANNEL)
+            await pubsub.aclose()
 
     async def _cleanup_old_prices_loop(self) -> None:
         """시세 데이터 정리 루프 — 일 1회 장 마감 후 90일 이상 된 데이터 삭제"""

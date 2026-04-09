@@ -18,5 +18,8 @@ KIS_SYNC_INTERVAL_SEC = 60
 STREAM_KEY = "stream:market:tick"
 STREAM_MAXLEN = 10000
 
+# Redis Pub/Sub — 전략 엔진이 콜렉터에 구독 요청
+SUBSCRIBE_REQUEST_CHANNEL = "collector:subscribe_request"
+
 # 환경
 IS_DEV = settings.app_env == "development"
