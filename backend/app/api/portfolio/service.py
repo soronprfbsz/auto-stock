@@ -272,7 +272,7 @@ class PortfolioService:
         mode = await get_trading_mode(redis_client)
         items: list[ExecutionResponse] = []
 
-        # 1. KIS API 시도
+        # 1. KIS API 시도 — 성공하면 (빈 리스트라도) KIS 결과를 신뢰
         try:
             kis_stock = await create_kis_stock(redis_client)
             executions = await kis_stock.get_executions()
@@ -314,7 +314,6 @@ class PortfolioService:
 
                 for e in executions:
                     st = strategy_map.get(e.order_no) or stock_strategy_map.get(e.stock_code)
-                    # KIS order_time은 HHMMSS(KST) → ISO datetime(UTC)로 변환
                     executed_at_str = ""
                     if e.order_time and len(e.order_time) >= 6:
                         try:
@@ -337,7 +336,8 @@ class PortfolioService:
                             executed_at=executed_at_str,
                         )
                     )
-                return items
+            # KIS API 성공 시 빈 리스트라도 반환 (DB 폴백 방지)
+            return items
         except Exception:
             pass
 
