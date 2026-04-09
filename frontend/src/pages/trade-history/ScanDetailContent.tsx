@@ -66,18 +66,14 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
 
   const groups: StockGroup[] = [];
   for (const [stockCode, phases] of map) {
-    phases.sort((a, b) => {
-      const oa = PHASE_CONFIG[a.phase]?.order ?? 99;
-      const ob = PHASE_CONFIG[b.phase]?.order ?? 99;
-      return oa - ob;
-    });
+    phases.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-    const last = phases[phases.length - 1];
-    const isTerminalBlock = last.phase.includes("block");
+    const latest = phases[0];  // 시간 역순이므로 첫 번째가 최신
+    const isTerminalBlock = latest.phase.includes("block");
     const price = phases.find((p) => p.priceAtEvent)?.priceAtEvent ?? null;
     // 파이프라인이 중간에서 끝난 경우 (block이 아닌데 최종 단계가 아닌 경우)
-    const endReason = !isTerminalBlock && !["ai_pass", "quality_pass"].includes(last.phase)
-      ? PIPELINE_END_REASON[last.phase] ?? null
+    const endReason = !isTerminalBlock && !["ai_pass", "quality_pass"].includes(latest.phase)
+      ? PIPELINE_END_REASON[latest.phase] ?? null
       : null;
 
     groups.push({
@@ -86,7 +82,7 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
       strategyType: phases[0]?.strategyType ?? null,
       priceAtEvent: price,
       phases,
-      finalPhase: last.phase,
+      finalPhase: latest.phase,
       isTerminalBlock,
       endReason,
     });
