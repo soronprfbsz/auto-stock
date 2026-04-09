@@ -775,8 +775,8 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
                     return (
                       <FieldInput
                         key={f.key}
-                        field={{ ...f, desc: "" }}
-                        value={f.type === "pct" || f.type === "negpct" ? data[f.key] : data[f.key]}
+                        field={{ key: f.key, label: f.label, type: f.type as "pct" | "negpct" | "int", desc: "", min: f.min, max: f.max, step: f.step }}
+                        value={data[f.key]}
                         onChange={(v) => update(sec.key, f.key, v)}
                       />
                     );
