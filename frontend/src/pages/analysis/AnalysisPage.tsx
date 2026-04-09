@@ -5,7 +5,7 @@ import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
 const TABS = [
-  { key: "screening-log", label: "전략 활동" },
+  { key: "screening-log", label: "스크리닝" },
   { key: "candidates", label: "매수 후보" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];

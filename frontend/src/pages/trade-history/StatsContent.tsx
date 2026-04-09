@@ -119,7 +119,7 @@ export function StatsContent() {
         </Card>
       </div>
 
-      <Card title="종목별 성과">
+      <Card title="종목별 손익">
         {stockStats.length === 0 ? <EmptyState message="데이터 없음" /> : (
           <>
           <div className="space-y-2 md:hidden">

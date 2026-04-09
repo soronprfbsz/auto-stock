@@ -48,7 +48,7 @@ export function PerformanceSummary() {
 
         {/* 오늘 실현손익 */}
         <div>
-          <p className="text-[11px] text-tx-3 mb-1">오늘 손익</p>
+          <p className="text-[11px] text-tx-3 mb-1">손익</p>
           <p className={`text-base font-bold num ${profitColor}`}>
             {formatSignedKrwWithRate(realizedProfit, realizedProfitRate)}
           </p>

@@ -28,7 +28,7 @@ export function Component() {
         <div className="animate-in delay-3 flex flex-col"><HoldingsSummary /></div>
       </div>
 
-      {/* 최근 매매 */}
+      {/* 체결 내역 */}
       <div className="animate-in delay-4"><TradeTable /></div>
     </div>
   );

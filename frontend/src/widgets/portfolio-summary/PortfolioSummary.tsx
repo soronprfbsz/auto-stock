@@ -19,7 +19,7 @@ export function PortfolioSummary() {
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
-      <StatCard label="순자산" value={formatKrw(netAsset)} mono />
+      <StatCard label="총 자산" value={formatKrw(netAsset)} mono />
       <StatCard label="평가 금액" value={formatKrw(stockEval)} mono />
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
       <StatCard label="D+2 예수금" value={formatSignedKrw(d2Settlement)} mono colorClass={d2Color} />

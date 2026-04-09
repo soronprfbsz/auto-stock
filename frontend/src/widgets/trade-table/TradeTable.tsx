@@ -26,7 +26,7 @@ export default function TradeTable() {
   return (
     <div className="ui-card">
       <div className="flex items-center px-5 py-3 border-b border-border">
-        <span className="text-sm font-semibold text-tx-2">최근 매매</span>
+        <span className="text-sm font-semibold text-tx-2">체결 내역</span>
         <span className="text-[10px] text-tx-3 ml-2">KIS 당일 체결</span>
       </div>
       {isLoading ? (

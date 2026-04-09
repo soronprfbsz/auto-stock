@@ -23,11 +23,11 @@ export function TodaySummary() {
 
   return (
     <StockListCard
-      title="전략별 성과"
+      title="종목별 손익"
       items={items}
       emptyIcon="📊"
       emptyMessage="매매 데이터 없음"
-      emptyDesc="거래가 체결되면 종목별 성과가 표시됩니다"
+      emptyDesc="체결이 완료되면 종목별 손익이 표시됩니다"
     />
   );
 }
