@@ -513,7 +513,7 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
 }
 
 // ── 편집 폼 (공통 설정 + 고급 JSON) ─────────────────────────────
-type EditTab = "common" | "json";
+type EditTab = "common" | "exit" | "json";
 
 function pctToNum(val: unknown): string {
   if (val == null) return "";
@@ -581,6 +581,7 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
       {/* 탭 헤더 */}
       <div className="flex gap-1 bg-bg rounded-lg p-1">
         <button onClick={() => switchTab("common")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "common" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>공통 설정</button>
+        {cfg.exit_rules && <button onClick={() => switchTab("exit")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "exit" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>매도 규칙</button>}
         <button onClick={() => switchTab("json")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "json" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>고급 설정 (JSON)</button>
       </div>
 
@@ -608,6 +609,8 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
             </div>
           )}
         </div>
+      ) : editTab === "exit" ? (
+        <ExitRulesEditor exitRules={cfg.exit_rules || {}} onChange={(er) => setCfg((prev) => ({ ...prev, exit_rules: er }))} />
       ) : (
         <div>
           <p className="text-xs text-tx-3 mb-2">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
@@ -625,6 +628,205 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
         <Button variant="secondary" onClick={onClose}>취소</Button>
         <Button onClick={save} disabled={m.isPending}>{m.isPending ? "저장 중..." : "저장"}</Button>
       </div>
+    </div>
+  );
+}
+
+// ── 매도 규칙 에디터 ──────────────────────────────────────────
+type ExitRule = Record<string, any>;
+
+const EXIT_RULE_SECTIONS: {
+  key: string;
+  label: string;
+  desc: string;
+  fields: { key: string; label: string; type: "pct" | "negpct" | "int" | "bool" | "select"; options?: string[]; min?: number; max?: number; step?: number }[];
+}[] = [
+  {
+    key: "stop_loss", label: "손절", desc: "매수가 대비 손절 매도 기준",
+    fields: [
+      { key: "mode", label: "모드", type: "select", options: ["fixed", "atr"] },
+      { key: "pct", label: "손절 비율", type: "negpct", min: -30, max: 0, step: 0.5 },
+      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1 },
+      { key: "min_pct", label: "ATR 최소 손절", type: "negpct", min: -30, max: 0, step: 0.5 },
+      { key: "max_pct", label: "ATR 최대 손절", type: "negpct", min: -30, max: 0, step: 0.5 },
+    ],
+  },
+  {
+    key: "take_profit", label: "익절", desc: "매수가 대비 전량 익절 기준",
+    fields: [
+      { key: "mode", label: "모드", type: "select", options: ["fixed", "atr"] },
+      { key: "pct", label: "익절 비율", type: "pct", min: 0, max: 50, step: 0.5 },
+      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1 },
+    ],
+  },
+  {
+    key: "partial_take_profit", label: "분할 익절", desc: "단계별 목표가에서 일부 매도",
+    fields: [],
+  },
+  {
+    key: "trailing_stop", label: "트레일링 스탑", desc: "고점 대비 하락 시 매도",
+    fields: [
+      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1 },
+      { key: "is_activate_after_partial", label: "분할 익절 후 활성화", type: "bool" },
+    ],
+  },
+  {
+    key: "max_hold", label: "최대 보유", desc: "기간 초과 시 강제 청산",
+    fields: [
+      { key: "mode", label: "단위", type: "select", options: ["days", "minutes"] },
+      { key: "value", label: "보유 기간", type: "int", min: 1, max: 365, step: 1 },
+    ],
+  },
+  {
+    key: "no_reaction", label: "무반응 청산", desc: "일정 기간 수익 미달 시 청산",
+    fields: [
+      { key: "days", label: "판정 일수", type: "int", min: 1, max: 30, step: 1 },
+      { key: "min_profit_pct", label: "최소 수익률", type: "pct", min: 0, max: 10, step: 0.1 },
+    ],
+  },
+  {
+    key: "fast_fail", label: "빠른 실패", desc: "진입 후 단기간 내 모멘텀 실패 시 청산",
+    fields: [
+      { key: "minutes", label: "판정 시간(분)", type: "int", min: 1, max: 30, step: 1 },
+      { key: "threshold_pct", label: "기준 수익률", type: "pct", min: -5, max: 5, step: 0.1 },
+    ],
+  },
+  {
+    key: "force_exit", label: "시간 강제 청산", desc: "지정 시각에 잔여 포지션 전량 청산",
+    fields: [
+      { key: "hour", label: "시", type: "int", min: 0, max: 23, step: 1 },
+      { key: "minute", label: "분", type: "int", min: 0, max: 59, step: 1 },
+    ],
+  },
+];
+
+function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChange: (er: ExitRule) => void }) {
+  const update = (section: string, field: string, val: unknown) => {
+    const next = { ...exitRules, [section]: { ...exitRules[section], [field]: val } };
+    onChange(next);
+  };
+  const toggleSection = (section: string) => {
+    const cur = exitRules[section] || {};
+    const next = { ...exitRules, [section]: { ...cur, is_enabled: !cur.is_enabled } };
+    // 손절 비활성화 경고
+    if (section === "stop_loss" && cur.is_enabled) {
+      if (!confirm("손절을 비활성화하면 무제한 손실이 발생할 수 있습니다. 계속하시겠습니까?")) return;
+    }
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+      {EXIT_RULE_SECTIONS.map((sec) => {
+        const data = exitRules[sec.key];
+        if (!data) return null;
+        const isEnabled = data.is_enabled ?? false;
+
+        return (
+          <div key={sec.key} className={`rounded-lg border transition-colors ${isEnabled ? "border-border bg-card" : "border-border/50 bg-bg/50 opacity-60"}`}>
+            <div className="flex items-center justify-between px-3 py-2.5">
+              <div className="flex-1">
+                <p className="text-xs font-semibold text-tx">{sec.label}</p>
+                <p className="text-[10px] text-tx-3">{sec.desc}</p>
+              </div>
+              <button
+                onClick={() => toggleSection(sec.key)}
+                className={`relative w-9 h-5 rounded-full transition-colors ${isEnabled ? "bg-green" : "bg-border"}`}
+              >
+                <span className={`block w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${isEnabled ? "translate-x-[18px]" : "translate-x-[3px]"}`} />
+              </button>
+            </div>
+
+            {isEnabled && (
+              <div className="px-3 pb-3 space-y-2 border-t border-border/50 pt-2">
+                {/* 분할 익절 전용: levels 편집 */}
+                {sec.key === "partial_take_profit" && (
+                  <PartialLevelsEditor
+                    levels={data.levels || []}
+                    onChange={(levels) => update(sec.key, "levels", levels)}
+                  />
+                )}
+
+                {/* 일반 필드 */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {sec.fields.map((f) => {
+                    if (f.type === "bool") {
+                      return (
+                        <label key={f.key} className="flex items-center gap-2 py-2 px-3 rounded-lg bg-bg text-xs">
+                          <input type="checkbox" checked={!!data[f.key]} onChange={(e) => update(sec.key, f.key, e.target.checked)} className="rounded accent-gold" />
+                          {f.label}
+                        </label>
+                      );
+                    }
+                    if (f.type === "select") {
+                      return (
+                        <div key={f.key} className="py-2 px-3 rounded-lg bg-bg">
+                          <label className="text-[10px] text-tx-3 mb-1 block">{f.label}</label>
+                          <select
+                            value={data[f.key] || f.options?.[0]}
+                            onChange={(e) => update(sec.key, f.key, e.target.value)}
+                            className="w-full h-7 px-2 text-xs bg-card border border-border rounded-md"
+                          >
+                            {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
+                          </select>
+                        </div>
+                      );
+                    }
+                    return (
+                      <FieldInput
+                        key={f.key}
+                        field={{ ...f, desc: "" }}
+                        value={f.type === "pct" || f.type === "negpct" ? data[f.key] : data[f.key]}
+                        onChange={(v) => update(sec.key, f.key, v)}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PartialLevelsEditor({ levels, onChange }: { levels: { pct: number; sell_ratio: number }[]; onChange: (l: { pct: number; sell_ratio: number }[]) => void }) {
+  const addLevel = () => onChange([...levels, { pct: 0.05, sell_ratio: 0.5 }]);
+  const removeLevel = (i: number) => onChange(levels.filter((_, idx) => idx !== i));
+  const updateLevel = (i: number, key: "pct" | "sell_ratio", val: number) => {
+    const next = levels.map((l, idx) => (idx === i ? { ...l, [key]: val } : l));
+    onChange(next);
+  };
+
+  return (
+    <div className="space-y-2">
+      {levels.map((lv, i) => (
+        <div key={i} className="flex items-center gap-2 bg-bg rounded-lg px-3 py-2">
+          <span className="text-[10px] text-tx-3 w-14">{i + 1}단계</span>
+          <div className="flex-1">
+            <label className="text-[10px] text-tx-3">목표</label>
+            <input
+              type="number" step="0.1" min="0" max="50"
+              value={Math.round(lv.pct * 10000) / 100}
+              onChange={(e) => updateLevel(i, "pct", Number(e.target.value) / 100)}
+              className="w-full h-6 px-2 text-xs num bg-card border border-border rounded"
+            />
+          </div>
+          <span className="text-[10px] text-tx-3">%</span>
+          <div className="flex-1">
+            <label className="text-[10px] text-tx-3">매도비율</label>
+            <input
+              type="number" step="0.01" min="0" max="1"
+              value={lv.sell_ratio}
+              onChange={(e) => updateLevel(i, "sell_ratio", Number(e.target.value))}
+              className="w-full h-6 px-2 text-xs num bg-card border border-border rounded"
+            />
+          </div>
+          <button onClick={() => removeLevel(i)} className="text-red text-xs hover:text-red/80 ml-1" title="삭제">&times;</button>
+        </div>
+      ))}
+      <button onClick={addLevel} className="text-xs text-gold hover:text-gold/80">+ 단계 추가</button>
     </div>
   );
 }
