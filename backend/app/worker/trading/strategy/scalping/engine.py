@@ -590,7 +590,13 @@ class TradingEngine:
                     continue
 
                 # 장외 시간 → 다음 장 시작까지 sleep
-                if not self._is_trading_hours():
+                from app.common.timezone import now_kst as _now_kst
+
+                _now = _now_kst()
+                _now_min = _now.hour * 60 + _now.minute
+                _market_open = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
+                _market_close = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+                if _now_min < _market_open or _now_min >= _market_close:
                     from app.common.market_hours import seconds_until_kst
 
                     wait = seconds_until_kst(MARKET_OPEN_HOUR, MARKET_OPEN_MIN)
