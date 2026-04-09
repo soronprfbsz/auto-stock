@@ -67,9 +67,11 @@ function groupByStock(items: ScanDetail[]): StockGroup[] {
   const groups: StockGroup[] = [];
   for (const [stockCode, phases] of map) {
     phases.sort((a, b) => {
-      const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      if (timeDiff !== 0) return timeDiff;
-      // 동일 시간이면 파이프라인 후순위가 위에 (최신 단계가 먼저 보이도록)
+      // 초 단위로 절삭하여 비교 (밀리초 차이로 같은 시간이 다르게 정렬되는 것 방지)
+      const secA = Math.floor(new Date(a.createdAt).getTime() / 1000);
+      const secB = Math.floor(new Date(b.createdAt).getTime() / 1000);
+      if (secB !== secA) return secB - secA;
+      // 동일 초이면 파이프라인 후순위가 위에 (품질차단 > AI승인 > 신호감지 > 후보감지)
       return (PHASE_CONFIG[b.phase]?.order ?? 99) - (PHASE_CONFIG[a.phase]?.order ?? 99);
     });
 
