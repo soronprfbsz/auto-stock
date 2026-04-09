@@ -11,12 +11,14 @@ import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import { stockApi } from "@/entities/stock/api";
 import { tradeApi } from "@/entities/trade/api";
-import { aiDecisionApi } from "@/entities/ai-decision/api";
+import { PipelineTimeline } from "@/widgets/pipeline-timeline/PipelineTimeline";
+import type { PipelineEntry } from "@/widgets/pipeline-timeline/PipelineTimeline";
 import { portfolioApi } from "@/entities/portfolio/api";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatQuantity, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor, getStrategyColorValue } from "@/shared/lib/strategy-label";
+import dayjs from "dayjs";
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -58,23 +60,14 @@ export function Component() {
     enabled: !!stockCode,
   });
 
-  const { data: aiLogs } = useQuery({
-    queryKey: ["aiLogs", stockCode, strategyTypeParam],
-    queryFn: () => aiDecisionApi.getList({
-      stockCode: stockCode!, perPage: 20,
-      ...(strategyTypeParam && { strategyType: strategyTypeParam }),
-    }).then((r) => r.data),
-    enabled: !!stockCode,
-  });
-
-  const { data: scanDetailsData } = useQuery({
-    queryKey: ["scanDetailsByStock", stockCode, strategyTypeParam],
-    queryFn: () => apiClient.get<{ items: Array<{
-      id: string; phase: string; detail: string; blockReason: string | null;
-      strategyType: string | null; priceAtEvent: number | null; createdAt: string;
-      aiDecisionId: string | null;
-    }> }>("/scan-details/by-stock", { params: {
-      stockCode: stockCode!, limit: 30,
+  const today = dayjs().format("YYYY-MM-DD");
+  const { data: pipelineData } = useQuery({
+    queryKey: ["pipelineByStock", stockCode, strategyTypeParam, today],
+    queryFn: () => apiClient.get<{ items: PipelineEntry[] }>("/scan-details/by-stock", { params: {
+      stockCode: stockCode!,
+      from: `${today}T00:00:00+09:00`,
+      to: `${today}T23:59:59.999+09:00`,
+      perPage: 200,
       ...(strategyTypeParam && { strategyType: strategyTypeParam }),
     } }).then((r) => r.data),
     enabled: !!stockCode,
@@ -88,7 +81,7 @@ export function Component() {
   const holding = holdingsData?.items?.find((h) => h.stockCode === stockCode);
   const stats = stockStats?.items?.[0];
   const trades = recentTrades?.items ?? [];
-  const decisions = aiLogs?.items ?? [];
+  const pipelineItems = pipelineData?.items ?? [];
 
   const unrealizedPnl = holding && priceData
     ? (priceData.currentPrice - holding.averageBuyPrice) * holding.quantity
@@ -97,7 +90,7 @@ export function Component() {
     ? ((priceData?.currentPrice ?? 0) - holding.averageBuyPrice) / holding.averageBuyPrice * 100
     : 0;
 
-  const today = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" });
+  const todayLabel = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" });
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -234,135 +227,20 @@ export function Component() {
         </Card>
       )}
 
-      {/* 전략 판단 이력 (scan_detail + ai_decision 통합) */}
-      {((scanDetailsData?.items?.length ?? 0) > 0 || decisions.length > 0) && (
-        <StrategyJudgmentHistory
-          scanDetails={scanDetailsData?.items ?? []}
-          aiDecisions={decisions}
-          strategies={strategies}
-          excluded={excluded}
-          onToggle={toggle}
-          onResetAll={resetAll}
-        />
+      {/* 전략 파이프라인 */}
+      {pipelineItems.length > 0 && (
+        <Card title="전략 파이프라인">
+          <div className="mb-3">
+            <StrategyFilterChips strategies={strategies} excluded={excluded} onToggle={toggle} onResetAll={resetAll} />
+          </div>
+          <PipelineTimeline
+            items={pipelineItems}
+            pipelinesPerPage={8}
+            strategyColor={strategyTypeParam ? getStrategyColorValue(strategyTypeParam) : undefined}
+          />
+        </Card>
       )}
     </div>
   );
 }
 
-// ── 전략 판단 이력 (scan_detail + ai_decision 통합) ────────────
-// 모든 전략에서 동일한 파이프라인 라벨 사용
-const PHASE_LABEL: Record<string, string> = {
-  candidate: "후보 감지", signal: "신호 감지", regime_blocked: "횡보 차단",
-  ai_pass: "AI 승인", ai_block: "AI 차단",
-  quality_pass: "품질 통과", quality_block: "품질 차단",
-  risk_block: "리스크 차단",
-  // ai_decision fallback (scan_detail에 미포함된 경우만 표시)
-  ai_buy: "AI 승인", ai_sell: "AI 차단", ai_hold: "AI 보류",
-};
-const PHASE_VARIANT: Record<string, "success" | "danger" | "warning" | "info" | "default"> = {
-  candidate: "default", signal: "info", regime_blocked: "danger",
-  ai_pass: "success", ai_block: "warning",
-  quality_pass: "success", quality_block: "danger",
-  risk_block: "danger",
-  ai_buy: "success", ai_sell: "warning", ai_hold: "default",
-};
-
-interface UnifiedEntry {
-  id: string;
-  timestamp: string;
-  strategyType: string | null;
-  phase: string;
-  text: string;
-  isBlock: boolean;
-  price?: number | null;
-  confidence?: number | null;
-}
-
-function StrategyJudgmentHistory({ scanDetails, aiDecisions, strategies, excluded, onToggle, onResetAll }: {
-  scanDetails: Array<{ id: string; phase: string; strategyType: string | null; createdAt: string; priceAtEvent: number | null; blockReason: string | null; detail: string; aiDecisionId: string | null }>;
-  aiDecisions: Array<{ id: string; strategyType: string | null; decision: string; confidence: number | null; responseText: string; decidedAt: string }>;
-  strategies: import("@/shared/lib/useStrategyFilter").StrategyFilterItem[];
-  excluded: Set<string>;
-  onToggle: (key: string) => void;
-  onResetAll: () => void;
-}) {
-  // scan_detail이 이미 참조한 ai_decision ID를 수집 (중복 제거용)
-  const linkedAiIds = new Set(scanDetails.map((sd) => sd.aiDecisionId).filter(Boolean));
-
-  // ai_decision → scan_detail ai_pass/ai_block에 confidence 매핑
-  const aiConfMap = new Map<string, number>();
-  for (const d of aiDecisions) {
-    if (d.confidence != null) aiConfMap.set(d.id, d.confidence);
-  }
-
-  // 통합 타임라인 (이미 서버 필터 적용됨)
-  const entries: UnifiedEntry[] = [
-    ...scanDetails.map((sd): UnifiedEntry => ({
-      id: `sd-${sd.id}`,
-      timestamp: sd.createdAt,
-      strategyType: sd.strategyType,
-      phase: sd.phase,
-      text: sd.blockReason || sd.detail || "",
-      isBlock: sd.phase.includes("block"),
-      price: sd.priceAtEvent,
-      // ai_pass/ai_block에 연결된 ai_decision의 confidence 표시
-      confidence: sd.aiDecisionId ? aiConfMap.get(sd.aiDecisionId) ?? null : null,
-    })),
-    // scan_detail에 이미 포함된 ai_decision은 제외 (중복 방지)
-    ...aiDecisions
-      .filter((d) => !linkedAiIds.has(d.id))
-      .map((d): UnifiedEntry => ({
-        id: `ai-${d.id}`,
-        timestamp: d.decidedAt,
-        strategyType: d.strategyType,
-        phase: `ai_${d.decision}`,
-        text: d.responseText || "",
-        isBlock: d.decision === "sell",
-        confidence: d.confidence,
-      })),
-  ].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-
-  return (
-    <Card title="AI 판단 이력">
-      <div className="mb-3">
-        <StrategyFilterChips strategies={strategies} excluded={excluded} onToggle={onToggle} onResetAll={onResetAll} />
-      </div>
-
-      {entries.length === 0 ? (
-        <p className="text-xs text-tx-3 text-center py-4">해당 전략의 판단 이력이 없습니다</p>
-      ) : (
-        <div className="divide-y divide-border">
-          {entries.map((e) => {
-            const color = e.strategyType ? getStrategyColorValue(e.strategyType) : "#888";
-            return (
-              <div
-                key={e.id}
-                className={`py-2.5 ${e.isBlock ? "opacity-60" : ""}`}
-                style={{ borderLeftWidth: 2, borderLeftColor: `${color}80`, paddingLeft: 8 }}
-              >
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] num text-tx-4">{formatDateTime(e.timestamp)}</span>
-                  {e.strategyType && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded" style={{ color, backgroundColor: `${color}15` }}>
-                      {getStrategyLabel(e.strategyType)}
-                    </span>
-                  )}
-                  <Badge variant={PHASE_VARIANT[e.phase] ?? "default"}>{PHASE_LABEL[e.phase] ?? e.phase}</Badge>
-                  {e.confidence != null && (
-                    <span className="text-[10px] num text-tx-3">신뢰도 {(e.confidence * 100).toFixed(0)}%</span>
-                  )}
-                  {e.price != null && (
-                    <span className="text-[11px] num text-tx-3 ml-auto">{formatKrw(e.price)}</span>
-                  )}
-                </div>
-                {e.text && (
-                  <p className={`text-xs mt-1 line-clamp-2 ${e.isBlock ? "text-red-400" : "text-tx-3"}`}>{e.text}</p>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </Card>
-  );
-}
