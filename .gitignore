@@ -32,6 +32,9 @@ dist/
 build/
 node_modules/
 
+# Git worktrees
+.worktrees/
+
 # Docker volumes
 postgres_data/
 redis_data/
