@@ -1,25 +1,59 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio/api";
+import { tradeApi } from "@/entities/trade/api";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 
 const PER_PAGE = 10;
 
-export default function TradeTable() {
+interface TradeTableProps {
+  dateRange?: DateRange;
+}
+
+export default function TradeTable({ dateRange }: TradeTableProps) {
   const [page, setPage] = useState(1);
 
-  const { data: executions, isLoading } = useQuery({
+  const dateParams = dateRange ? dateRangeToParams(dateRange) : undefined;
+
+  useEffect(() => { setPage(1); }, [dateRange?.from, dateRange?.to]);
+
+  const { data: kisExecutions, isLoading: kisLoading } = useQuery({
     queryKey: ["portfolio", "executions"],
     queryFn: () => portfolioApi.getExecutions().then((r) => r.data),
     refetchInterval: 30_000,
+    enabled: !dateRange,
   });
 
-  const items = executions ?? [];
+  const { data: tradeData, isLoading: tradeLoading } = useQuery({
+    queryKey: ["trades", "list", dateRange?.from, dateRange?.to],
+    queryFn: () => tradeApi.getList({ ...dateParams, perPage: 200 }).then((r) => r.data.items),
+    refetchInterval: 60_000,
+    enabled: !!dateRange,
+  });
+
+  const isLoading = dateRange ? tradeLoading : kisLoading;
+
+  // Trade와 Execution 모두 동일한 필드(stockCode, stockName, side, price, quantity, totalAmount, executedAt, strategyType)를 공유
+  const executions = dateRange
+    ? (tradeData ?? []).map((t) => ({
+        orderNo: t.kisOrderNo ?? t.id,
+        stockCode: t.stockCode,
+        stockName: t.stockName,
+        side: t.side,
+        quantity: t.quantity,
+        price: t.price,
+        totalAmount: t.totalAmount,
+        executedAt: t.executedAt ?? t.createdAt,
+        strategyType: t.strategyType,
+      }))
+    : (kisExecutions ?? []);
+  const items = executions;
   const totalPages = Math.ceil(items.length / PER_PAGE);
   const pageItems = items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
@@ -27,7 +61,7 @@ export default function TradeTable() {
     <div className="ui-card">
       <div className="flex items-center px-5 py-3 border-b border-border">
         <span className="text-sm font-semibold text-tx-2">체결 내역</span>
-        <span className="text-[10px] text-tx-3 ml-2">KIS 당일 체결</span>
+        <span className="text-[10px] text-tx-3 ml-2">{dateRange ? "DB 기간 조회" : "KIS 당일 체결"}</span>
       </div>
       {isLoading ? (
         <Spinner />

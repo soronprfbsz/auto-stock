@@ -172,6 +172,20 @@ class TradeRepository:
         return list(result.scalars().all())
 
     @staticmethod
+    def build_date_filter(from_dt: datetime | None, to_dt: datetime | None):
+        """날짜 범위 필터. from/to 모두 None이면 None (전체)."""
+        conditions = []
+        if from_dt:
+            conditions.append(Trade.created_at >= from_dt)
+        if to_dt:
+            conditions.append(Trade.created_at <= to_dt)
+        if not conditions:
+            return None
+        from sqlalchemy import and_
+
+        return and_(*conditions) if len(conditions) > 1 else conditions[0]
+
+    @staticmethod
     def build_period_filter(period: str):
         """기간 필터 조건을 반환한다. 'all'이면 None."""
         now = datetime.now(KST)

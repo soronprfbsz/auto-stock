@@ -59,9 +59,18 @@ class TradeService:
             raise TradeNotFoundError()
         return trade
 
-    async def get_stats(self, period: str = "all", strategy_type: str | None = None) -> dict:
-        """매매 통계 (FIFO 매칭 기반 승률/수익 계산)"""
-        period_filter = TradeRepository.build_period_filter(period)
+    async def get_stats(
+        self,
+        period: str = "all",
+        strategy_type: str | None = None,
+        from_dt: datetime | None = None,
+        to_dt: datetime | None = None,
+    ) -> dict:
+        """매매 통계 (FIFO 매칭 기반 승률/수익 계산). from/to 우선, 없으면 period 폴백."""
+        if from_dt or to_dt:
+            period_filter = TradeRepository.build_date_filter(from_dt, to_dt)
+        else:
+            period_filter = TradeRepository.build_period_filter(period)
         total_orders = await self._repo.get_filled_count_by_period(period_filter, strategy_type)
 
         # 전체 거래를 FIFO 매칭
@@ -154,9 +163,14 @@ class TradeService:
         stock_code: str | None = None,
         strategy_type: str | None = None,
         period: str = "all",
+        from_dt: datetime | None = None,
+        to_dt: datetime | None = None,
     ) -> list[dict]:
-        """종목+전략별 거래 통계 (FIFO 매칭 기반, 전략별 독립 집계)"""
-        period_filter = TradeRepository.build_period_filter(period)
+        """종목+전략별 거래 통계 (FIFO 매칭 기반). from/to 우선, 없으면 period 폴백."""
+        if from_dt or to_dt:
+            period_filter = TradeRepository.build_date_filter(from_dt, to_dt)
+        else:
+            period_filter = TradeRepository.build_period_filter(period)
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
         matches = self._fifo_match(all_trades)
         name_map = await self._load_stock_name_map()

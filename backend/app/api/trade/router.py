@@ -32,19 +32,29 @@ async def get_trades(
     trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code, strategy_type)
     items = [
         TradeResponse(
-            id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
-            side=t.side, order_type=t.order_type, quantity=t.quantity,
-            price=t.price, total_amount=t.total_amount, status=t.status,
+            id=t.id,
+            stock_code=t.stock_code,
+            stock_name=t.stock_name,
+            side=t.side,
+            order_type=t.order_type,
+            quantity=t.quantity,
+            price=t.price,
+            total_amount=t.total_amount,
+            status=t.status,
             strategy_type=t.strategy_type,
-            ai_decision_id=t.ai_decision_id, kis_order_no=t.kis_order_no,
-            executed_at=t.executed_at, created_at=t.created_at,
+            ai_decision_id=t.ai_decision_id,
+            kis_order_no=t.kis_order_no,
+            executed_at=t.executed_at,
+            created_at=t.created_at,
         )
         for t in trades
     ]
     return PaginatedResponse(
         items=items,
         pagination=Pagination(
-            page=page, per_page=per_page, total_count=total,
+            page=page,
+            per_page=per_page,
+            total_count=total,
             total_pages=-(-total // per_page) if total > 0 else 0,
         ),
     )
@@ -53,14 +63,16 @@ async def get_trades(
 @router.get("/stats", response_model=TradeStatsResponse)
 async def get_trade_stats(
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
+    from_dt: datetime | None = Query(None, alias="from"),
+    to_dt: datetime | None = Query(None, alias="to"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """매매 통계 (period: today, week, month, all)"""
+    """매매 통계 (from/to 우선, 없으면 period 폴백)"""
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
-    stats = await service.get_stats(period, strategy_type)
+    stats = await service.get_stats(period, strategy_type, from_dt, to_dt)
     return TradeStatsResponse(**stats)
 
 
@@ -82,14 +94,16 @@ async def get_daily_pnl(
 async def get_stats_by_stock(
     stock_code: str | None = Query(None, alias="stockCode"),
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
+    from_dt: datetime | None = Query(None, alias="from"),
+    to_dt: datetime | None = Query(None, alias="to"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """종목별 거래 통계 (stockCode 지정 시 단일 종목)"""
+    """종목별 거래 통계 (from/to 우선, 없으면 period 폴백)"""
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
-    data = await service.get_stats_by_stock(stock_code, strategy_type, period)
+    data = await service.get_stats_by_stock(stock_code, strategy_type, period, from_dt, to_dt)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 
@@ -105,11 +119,7 @@ async def fix_stock_names(
     from app.common.kis_factory import create_kis_stock
     from app.common.stock_resolver import resolve_stock_name
 
-    result = await db.execute(
-        select(Trade.stock_code).where(
-            Trade.stock_name.regexp_match(r"^\d{6}$")
-        ).distinct()
-    )
+    result = await db.execute(select(Trade.stock_code).where(Trade.stock_name.regexp_match(r"^\d{6}$")).distinct())
     bad_codes = [row.stock_code for row in result.all()]
 
     if not bad_codes:
@@ -122,10 +132,12 @@ async def fix_stock_names(
         name = await resolve_stock_name(db, code, kis)
         if name and name != code:
             await db.execute(
-                update(Trade).where(
+                update(Trade)
+                .where(
                     Trade.stock_code == code,
                     Trade.stock_name == code,
-                ).values(stock_name=name)
+                )
+                .values(stock_name=name)
             )
             fixed += 1
 
@@ -144,9 +156,17 @@ async def get_trade(
     service = TradeService(db, trading_mode=mode)
     t = await service.get_by_id(trade_id)
     return TradeResponse(
-        id=t.id, stock_code=t.stock_code, stock_name=t.stock_name,
-        side=t.side, order_type=t.order_type, quantity=t.quantity,
-        price=t.price, total_amount=t.total_amount, status=t.status,
-        ai_decision_id=t.ai_decision_id, kis_order_no=t.kis_order_no,
-        executed_at=t.executed_at, created_at=t.created_at,
+        id=t.id,
+        stock_code=t.stock_code,
+        stock_name=t.stock_name,
+        side=t.side,
+        order_type=t.order_type,
+        quantity=t.quantity,
+        price=t.price,
+        total_amount=t.total_amount,
+        status=t.status,
+        ai_decision_id=t.ai_decision_id,
+        kis_order_no=t.kis_order_no,
+        executed_at=t.executed_at,
+        created_at=t.created_at,
     )

@@ -7,7 +7,7 @@ import type { StockListItem } from "@/shared/ui/StockListCard";
 export function TodaySummary() {
   const { data: stockStats } = useQuery({
     queryKey: ["trades", "stats-by-stock", "today"],
-    queryFn: () => tradeApi.getStatsByStock(undefined, undefined, "today").then((r) => r.data),
+    queryFn: () => tradeApi.getStatsByStock({ period: "today" }).then((r) => r.data),
     refetchInterval: 60_000,
   });
 

@@ -8,8 +8,8 @@ export const tradeApi = {
     getById: (id: string) =>
         apiClient.get<Trade>("/trades/" + id),
 
-    getStats: (strategyType?: string) =>
-        apiClient.get<TradeStats>("/trades/stats", { params: strategyType ? { strategyType } : {} }),
+    getStats: (params?: { strategyType?: string; from?: string; to?: string }) =>
+        apiClient.get<TradeStats>("/trades/stats", { params: params ?? {} }),
 
     getDailyPnl: (days?: number, strategyType?: string) =>
         apiClient.get<ListResponse<DailyPnl>>("/trades/daily-pnl", {
@@ -19,12 +19,8 @@ export const tradeApi = {
             },
         }),
 
-    getStatsByStock: (stockCode?: string, strategyType?: string, period?: string) =>
+    getStatsByStock: (params?: { stockCode?: string; strategyType?: string; period?: string; from?: string; to?: string }) =>
         apiClient.get<ListResponse<StockStats>>("/trades/stats-by-stock", {
-            params: {
-                ...(stockCode ? { stockCode } : {}),
-                ...(strategyType ? { strategyType } : {}),
-                ...(period ? { period } : {}),
-            },
+            params: params ?? {},
         }),
 };

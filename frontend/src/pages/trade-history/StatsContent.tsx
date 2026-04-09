@@ -14,18 +14,25 @@ import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
 import type { DailyPnl, StockStats } from "@/entities/trade/model";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 
 const COLOR_UP = "#EF4444";
 const COLOR_DOWN = "#3B82F6";
 const COLOR_GOLD = "#D4A843";
 const fmtAxis = (v: number) => v === 0 ? "0" : new Intl.NumberFormat("ko-KR").format(v);
 const fmtDate = (v: string) => { const p = v.split("-"); return `${p[1]}/${p[2]}`; };
-export function StatsContent() {
+
+interface StatsContentProps {
+  dateRange: DateRange;
+}
+
+export function StatsContent({ dateRange }: StatsContentProps) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
+  const dateParams = dateRangeToParams(dateRange);
 
   const { data: statsData } = useQuery({
-    queryKey: ["trades", "stats", strategyTypeParam],
-    queryFn: () => tradeApi.getStats(strategyTypeParam).then((r) => r.data),
+    queryKey: ["trades", "stats", strategyTypeParam, dateRange.from, dateRange.to],
+    queryFn: () => tradeApi.getStats({ strategyType: strategyTypeParam, ...dateParams }).then((r) => r.data),
     refetchInterval: 60_000,
   });
   const { data: dailyPnlData } = useQuery({
@@ -34,8 +41,8 @@ export function StatsContent() {
     refetchInterval: 60_000,
   });
   const { data: stockStatsData } = useQuery({
-    queryKey: ["trades", "stats-by-stock", strategyTypeParam],
-    queryFn: () => tradeApi.getStatsByStock(undefined, strategyTypeParam).then((r) => r.data),
+    queryKey: ["trades", "stats-by-stock", strategyTypeParam, dateRange.from, dateRange.to],
+    queryFn: () => tradeApi.getStatsByStock({ strategyType: strategyTypeParam, ...dateParams }).then((r) => r.data),
     refetchInterval: 60_000,
   });
   const { data: balanceData } = useQuery({ queryKey: ["portfolio", "balance"], queryFn: () => portfolioApi.getBalance().then((r) => r.data) });
@@ -75,7 +82,7 @@ export function StatsContent() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated"><BarChart3 className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">총 거래</p><p className="text-lg font-bold num">{totalTrades}<span className="text-sm font-normal text-tx-3 ml-1">건</span></p></div>
+            <div><p className="text-xs text-tx-3 mb-1">거래</p><p className="text-lg font-bold num">{totalTrades}<span className="text-sm font-normal text-tx-3 ml-1">건</span></p></div>
           </div>
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated"><Target className="w-4 h-4 text-tx-3" /></div>
@@ -83,7 +90,7 @@ export function StatsContent() {
           </div>
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-lg bg-elevated"><TrendingUp className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">총손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatSignedKrwWithRate(totalProfit, totalProfitRate)}</p></div>
+            <div><p className="text-xs text-tx-3 mb-1">손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatSignedKrwWithRate(totalProfit, totalProfitRate)}</p></div>
           </div>
         </div>
       </Card>

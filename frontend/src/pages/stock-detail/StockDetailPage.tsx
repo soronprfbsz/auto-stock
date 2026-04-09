@@ -50,7 +50,7 @@ export function Component() {
 
   const { data: stockStats } = useQuery({
     queryKey: ["stockStats", stockCode],
-    queryFn: () => tradeApi.getStatsByStock(stockCode!).then((r) => r.data),
+    queryFn: () => tradeApi.getStatsByStock({ stockCode: stockCode! }).then((r) => r.data),
     enabled: !!stockCode,
   });
 
