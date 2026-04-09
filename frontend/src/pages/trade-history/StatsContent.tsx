@@ -126,7 +126,7 @@ export function StatsContent() {
             {stockStats.map((stock: StockStats) => {
               const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
               return (
-                <Link key={stock.stockCode} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
+                <Link key={`${stock.stockCode}-${stock.strategyType ?? ""}`} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div>
@@ -134,7 +134,7 @@ export function StatsContent() {
                         <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        {(stock.strategyTypes?.length ? stock.strategyTypes : (stock.strategyType ? [stock.strategyType] : [])).map((strategyType) => (
+                        {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
                           <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
                         ))}
                         <span className="text-[10px] text-tx-3 num">{stock.totalTrades}건</span>
@@ -166,11 +166,11 @@ export function StatsContent() {
                   const wr = sc > 0 ? (stock.winCount / sc) * 100 : 0;
                   const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
                   return (
-                    <tr key={stock.stockCode}>
+                    <tr key={`${stock.stockCode}-${stock.strategyType ?? ""}`}>
                       <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
                       <td className="text-center">
                         <div className="flex flex-wrap justify-center gap-1">
-                          {(stock.strategyTypes?.length ? stock.strategyTypes : (stock.strategyType ? [stock.strategyType] : [])).map((strategyType) => (
+                          {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
                             <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
                           ))}
                         </div>

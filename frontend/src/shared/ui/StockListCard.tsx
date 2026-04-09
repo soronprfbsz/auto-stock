@@ -84,7 +84,7 @@ export function StockListCard({ title, items, emptyIcon, emptyMessage, emptyDesc
       ) : (
         <>
           <div className="divide-y divide-border">
-            {pageItems.map((item) => <StockRow key={item.stockCode} item={item} />)}
+            {pageItems.map((item, i) => <StockRow key={`${item.stockCode}-${item.strategies[0] ?? i}`} item={item} />)}
           </div>
           <div className="flex items-center justify-between text-xs text-tx-3 pt-2 mt-1 border-t border-border">
             <span>총 <span className="num text-tx-2">{items.length}</span>종목</span>

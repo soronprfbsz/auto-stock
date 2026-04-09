@@ -16,7 +16,7 @@ export function TodaySummary() {
     .map((s) => ({
       stockCode: s.stockCode,
       stockName: s.stockName,
-      strategies: s.strategyTypes?.length ? s.strategyTypes : s.strategyType ? [s.strategyType] : [],
+      strategies: s.strategyType ? [s.strategyType] : [],
       rate: s.profitRate,
       subText: `${formatSignedKrw(s.totalProfit)} · ${s.totalTrades}건`,
     }));
