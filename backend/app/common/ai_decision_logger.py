@@ -3,6 +3,8 @@
 모든 전략에서 AI를 호출한 후 이 함수로 결과를 기록한다.
 """
 
+from datetime import datetime, timezone
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.ai_log.model import AiDecision
@@ -40,6 +42,7 @@ async def save_ai_decision(
         cost_usd=cost_usd,
         strategy_type=strategy_type,
         trading_mode=trading_mode,
+        decided_at=datetime.now(timezone.utc),
     )
     db.add(record)
     await db.flush()  # id 생성을 위해 flush (commit은 호출자)
