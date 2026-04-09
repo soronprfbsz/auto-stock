@@ -9,53 +9,31 @@ export function PortfolioSummary() {
     refetchInterval: 30_000,
   });
 
-  const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
-  const nextDaySettlementAmount = balanceData?.nextDaySettlementAmount ?? 0;
-  const holdingCount = balanceData?.items?.length ?? 0;
-  const totalBuyAmount = balanceData?.purchaseAmount ?? 0;
+  const netAsset = balanceData?.netAsset ?? 0;
+  const deposit = balanceData?.deposit ?? 0;
+  const stockEval = balanceData?.totalEvalAmount ?? 0;
+  const settlement = balanceData?.nextDaySettlementAmount ?? 0;
 
-  // D+1 정산: 잔고 증가 예정(양수) = c-up(빨강), 감소 예정(음수) = c-down(파랑)
-  const settlementColor = nextDaySettlementAmount > 0
-    ? "c-up" : nextDaySettlementAmount < 0
-      ? "c-down" : "";
+  // D+1 정산: 잔고 증가 예정(양수) = 빨강, 감소 예정(음수) = 파랑
+  const settlementColor = settlement > 0 ? "c-up" : settlement < 0 ? "c-down" : "";
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
-      <StatCard label="총 평가금액" value={formatKrw(totalEvalAmount)} mono />
-      <StatCard label="총 투자금액" value={formatKrw(totalBuyAmount)} mono />
-      <StatCard
-        label="D+1 정산"
-        value={formatSignedKrw(nextDaySettlementAmount)}
-        mono
-        colorClass={settlementColor}
-      />
-      <StatCard label="보유 종목" value={`${holdingCount}`} unit="종목" />
+      <StatCard label="순자산" value={formatKrw(netAsset)} mono />
+      <StatCard label="예수금" value={formatKrw(deposit)} mono />
+      <StatCard label="주식 평가" value={formatKrw(stockEval)} mono />
+      <StatCard label="D+1 정산" value={formatSignedKrw(settlement)} mono colorClass={settlementColor} />
     </div>
   );
 }
 
-function StatCard({
-  label,
-  value,
-  unit,
-  mono,
-  colorClass,
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-  mono?: boolean;
-  colorClass?: string;
+function StatCard({ label, value, mono, colorClass }: {
+  label: string; value: string; mono?: boolean; colorClass?: string;
 }) {
   return (
     <div className="ui-card p-3 md:p-4">
       <p className="text-xs text-tx-3 font-medium mb-2">{label}</p>
-      <p className={`text-lg font-bold ${mono ? "num" : ""} ${colorClass ?? ""}`}>
-        {value}
-        {unit && (
-          <span className="text-sm font-normal text-tx-3 ml-1">{unit}</span>
-        )}
-      </p>
+      <p className={`text-lg font-bold ${mono ? "num" : ""} ${colorClass ?? ""}`}>{value}</p>
     </div>
   );
 }
