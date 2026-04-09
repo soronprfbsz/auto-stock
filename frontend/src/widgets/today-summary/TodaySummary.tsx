@@ -1,100 +1,34 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { Card } from "@/shared/ui/Card";
-import { EmptyState } from "@/shared/ui/EmptyState";
 import { tradeApi } from "@/entities/trade/api";
-import { formatSignedKrw, formatPercent } from "@/shared/lib/format-number";
-import { getPnlClass } from "@/shared/lib/pnl-color";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
-
-const PER_PAGE = 5;
-
-function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyType?: string | null; strategyTypes?: string[]; totalTrades: number; avgBuyPrice: number; avgSellPrice: number; totalProfit: number; profitRate: number; lastSellAt?: string | null } }) {
-  const profitClass = getPnlClass(s.totalProfit, "text-tx-3");
-  const strategyTypes = s.strategyTypes?.length ? s.strategyTypes : (s.strategyType ? [s.strategyType] : []);
-
-  // 전략 칩 배경색 매핑
-  const chipBgMap: Record<string, string> = {
-    "text-blue-400": "bg-blue-500/10",
-    "text-purple-400": "bg-purple-500/10",
-    "text-orange-400": "bg-orange-500/10",
-    "text-emerald-400": "bg-emerald-500/10",
-    "text-red-400": "bg-red-500/10",
-    "text-cyan-400": "bg-cyan-500/10",
-    "text-amber-400": "bg-amber-500/10",
-    "text-fuchsia-400": "bg-fuchsia-500/10",
-  };
-
-  return (
-    <Link
-      to={`/stocks/${s.stockCode}`}
-      className="flex items-center justify-between py-2 hover:bg-elevated/50 transition-colors rounded"
-    >
-      <div className="min-w-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[13px] font-medium text-tx">{s.stockName}</span>
-          {strategyTypes.map((strategyType) => {
-            const sc = getStrategyColor(strategyType);
-            const bg = chipBgMap[sc] ?? "bg-tx-3/10";
-            return (
-              <span key={strategyType} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${sc} ${bg}`}>
-                {getStrategyLabel(strategyType)}
-              </span>
-            );
-          })}
-        </div>
-        <div className="text-[11px] text-tx-3 num mt-0.5">{s.stockCode}</div>
-      </div>
-      <div className="text-right shrink-0 ml-4">
-        <div className={`text-[13px] font-semibold num ${profitClass}`}>
-          {formatPercent(s.profitRate)}
-        </div>
-        <div className="text-[11px] text-tx-3 num mt-0.5">
-          {formatSignedKrw(s.totalProfit)} · {s.totalTrades}건
-        </div>
-      </div>
-    </Link>
-  );
-}
+import { formatSignedKrw } from "@/shared/lib/format-number";
+import { StockListCard } from "@/shared/ui/StockListCard";
+import type { StockListItem } from "@/shared/ui/StockListCard";
 
 export function TodaySummary() {
-  const [page, setPage] = useState(1);
-
   const { data: stockStats } = useQuery({
     queryKey: ["trades", "stats-by-stock", "today"],
     queryFn: () => tradeApi.getStatsByStock(undefined, undefined, "today").then((r) => r.data),
     refetchInterval: 60_000,
   });
 
-  const sorted = [...(stockStats?.items ?? [])].sort(
-    (a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime(),
-  );
-  const totalPages = Math.ceil(sorted.length / PER_PAGE);
-  const pageItems = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const items: StockListItem[] = [...(stockStats?.items ?? [])]
+    .sort((a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime())
+    .map((s) => ({
+      stockCode: s.stockCode,
+      stockName: s.stockName,
+      strategies: s.strategyTypes?.length ? s.strategyTypes : s.strategyType ? [s.strategyType] : [],
+      rate: s.profitRate,
+      subText: `${formatSignedKrw(s.totalProfit)} · ${s.totalTrades}건`,
+    }));
 
   return (
-    <Card title="종목별 성과" className="h-full [&>div:last-child]:pt-0 [&>div:last-child]:px-4 [&>div:last-child]:md:px-5 [&>div:last-child]:pb-3">
-      {!sorted.length ? (
-        <EmptyState icon="📊" message="매매 데이터 없음" description="거래가 체결되면 종목별 성과가 표시됩니다" className="py-4" />
-      ) : (
-        <>
-          <div className="divide-y divide-border">
-            {pageItems.map((s) => <StockRow key={s.stockCode} s={s} />)}
-          </div>
-          <div className="flex items-center justify-between text-xs text-tx-3 pt-2 mt-1 border-t border-border">
-            <span>총 <span className="num text-tx-2">{sorted.length}</span>종목</span>
-            {totalPages > 1 && (
-              <div className="flex items-center gap-3">
-                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
-                <span className="num text-tx-2">{page} / {totalPages}</span>
-                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
-              </div>
-            )}
-          </div>
-        </>
-      )}
-    </Card>
+    <StockListCard
+      title="종목별 성과"
+      items={items}
+      emptyIcon="📊"
+      emptyMessage="매매 데이터 없음"
+      emptyDesc="거래가 체결되면 종목별 성과가 표시됩니다"
+    />
   );
 }
 
