@@ -90,8 +90,6 @@ export function Component() {
     ? ((priceData?.currentPrice ?? 0) - holding.averageBuyPrice) / holding.averageBuyPrice * 100
     : 0;
 
-  const todayLabel = new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" });
-
   return (
     <div className="space-y-4 md:space-y-5">
       {/* header */}
@@ -243,4 +241,3 @@ export function Component() {
     </div>
   );
 }
-

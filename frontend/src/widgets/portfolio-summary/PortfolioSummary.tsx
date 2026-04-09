@@ -12,9 +12,7 @@ export function PortfolioSummary() {
   const totalEvalAmount = balanceData?.totalEvalAmount ?? 0;
   const nextDaySettlementAmount = balanceData?.nextDaySettlementAmount ?? 0;
   const holdingCount = balanceData?.items?.length ?? 0;
-  const totalBuyAmount = balanceData?.items?.reduce(
-    (sum: number, h: { averageBuyPrice: number; quantity: number }) => sum + h.averageBuyPrice * h.quantity, 0,
-  ) ?? 0;
+  const totalBuyAmount = balanceData?.purchaseAmount ?? 0;
 
   // D+1 정산: 잔고 증가 예정(양수) = c-up(빨강), 감소 예정(음수) = c-down(파랑)
   const settlementColor = nextDaySettlementAmount > 0
