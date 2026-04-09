@@ -10,19 +10,19 @@ export function PortfolioSummary() {
   });
 
   const netAsset = balanceData?.netAsset ?? 0;
+  const totalEval = balanceData?.totalEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
-  const stockEval = balanceData?.totalEvalAmount ?? 0;
-  const settlement = balanceData?.nextDaySettlementAmount ?? 0;
+  const d2Settlement = balanceData?.d2SettlementAmount ?? 0;
 
-  // D+1 정산: 잔고 증가 예정(양수) = 빨강, 감소 예정(음수) = 파랑
-  const settlementColor = settlement > 0 ? "c-up" : settlement < 0 ? "c-down" : "";
+  // D+2 예수금: 양수 = 빨강, 음수 = 파랑
+  const d2Color = d2Settlement > 0 ? "c-up" : d2Settlement < 0 ? "c-down" : "";
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
       <StatCard label="순자산" value={formatKrw(netAsset)} mono />
+      <StatCard label="평가 금액" value={formatKrw(totalEval)} mono />
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
-      <StatCard label="주식 평가" value={formatKrw(stockEval)} mono />
-      <StatCard label="D+1 정산" value={formatSignedKrw(settlement)} mono colorClass={settlementColor} />
+      <StatCard label="D+2 예수금" value={formatSignedKrw(d2Settlement)} mono colorClass={d2Color} />
     </div>
   );
 }

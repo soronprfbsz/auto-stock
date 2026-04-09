@@ -109,8 +109,12 @@ class DataCollector:
         """WebSocket 메시지 수신 루프"""
         while self._is_running:
             if not self._is_market_hours():
-                logger.info("장외 시간, 대기 중...")
-                await asyncio.sleep(60)
+                wait_sec = self._seconds_until_market_open()
+                logger.info(
+                    "장외 시간, 다음 장 시작까지 대기",
+                    wait_minutes=round(wait_sec / 60),
+                )
+                await asyncio.sleep(wait_sec)
                 continue
 
             try:
@@ -295,3 +299,25 @@ class DataCollector:
         pre_open = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE
         close = MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE + 30  # 시간외 30분 포함
         return pre_open <= t <= close
+
+    @staticmethod
+    def _seconds_until_market_open() -> int:
+        """다음 장 시작(PRE_MARKET)까지 남은 초를 계산한다."""
+        from app.common.timezone import now_kst as _now_kst
+
+        now = _now_kst()
+        target_hour, target_min = PRE_MARKET_HOUR, PRE_MARKET_MINUTE
+
+        # 오늘 장 시작 시각
+        today_open = now.replace(hour=target_hour, minute=target_min, second=0, microsecond=0)
+
+        if now < today_open:
+            # 아직 오늘 장 시작 전
+            delta = (today_open - now).total_seconds()
+        else:
+            # 오늘 장 끝남 → 내일 장 시작까지
+            tomorrow_open = today_open + timedelta(days=1)
+            delta = (tomorrow_open - now).total_seconds()
+
+        # 최소 60초, 최대 24시간
+        return max(60, min(int(delta), 86400))

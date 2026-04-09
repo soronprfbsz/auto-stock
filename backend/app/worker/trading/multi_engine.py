@@ -132,13 +132,16 @@ class MultiStrategyEngine:
 
         # reload 감시 + 주기적 KIS 동기화 task 추가
         reload_task = asyncio.create_task(
-            self._watch_reload(), name="reload-watcher",
+            self._watch_reload(),
+            name="reload-watcher",
         )
         sync_task = asyncio.create_task(
-            self._periodic_kis_sync(kis_stock, is_mock=is_mock), name="kis-sync",
+            self._periodic_kis_sync(kis_stock, is_mock=is_mock),
+            name="kis-sync",
         )
         backfill_task = asyncio.create_task(
-            self._periodic_price_backfill(), name="price-backfill",
+            self._periodic_price_backfill(),
+            name="price-backfill",
         )
 
         # 엔진 tasks + reload watcher + sync + backfill 동시 실행
@@ -193,14 +196,19 @@ class MultiStrategyEngine:
 
         normalized_code = normalize_stock_code(stock_code)
         code_candidates = {stock_code.strip(), normalized_code}
-        recent_trade = (await self._db.execute(
-            select(Trade).where(
-                Trade.stock_code.in_(code_candidates),
-                Trade.status.in_(["filled", "simulated"]),
-                Trade.strategy_type.isnot(None),
-                Trade.trading_mode == trading_mode,
-            ).order_by(Trade.created_at.desc()).limit(1)
-        )).scalar_one_or_none()
+        recent_trade = (
+            await self._db.execute(
+                select(Trade)
+                .where(
+                    Trade.stock_code.in_(code_candidates),
+                    Trade.status.in_(["filled", "simulated"]),
+                    Trade.strategy_type.isnot(None),
+                    Trade.trading_mode == trading_mode,
+                )
+                .order_by(Trade.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
         return recent_trade.strategy_type if recent_trade else None
 
     async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> int:
@@ -213,14 +221,15 @@ class MultiStrategyEngine:
         balance = await kis_stock.get_balance()
         kis_map = {normalize_stock_code(item.stock_code): item for item in balance.items}
         trading_mode = "mock" if is_mock else "real"
-        all_holdings = (await self._db.execute(
-            select(Holding).where(Holding.trading_mode == trading_mode)
-        )).scalars().all()
+        all_holdings = (
+            (await self._db.execute(select(Holding).where(Holding.trading_mode == trading_mode))).scalars().all()
+        )
         db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
         changed = 0
 
         # DB에만 있고 KIS에 없음 → 삭제 (단, 당일 매수 종목은 보호)
         from datetime import datetime, timezone
+
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         for code, h in db_map.items():
             if code not in kis_map:
@@ -228,28 +237,37 @@ class MultiStrategyEngine:
                 code_variants = {code, h.stock_code}
                 # 모의투자: 당일 매수 기록이 있으면 유령 삭제 방지 (KIS 잔고 미반영 보호)
                 if is_mock:
-                    today_buy = (await self._db.execute(
-                        select(Trade).where(
-                            Trade.stock_code.in_(code_variants),
-                            Trade.side == "buy",
-                            Trade.status.in_(["filled", "simulated"]),
-                            Trade.created_at >= today_start,
-                            Trade.trading_mode == trading_mode,
-                        ).limit(1)
-                    )).scalar_one_or_none()
-                    today_sell = (await self._db.execute(
-                        select(Trade).where(
-                            Trade.stock_code.in_(code_variants),
-                            Trade.side == "sell",
-                            Trade.status.in_(["filled", "simulated"]),
-                            Trade.created_at >= today_start,
-                            Trade.trading_mode == trading_mode,
-                        ).limit(1)
-                    )).scalar_one_or_none()
+                    today_buy = (
+                        await self._db.execute(
+                            select(Trade)
+                            .where(
+                                Trade.stock_code.in_(code_variants),
+                                Trade.side == "buy",
+                                Trade.status.in_(["filled", "simulated"]),
+                                Trade.created_at >= today_start,
+                                Trade.trading_mode == trading_mode,
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
+                    today_sell = (
+                        await self._db.execute(
+                            select(Trade)
+                            .where(
+                                Trade.stock_code.in_(code_variants),
+                                Trade.side == "sell",
+                                Trade.status.in_(["filled", "simulated"]),
+                                Trade.created_at >= today_start,
+                                Trade.trading_mode == trading_mode,
+                            )
+                            .limit(1)
+                        )
+                    ).scalar_one_or_none()
                     if today_buy and not today_sell:
                         logger.info(
                             "KIS 동기화: 모의투자 당일 매수 holding 보호",
-                            stock_code=code, strategy_type=h.strategy_type,
+                            stock_code=code,
+                            strategy_type=h.strategy_type,
                         )
                         continue
                 await self._db.delete(h)
@@ -271,7 +289,9 @@ class MultiStrategyEngine:
                 if recent_strategy and recent_strategy != h.strategy_type:
                     logger.info(
                         "KIS 동기화: strategy_type 보정",
-                        stock_code=code, old=h.strategy_type, new=recent_strategy,
+                        stock_code=code,
+                        old=h.strategy_type,
+                        new=recent_strategy,
                     )
                     h.strategy_type = recent_strategy
                     changed += 1
@@ -281,14 +301,16 @@ class MultiStrategyEngine:
                 # 잔여 물량이 unmanaged 상태가 되어 손절/익절이 영구히 멈출 수 있다.
                 # KIS를 source of truth로 보고 현재 잔고를 우선 반영한다.
                 strategy = await self._find_recent_strategy_type(code, trading_mode) or "unknown"
-                self._db.add(Holding(
-                    stock_code=code,
-                    stock_name=item.stock_name,
-                    strategy_type=strategy,
-                    quantity=item.quantity,
-                    average_buy_price=item.average_price,
-                    trading_mode=trading_mode,
-                ))
+                self._db.add(
+                    Holding(
+                        stock_code=code,
+                        stock_name=item.stock_name,
+                        strategy_type=strategy,
+                        quantity=item.quantity,
+                        average_buy_price=item.average_price,
+                        trading_mode=trading_mode,
+                    )
+                )
                 changed += 1
                 logger.info("KIS 동기화: holding 추가", stock_code=code, strategy=strategy)
 
@@ -297,7 +319,9 @@ class MultiStrategyEngine:
         return changed
 
     async def _liquidate_inactive_holdings(
-        self, kis_stock: KisDomesticStock, active_types: set[str],
+        self,
+        kis_stock: KisDomesticStock,
+        active_types: set[str],
     ) -> None:
         """비활성 전략의 보유 종목을 자동 청산.
 
@@ -311,9 +335,7 @@ class MultiStrategyEngine:
 
         try:
             mode = await get_trading_mode(self._redis)
-            all_holdings = (await self._db.execute(
-                select(Holding).where(Holding.trading_mode == mode)
-            )).scalars().all()
+            all_holdings = (await self._db.execute(select(Holding).where(Holding.trading_mode == mode))).scalars().all()
             inactive_holdings = []
             for h in all_holdings:
                 if h.strategy_type == "unknown":
@@ -339,8 +361,12 @@ class MultiStrategyEngine:
                 )
                 try:
                     trade = await executor.execute_order(
-                        h.strategy_type, h.stock_code, h.stock_name,
-                        "sell", h.quantity, 0,
+                        h.strategy_type,
+                        h.stock_code,
+                        h.stock_name,
+                        "sell",
+                        h.quantity,
+                        0,
                         estimated_price=h.average_buy_price,
                         trading_mode=mode,
                     )
@@ -362,10 +388,18 @@ class MultiStrategyEngine:
             logger.error("글로벌 잔고 동기화 실패 (무시)", error=str(e))
 
     async def _periodic_kis_sync(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> None:
-        """장중 주기적으로 KIS 잔고와 DB Holding을 동기화."""
+        """장중 주기적으로 KIS 잔고와 DB Holding을 동기화.
+
+        장외 시간에는 다음 장 시작까지 한 번에 sleep하여 불필요한 API 호출을 방지한다.
+        """
         from app.worker.trading.defaults import KIS_SYNC_INTERVAL_SEC
 
         while True:
+            if not self._is_engine_active_hours():
+                wait_sec = self._seconds_until_engine_active()
+                logger.info("KIS 동기화: 장외 시간, 대기", wait_minutes=round(wait_sec / 60))
+                await asyncio.sleep(wait_sec)
+                continue
             await asyncio.sleep(KIS_SYNC_INTERVAL_SEC)
             try:
                 changed = await self._sync_holdings_with_kis(kis_stock, is_mock=is_mock)
@@ -377,10 +411,17 @@ class MultiStrategyEngine:
                 logger.debug("KIS 주기 동기화 실패", error=str(e))
 
     async def _periodic_price_backfill(self) -> None:
-        """5분마다 scan_detail의 price_after_5m/10m을 백필."""
+        """5분마다 scan_detail의 price_after_5m/10m을 백필.
+
+        장외 시간에는 다음 장 시작까지 한 번에 sleep.
+        """
         from app.worker.trading.price_backfill import backfill_prices
 
         while True:
+            if not self._is_engine_active_hours():
+                wait_sec = self._seconds_until_engine_active()
+                await asyncio.sleep(wait_sec)
+                continue
             await asyncio.sleep(300)  # 5분
             try:
                 updated = await backfill_prices(self._db, batch_size=50)
@@ -390,6 +431,42 @@ class MultiStrategyEngine:
                 return
             except Exception as e:
                 logger.debug("가격 백필 실패", error=str(e))
+
+    @staticmethod
+    def _is_engine_active_hours() -> bool:
+        """엔진 인프라(KIS 동기화, 백필)가 활성화되어야 하는 시간인지 확인.
+
+        PRE_MARKET(08:30) ~ MARKET_CLOSE+60분(16:30) 범위.
+        새 전략이 추가되어 시간대가 달라지면 상수만 조정하면 된다.
+        """
+        from app.common.timezone import now_kst as _now_kst
+        from app.external.kis.constants import (
+            MARKET_CLOSE_HOUR,
+            MARKET_CLOSE_MINUTE,
+            PRE_MARKET_HOUR,
+            PRE_MARKET_MINUTE,
+        )
+
+        now = _now_kst()
+        t = now.hour * 60 + now.minute
+        start = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE  # 08:30
+        end = MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE + 60  # 16:30
+        return start <= t <= end
+
+    @staticmethod
+    def _seconds_until_engine_active() -> int:
+        """다음 엔진 활성 시간(PRE_MARKET)까지 남은 초를 계산한다."""
+        from datetime import timedelta
+
+        from app.common.timezone import now_kst as _now_kst
+        from app.external.kis.constants import PRE_MARKET_HOUR, PRE_MARKET_MINUTE
+
+        now = _now_kst()
+        target = now.replace(hour=PRE_MARKET_HOUR, minute=PRE_MARKET_MINUTE, second=0, microsecond=0)
+        if now >= target:
+            target += timedelta(days=1)
+        delta = int((target - now).total_seconds())
+        return max(60, min(delta, 86400))
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""

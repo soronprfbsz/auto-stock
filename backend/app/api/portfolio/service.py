@@ -15,7 +15,7 @@ from app.api.portfolio.schema import (
 )
 from app.api.setting.repository import SettingRepository
 from app.common.kis_factory import create_kis_stock
-from app.config import settings
+from app.common.stock_code import normalize_stock_code
 from app.external.kis.auth import get_trading_mode
 
 
@@ -37,9 +37,7 @@ class PortfolioService:
         # Holding 테이블에서 현재 모드의 holding 조회
         db_holdings: dict[str, Holding] = {}
         if db:
-            holdings_result = await db.execute(
-                select(Holding).where(Holding.trading_mode == mode)
-            )
+            holdings_result = await db.execute(select(Holding).where(Holding.trading_mode == mode))
             for h in holdings_result.scalars().all():
                 db_holdings[h.stock_code] = h
 
@@ -67,17 +65,19 @@ class PortfolioService:
             for code, h in db_holdings.items():
                 if code not in kis_codes:
                     cost = int(h.average_buy_price) * h.quantity
-                    items.append(BalanceItemResponse(
-                        stock_code=h.stock_code,
-                        stock_name=h.stock_name,
-                        strategy_type=h.strategy_type,
-                        quantity=h.quantity,
-                        average_price=int(h.average_buy_price),
-                        current_price=int(h.average_buy_price),
-                        eval_amount=cost,
-                        profit_loss=0,
-                        profit_rate=0.0,
-                    ))
+                    items.append(
+                        BalanceItemResponse(
+                            stock_code=h.stock_code,
+                            stock_name=h.stock_name,
+                            strategy_type=h.strategy_type,
+                            quantity=h.quantity,
+                            average_price=int(h.average_buy_price),
+                            current_price=int(h.average_buy_price),
+                            eval_amount=cost,
+                            profit_loss=0,
+                            profit_rate=0.0,
+                        )
+                    )
                     extra_purchase += cost
                     extra_eval += cost
 
@@ -89,13 +89,80 @@ class PortfolioService:
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,
             total_profit_loss=balance.total_profit_loss,
-            total_profit_rate=round((balance.total_profit_loss / balance.purchase_amount * 100), 2) if balance.purchase_amount > 0 else 0.0,
+            total_profit_rate=round((balance.total_profit_loss / balance.purchase_amount * 100), 2)
+            if balance.purchase_amount > 0
+            else 0.0,
             net_asset=balance.net_asset,
             items=items,
         )
 
     @staticmethod
-    async def get_today_trades(redis_client: aioredis.Redis, db: AsyncSession | None = None) -> TodayTradesSummaryResponse:
+    async def sync_holdings_with_kis(
+        redis_client: aioredis.Redis,
+        db: AsyncSession,
+    ) -> dict:
+        """KIS 잔고와 DB Holding 테이블 동기화. 잔존 데이터 정리."""
+        import structlog
+
+        logger = structlog.get_logger()
+        mode = await get_trading_mode(redis_client)
+        kis_stock = await create_kis_stock(redis_client)
+        balance = await kis_stock.get_balance()
+
+        kis_map = {normalize_stock_code(item.stock_code): item for item in balance.items}
+        all_holdings = (await db.execute(select(Holding).where(Holding.trading_mode == mode))).scalars().all()
+
+        deleted = []
+        updated = []
+        added = []
+
+        # DB에만 있고 KIS에 없음 → 삭제
+        for h in all_holdings:
+            code = normalize_stock_code(h.stock_code)
+            if code not in kis_map:
+                deleted.append({"stock_code": h.stock_code, "stock_name": h.stock_name})
+                await db.delete(h)
+                logger.info("잔고 동기화: 삭제", stock_code=code)
+
+        # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
+        db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
+        for code, item in kis_map.items():
+            h = db_map.get(code)
+            if h:
+                if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                    h.quantity = item.quantity
+                    h.average_buy_price = item.average_price
+                    h.stock_name = item.stock_name or h.stock_name
+                    updated.append({"stock_code": code, "stock_name": item.stock_name})
+                    logger.info("잔고 동기화: 수정", stock_code=code)
+            else:
+                db.add(
+                    Holding(
+                        stock_code=code,
+                        stock_name=item.stock_name,
+                        strategy_type="unknown",
+                        quantity=item.quantity,
+                        average_buy_price=item.average_price,
+                        trading_mode=mode,
+                    )
+                )
+                added.append({"stock_code": code, "stock_name": item.stock_name})
+                logger.info("잔고 동기화: 추가", stock_code=code)
+
+        await db.commit()
+        return {
+            "mode": mode,
+            "deleted": deleted,
+            "updated": updated,
+            "added": added,
+            "kis_holdings": len(kis_map),
+            "db_holdings_before": len(all_holdings),
+        }
+
+    @staticmethod
+    async def get_today_trades(
+        redis_client: aioredis.Redis, db: AsyncSession | None = None
+    ) -> TodayTradesSummaryResponse:
         """당일 체결 요약 — KIS API 우선, 결과 없으면 DB 폴백"""
         mode = await get_trading_mode(redis_client)
         # 1. KIS API 시도
@@ -152,11 +219,13 @@ class PortfolioService:
                     Trade.stock_code,
                     func.sum(Trade.price * Trade.quantity).label("total_cost"),
                     func.sum(Trade.quantity).label("total_qty"),
-                ).where(
+                )
+                .where(
                     Trade.side == "buy",
                     Trade.status.in_(["filled", "simulated"]),
                     Trade.trading_mode == mode,
-                ).group_by(Trade.stock_code)
+                )
+                .group_by(Trade.stock_code)
             )
             buy_avg_map: dict[str, float] = {}
             for row in buy_avg_result.all():
@@ -172,18 +241,23 @@ class PortfolioService:
                     total_cost_basis += avg_buy * t.quantity
 
             return TodayTradesSummaryResponse(
-                buy_count=buy_count, sell_count=sell_count,
-                buy_amount=buy_amount, sell_amount=sell_amount,
+                buy_count=buy_count,
+                sell_count=sell_count,
+                buy_amount=buy_amount,
+                sell_amount=sell_amount,
                 total_count=buy_count + sell_count,
                 realized_profit=int(realized_profit),
-                realized_profit_rate=round(realized_profit / total_cost_basis * 100, 2) if total_cost_basis > 0 else 0.0,
+                realized_profit_rate=round(realized_profit / total_cost_basis * 100, 2)
+                if total_cost_basis > 0
+                else 0.0,
             )
 
         return TodayTradesSummaryResponse()
 
     @staticmethod
     async def get_recent_executions(
-        redis_client: aioredis.Redis, db: AsyncSession | None = None,
+        redis_client: aioredis.Redis,
+        db: AsyncSession | None = None,
     ) -> list["ExecutionResponse"]:
         """KIS 당일 체결 내역 + DB 전략 정보. KIS 없으면 DB 폴백."""
         from app.api.portfolio.schema import ExecutionResponse
@@ -216,17 +290,20 @@ class PortfolioService:
                 if db:
                     stock_codes = {e.stock_code for e in executions}
                     result = await db.execute(
-                        select(Trade.stock_code, Trade.strategy_type).where(
+                        select(Trade.stock_code, Trade.strategy_type)
+                        .where(
                             Trade.stock_code.in_(stock_codes),
                             Trade.strategy_type.isnot(None),
                             Trade.trading_mode == mode,
-                        ).order_by(Trade.created_at.desc())
+                        )
+                        .order_by(Trade.created_at.desc())
                     )
                     for r in result.all():
                         if r.stock_code not in stock_strategy_map:
                             stock_strategy_map[r.stock_code] = r.strategy_type
 
                 from app.common.timezone import KST as _KST
+
                 today_kst = datetime.now(_KST).strftime("%Y-%m-%d")
 
                 for e in executions:
@@ -235,23 +312,25 @@ class PortfolioService:
                     executed_at_str = ""
                     if e.order_time and len(e.order_time) >= 6:
                         try:
-                            kst_dt = datetime.strptime(
-                                f"{today_kst} {e.order_time[:6]}", "%Y-%m-%d %H%M%S"
-                            ).replace(tzinfo=_KST)
+                            kst_dt = datetime.strptime(f"{today_kst} {e.order_time[:6]}", "%Y-%m-%d %H%M%S").replace(
+                                tzinfo=_KST
+                            )
                             executed_at_str = kst_dt.astimezone(timezone.utc).isoformat()
                         except ValueError:
                             executed_at_str = ""
-                    items.append(ExecutionResponse(
-                        order_no=e.order_no,
-                        stock_code=e.stock_code,
-                        stock_name=e.stock_name,
-                        strategy_type=st,
-                        side=e.side,
-                        quantity=e.quantity,
-                        price=e.price,
-                        total_amount=e.total_amount,
-                        executed_at=executed_at_str,
-                    ))
+                    items.append(
+                        ExecutionResponse(
+                            order_no=e.order_no,
+                            stock_code=e.stock_code,
+                            stock_name=e.stock_name,
+                            strategy_type=st,
+                            side=e.side,
+                            quantity=e.quantity,
+                            price=e.price,
+                            total_amount=e.total_amount,
+                            executed_at=executed_at_str,
+                        )
+                    )
                 return items
         except Exception:
             pass
@@ -259,26 +338,33 @@ class PortfolioService:
         # 2. DB 폴백
         if db:
             from app.common.timezone import KST as _KST
+
             today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
             result = await db.execute(
-                select(Trade).where(
+                select(Trade)
+                .where(
                     Trade.status.in_(["filled", "simulated"]),
                     Trade.created_at >= today_start,
                     Trade.trading_mode == mode,
-                ).order_by(Trade.created_at.desc())
+                )
+                .order_by(Trade.created_at.desc())
             )
             for t in result.scalars().all():
-                items.append(ExecutionResponse(
-                    order_no=t.kis_order_no or "",
-                    stock_code=t.stock_code,
-                    stock_name=t.stock_name,
-                    strategy_type=t.strategy_type,
-                    side=t.side,
-                    quantity=t.quantity,
-                    price=t.price,
-                    total_amount=t.total_amount,
-                    executed_at=t.executed_at.isoformat() if t.executed_at else (t.created_at.isoformat() if t.created_at else ""),
-                ))
+                items.append(
+                    ExecutionResponse(
+                        order_no=t.kis_order_no or "",
+                        stock_code=t.stock_code,
+                        stock_name=t.stock_name,
+                        strategy_type=t.strategy_type,
+                        side=t.side,
+                        quantity=t.quantity,
+                        price=t.price,
+                        total_amount=t.total_amount,
+                        executed_at=t.executed_at.isoformat()
+                        if t.executed_at
+                        else (t.created_at.isoformat() if t.created_at else ""),
+                    )
+                )
 
         return items
 
@@ -290,14 +376,20 @@ class PortfolioService:
         from app.worker.trading.executor.risk_manager import calculate_net_profit
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
-        today_sells = (await db.execute(
-            select(Trade).where(
-                Trade.side == "sell",
-                Trade.status.in_(["filled", "simulated"]),
-                Trade.created_at >= today_start,
-                Trade.trading_mode == trading_mode,
+        today_sells = (
+            (
+                await db.execute(
+                    select(Trade).where(
+                        Trade.side == "sell",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.created_at >= today_start,
+                        Trade.trading_mode == trading_mode,
+                    )
+                )
             )
-        )).scalars().all()
+            .scalars()
+            .all()
+        )
 
         if not today_sells:
             return 0, 0.0
@@ -307,11 +399,13 @@ class PortfolioService:
                 Trade.stock_code,
                 func.sum(Trade.price * Trade.quantity).label("total_cost"),
                 func.sum(Trade.quantity).label("total_qty"),
-            ).where(
+            )
+            .where(
                 Trade.side == "buy",
                 Trade.status.in_(["filled", "simulated"]),
                 Trade.trading_mode == trading_mode,
-            ).group_by(Trade.stock_code)
+            )
+            .group_by(Trade.stock_code)
         )
         buy_avg_map: dict[str, float] = {}
         for row in buy_avg_result.all():
@@ -329,7 +423,8 @@ class PortfolioService:
 
     @staticmethod
     async def get_holdings_detail(
-        db: AsyncSession, redis_client: aioredis.Redis,
+        db: AsyncSession,
+        redis_client: aioredis.Redis,
     ) -> list[HoldingDetailResponse]:
         """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
         kis_stock = await create_kis_stock(redis_client)
@@ -349,9 +444,7 @@ class PortfolioService:
         mode = await get_trading_mode(redis_client)
         holding_strategy_map: dict[str, str] = {}
         holding_created_map: dict[str, datetime] = {}
-        holdings_result = await db.execute(
-            select(Holding).where(Holding.trading_mode == mode)
-        )
+        holdings_result = await db.execute(select(Holding).where(Holding.trading_mode == mode))
         for h in holdings_result.scalars().all():
             holding_strategy_map[h.stock_code] = h.strategy_type
             holding_created_map[h.stock_code] = h.created_at
@@ -359,11 +452,13 @@ class PortfolioService:
         # 종목별 공시 조회
         stock_codes = [item.stock_code for item in balance.items]
         disclosures_result = await db.execute(
-            select(Disclosure).where(
+            select(Disclosure)
+            .where(
                 Disclosure.stock_code.in_(stock_codes),
                 Disclosure.entered_at.isnot(None),
                 Disclosure.trading_mode == mode,
-            ).order_by(Disclosure.entered_at.desc())
+            )
+            .order_by(Disclosure.entered_at.desc())
         )
         disc_map: dict[str, Disclosure] = {}
         for d in disclosures_result.scalars().all():
@@ -381,23 +476,25 @@ class PortfolioService:
             stop_price = int(item.average_price * (1 + stop_loss_pct))
             tp_price = int(item.average_price * (1 + take_profit_pct))
 
-            result.append(HoldingDetailResponse(
-                stock_code=item.stock_code,
-                stock_name=item.stock_name,
-                strategy_type=holding_strategy_map.get(item.stock_code),
-                quantity=item.quantity,
-                average_price=item.average_price,
-                current_price=item.current_price,
-                eval_amount=item.eval_amount,
-                profit_loss=item.profit_loss,
-                profit_rate=item.profit_rate,
-                days_held=days_held,
-                exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
-                stop_loss_price=stop_price,
-                take_profit_price=tp_price,
-                event_type=disc.event_type if disc else None,
-                report_nm=disc.report_nm if disc else None,
-                ai_score=disc.ai_score if disc else None,
-                entered_at=buy_dt.isoformat() if buy_dt else None,
-            ))
+            result.append(
+                HoldingDetailResponse(
+                    stock_code=item.stock_code,
+                    stock_name=item.stock_name,
+                    strategy_type=holding_strategy_map.get(item.stock_code),
+                    quantity=item.quantity,
+                    average_price=item.average_price,
+                    current_price=item.current_price,
+                    eval_amount=item.eval_amount,
+                    profit_loss=item.profit_loss,
+                    profit_rate=item.profit_rate,
+                    days_held=days_held,
+                    exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
+                    stop_loss_price=stop_price,
+                    take_profit_price=tp_price,
+                    event_type=disc.event_type if disc else None,
+                    report_nm=disc.report_nm if disc else None,
+                    ai_score=disc.ai_score if disc else None,
+                    entered_at=buy_dt.isoformat() if buy_dt else None,
+                )
+            )
         return result

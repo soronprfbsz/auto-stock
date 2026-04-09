@@ -28,10 +28,14 @@ async def get_portfolio(
     holdings = await service.get_all()
     items = [
         HoldingResponse(
-            id=h.id, stock_code=h.stock_code, stock_name=h.stock_name,
+            id=h.id,
+            stock_code=h.stock_code,
+            stock_name=h.stock_name,
             strategy_type=h.strategy_type,
-            quantity=h.quantity, average_buy_price=h.average_buy_price,
-            created_at=h.created_at, updated_at=h.updated_at,
+            quantity=h.quantity,
+            average_buy_price=h.average_buy_price,
+            created_at=h.created_at,
+            updated_at=h.updated_at,
         )
         for h in holdings
     ]
@@ -63,6 +67,16 @@ async def get_today_trades(
 ):
     """당일 체결 요약 (DB 기반, simulated 포함)"""
     return await PortfolioService.get_today_trades(redis_client, db)
+
+
+@router.post("/sync-holdings")
+async def sync_holdings(
+    db: AsyncSession = Depends(get_db),
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """KIS 잔고와 DB Holding 테이블 동기화 (잔존 데이터 정리)"""
+    result = await PortfolioService.sync_holdings_with_kis(redis_client, db)
+    return result
 
 
 @router.get("/executions", response_model=list[ExecutionResponse])
