@@ -589,6 +589,17 @@ class TradingEngine:
                     await asyncio.sleep(1)
                     continue
 
+                # 장외 시간 → 다음 장 시작까지 sleep
+                if not self._is_trading_hours():
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(MARKET_OPEN_HOUR, MARKET_OPEN_MIN)
+                    logger.info(
+                        "장외 시간, 다음 장까지 대기", strategy=self._strategy_type, wait_minutes=round(wait / 60)
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+
                 # 장마감 시 전 보유 종목 일괄 청산 (틱 미수신 대비)
                 await self._force_close_all_if_market_closed()
 

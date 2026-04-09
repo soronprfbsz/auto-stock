@@ -344,6 +344,50 @@ class SwingEngine:
                         await asyncio.sleep(300)
                         continue
 
+                # 활성 시간대 외 → 다음 활성 시간까지 sleep
+                # 활성: 09:10~10:00 (진입), 13:00~14:10 (보조진입/청산), 15:40~16:05 (분석)
+                t = hour * 60 + minute
+                if t > 10 * 60 and t < 13 * 60:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(13, 0)
+                    logger.info(
+                        "활성 시간 대기",
+                        strategy_type=self._strategy_type,
+                        next_active="13:00",
+                        wait_minutes=round(wait / 60),
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                if t > 14 * 60 + 10 and t < 15 * 60 + 40:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(15, 40)
+                    logger.info(
+                        "활성 시간 대기",
+                        strategy_type=self._strategy_type,
+                        next_active="15:40",
+                        wait_minutes=round(wait / 60),
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                if t >= 16 * 60 + 5:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info(
+                        "장외 시간, 다음 장까지 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60)
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                if t < 9 * 60:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info("장 시작 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60))
+                    await asyncio.sleep(wait)
+                    continue
+
                 await asyncio.sleep(60)
             except asyncio.CancelledError:
                 break

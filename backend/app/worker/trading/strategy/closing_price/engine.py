@@ -164,18 +164,40 @@ class ClosingPriceEngine:
                         if hour == self._cfg["morning_exit_hour"] and minute >= self._cfg["morning_exit_minute"]:
                             self._exit_done_today = today
 
-                # 10분마다 상태 로그
-                if minute % 10 == 0:
-                    holdings = await self._portfolio.get_holdings_count()
+                # 활성 시간대 외 → 다음 활성 시간까지 sleep
+                # 활성: 09:00~10:30 (매도), 15:10~15:30 (스캔/매수)
+                t = hour * 60 + minute
+                if t > 10 * 60 + 30 and t < 15 * 60 + 10:
+                    # 10:30~15:10 사이: 15:10까지 sleep
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(15, 10)
                     logger.info(
-                        "엔진 상태",
+                        "활성 시간 대기",
                         strategy_type=self._strategy_type,
-                        time=f"{hour:02d}:{minute:02d}",
-                        holdings=holdings,
-                        scan_done=self._scan_done_today == today,
-                        entry_done=self._entry_done_today == today,
-                        candidates=len(self._candidates),
+                        next_active="15:10",
+                        wait_minutes=round(wait / 60),
                     )
+                    await asyncio.sleep(wait)
+                    continue
+                if t >= 15 * 60 + 30:
+                    # 15:30 이후: 다음날 09:00까지 sleep
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info(
+                        "장외 시간, 다음 장까지 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60)
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                if t < 9 * 60:
+                    # 09:00 이전: 09:00까지 sleep
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info("장 시작 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60))
+                    await asyncio.sleep(wait)
+                    continue
 
                 await asyncio.sleep(60)
             except asyncio.CancelledError:

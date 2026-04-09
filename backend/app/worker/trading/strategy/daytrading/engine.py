@@ -193,9 +193,13 @@ class DayTradingEngine:
                         await self._force_exit_all()
                         self._force_exit_done_today = True
 
-                # 장 외 시간 대기
+                # 장 외 시간 대기 → 다음 활성 시간까지 sleep
                 if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 20):
-                    await asyncio.sleep(10)
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info("장외 시간, 다음 장까지 대기", strategy="daytrading", wait_minutes=round(wait / 60))
+                    await asyncio.sleep(wait)
                     continue
 
                 # 보유 종목 주기 청산 체크 (30초)

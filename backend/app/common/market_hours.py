@@ -132,6 +132,17 @@ REAL_SCHEDULE = MarketSchedule(
 )
 
 
+def seconds_until_kst(hour: int, minute: int = 0) -> int:
+    """지정 KST 시각까지 남은 초. 이미 지났으면 다음날 기준. 최소 60초."""
+    from app.common.timezone import now_kst as _now_kst
+
+    now = _now_kst()
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if now >= target:
+        target += timedelta(days=1)
+    return max(60, int((target - now).total_seconds()))
+
+
 def get_schedule(mode: str) -> MarketSchedule:
     """거래 모드에 따른 시간표 반환"""
     return REAL_SCHEDULE if mode == "real" else MOCK_SCHEDULE

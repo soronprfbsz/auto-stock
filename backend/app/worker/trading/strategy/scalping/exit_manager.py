@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.trading.executor.risk_manager import calculate_net_profit
-from app.worker.trading.exit import ExitRulesConfig, resolve_exit_config
+from app.worker.trading.exit import resolve_exit_config
 
 logger = structlog.get_logger()
 

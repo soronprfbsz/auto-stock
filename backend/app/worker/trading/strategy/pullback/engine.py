@@ -165,18 +165,37 @@ class PullbackEngine:
                         if hour == exit_hour and minute >= exit_min:
                             self._exit_done_today = today
 
-                # 10분마다 상태 로그
-                if minute % 10 == 0:
-                    holdings = await self._portfolio.get_holdings_count()
+                # 활성 시간대 외 → 다음 활성 시간까지 sleep
+                # 활성: 09:00~10:30 (매도), 14:30~14:40 (스캔), 15:20~15:30 (매수)
+                t = hour * 60 + minute
+                if t > 10 * 60 + 30 and t < 14 * 60 + 30:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(14, 30)
                     logger.info(
-                        "엔진 상태",
+                        "활성 시간 대기",
                         strategy_type=self._strategy_type,
-                        time=f"{hour:02d}:{minute:02d}",
-                        holdings=holdings,
-                        scan_done=self._scan_done_today == today,
-                        entry_done=self._entry_done_today == today,
-                        candidates=len(self._candidates),
+                        next_active="14:30",
+                        wait_minutes=round(wait / 60),
                     )
+                    await asyncio.sleep(wait)
+                    continue
+                if t >= 15 * 60 + 30:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info(
+                        "장외 시간, 다음 장까지 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60)
+                    )
+                    await asyncio.sleep(wait)
+                    continue
+                if t < 9 * 60:
+                    from app.common.market_hours import seconds_until_kst
+
+                    wait = seconds_until_kst(9, 0)
+                    logger.info("장 시작 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60))
+                    await asyncio.sleep(wait)
+                    continue
 
                 await asyncio.sleep(60)
             except asyncio.CancelledError:
