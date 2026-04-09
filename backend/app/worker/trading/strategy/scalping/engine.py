@@ -59,7 +59,9 @@ class TradingEngine:
     """매매 판단 + 주문 실행 엔진"""
 
     def __init__(
-        self, db: AsyncSession, redis_client: aioredis.Redis,
+        self,
+        db: AsyncSession,
+        redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
     ) -> None:
@@ -183,8 +185,10 @@ class TradingEngine:
         self._kis_stock = KisDomesticStock(rest_client)
         if not self._order_gateway:
             self._order_manager = OrderManager(
-                self._kis_stock, self._db,
-                strategy_type=self._strategy_type, trading_mode=mode,
+                self._kis_stock,
+                self._db,
+                strategy_type=self._strategy_type,
+                trading_mode=mode,
             )
         logger.info("KIS 클라이언트 초기화", mode=mode, strategy=self._strategy_type)
 
@@ -193,7 +197,10 @@ class TradingEngine:
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
         stock_name = await resolve_stock_name(self._db, holding.stock_code, self._kis_stock)
         trade = await self._execute_sell(
-            holding.stock_code, sell_qty, current_price, stock_name=stock_name,
+            holding.stock_code,
+            sell_qty,
+            current_price,
+            stock_name=stock_name,
         )
         if trade.status in ("filled", "simulated"):
             self._clear_exit_retry(holding.stock_code)
@@ -346,14 +353,14 @@ class TradingEngine:
         cfg = self._active_config
         min_trading_value = cfg.get("min_trading_value", 300_000_000)
         max_spread_pct = cfg.get("max_spread_pct", 0.015)
-        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.07)
+        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.10)
         min_up_candles = cfg.get("min_recent_up_candles", 1)
         momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
         momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
 
         momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
-        momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.03)
+        momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.06)
         min_top_bid_ask_ratio = cfg.get("min_top_bid_ask_ratio", 1.1)
         min_top3_bid_ask_ratio = cfg.get("min_top3_bid_ask_ratio", 1.05)
         momentum_exception_min_top_bid_ask_ratio = cfg.get("momentum_exception_min_top_bid_ask_ratio", 1.0)
@@ -387,11 +394,12 @@ class TradingEngine:
             spread = 0.0
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                 spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
-            (regular_orderbook_pass, regular_orderbook_reason,
-             top_bid_ratio, top3_bid_ratio) = self._get_orderbook_quality(
-                asking,
-                min_top_bid_ask_ratio=min_top_bid_ask_ratio,
-                min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
+            (regular_orderbook_pass, regular_orderbook_reason, top_bid_ratio, top3_bid_ratio) = (
+                self._get_orderbook_quality(
+                    asking,
+                    min_top_bid_ask_ratio=min_top_bid_ask_ratio,
+                    min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
+                )
             )
             momentum_orderbook_pass, _, _, _ = self._get_orderbook_quality(
                 asking,
@@ -458,27 +466,39 @@ class TradingEngine:
         try:
             # Redis에서 현재 구독 중인 종목 목록 조회
             from app.api.scan_log.model import ScanLog
-            recent_scan = (await self._db.execute(
-                select(ScanLog)
-                .where(ScanLog.strategy_type == "scalping", ScanLog.trading_mode == self._trading_mode)
-                .order_by(ScanLog.scanned_at.desc())
-                .limit(1)
-            )).scalar_one_or_none()
+
+            recent_scan = (
+                await self._db.execute(
+                    select(ScanLog)
+                    .where(ScanLog.strategy_type == "scalping", ScanLog.trading_mode == self._trading_mode)
+                    .order_by(ScanLog.scanned_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
 
             if not recent_scan:
                 return
 
             from app.api.scan_detail.model import ScanDetail
-            details = (await self._db.execute(
-                select(ScanDetail)
-                .where(ScanDetail.scan_log_id == recent_scan.id, ScanDetail.phase == "candidate")
-            )).scalars().all()
+
+            details = (
+                (
+                    await self._db.execute(
+                        select(ScanDetail).where(
+                            ScanDetail.scan_log_id == recent_scan.id, ScanDetail.phase == "candidate"
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
 
             stock_codes = [d.stock_code for d in details]
             if not stock_codes:
                 return
 
             from app.worker.trading.strategy.scalping.candle import Candle
+
             loaded = 0
             for code in stock_codes:
                 try:
@@ -488,7 +508,10 @@ class TradingEngine:
                     candles = [
                         Candle(
                             timestamp=datetime.now(KST).replace(
-                                hour=int(m.time[:2]), minute=int(m.time[2:4]), second=0, microsecond=0,
+                                hour=int(m.time[:2]),
+                                minute=int(m.time[2:4]),
+                                second=0,
+                                microsecond=0,
                             ),
                             open=float(m.open_price),
                             high=float(m.high_price),
@@ -522,15 +545,17 @@ class TradingEngine:
             logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e), strategy=self._strategy_type)
 
     async def _get_latest_scan_log(self) -> ScanLog | None:
-        return (await self._db.execute(
-            select(ScanLog)
-            .where(
-                ScanLog.strategy_type == "scalping",
-                ScanLog.trading_mode == self._trading_mode,
+        return (
+            await self._db.execute(
+                select(ScanLog)
+                .where(
+                    ScanLog.strategy_type == "scalping",
+                    ScanLog.trading_mode == self._trading_mode,
+                )
+                .order_by(ScanLog.scanned_at.desc())
+                .limit(1)
             )
-            .order_by(ScanLog.scanned_at.desc())
-            .limit(1)
-        )).scalar_one_or_none()
+        ).scalar_one_or_none()
 
     async def start(self) -> None:
         """엔진 시작"""
@@ -604,10 +629,9 @@ class TradingEngine:
                             await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, mid)
 
                 if stock_batches:
-                    await asyncio.gather(*[
-                        _process_stock_batch(ticks)
-                        for ticks in stock_batches.values()
-                    ], return_exceptions=True)
+                    await asyncio.gather(
+                        *[_process_stock_batch(ticks) for ticks in stock_batches.values()], return_exceptions=True
+                    )
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -642,6 +666,7 @@ class TradingEngine:
                 continue
             try:
                 from app.common.stock_code import kis_query_code
+
                 current_price = 0
                 for qc in kis_query_code(h.stock_code):
                     price_data = await self._kis_stock.get_price(qc)
@@ -660,12 +685,18 @@ class TradingEngine:
                 if agg and len(agg.get_closes()) >= MIN_CANDLES_FOR_EVAL:
                     atr_indicator = AtrIndicator(period=ATR_PERIOD)
                     atr_data = atr_indicator.calculate(
-                        agg.get_closes(), highs=agg.get_highs(), lows=agg.get_lows(),
+                        agg.get_closes(),
+                        highs=agg.get_highs(),
+                        lows=agg.get_lows(),
                     )
                     atr_value = atr_data.get("atr", 0) or 0
 
                 exit_signal = self._exit_manager.check_exit(
-                    h.stock_code, float(current_price), float(h.average_buy_price), atr_value, h.quantity,
+                    h.stock_code,
+                    float(current_price),
+                    float(h.average_buy_price),
+                    atr_value,
+                    h.quantity,
                 )
                 if exit_signal:
                     logger.info(
@@ -714,7 +745,9 @@ class TradingEngine:
                 )
                 trade = await self._execute_sell(
                     h.stock_code,
-                    h.quantity, 0, estimated_price=h.average_buy_price,
+                    h.quantity,
+                    0,
+                    estimated_price=h.average_buy_price,
                     stock_name=stock_name,
                 )
                 if trade.status in ("filled", "simulated"):
@@ -727,6 +760,7 @@ class TradingEngine:
                     if "장종료" in err or "장마감" in err:
                         # 장 종료: 다음 거래 가능 시간까지 대기
                         from app.common.market_hours import get_schedule
+
                         schedule = get_schedule(self._trading_mode)
                         now = datetime.now(KST)
                         next_open = schedule.next_tradable_time(now)
@@ -809,6 +843,7 @@ class TradingEngine:
             if self._kis_stock:
                 try:
                     from app.worker.trading.strategy.scalping.candle import Candle
+
                     minutes = await self._kis_stock.get_minute_chart(stock_code)
                     if not minutes:
                         logger.info(
@@ -820,13 +855,19 @@ class TradingEngine:
                         candles = [
                             Candle(
                                 timestamp=datetime.now(KST).replace(
-                                    hour=int(m.time[:2]), minute=int(m.time[2:4]), second=0, microsecond=0,
+                                    hour=int(m.time[:2]),
+                                    minute=int(m.time[2:4]),
+                                    second=0,
+                                    microsecond=0,
                                 ),
-                                open=float(m.open_price), high=float(m.high_price),
-                                low=float(m.low_price), close=float(m.close_price),
+                                open=float(m.open_price),
+                                high=float(m.high_price),
+                                low=float(m.low_price),
+                                close=float(m.close_price),
                                 volume=m.volume,
                             )
-                            for m in reversed(minutes) if len(m.time) >= 4
+                            for m in reversed(minutes)
+                            if len(m.time) >= 4
                         ]
                         if candles:
                             agg.preload(candles)
@@ -863,7 +904,9 @@ class TradingEngine:
             )
             trade = await self._execute_sell(
                 stock_code,
-                holding.quantity, 0, estimated_price=current_price,
+                holding.quantity,
+                0,
+                estimated_price=current_price,
                 stock_name=s_name,
             )
             if trade.status in ("filled", "simulated"):
@@ -951,8 +994,12 @@ class TradingEngine:
             .limit(5)
         )
         recent_trades_list = [
-            {"side": t.side, "price": t.price, "quantity": t.quantity,
-             "time": t.created_at.isoformat() if t.created_at else ""}
+            {
+                "side": t.side,
+                "price": t.price,
+                "quantity": t.quantity,
+                "time": t.created_at.isoformat() if t.created_at else "",
+            }
             for t in recent_result.scalars().all()
         ]
 
@@ -1153,7 +1200,10 @@ class TradingEngine:
 
         current_holding_count = await self._portfolio.get_holdings_count()
         is_ok, reason = self._risk_manager.check_can_trade(
-            stock_code, order_amount, total_asset, current_holding_count,
+            stock_code,
+            order_amount,
+            total_asset,
+            current_holding_count,
         )
         if not is_ok:
             logger.warning(

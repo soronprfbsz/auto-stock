@@ -1,5 +1,7 @@
 """스크리닝 상세 API"""
 
+from datetime import timedelta
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func as sa_func
@@ -24,7 +26,7 @@ async def get_scan_details(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """특정 스캔의 종목별 상세 조회"""
+    """특정 스캔의 종목별 상세 조회 — 이전 스캔의 파이프라인 진행도 포함"""
     mode = await get_trading_mode(redis)
     query = (
         select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
@@ -41,8 +43,8 @@ async def get_scan_details(
     query = query.order_by(ScanDetail.created_at.desc())
     results = (await db.execute(query)).all()
 
-    items = [
-        ScanDetailResponse(
+    def _to_response(r):
+        return ScanDetailResponse(
             id=r.ScanDetail.id,
             scan_log_id=r.ScanDetail.scan_log_id,
             stock_code=r.ScanDetail.stock_code,
@@ -60,8 +62,40 @@ async def get_scan_details(
             strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
             created_at=r.ScanDetail.created_at,
         )
-        for r in results
-    ]
+
+    items = [_to_response(r) for r in results]
+
+    # candidate만 있는 종목의 최근 파이프라인 진행을 이전 scan_log에서 보충
+    candidate_only_codes = {r.ScanDetail.stock_code for r in results if r.ScanDetail.phase == "candidate"} - {
+        r.ScanDetail.stock_code for r in results if r.ScanDetail.phase != "candidate"
+    }
+
+    if candidate_only_codes and results:
+        scan_time = results[0].ScanDetail.created_at
+        lookback = scan_time - timedelta(minutes=10)
+        pipeline_phases = [
+            "signal",
+            "ai_pass",
+            "ai_block",
+            "quality_pass",
+            "quality_block",
+            "risk_block",
+        ]
+        cross_query = (
+            select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
+            .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
+            .where(
+                ScanDetail.stock_code.in_(candidate_only_codes),
+                ScanDetail.scan_log_id != scan_log_id,
+                ScanDetail.phase.in_(pipeline_phases),
+                ScanDetail.trading_mode == mode,
+                ScanDetail.created_at >= lookback,
+                ScanDetail.created_at <= scan_time,
+            )
+            .order_by(ScanDetail.created_at.desc())
+        )
+        cross_results = (await db.execute(cross_query)).all()
+        items.extend(_to_response(r) for r in cross_results)
 
     return ListResponse(items=items)
 
@@ -87,8 +121,7 @@ async def get_scan_details_by_stock(
             ScanDetail.stock_code == stock_code,
             ScanDetail.trading_mode == mode,
             ScanDetail.phase.in_(
-                ["ai_pass", "ai_block", "signal", "quality_block",
-                 "quality_pass", "risk_block", "regime_blocked"]
+                ["ai_pass", "ai_block", "signal", "quality_block", "quality_pass", "risk_block", "regime_blocked"]
             ),
         )
     )
