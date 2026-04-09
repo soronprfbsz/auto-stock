@@ -51,6 +51,9 @@ npm run test:coverage
 # 린트
 npm run lint
 
+# 타입체크 (Docker 빌드와 동일하게 tsc -b 선행 필수)
+npx tsc -b
+
 # 빌드
 npm run build
 ```
