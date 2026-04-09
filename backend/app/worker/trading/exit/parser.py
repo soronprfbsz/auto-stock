@@ -79,11 +79,17 @@ def _from_flat_keys(config: dict, strategy_type: str) -> ExitRulesConfig:
     )
 
     # --- take_profit ---
-    tp_pct = flat.get("take_profit_pct", config.get("take_profit_pct", 0.05))
     tp_atr = flat.get("take_profit_atr_multiplier", 0.0)
+    tp_pct_raw = flat.get("take_profit_pct", config.get("take_profit_pct"))
     # daytrading: take_profit_2_pct 가 전량 익절
     if "take_profit_2_pct" in flat:
         tp_pct = flat["take_profit_2_pct"]
+    elif tp_pct_raw is not None:
+        tp_pct = tp_pct_raw
+    elif tp_atr > 0:
+        tp_pct = 0.0  # ATR 모드이면 고정 익절 비활성
+    else:
+        tp_pct = 0.05
     tp_mode = "atr" if (tp_atr > 0 and tp_pct == 0) else "fixed"
     take_profit = TakeProfitConfig(
         is_enabled=True,

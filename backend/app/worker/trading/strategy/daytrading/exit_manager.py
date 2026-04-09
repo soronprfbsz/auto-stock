@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import structlog
 
 from app.worker.trading.executor.risk_manager import calculate_net_profit
+from app.worker.trading.exit import resolve_exit_config
 
 logger = structlog.get_logger()
 
@@ -28,13 +29,18 @@ class DayTradingExitManager:
     """데이트레이딩 전용 청산 관리자"""
 
     def __init__(self, config: dict | None = None) -> None:
-        cfg = config or {}
-        self._stop_loss_pct: float = cfg.get("stop_loss_pct", -0.022)
-        self._fast_fail_minutes: int = cfg.get("fast_fail_minutes", 3)
-        self._tp1_pct: float = cfg.get("take_profit_1_pct", 0.025)
-        self._tp1_ratio: float = cfg.get("take_profit_1_ratio", 0.5)
-        self._tp2_pct: float = cfg.get("take_profit_2_pct", 0.045)
-        self._atr_sl_mult: float = cfg.get("stop_loss_atr_multiplier", 1.5)
+        ec = resolve_exit_config(
+            {"exit_rules": config} if config else None,
+            strategy_type="daytrading",
+        )
+
+        self._stop_loss_pct: float = ec.stop_loss.pct
+        self._fast_fail_minutes: int = ec.fast_fail.minutes if ec.fast_fail.is_enabled else 0
+        levels = ec.partial_take_profit.levels
+        self._tp1_pct: float = levels[0].pct if levels else 0.025
+        self._tp1_ratio: float = levels[0].sell_ratio if levels else 0.5
+        self._tp2_pct: float = ec.take_profit.pct
+        self._atr_sl_mult: float = ec.stop_loss.atr_multiplier
 
         # 종목별 상태
         self._entry_times: dict[str, datetime] = {}
@@ -74,8 +80,10 @@ class DayTradingExitManager:
         if current_price <= stop_price:
             logger.info("데이트레이딩 손절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
             return DayExitSignal(
-                stock_code=stock_code, reason="stop_loss",
-                current_price=current_price, target_price=stop_price,
+                stock_code=stock_code,
+                reason="stop_loss",
+                current_price=current_price,
+                target_price=stop_price,
             )
 
         # 2. 빠른 실패: 진입 후 N분 내 OR 고가 재돌파 실패 (현재가 ≤ 매수가)
@@ -85,22 +93,30 @@ class DayTradingExitManager:
                 # 3분 이내에 매수가도 못 넘기면 실패
                 if elapsed_sec >= self._fast_fail_minutes * 60:
                     logger.info(
-                        "데이트레이딩 빠른 실패", stock_code=stock_code,
-                        elapsed=f"{elapsed_sec:.0f}s", strategy="daytrading",
+                        "데이트레이딩 빠른 실패",
+                        stock_code=stock_code,
+                        elapsed=f"{elapsed_sec:.0f}s",
+                        strategy="daytrading",
                     )
                     return DayExitSignal(
-                        stock_code=stock_code, reason="fast_fail",
-                        current_price=current_price, target_price=buy_price,
+                        stock_code=stock_code,
+                        reason="fast_fail",
+                        current_price=current_price,
+                        target_price=buy_price,
                     )
             # 정확히 3분 경과 시점에 매수가 이하면 청산
             if elapsed_sec >= self._fast_fail_minutes * 60 and current_price <= buy_price:
                 logger.info(
-                    "데이트레이딩 빠른 실패", stock_code=stock_code,
-                    elapsed=f"{elapsed_sec:.0f}s", strategy="daytrading",
+                    "데이트레이딩 빠른 실패",
+                    stock_code=stock_code,
+                    elapsed=f"{elapsed_sec:.0f}s",
+                    strategy="daytrading",
                 )
                 return DayExitSignal(
-                    stock_code=stock_code, reason="fast_fail",
-                    current_price=current_price, target_price=buy_price,
+                    stock_code=stock_code,
+                    reason="fast_fail",
+                    current_price=current_price,
+                    target_price=buy_price,
                 )
 
         # 3. VWAP 이탈 손절 (VWAP 아래 + 직전 저점 이탈)
@@ -109,11 +125,17 @@ class DayTradingExitManager:
             if recent_low and current_price < recent_low:
                 logger.info(
                     "데이트레이딩 VWAP+저점 이탈",
-                    stock_code=stock_code, price=current_price, vwap=intraday_vwap, low=recent_low,
-                    strategy="daytrading")
+                    stock_code=stock_code,
+                    price=current_price,
+                    vwap=intraday_vwap,
+                    low=recent_low,
+                    strategy="daytrading",
+                )
                 return DayExitSignal(
-                    stock_code=stock_code, reason="vwap_exit",
-                    current_price=current_price, target_price=intraday_vwap,
+                    stock_code=stock_code,
+                    reason="vwap_exit",
+                    current_price=current_price,
+                    target_price=intraday_vwap,
                 )
 
         # 4. 1차 분할 익절 (+2.5% → 50%)
@@ -122,7 +144,8 @@ class DayTradingExitManager:
                 self._partial_done.add(stock_code)
                 logger.info("데이트레이딩 1차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
                 return DayExitSignal(
-                    stock_code=stock_code, reason="partial_tp",
+                    stock_code=stock_code,
+                    reason="partial_tp",
                     current_price=current_price,
                     target_price=buy_price * (1 + self._tp1_pct),
                     sell_ratio=self._tp1_ratio,
@@ -133,7 +156,8 @@ class DayTradingExitManager:
             if self._has_net_profit(buy_price, current_price):
                 logger.info("데이트레이딩 2차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
                 return DayExitSignal(
-                    stock_code=stock_code, reason="full_tp",
+                    stock_code=stock_code,
+                    reason="full_tp",
                     current_price=current_price,
                     target_price=buy_price * (1 + self._tp2_pct),
                 )
@@ -143,15 +167,19 @@ class DayTradingExitManager:
             if intraday_vwap > 0 and current_price < intraday_vwap:
                 logger.info("분할 후 VWAP 이탈 청산", stock_code=stock_code, strategy="daytrading")
                 return DayExitSignal(
-                    stock_code=stock_code, reason="post_partial_exit",
-                    current_price=current_price, target_price=intraday_vwap,
+                    stock_code=stock_code,
+                    reason="post_partial_exit",
+                    current_price=current_price,
+                    target_price=intraday_vwap,
                 )
             recent_low = self._recent_lows.get(stock_code)
             if recent_low and current_price < recent_low:
                 logger.info("분할 후 저점 이탈 청산", stock_code=stock_code, strategy="daytrading")
                 return DayExitSignal(
-                    stock_code=stock_code, reason="post_partial_exit",
-                    current_price=current_price, target_price=recent_low,
+                    stock_code=stock_code,
+                    reason="post_partial_exit",
+                    current_price=current_price,
+                    target_price=recent_low,
                 )
 
         return None

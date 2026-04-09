@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.worker.trading.executor.risk_manager import calculate_net_profit
+from app.worker.trading.exit import ExitRulesConfig, resolve_exit_config
 
 logger = structlog.get_logger()
 
@@ -27,21 +28,28 @@ class ExitManager:
     """규칙 기반 청산 관리"""
 
     def __init__(self, config: dict | None = None) -> None:
-        cfg = config or {}
-        self._sl_atr_mult: float = cfg.get("stop_loss_atr_multiplier", 1.5)
-        self._tp_atr_mult: float = cfg.get("take_profit_atr_multiplier", 2.0)
-        self._min_sl_pct: float = cfg.get("min_stop_loss_pct", -0.01)
-        self._max_sl_pct: float = cfg.get("max_stop_loss_pct", -0.03)
-        self._trailing_enabled: bool = cfg.get("trailing_stop_enabled", True)
-        self._trailing_atr_mult: float = cfg.get("trailing_stop_atr_multiplier", 2.5)
+        ec = resolve_exit_config(
+            {"exit_rules": config} if config else None,
+            strategy_type="scalping",
+        )
+
+        self._sl_atr_mult: float = ec.stop_loss.atr_multiplier
+        self._tp_atr_mult: float = ec.take_profit.atr_multiplier
+        self._min_sl_pct: float = ec.stop_loss.min_pct if ec.stop_loss.min_pct != 0 else -0.01
+        self._max_sl_pct: float = ec.stop_loss.max_pct if ec.stop_loss.max_pct != 0 else -0.03
+        self._trailing_enabled: bool = ec.trailing_stop.is_enabled
+        self._trailing_atr_mult: float = ec.trailing_stop.atr_multiplier
 
         # 퍼센트 기반 익절 (스캘핑용)
-        self._tp_pct: float = cfg.get("take_profit_pct", 0.0)
+        self._tp_pct: float = ec.take_profit.pct
         # 분할 익절: 첫 번째 목표에서 50% 청산 (0이면 비활성)
-        self._partial_tp_pct: float = cfg.get("partial_take_profit_pct", 0.0)
-        self._partial_tp_ratio: float = cfg.get("partial_take_profit_ratio", 0.5)
+        levels = ec.partial_take_profit.levels
+        self._partial_tp_pct: float = levels[0].pct if levels else 0.0
+        self._partial_tp_ratio: float = levels[0].sell_ratio if levels else 0.5
         # 시간 초과 강제 청산 (분 단위, 0이면 비활성)
-        self._max_hold_minutes: int = cfg.get("max_hold_minutes", 0)
+        self._max_hold_minutes: int = (
+            ec.max_hold.value if ec.max_hold.is_enabled and ec.max_hold.mode == "minutes" else 0
+        )
 
         self._high_watermarks: dict[str, float] = {}
         self._entry_times: dict[str, datetime] = {}
@@ -74,8 +82,10 @@ class ExitManager:
                     strategy="scalping",
                 )
                 return ExitSignal(
-                    stock_code=stock_code, reason="time_exit",
-                    current_price=current_price, target_price=current_price,
+                    stock_code=stock_code,
+                    reason="time_exit",
+                    current_price=current_price,
+                    target_price=current_price,
                 )
 
         # 2. Stop loss
@@ -95,8 +105,10 @@ class ExitManager:
                 strategy="scalping",
             )
             return ExitSignal(
-                stock_code=stock_code, reason="stop_loss",
-                current_price=current_price, target_price=stop_loss_price,
+                stock_code=stock_code,
+                reason="stop_loss",
+                current_price=current_price,
+                target_price=stop_loss_price,
             )
 
         # 3. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
@@ -113,8 +125,10 @@ class ExitManager:
                     strategy="scalping",
                 )
                 return ExitSignal(
-                    stock_code=stock_code, reason="partial_take_profit",
-                    current_price=current_price, target_price=partial_target,
+                    stock_code=stock_code,
+                    reason="partial_take_profit",
+                    current_price=current_price,
+                    target_price=partial_target,
                     sell_ratio=self._partial_tp_ratio,
                 )
 
@@ -130,8 +144,10 @@ class ExitManager:
                     strategy="scalping",
                 )
                 return ExitSignal(
-                    stock_code=stock_code, reason="take_profit",
-                    current_price=current_price, target_price=pct_target,
+                    stock_code=stock_code,
+                    reason="take_profit",
+                    current_price=current_price,
+                    target_price=pct_target,
                 )
         elif atr > 0:
             take_profit_price = buy_price + (atr * self._tp_atr_mult)
@@ -144,8 +160,10 @@ class ExitManager:
                     strategy="scalping",
                 )
                 return ExitSignal(
-                    stock_code=stock_code, reason="take_profit",
-                    current_price=current_price, target_price=take_profit_price,
+                    stock_code=stock_code,
+                    reason="take_profit",
+                    current_price=current_price,
+                    target_price=take_profit_price,
                 )
 
         # 5. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
@@ -157,10 +175,7 @@ class ExitManager:
         ):
             high = self._high_watermarks[stock_code]
             trailing_stop_price = high - (atr * self._trailing_atr_mult)
-            if (
-                current_price <= trailing_stop_price
-                and self._has_net_profit(buy_price, current_price, quantity)
-            ):
+            if current_price <= trailing_stop_price and self._has_net_profit(buy_price, current_price, quantity):
                 logger.info(
                     "트레일링 스탑",
                     stock_code=stock_code,
@@ -169,8 +184,10 @@ class ExitManager:
                     strategy="scalping",
                 )
                 return ExitSignal(
-                    stock_code=stock_code, reason="trailing_stop",
-                    current_price=current_price, target_price=trailing_stop_price,
+                    stock_code=stock_code,
+                    reason="trailing_stop",
+                    current_price=current_price,
+                    target_price=trailing_stop_price,
                 )
 
         return None
@@ -196,25 +213,36 @@ class ExitManager:
         from app.api.portfolio.model import Holding
         from app.api.trade.model import Trade
 
-        holdings = (await db.execute(
-            select(Holding).where(
-                Holding.strategy_type == strategy_type,
-                Holding.trading_mode == trading_mode,
+        holdings = (
+            (
+                await db.execute(
+                    select(Holding).where(
+                        Holding.strategy_type == strategy_type,
+                        Holding.trading_mode == trading_mode,
+                    )
+                )
             )
-        )).scalars().all()
+            .scalars()
+            .all()
+        )
 
         for h in holdings:
             # 가장 최근 매수 체결 시각 복구
             buy_time_col = func.coalesce(Trade.executed_at, Trade.created_at)
-            latest_buy = (await db.execute(
-                select(Trade).where(
-                    Trade.stock_code == h.stock_code,
-                    Trade.strategy_type == strategy_type,
-                    Trade.side == "buy",
-                    Trade.status.in_(["filled", "simulated"]),
-                    Trade.trading_mode == trading_mode,
-                ).order_by(buy_time_col.desc()).limit(1)
-            )).scalar_one_or_none()
+            latest_buy = (
+                await db.execute(
+                    select(Trade)
+                    .where(
+                        Trade.stock_code == h.stock_code,
+                        Trade.strategy_type == strategy_type,
+                        Trade.side == "buy",
+                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.trading_mode == trading_mode,
+                    )
+                    .order_by(buy_time_col.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
 
             if latest_buy:
                 entry_time = latest_buy.executed_at or latest_buy.created_at
@@ -223,16 +251,20 @@ class ExitManager:
                 self._high_watermarks[h.stock_code] = float(h.average_buy_price)
 
                 # 분할 익절 완료 여부: 매수 이후 매도가 있으면 완료로 간주
-                sell_count = (await db.execute(
-                    select(func.count()).select_from(Trade).where(
-                        Trade.stock_code == h.stock_code,
-                        Trade.strategy_type == strategy_type,
-                        Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
-                        Trade.trading_mode == trading_mode,
-                        buy_time_col > entry_time,
+                sell_count = (
+                    await db.execute(
+                        select(func.count())
+                        .select_from(Trade)
+                        .where(
+                            Trade.stock_code == h.stock_code,
+                            Trade.strategy_type == strategy_type,
+                            Trade.side == "sell",
+                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.trading_mode == trading_mode,
+                            buy_time_col > entry_time,
+                        )
                     )
-                )).scalar() or 0
+                ).scalar() or 0
                 if sell_count > 0:
                     self._partial_done.add(h.stock_code)
 

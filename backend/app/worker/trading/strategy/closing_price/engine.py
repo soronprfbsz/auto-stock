@@ -24,6 +24,7 @@ from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
 from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
 from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
 
@@ -79,6 +80,13 @@ class ClosingPriceEngine:
                 val = config.get(key)
                 if val is not None:
                     self._cfg[key] = val
+            # exit_rules 구조 파싱 → self._cfg 에 반영
+            ec = resolve_exit_config(config, strategy_type=self._strategy_type)
+            self._cfg["stop_loss_pct"] = ec.stop_loss.pct
+            self._cfg["take_profit_pct"] = ec.take_profit.pct
+            if ec.force_exit.is_enabled:
+                self._cfg["morning_exit_hour"] = ec.force_exit.hour
+                self._cfg["morning_exit_minute"] = ec.force_exit.minute
 
         risk_config = config.get("risk", {}) if config else {}
         self._risk_manager = RiskManager(risk_config)

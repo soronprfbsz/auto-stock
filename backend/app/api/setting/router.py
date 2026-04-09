@@ -30,7 +30,6 @@ from app.worker.trading.executor.risk_manager import (
 router = APIRouter()
 
 
-
 @router.get("/strategy-configs", response_model=ListResponse[StrategyConfigResponse])
 async def get_strategy_configs(db: AsyncSession = Depends(get_db)):
     service = SettingService(db)
@@ -59,6 +58,7 @@ async def get_engine_params(
     """엔진 파라미터 (거래 비용, 장 마감 시간, 거래 가능 시간) 조회"""
     from app.common.market_hours import get_schedule_summary
     from app.external.kis.auth import get_trading_mode
+
     mode = await get_trading_mode(redis)
     return EngineParamsResponse(
         commission_rate=COMMISSION_RATE,
@@ -108,13 +108,22 @@ async def update_strategy_config(
 
         repo = SettingRepository(db)
         active_configs = await repo.find_active_strategy_configs("strategy")
-        total_alloc = sum(
-            c.config.get("capital_allocation_pct", 0) for c in active_configs
-        )
+        total_alloc = sum(c.config.get("capital_allocation_pct", 0) for c in active_configs)
         if total_alloc > 1.0:
-            raise ValidationError(
-                f"활성 전략의 자금 배분 합계가 100%를 초과합니다: {total_alloc:.0%}"
-            )
+            raise ValidationError(f"활성 전략의 자금 배분 합계가 100%를 초과합니다: {total_alloc:.0%}")
+
+    # exit_rules 밸리데이션
+    if updates.get("config") and config.category == "strategy":
+        from app.worker.trading.exit import resolve_exit_config
+        from app.worker.trading.exit.validator import validate_exit_rules
+
+        exit_cfg = resolve_exit_config(
+            config.config,
+            strategy_type=config.config.get("strategy_type", ""),
+        )
+        _warnings, errors = validate_exit_rules(exit_cfg)
+        if errors:
+            raise ValidationError("; ".join(errors))
 
     # 전략 설정 변경 시 엔진 핫 리로드 신호 발행
     if config.category == "strategy":
@@ -156,6 +165,7 @@ async def run_strategy_scan(
     strategy_type에 따라 공시 스캔 또는 RSI 모멘텀 스캔이 실행됩니다.
     """
     from app.api.setting.repository import SettingRepository
+
     config = await SettingRepository(db).find_strategy_config_by_id(config_id)
     if not config:
         raise NotFoundError("Strategy config not found")
@@ -175,9 +185,12 @@ async def run_strategy_scan(
 
 
 async def _run_rsi_scan(
-    db: AsyncSession, redis: aioredis.Redis, cfg: dict,
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    cfg: dict,
 ) -> ScanResponse:
     from app.worker.trading.strategy.swing.rsi_scan_service import RsiMomentumScanService
+
     svc = RsiMomentumScanService(db, redis, cfg)
     candidates = await svc.run()
 
@@ -205,7 +218,10 @@ async def _run_rsi_scan(
 
 
 async def _run_closing_scan(
-    db: AsyncSession, redis: aioredis.Redis, cfg: dict, strategy_type: str,
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    cfg: dict,
+    strategy_type: str,
 ) -> ScanResponse:
     """종가베팅/돌파추격 수동 스캔"""
     from app.common.kis_factory import create_kis_stock
@@ -215,9 +231,11 @@ async def _run_closing_scan(
 
     if strategy_type == "breakout":
         from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
+
         scanner = BreakoutScanner(scanner_cfg)
     else:
         from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
+
         scanner = ClosingPriceScanner(scanner_cfg)
 
     candidates = await scanner.scan(kis_stock)
@@ -247,6 +265,7 @@ async def _run_closing_scan(
 async def _run_disclosure_scan(db: AsyncSession, redis: aioredis.Redis, cfg: dict) -> ScanResponse:
     from app.external.kis.auth import get_trading_mode
     from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
+
     mode = await get_trading_mode(redis)
     svc = DisclosureScanService(db, cfg, trading_mode=mode)
     candidates = await svc.run()
@@ -274,7 +293,9 @@ async def _run_disclosure_scan(db: AsyncSession, redis: aioredis.Redis, cfg: dic
 
 
 async def _run_pullback_scan(
-    db: AsyncSession, redis: aioredis.Redis, cfg: dict,
+    db: AsyncSession,
+    redis: aioredis.Redis,
+    cfg: dict,
 ) -> ScanResponse:
     """눌림목 반등 수동 스캔"""
     from app.common.kis_factory import create_kis_stock
