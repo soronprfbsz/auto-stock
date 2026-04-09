@@ -84,10 +84,14 @@ function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
 
   if (st.includes("scalp")) {
-    return { scanTime: "장중 실시간 (5분 간격)", entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
+    const intervalSec = cfg.screener?.polling_interval_sec ?? cfg.screener?.pollingIntervalSec ?? 60;
+    const intervalLabel = intervalSec >= 60 ? `${Math.round(intervalSec / 60)}분` : `${intervalSec}초`;
+    return { scanTime: `장중 실시간 (${intervalLabel} 간격)`, entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
   }
   if (st === "daytrading") {
-    return { scanTime: "장중 실시간 (5분 간격)", entryWindow: "ORB 09:05~10:30 / VWAP 13:00~14:20", exitTime: "15:15 ~ 15:20 강제청산", mode: "realtime" };
+    const intervalSec = cfg.scan_interval_sec ?? cfg.scanIntervalSec ?? 300;
+    const intervalLabel = intervalSec >= 60 ? `${Math.round(intervalSec / 60)}분` : `${intervalSec}초`;
+    return { scanTime: `장중 실시간 (${intervalLabel} 간격)`, entryWindow: "ORB 09:05~10:30 / VWAP 13:00~14:20", exitTime: "15:15 ~ 15:20 강제청산", mode: "realtime" };
   }
   if (st === "swing") {
     return { scanTime: "16:00 ~ 16:05 (장 마감 후)", entryWindow: "익일 09:45~09:55 / 13:00~13:15", exitTime: "14:00 ~ 14:05", mode: "scheduled" };
