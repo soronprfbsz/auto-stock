@@ -77,6 +77,33 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   return fb;
 }
 
+type StrategySchedule = { scanTime: string; entryWindow: string; exitTime: string; mode: "realtime" | "scheduled" };
+
+function getStrategySchedule(config: StrategyConfig): StrategySchedule {
+  const cfg = config.config as Record<string, any>;
+  const st = String(cfg.strategyType || cfg.strategy_type || "default");
+
+  if (st.includes("scalp")) {
+    return { scanTime: "장중 실시간 (5분 간격)", entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
+  }
+  if (st === "daytrading") {
+    return { scanTime: "장중 실시간 (5분 간격)", entryWindow: "ORB 09:05~10:30 / VWAP 13:00~14:20", exitTime: "15:15 ~ 15:20 강제청산", mode: "realtime" };
+  }
+  if (st === "swing") {
+    return { scanTime: "16:00 ~ 16:05 (장 마감 후)", entryWindow: "익일 09:45~09:55 / 13:00~13:15", exitTime: "14:00 ~ 14:05", mode: "scheduled" };
+  }
+  if (st === "swing_rsi_momentum") {
+    return { scanTime: "15:40 ~ 15:50", entryWindow: "익일 09:10 ~ 09:20", exitTime: "14:00 ~ 14:10", mode: "scheduled" };
+  }
+  if (st === "closing_price" || st === "breakout") {
+    return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:00", mode: "scheduled" };
+  }
+  if (st === "pullback") {
+    return { scanTime: "14:30 ~ 14:40", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:30", mode: "scheduled" };
+  }
+  return { scanTime: "-", entryWindow: "-", exitTime: "-", mode: "scheduled" };
+}
+
 function StrategyTypeIcon({ type, color, active }: { type: string; color: string; active: boolean }) {
   const style = { color: active ? color : `${color}CC` };
   if (type.includes("scalp")) return <Zap size={15} style={style} />;
@@ -262,6 +289,7 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
   const cfg = config.config as Record<string, any>;
   const strategyType = cfg.strategyType || cfg.strategy_type || "default";
   const guide = getStrategyGuide(config);
+  const schedule = getStrategySchedule(config);
   const params = extractDisplayParams(cfg, strategyType);
   const aiPrompt = cfg.ai_prompt || cfg.aiPrompt || "";
   const risk = cfg.risk || {};
@@ -382,6 +410,21 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
           <Stat label="매수 타이밍" value={guide.buyTiming} multiline />
           <Stat label="홀딩 기준" value={guide.holdTiming} multiline />
           <Stat label="매도 타이밍" value={guide.sellTiming} multiline />
+        </div>
+
+        {/* 실행 시간 */}
+        <div className="pt-3 border-t border-border mb-4">
+          <div className="flex items-center gap-2 mb-2">
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider">실행 시간</p>
+            <span className={`text-[10px] px-1.5 py-0.5 rounded ${schedule.mode === "realtime" ? "bg-green-500/10 text-green-400" : "bg-blue-500/10 text-blue-400"}`}>
+              {schedule.mode === "realtime" ? "장중 실시간" : "시간 예약"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+            <Stat label="스캔 시간" value={schedule.scanTime} multiline />
+            <Stat label="진입 윈도우" value={schedule.entryWindow} multiline />
+            <Stat label="청산 시간" value={schedule.exitTime} multiline />
+          </div>
         </div>
 
         {/* 리스크 관리 */}

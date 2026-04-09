@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { tradeApi } from "@/entities/trade/api";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatSignedKrw, formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
@@ -51,7 +51,7 @@ function StockRow({ s }: { s: { stockCode: string; stockName: string; strategyTy
           {formatPercent(s.profitRate)}
         </div>
         <div className="text-[11px] text-tx-3 num mt-0.5">
-          {formatKrw(s.totalProfit)} · {s.totalTrades}건
+          {formatSignedKrw(s.totalProfit)} · {s.totalTrades}건
         </div>
       </div>
     </Link>
