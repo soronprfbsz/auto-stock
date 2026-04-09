@@ -5,7 +5,7 @@ import structlog
 from app.external.kis.constants import MAX_WS_SUBSCRIPTIONS
 from app.external.kis.ws_client import KisWebSocketClient
 
-logger = structlog.get_logger()
+logger = structlog.get_logger().bind(strategy="collector")
 
 
 class SubscriptionManager:

@@ -7,7 +7,7 @@ import structlog
 
 from app.worker.trading.defaults import STREAM_KEY, STREAM_MAXLEN
 
-logger = structlog.get_logger()
+logger = structlog.get_logger().bind(strategy="collector")
 
 
 class MessageHandler:

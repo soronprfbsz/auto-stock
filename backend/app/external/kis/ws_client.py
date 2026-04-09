@@ -11,7 +11,7 @@ import websockets
 from app.external.kis.auth import KisAuth
 from app.external.kis.constants import MAX_WS_SUBSCRIPTIONS, WS_TR_ID, get_ws_url
 
-logger = structlog.get_logger()
+logger = structlog.get_logger().bind(strategy="ws_client")
 
 
 class KisWebSocketClient:

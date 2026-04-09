@@ -9,14 +9,14 @@ from app.api.screener.screener import StockScreener
 from app.api.setting.repository import SettingRepository
 from app.common.database import async_session_factory, import_models
 from app.config import settings
-from app.middleware.logging import setup_logging
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
+from app.middleware.logging import setup_logging
 from app.worker.collector.collector import DataCollector
 from app.worker.trading.multi_engine import TICK_BASED_STRATEGIES
 
-logger = structlog.get_logger()
+logger = structlog.get_logger().bind(strategy="collector")
 
 
 async def run() -> None:

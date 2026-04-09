@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.screener.screener import StockScreener
 from app.api.stock.model import PriceHistory
+from app.common.scan_detail_logger import record_scan_detail
+from app.common.scan_logger import record_scan
+from app.common.stock_resolver import ensure_stock_registered
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.constants import (
     MARKET_CLOSE_HOUR,
@@ -19,13 +22,10 @@ from app.external.kis.constants import (
     PRE_MARKET_MINUTE,
 )
 from app.external.kis.ws_client import KisWebSocketClient
-from app.common.scan_logger import record_scan
-from app.common.scan_detail_logger import record_scan_detail
-from app.common.stock_resolver import ensure_stock_registered
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
 
-logger = structlog.get_logger()
+logger = structlog.get_logger().bind(strategy="collector")
 
 # DB 벌크 저장 주기 (초)
 BULK_SAVE_INTERVAL_SEC = 30
@@ -214,7 +214,10 @@ class DataCollector:
                     await self._db.commit()
                     deleted = result.rowcount
                     if deleted > 0:
-                        logger.info("시세 데이터 정리 완료", deleted=deleted, retention_days=PRICE_HISTORY_RETENTION_DAYS)
+                        logger.info(
+                            "시세 데이터 정리 완료", deleted=deleted,
+                            retention_days=PRICE_HISTORY_RETENTION_DAYS,
+                        )
                 except Exception as e:
                     logger.error("시세 데이터 정리 실패", error=str(e))
                     await self._db.rollback()
