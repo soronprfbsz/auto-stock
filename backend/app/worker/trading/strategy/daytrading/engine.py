@@ -231,7 +231,7 @@ class DayTradingEngine:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("데이트레이딩 엔진 오류", error=str(e), strategy="daytrading")
+                logger.error("데이트레이딩 엔진 오류", error=str(e), strategy="daytrading", exc_info=True)
                 await asyncio.sleep(1)
 
         logger.info("엔진 종료", strategy_type=self._strategy_type)
