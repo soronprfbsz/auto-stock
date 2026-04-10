@@ -1,6 +1,5 @@
 """데이트레이딩 전략 단위 테스트"""
 
-import pytest
 
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector

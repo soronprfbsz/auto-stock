@@ -1,6 +1,5 @@
 """exit_rules 파서 테스트 — flat 키 fallback + 새 구조 파싱"""
 
-import pytest
 
 from app.worker.trading.exit.parser import resolve_exit_config
 

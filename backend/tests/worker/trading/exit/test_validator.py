@@ -1,6 +1,5 @@
 """exit_rules 밸리데이터 테스트"""
 
-import pytest
 
 from app.worker.trading.exit.schema import (
     ExitRulesConfig,
