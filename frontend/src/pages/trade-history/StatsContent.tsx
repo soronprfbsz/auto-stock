@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { BarChart3, Target, TrendingUp } from "lucide-react";
-import { tradeApi } from "@/entities/trade/api/tradeApi";
-import { portfolioApi } from "@/entities/portfolio/api/portfolioApi";
+import { tradeApi, type DailyPnl, type StockStats } from "@/entities/trade";
+import { portfolioApi } from "@/entities/portfolio";
 import { Card } from "@/shared/ui/Card";
 import { Badge } from "@/shared/ui/Badge";
 import { EmptyState } from "@/shared/ui/EmptyState";
@@ -12,7 +12,6 @@ import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
-import type { DailyPnl, StockStats } from "@/entities/trade/model/types";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 

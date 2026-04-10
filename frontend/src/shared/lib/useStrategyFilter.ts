@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { strategyApi } from "@/entities/strategy/api/strategyApi";
+import { strategyApi } from "@/entities/strategy";
 import { getStrategyColorKey, initStrategyLabels } from "@/shared/lib/strategy-label";
 
 export interface StrategyFilterItem {

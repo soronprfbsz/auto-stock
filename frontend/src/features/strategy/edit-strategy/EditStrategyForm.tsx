@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { strategyApi } from "@/entities/strategy/api/strategyApi";
-import type { StrategyConfig } from "@/entities/strategy/model/types";
+import { strategyApi, type StrategyConfig } from "@/entities/strategy";
 import { Button } from "@/shared/ui/Button";
 
 interface EditStrategyFormProps {

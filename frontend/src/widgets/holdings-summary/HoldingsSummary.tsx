@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { portfolioApi } from "@/entities/portfolio/api/portfolioApi";
+import { portfolioApi } from "@/entities/portfolio";
 import { formatKrw } from "@/shared/lib/format-number";
 import { StockListCard } from "@/shared/ui/StockListCard";
 import type { StockListItem } from "@/shared/ui/StockListCard";

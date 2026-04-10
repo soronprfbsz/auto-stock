@@ -1,5 +1,5 @@
 import { useState } from "react";
-import TradeTable from "@/widgets/trade-table/TradeTable";
+import { TradeTable } from "@/widgets/trade-table";
 import { StatsContent } from "./StatsContent";
 import { DateRangeFilter, getDefaultDateRange, type DateRange } from "@/shared/ui/DateRangeFilter";
 

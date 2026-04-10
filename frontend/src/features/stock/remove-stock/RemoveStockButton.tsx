@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Button from "@/shared/ui/Button";
-import { stockApi } from "@/entities/stock/api/stockApi";
+import { stockApi } from "@/entities/stock";
 
 interface Props { stockCode: string; }
 
