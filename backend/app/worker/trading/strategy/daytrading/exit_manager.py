@@ -74,7 +74,7 @@ class DayTradingExitManager:
 
         # 1. 고정 손절 (ATR 손절과 좁은 쪽 적용)
         stop_price = buy_price * (1 + self._stop_loss_pct)
-        if atr > 0 and self._atr_sl_mult > 0:
+        if atr is not None and atr > 0 and self._atr_sl_mult > 0:
             atr_stop = buy_price - atr * self._atr_sl_mult
             stop_price = max(stop_price, atr_stop)  # 좁은 쪽 (높은 가격)
         if current_price <= stop_price:
