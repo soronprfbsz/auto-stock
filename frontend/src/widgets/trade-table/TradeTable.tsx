@@ -32,7 +32,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
 
   const { data: tradeData, isLoading: tradeLoading } = useQuery({
     queryKey: ["trades", "list", dateRange?.from, dateRange?.to],
-    queryFn: () => tradeApi.getList({ ...dateParams, perPage: 200 }).then((r) => r.data.items),
+    queryFn: () => tradeApi.getList({ ...dateParams, perPage: 100 }).then((r) => r.data.items),
     refetchInterval: 60_000,
     enabled: !!dateRange,
   });
