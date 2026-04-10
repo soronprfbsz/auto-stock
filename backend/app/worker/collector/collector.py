@@ -188,8 +188,11 @@ class DataCollector:
                         from uuid import uuid4
 
                         for c in candidates:
-                            pipe_id = str(uuid4())
                             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
+                            # 엔진이 이미 평가 중이면 (Redis에 pipeline_id 존재)
+                            # candidate는 독립 pipeline_id로 기록하고 Redis를 덮어쓰지 않음
+                            existing_pipe = await self._redis.get(f"pipeline:scalping:{c.stock_code}")
+                            pipe_id = str(uuid4())
                             await record_scan_detail(
                                 self._db,
                                 scan_log_id=scan_log.id,
@@ -207,12 +210,13 @@ class DataCollector:
                                 trading_mode=self._trading_mode,
                                 pipeline_id=pipe_id,
                             )
-                            # 스캘핑 엔진이 동일 pipeline_id를 사용하도록 Redis에 저장 (TTL 30분)
-                            await self._redis.set(
-                                f"pipeline:scalping:{c.stock_code}",
-                                pipe_id,
-                                ex=1800,
-                            )
+                            # 엔진이 아직 pipeline_id를 생성하지 않은 경우에만 SET
+                            if not existing_pipe:
+                                await self._redis.set(
+                                    f"pipeline:scalping:{c.stock_code}",
+                                    pipe_id,
+                                    ex=1800,
+                                )
                         await self._db.commit()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
