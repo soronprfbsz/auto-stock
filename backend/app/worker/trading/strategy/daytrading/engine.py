@@ -28,7 +28,7 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC, STREAM_KEY
+from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, KIS_SELL_PENDING_TIMEOUT_SEC, STREAM_KEY
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
@@ -724,6 +724,8 @@ class DayTradingEngine:
 
     async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
         total_asset = await self._portfolio.get_total_asset()
+        if total_asset <= 0:
+            total_asset = DEFAULT_INITIAL_CAPITAL
         buy_amount = int(total_asset * self._position_ratio)
         quantity = max(1, buy_amount // current_price)
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
