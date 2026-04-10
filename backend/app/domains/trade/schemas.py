@@ -16,6 +16,7 @@ class TradeResponse(CamelModel):
     total_amount: int
     status: str
     strategy_type: str | None = None
+    trade_reason: str | None = None
     ai_decision_id: str | None = None
     kis_order_no: str | None = None
     executed_at: datetime | None = None

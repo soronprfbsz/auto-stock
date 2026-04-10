@@ -76,6 +76,7 @@ class BaseOrderExecutor:
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
         trading_mode: str = "mock",
+        trade_reason: str | None = None,
     ) -> Trade:
         record_price = estimated_price if estimated_price > 0 else price
 
@@ -97,6 +98,7 @@ class BaseOrderExecutor:
                 status="simulated",
                 kis_order_no="DRY_RUN",
                 trading_mode=trading_mode,
+                trade_reason=trade_reason,
             )
         else:
             logger.info(
@@ -131,6 +133,7 @@ class BaseOrderExecutor:
                 error_message=result.message if not result.is_success else None,
                 executed_at=executed_at if result.is_success else None,
                 trading_mode=trading_mode,
+                trade_reason=trade_reason,
             )
 
         self._db.add(trade)
@@ -152,6 +155,7 @@ class BaseOrderExecutor:
         error_message: str | None = None,
         executed_at: datetime | None = None,
         trading_mode: str = "mock",
+        trade_reason: str | None = None,
     ) -> Trade:
         normalized_code = normalize_stock_code(stock_code)
         return Trade(
@@ -166,6 +170,7 @@ class BaseOrderExecutor:
             strategy_type=strategy_type,
             ai_decision_id=ai_decision_id,
             kis_order_no=kis_order_no,
+            trade_reason=trade_reason,
             error_message=error_message,
             executed_at=executed_at if status != "rejected" else None,
             trading_mode=trading_mode,

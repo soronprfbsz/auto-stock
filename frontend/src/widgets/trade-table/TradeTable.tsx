@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { portfolioApi } from "@/entities/portfolio/api";
-import { tradeApi } from "@/entities/trade/api";
+import { portfolioApi } from "@/entities/portfolio";
+import { tradeApi } from "@/entities/trade";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
@@ -51,6 +51,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
         totalAmount: t.totalAmount,
         executedAt: t.executedAt ?? t.createdAt,
         strategyType: t.strategyType,
+        tradeReason: t.tradeReason,
       }))
     : (kisExecutions ?? []);
   const items = executions;
@@ -83,6 +84,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                         {e.side === "buy" ? "매수" : "매도"}
                       </span>
                       {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
+                      {e.tradeReason && <span className="text-[10px] text-tx-3">{e.tradeReason}</span>}
                     </div>
                   </div>
                   <div className="text-right num text-xs shrink-0">
@@ -105,6 +107,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                   <th>종목</th>
                   <th className="text-center whitespace-nowrap hidden sm:table-cell">전략</th>
                   <th className="text-center whitespace-nowrap">구분</th>
+                  <th className="text-center whitespace-nowrap hidden lg:table-cell">사유</th>
                   <th className="text-right whitespace-nowrap hidden sm:table-cell">수량</th>
                   <th className="text-right whitespace-nowrap">가격</th>
                   <th className="text-right whitespace-nowrap hidden md:table-cell">금액</th>
@@ -129,6 +132,9 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                       <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>
                         {e.side === "buy" ? "매수" : "매도"}
                       </span>
+                    </td>
+                    <td className="text-center whitespace-nowrap hidden lg:table-cell">
+                      {e.tradeReason && <span className="text-[10px] text-tx-3">{e.tradeReason}</span>}
                     </td>
                     <td className="text-right num text-tx-2 whitespace-nowrap hidden sm:table-cell">
                       {formatQuantity(e.quantity)}

@@ -558,6 +558,7 @@ class SwingEngine:
                     0,
                     estimated_price=current_price,
                     stock_name=candidate.corp_name,
+                    trade_reason="RSI모멘텀",
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
@@ -718,6 +719,7 @@ class SwingEngine:
                         0,
                         estimated_price=current_price,
                         stock_name=h.stock_name,
+                        trade_reason=sell_reason[:64],
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
@@ -933,6 +935,7 @@ class SwingEngine:
                     0,
                     estimated_price=current_price,
                     stock_name=candidate.corp_name,
+                    trade_reason=(candidate.report_nm or candidate.event_type or "공시")[:64],
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
@@ -1100,6 +1103,7 @@ class SwingEngine:
                         0,
                         estimated_price=current_price,
                         stock_name=h.stock_name,
+                        trade_reason=sell_reason[:64],
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)

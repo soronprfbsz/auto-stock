@@ -36,6 +36,7 @@ class SharedOrderGateway:
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
         stock_name: str | None = None,
+        trade_reason: str | None = None,
     ):
         async with self._get_lock(stock_code):
             stock_name = await self._executor.resolve_name(stock_code, stock_name)
@@ -50,6 +51,7 @@ class SharedOrderGateway:
                 ai_decision_id,
                 estimated_price,
                 trading_mode=self._trading_mode,
+                trade_reason=trade_reason,
             )
 
     async def execute_sell(
@@ -61,6 +63,7 @@ class SharedOrderGateway:
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
         stock_name: str | None = None,
+        trade_reason: str | None = None,
     ):
         async with self._get_lock(stock_code):
             stock_name = await self._executor.resolve_name(stock_code, stock_name)
@@ -88,6 +91,7 @@ class SharedOrderGateway:
                 ai_decision_id,
                 estimated_price,
                 trading_mode=self._trading_mode,
+                trade_reason=trade_reason,
             )
 
             if trade.status in ("filled", "simulated"):

@@ -9,6 +9,7 @@ export interface Trade {
     totalAmount: number;
     status: "pending" | "submitted" | "filled" | "rejected" | "cancelled";
     strategyType: string | null;
+    tradeReason: string | null;
     aiDecisionId: string | null;
     kisOrderNo: string | null;
     executedAt: string | null;

@@ -420,12 +420,14 @@ class PullbackEngine:
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
+                buy_reason = f"눌림목 (score:{c.score:.0f})"[:64]
                 trade = await self._execute_buy(
                     c.stock_code,
                     quantity,
                     current_price,
                     estimated_price=current_price,
                     stock_name=stock_name,
+                    trade_reason=buy_reason,
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
@@ -514,11 +516,13 @@ class PullbackEngine:
                         pnl=f"{pnl_pct:.1%}",
                         strategy=self._strategy_type,
                     )
+                    sell_reason = f"분할익절 +{level_pct:.0f}% ({done_level + 1}/{total_parts})"[:64]
                     trade = await self._execute_sell(
                         h.stock_code,
                         sell_qty,
                         current_price,
                         stock_name=stock_name,
+                        trade_reason=sell_reason,
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
@@ -559,6 +563,7 @@ class PullbackEngine:
             holding.quantity,
             current_price,
             stock_name=stock_name,
+            trade_reason=reason[:64],
         )
         if trade.status in ("filled", "simulated"):
             buy_price = float(holding.average_buy_price)
