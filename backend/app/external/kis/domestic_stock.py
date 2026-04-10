@@ -251,6 +251,7 @@ class KisDomesticStock:
                 stock_code=item.get("pdno", ""),
                 stock_name=item.get("prdt_name", ""),
                 quantity=int(item.get("hldg_qty", 0)),
+                sellable_quantity=int(item.get("ord_psbl_qty", 0)),
                 average_price=int(item.get("pchs_avg_pric", "0").split(".")[0]),
                 current_price=int(item.get("prpr", 0)),
                 eval_amount=int(item.get("evlu_amt", 0)),

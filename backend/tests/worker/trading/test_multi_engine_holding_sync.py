@@ -69,12 +69,21 @@ class _FakeDB:
 
 
 class _FakeKisStock:
-    def __init__(self, stock_code="046970", stock_name="우리로", quantity=115, average_price=7900, empty=False):
+    def __init__(
+        self,
+        stock_code="046970",
+        stock_name="우리로",
+        quantity=115,
+        average_price=7900,
+        empty=False,
+        sellable_quantity=None,
+    ):
         self.stock_code = stock_code
         self.stock_name = stock_name
         self.quantity = quantity
         self.average_price = average_price
         self._empty = empty
+        self.sellable_quantity = sellable_quantity if sellable_quantity is not None else quantity
 
     async def get_balance(self):
         if self._empty:
@@ -83,6 +92,7 @@ class _FakeKisStock:
             stock_code=self.stock_code,
             stock_name=self.stock_name,
             quantity=self.quantity,
+            sellable_quantity=self.sellable_quantity,
             average_price=self.average_price,
         )
         return SimpleNamespace(items=[item])

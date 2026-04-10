@@ -139,6 +139,7 @@ class BalanceItem(BaseModel):
     stock_code: str
     stock_name: str = ""
     quantity: int = 0
+    sellable_quantity: int = 0  # 주문가능수량 (ord_psbl_qty)
     average_price: int = 0
     current_price: int = 0
     eval_amount: int = 0

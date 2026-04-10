@@ -285,6 +285,20 @@ class MultiStrategyEngine:
 
         # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
         for code, item in kis_map.items():
+            # 가능수량 0 = 이미 전량 매도됨 (결제 미완료 상태) → DB holding 삭제
+            if item.sellable_quantity <= 0 and item.quantity > 0:
+                h = db_map.get(code)
+                if h:
+                    await self._db.delete(h)
+                    changed += 1
+                    logger.info(
+                        "KIS 동기화: 매도 완료 종목 정리 (가능수량=0)",
+                        stock_code=code,
+                        hldg_qty=item.quantity,
+                        strategy_type=h.strategy_type,
+                    )
+                continue
+
             h = db_map.get(code)
             if h:
                 # KIS 잔고가 있으면 그대로 반영 (KIS가 source of truth)
