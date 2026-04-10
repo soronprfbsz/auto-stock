@@ -18,6 +18,7 @@ __pycache__/
 # Claude Code (개인 설정은 트래킹 불필요)
 CLAUDE.local.md
 .claude/settings.local.json
+docs/superpowers
 
 # OS
 .DS_Store
