@@ -421,6 +421,8 @@ class PortfolioService:
         """보유종목 상세 — KIS 잔고 + 공시/청산 조건"""
         kis_stock = await create_kis_stock(redis_client)
         balance = await kis_stock.get_balance()
+        # 가능수량=0인 종목은 이미 매도 체결됨 (결제 대기) → 제외
+        balance.items = [item for item in balance.items if item.sellable_quantity > 0]
 
         if not balance.items:
             return []
