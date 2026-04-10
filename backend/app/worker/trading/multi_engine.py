@@ -244,40 +244,39 @@ class MultiStrategyEngine:
         for code, h in db_map.items():
             if code not in kis_map:
                 code_variants = {code, h.stock_code}
-                # 모의투자 + 장중: 당일 매수 기록이 있고 매도가 없으면 보호
+                # 모의투자 + 장중: 당일 순 매수 수량이 양수면 보호 (부분 매도 고려)
                 # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제
                 if is_mock and is_during_market:
-                    today_buy = (
+                    from sqlalchemy import func as _func
+
+                    buy_qty = (
                         await self._db.execute(
-                            select(Trade)
-                            .where(
+                            select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
                                 Trade.stock_code.in_(code_variants),
                                 Trade.side == "buy",
                                 Trade.status.in_(["filled", "simulated"]),
                                 Trade.created_at >= today_start,
                                 Trade.trading_mode == trading_mode,
                             )
-                            .limit(1)
                         )
-                    ).scalar_one_or_none()
-                    today_sell = (
+                    ).scalar() or 0
+                    sell_qty = (
                         await self._db.execute(
-                            select(Trade)
-                            .where(
+                            select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
                                 Trade.stock_code.in_(code_variants),
                                 Trade.side == "sell",
                                 Trade.status.in_(["filled", "simulated"]),
                                 Trade.created_at >= today_start,
                                 Trade.trading_mode == trading_mode,
                             )
-                            .limit(1)
                         )
-                    ).scalar_one_or_none()
-                    if today_buy and not today_sell:
+                    ).scalar() or 0
+                    if buy_qty > sell_qty:
                         logger.info(
-                            "KIS 동기화: 장중 당일 매수 holding 보호",
+                            "KIS 동기화: 장중 당일 잔여 수량 보호",
                             stock_code=code,
                             strategy_type=h.strategy_type,
+                            net_qty=buy_qty - sell_qty,
                         )
                         continue
                 await self._db.delete(h)
