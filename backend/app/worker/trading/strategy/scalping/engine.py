@@ -1036,7 +1036,13 @@ class TradingEngine:
 
         self._signal_count += 1
         # 콜렉터가 candidate 기록 시 생성한 pipeline_id를 Redis에서 조회
+        # 없으면 (candidate 없이 signal이 먼저 발생한 경우) 직접 생성
+        from uuid import uuid4
+
         pipe_id = await self._redis.get(f"pipeline:scalping:{stock_code}")
+        if not pipe_id:
+            pipe_id = str(uuid4())
+            await self._redis.set(f"pipeline:scalping:{stock_code}", pipe_id, ex=1800)
         recent_scan = None
         try:
             recent_scan = await self._get_latest_scan_log()
@@ -1084,6 +1090,7 @@ class TradingEngine:
             )
 
         if signal.evaluation_stage == "ai_block" or signal.action != "buy":
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
             return
 
         try:
@@ -1153,6 +1160,7 @@ class TradingEngine:
                 reason=quality_reason,
                 strategy=self._strategy_type,
             )
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
             return
 
         try:
@@ -1256,6 +1264,7 @@ class TradingEngine:
                     await self._safe_commit()
             except Exception:
                 pass
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
             return
 
         # 6. 주문 실행 — buy 신호만 처리 (미보유 상태이므로 sell은 무시)
@@ -1293,3 +1302,5 @@ class TradingEngine:
                 self._block_entry_stock(stock_code, str(e))
             logger.error("주문 실행 중 오류", stock_code=stock_code, error=str(e), strategy=self._strategy_type)
             await self._safe_rollback()
+        finally:
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
