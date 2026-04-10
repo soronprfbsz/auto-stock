@@ -25,9 +25,19 @@ paths:
 
 ### 구조 (DDD)
 - 도메인별: domains/{name}/ 하위에 routers, services, repositories, schemas, models
-- 공통: common/ 하위에 config.py, database.py, middlewares/, exceptions/, logging/, models/, utils/
+- 공통: common/ 하위에 config.py, database.py, middlewares/, exceptions/, logging/, market/, stock/, notification/, models/, utils/
+- 외부 API: external/ (kis/, dart/)
+- 워커: worker/ (trading/, collector/)
 - 의존 방향: routers → services → repositories (단방향)
 - 도메인 간 의존: service → service만 허용
+
+### 모듈 의존성
+- domains/ → common, external 의존 가능
+- worker/ → common, external 의존 가능. domains의 models 항상 허용
+- worker/ → domains의 setting.repositories, screener.services는 명시적 예외 (cross-cutting)
+- worker/ → domains의 routers, schemas import 금지
+- external/ → common만 의존 가능
+- common/ → 외부 의존 없음 (최하위)
 
 ### API
 - RESTful, 복수형 리소스명, BaseResponse 래핑
