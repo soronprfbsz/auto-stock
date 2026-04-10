@@ -49,6 +49,7 @@ class PullbackScanner:
         self._ma_short: int = cfg.get("ma_short", 5)
         self._ma_long: int = cfg.get("ma_long", 20)
         self._max_bearish_candles: int = cfg.get("max_bearish_candles", 3)
+        self._min_score: float = cfg.get("min_score", 0.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[PullbackCandidate]:
@@ -163,6 +164,8 @@ class PullbackScanner:
         value_score = min(40, (trading_value / 1e11 - 1) / 4 * 40)
 
         score = high_score + pullback_score + value_score
+        if score < self._min_score:
+            return None
 
         detail = (
             f"고가변동={high_change_pct:+.1%} 눌림={pullback_pct:.1%} "

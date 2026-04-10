@@ -387,12 +387,13 @@ SEED_CONFIGS = [
             },
             "scanner": {
                 "high_change_min": 0.07,
-                "pullback_min": 0.04,
-                "pullback_max": 0.12,
-                "min_trading_value": 25000000000,
+                "pullback_min": 0.05,
+                "pullback_max": 0.10,
+                "min_trading_value": 50000000000,
                 "ma_short": 5,
                 "ma_long": 20,
                 "max_bearish_candles": 3,
+                "min_score": 50,
                 "max_candidates": 10,
             },
             "risk": {
@@ -406,7 +407,7 @@ SEED_CONFIGS = [
             },
             "guide": {
                 "summary": (
-                    "당일 +7% 이상 급등 후 고점 대비 -4%~-12% 눌림을 보이되 "
+                    "당일 +7% 이상 급등 후 고점 대비 -5%~-10% 눌림을 보이되 "
                     "추세를 유지하는 종목에 종가 매수하여 익일 반등을 노리는 전략."
                 ),
                 "buyTiming": (
