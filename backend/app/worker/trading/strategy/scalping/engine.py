@@ -203,6 +203,7 @@ class TradingEngine:
             sell_qty,
             current_price,
             stock_name=stock_name,
+            trade_reason=exit_signal.reason,
         )
         if trade.status in ("filled", "simulated"):
             self._clear_exit_retry(holding.stock_code)
@@ -782,6 +783,7 @@ class TradingEngine:
                     0,
                     estimated_price=h.average_buy_price,
                     stock_name=stock_name,
+                    trade_reason="market_close",
                 )
                 if trade.status in ("filled", "simulated"):
                     self._clear_exit_retry(h.stock_code)
@@ -941,6 +943,7 @@ class TradingEngine:
                 0,
                 estimated_price=current_price,
                 stock_name=s_name,
+                trade_reason="market_close",
             )
             if trade.status in ("filled", "simulated"):
                 self._clear_exit_retry(stock_code)
@@ -1291,6 +1294,7 @@ class TradingEngine:
 
         try:
             stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
+            buy_reason = ", ".join(signal.signal_names) if signal.signal_names else "signal"
             trade = await self._execute_buy(
                 stock_code,
                 quantity,
@@ -1298,6 +1302,7 @@ class TradingEngine:
                 ai_decision_id=ai_decision.id,
                 estimated_price=current_price,
                 stock_name=stock_name,
+                trade_reason=buy_reason[:64],
             )
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_buy(stock_code, trade.stock_name, trade.quantity, trade.price)

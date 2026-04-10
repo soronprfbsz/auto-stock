@@ -433,12 +433,14 @@ class ClosingPriceEngine:
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
+                label = "종가돌파" if self._strategy_type == "breakout" else "종가베팅"
                 trade = await self._execute_buy(
                     c.stock_code,
                     quantity,
                     current_price,
                     estimated_price=current_price,
                     stock_name=stock_name,
+                    trade_reason=f"{label} (score:{c.score:.0f})"[:64],
                 )
                 if trade.status in ("filled", "simulated"):
                     await self._portfolio.update_after_buy(
@@ -517,6 +519,7 @@ class ClosingPriceEngine:
                         h.quantity,
                         current_price,
                         stock_name=stock_name,
+                        trade_reason=reason[:64],
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
