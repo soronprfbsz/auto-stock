@@ -6,8 +6,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.trade.model import Trade
-from app.common.timezone import KST
+from app.common.market.timezone import KST
+from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()

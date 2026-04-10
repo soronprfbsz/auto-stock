@@ -7,11 +7,11 @@ import structlog
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.repository import DisclosureRepository
-from app.api.disclosure.schema import CollectResultResponse, DisclosureResponse
-from app.api.setting.repository import SettingRepository
 from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse
+from app.domains.disclosure.repositories import DisclosureRepository
+from app.domains.disclosure.schemas import CollectResultResponse, DisclosureResponse
+from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import get_trading_mode
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector

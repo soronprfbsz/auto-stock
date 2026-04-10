@@ -1,8 +1,8 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai_log.model import AiDecision
-from app.common.strategy_filter import apply_strategy_filter
+from app.common.utils.strategy_filter import apply_strategy_filter
+from app.domains.ai_log.models import AiDecision
 
 
 class AiLogRepository:

@@ -5,10 +5,10 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.trade.model import Trade
-from app.api.trade.repository import TradeRepository
-from app.common.exception import TradeNotFoundError
-from app.common.timezone import KST
+from app.common.exceptions import TradeNotFoundError
+from app.common.market.timezone import KST
+from app.domains.trade.models import Trade
+from app.domains.trade.repositories import TradeRepository
 from app.worker.trading.executor.risk_manager import COMMISSION_RATE, TAX_RATE
 
 _CODE_PATTERN = re.compile(r"^\d{6}$")
@@ -20,7 +20,7 @@ class TradeService:
         self._db = db
 
     async def _load_stock_name_map(self) -> dict[str, str]:
-        from app.common.stock_resolver import load_stock_name_map
+        from app.common.stock.resolver import load_stock_name_map
 
         return await load_stock_name_map(self._db)
 

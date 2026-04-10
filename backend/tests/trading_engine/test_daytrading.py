@@ -7,7 +7,6 @@ from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
 from app.worker.trading.strategy.scalping.candle import Candle
 
-
 # ── ORB Detector ──────────────────────────────────────────
 
 

@@ -12,12 +12,12 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.api.setting.repository import SettingRepository
-from app.common.stock_resolver import ensure_stock_registered, resolve_stock_name
-from app.common.telegram import send_telegram
-from app.common.timezone import KST
-from app.common.trading_calendar import is_kr_business_day
+from app.common.market.calendar import is_kr_business_day
+from app.common.market.timezone import KST
+from app.common.notification.telegram import send_telegram
+from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
+from app.domains.disclosure.models import Disclosure
+from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -183,7 +183,7 @@ class ClosingPriceEngine:
                 t = hour * 60 + minute
                 if t > 10 * 60 + 30 and t < 15 * 60 + 10:
                     # 10:30~15:10 사이: 15:10까지 sleep
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(15, 10)
                     logger.info(
@@ -196,7 +196,7 @@ class ClosingPriceEngine:
                     continue
                 if t >= 15 * 60 + 30:
                     # 15:30 이후: 다음날 09:00까지 sleep
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
                     logger.info(
@@ -206,7 +206,7 @@ class ClosingPriceEngine:
                     continue
                 if t < 9 * 60:
                     # 09:00 이전: 09:00까지 sleep
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
                     logger.info("장 시작 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60))
@@ -227,7 +227,7 @@ class ClosingPriceEngine:
 
     async def _scan_candidates(self) -> None:
         """14:30 종목 스캔 — AI 필터 포함"""
-        from app.common.scan_logger import record_scan
+        from app.common.logging.scan_logger import record_scan
 
         label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante"
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
@@ -256,7 +256,7 @@ class ClosingPriceEngine:
             return
 
         # AI 필터 — 병렬 처리
-        from app.common.ai_decision_logger import save_ai_decision
+        from app.common.logging.ai_decision_logger import save_ai_decision
         from app.worker.trading.ai_advisor.config import create_ai_advisor
 
         sem = asyncio.Semaphore(5)
@@ -343,7 +343,7 @@ class ClosingPriceEngine:
             await send_telegram(msg)
 
         logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
-        from app.common.scan_logger import record_scan
+        from app.common.logging.scan_logger import record_scan
 
         scan_log = await record_scan(
             self._db,
@@ -361,7 +361,7 @@ class ClosingPriceEngine:
 
         from uuid import uuid4
 
-        from app.common.scan_detail_logger import record_scan_detail
+        from app.common.logging.scan_detail_logger import record_scan_detail
 
         for c in raw_candidates:
             is_passed = c in self._candidates

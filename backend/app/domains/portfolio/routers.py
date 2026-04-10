@@ -2,16 +2,16 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.schema import (
+from app.common.dependency import get_db, get_redis
+from app.common.schema import ListResponse
+from app.domains.portfolio.schemas import (
     BalanceResponse,
     ExecutionResponse,
     HoldingDetailResponse,
     HoldingResponse,
     TodayTradesSummaryResponse,
 )
-from app.api.portfolio.service import PortfolioService
-from app.common.dependency import get_db, get_redis
-from app.common.schema import ListResponse
+from app.domains.portfolio.services import PortfolioService
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()

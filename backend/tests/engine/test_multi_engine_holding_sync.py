@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.api.portfolio.model import Holding
-from app.api.trade.model import Trade
+from app.domains.portfolio.models import Holding
+from app.domains.trade.models import Trade
 from app.worker.trading.multi_engine import MultiStrategyEngine
 
 

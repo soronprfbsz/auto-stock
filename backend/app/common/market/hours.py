@@ -7,7 +7,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.common.timezone import KST
+from app.common.market.timezone import KST
 
 
 @dataclass(frozen=True)
@@ -134,7 +134,7 @@ REAL_SCHEDULE = MarketSchedule(
 
 def seconds_until_kst(hour: int, minute: int = 0) -> int:
     """지정 KST 시각까지 남은 초. 이미 지났으면 다음날 기준. 최소 60초."""
-    from app.common.timezone import now_kst as _now_kst
+    from app.common.market.timezone import now_kst as _now_kst
 
     now = _now_kst()
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)

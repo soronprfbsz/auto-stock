@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai_log.model import AiDecision
-from app.api.ai_log.repository import AiLogRepository
-from app.common.exception import NotFoundError
+from app.common.exceptions import NotFoundError
+from app.domains.ai_log.models import AiDecision
+from app.domains.ai_log.repositories import AiLogRepository
 
 
 class AiLogService:

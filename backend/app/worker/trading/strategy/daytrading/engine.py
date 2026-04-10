@@ -19,11 +19,11 @@ import redis.asyncio as aioredis
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.scan_detail_logger import record_scan_detail
-from app.common.scan_logger import record_scan
-from app.common.stock_resolver import resolve_stock_name
-from app.common.timezone import KST
-from app.common.trading_calendar import is_kr_business_day
+from app.common.logging.scan_detail_logger import record_scan_detail
+from app.common.logging.scan_logger import record_scan
+from app.common.market.calendar import is_kr_business_day
+from app.common.market.timezone import KST
+from app.common.stock.resolver import resolve_stock_name
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -208,7 +208,7 @@ class DayTradingEngine:
 
                 # 장 외 시간 대기 → 다음 활성 시간까지 sleep
                 if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 20):
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
                     logger.info("장외 시간, 다음 장까지 대기", strategy="daytrading", wait_minutes=round(wait / 60))
@@ -609,7 +609,7 @@ class DayTradingEngine:
         # ── 3. AI 차단 필터 ──
         if self._ai_role == "block_only":
             try:
-                from app.common.ai_decision_logger import save_ai_decision
+                from app.common.logging.ai_decision_logger import save_ai_decision
 
                 indicators = {
                     "vwap": vwap,
@@ -843,7 +843,7 @@ class DayTradingEngine:
                     elif trade and trade.status == "rejected":
                         err = trade.error_message or ""
                         if "장종료" in err or "장마감" in err:
-                            from app.common.market_hours import get_schedule
+                            from app.common.market.hours import get_schedule
 
                             schedule = get_schedule(self._trading_mode)
                             next_open = schedule.next_tradable_time(datetime.now(KST))

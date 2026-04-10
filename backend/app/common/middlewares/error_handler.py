@@ -3,7 +3,7 @@ from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.common.exception import AppException
+from app.common.exceptions import AppException
 
 logger = structlog.get_logger()
 

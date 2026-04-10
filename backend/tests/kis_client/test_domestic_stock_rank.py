@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.models import RankItem
 

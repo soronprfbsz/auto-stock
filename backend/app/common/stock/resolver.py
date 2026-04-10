@@ -7,8 +7,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.stock_code import normalize_stock_code
-from app.api.stock.model import Stock
+from app.common.stock.code import normalize_stock_code
+from app.domains.stock.models import Stock
 
 logger = structlog.get_logger()
 

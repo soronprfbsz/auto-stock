@@ -4,20 +4,20 @@ import redis.asyncio as aioredis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.api.portfolio.model import Holding
-from app.api.portfolio.repository import PortfolioRepository
-from app.api.portfolio.schema import (
+from app.common.stock.code import normalize_stock_code
+from app.domains.disclosure.models import Disclosure
+from app.domains.portfolio.models import Holding
+from app.domains.portfolio.repositories import PortfolioRepository
+from app.domains.portfolio.schemas import (
     BalanceItemResponse,
     BalanceResponse,
     ExecutionResponse,
     HoldingDetailResponse,
     TodayTradesSummaryResponse,
 )
-from app.api.setting.repository import SettingRepository
-from app.common.kis_factory import create_kis_stock
-from app.common.stock_code import normalize_stock_code
+from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import get_trading_mode
+from app.external.kis.factory import create_kis_stock
 
 
 class PortfolioService:
@@ -61,7 +61,7 @@ class PortfolioService:
 
         # 모의투자 장중: KIS에 없지만 DB holding에 있는 종목 추가 (KIS 미반영 보완)
         # 장외 시간에는 KIS 잔고를 신뢰하고 DB-only 종목을 추가하지 않음
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
         now_min = now_kst.hour * 60 + now_kst.minute
@@ -210,8 +210,8 @@ class PortfolioService:
         mode: str,
     ) -> TodayTradesSummaryResponse:
         """DB Trade 기반 당일 체결 요약 (모의투자 폴백용)."""
-        from app.api.trade.model import Trade
-        from app.common.timezone import KST as _KST
+        from app.common.market.timezone import KST as _KST
+        from app.domains.trade.models import Trade
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         result = await db.execute(
@@ -245,7 +245,7 @@ class PortfolioService:
         db: AsyncSession | None = None,
     ) -> list[ExecutionResponse]:
         """KIS 당일 체결 내역 — 실전: KIS 단일 소스, 모의: KIS 우선 + DB 폴백."""
-        from app.api.trade.model import Trade
+        from app.domains.trade.models import Trade
 
         mode = await get_trading_mode(redis_client)
         kis_stock = await create_kis_stock(redis_client)
@@ -292,7 +292,7 @@ class PortfolioService:
                 if r.stock_code not in stock_strategy_map:
                     stock_strategy_map[r.stock_code] = r.strategy_type
 
-        from app.common.timezone import KST as _KST
+        from app.common.market.timezone import KST as _KST
 
         today_kst = datetime.now(_KST).strftime("%Y-%m-%d")
 
@@ -328,8 +328,8 @@ class PortfolioService:
         mode: str,
     ) -> list[ExecutionResponse]:
         """DB Trade 기반 당일 체결 내역 (모의투자 폴백용)."""
-        from app.api.trade.model import Trade
-        from app.common.timezone import KST as _KST
+        from app.common.market.timezone import KST as _KST
+        from app.domains.trade.models import Trade
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         result = await db.execute(
@@ -363,8 +363,8 @@ class PortfolioService:
     @staticmethod
     async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> tuple[int, float]:
         """DB에서 오늘 매도 건의 실현손익/수익률 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
-        from app.api.trade.model import Trade
-        from app.common.timezone import KST as _KST
+        from app.common.market.timezone import KST as _KST
+        from app.domains.trade.models import Trade
         from app.worker.trading.executor.risk_manager import calculate_net_profit
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)

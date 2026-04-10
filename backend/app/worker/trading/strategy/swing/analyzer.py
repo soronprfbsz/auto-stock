@@ -2,7 +2,7 @@
 
 import structlog
 
-from app.api.disclosure.model import Disclosure
+from app.domains.disclosure.models import Disclosure
 from app.external.dart.client import DartClient
 from app.external.dart.extractor import QuantHints, extract_quant_hints
 from app.worker.trading.ai_advisor.base import AiAdvisorBase, SwingScoreResult

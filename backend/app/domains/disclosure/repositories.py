@@ -3,9 +3,9 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.api.setting.model import StrategyConfig
-from app.common.strategy_filter import parse_strategy_types
+from app.common.utils.strategy_filter import parse_strategy_types
+from app.domains.disclosure.models import Disclosure
+from app.domains.setting.models import StrategyConfig
 
 
 class DisclosureRepository:

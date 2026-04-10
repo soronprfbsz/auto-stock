@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai_log.model import AiDecision
+from app.domains.ai_log.models import AiDecision
 
 
 async def save_ai_decision(

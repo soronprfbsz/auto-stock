@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.scan_log.model import ScanLog
-from app.api.scan_log.schema import ScanLogResponse
-from app.api.setting.model import StrategyConfig
 from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse, Pagination
+from app.domains.scan_log.models import ScanLog
+from app.domains.scan_log.schemas import ScanLogResponse
+from app.domains.setting.models import StrategyConfig
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
@@ -34,7 +34,7 @@ async def get_scan_logs(
     query = select(ScanLog).where(ScanLog.trading_mode == mode)
     count_query = select(func.count()).select_from(ScanLog).where(ScanLog.trading_mode == mode)
 
-    from app.common.strategy_filter import apply_strategy_filter
+    from app.common.utils.strategy_filter import apply_strategy_filter
     query = apply_strategy_filter(query, ScanLog.strategy_type, strategy_type)
     count_query = apply_strategy_filter(count_query, ScanLog.strategy_type, strategy_type)
 

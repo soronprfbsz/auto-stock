@@ -6,10 +6,10 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.trade.schema import DailyPnlResponse, StockStatsResponse, TradeResponse, TradeStatsResponse
-from app.api.trade.service import TradeService
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
+from app.domains.trade.schemas import DailyPnlResponse, StockStatsResponse, TradeResponse, TradeStatsResponse
+from app.domains.trade.services import TradeService
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
@@ -113,7 +113,7 @@ async def reconcile_trades(
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """KIS 당일 체결 내역으로 DB Trade 가격/수량 보정 (수동 트리거)"""
-    from app.common.kis_factory import create_kis_stock
+    from app.external.kis.factory import create_kis_stock
     from app.worker.trading.trade_reconciler import reconcile_today_trades
 
     mode = await get_trading_mode(redis)
@@ -130,9 +130,9 @@ async def fix_stock_names(
     """stock_name이 stock_code와 동일한 거래 레코드를 stock 테이블 + KIS API로 일괄 수정"""
     from sqlalchemy import select, update
 
-    from app.api.trade.model import Trade
-    from app.common.kis_factory import create_kis_stock
-    from app.common.stock_resolver import resolve_stock_name
+    from app.common.stock.resolver import resolve_stock_name
+    from app.domains.trade.models import Trade
+    from app.external.kis.factory import create_kis_stock
 
     result = await db.execute(select(Trade.stock_code).where(Trade.stock_name.regexp_match(r"^\d{6}$")).distinct())
     bad_codes = [row.stock_code for row in result.all()]

@@ -2,7 +2,7 @@
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.scan_detail.model import ScanDetail
+from app.domains.scan_detail.models import ScanDetail
 
 
 async def record_scan_detail(

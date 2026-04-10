@@ -8,11 +8,11 @@ import structlog
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.screener.screener import StockScreener
-from app.api.stock.model import PriceHistory
-from app.common.scan_detail_logger import record_scan_detail
-from app.common.scan_logger import record_scan
-from app.common.stock_resolver import ensure_stock_registered
+from app.common.logging.scan_detail_logger import record_scan_detail
+from app.common.logging.scan_logger import record_scan
+from app.common.stock.resolver import ensure_stock_registered
+from app.domains.screener.services import StockScreener
+from app.domains.stock.models import PriceHistory
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.constants import (
     MARKET_CLOSE_HOUR,
@@ -151,7 +151,7 @@ class DataCollector:
 
     def _is_trading_hours(self) -> bool:
         """스크리닝 가능 시간: 장 개장(09:00) ~ 장 마감(15:30)"""
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
         t = now_kst.hour * 60 + now_kst.minute
@@ -268,7 +268,7 @@ class DataCollector:
 
     async def _cleanup_old_prices_loop(self) -> None:
         """시세 데이터 정리 루프 — 일 1회 장 마감 후 90일 이상 된 데이터 삭제"""
-        from app.common.timezone import KST as _KST
+        from app.common.market.timezone import KST as _KST
 
         cleaned_today = ""
         while self._is_running:
@@ -295,7 +295,7 @@ class DataCollector:
 
     def _is_market_hours(self) -> bool:
         """현재 장 운영시간인지 확인 (KST 기준)"""
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
         hour, minute = now_kst.hour, now_kst.minute
@@ -307,7 +307,7 @@ class DataCollector:
     @staticmethod
     def _seconds_until_market_open() -> int:
         """다음 장 시작(PRE_MARKET)까지 남은 초를 계산한다."""
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         now = _now_kst()
         target_hour, target_min = PRE_MARKET_HOUR, PRE_MARKET_MINUTE

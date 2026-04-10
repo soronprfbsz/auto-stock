@@ -10,8 +10,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.price_history.model import PriceHistory
-from app.api.scan_detail.model import ScanDetail
+from app.domains.scan_detail.models import ScanDetail
+from app.domains.stock.models import PriceHistory
 
 logger = structlog.get_logger()
 
@@ -27,16 +27,22 @@ async def backfill_prices(db: AsyncSession, batch_size: int = 100) -> int:
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=12)
 
     # 백필 대상: price_at_event 있고, 5분 후 가격이 없고, 12분 이상 경과
-    targets = (await db.execute(
-        select(ScanDetail)
-        .where(
-            ScanDetail.price_at_event.isnot(None),
-            ScanDetail.price_after_5m.is_(None),
-            ScanDetail.created_at <= cutoff,
+    targets = (
+        (
+            await db.execute(
+                select(ScanDetail)
+                .where(
+                    ScanDetail.price_at_event.isnot(None),
+                    ScanDetail.price_after_5m.is_(None),
+                    ScanDetail.created_at <= cutoff,
+                )
+                .order_by(ScanDetail.created_at.desc())
+                .limit(batch_size)
+            )
         )
-        .order_by(ScanDetail.created_at.desc())
-        .limit(batch_size)
-    )).scalars().all()
+        .scalars()
+        .all()
+    )
 
     if not targets:
         return 0
@@ -65,26 +71,26 @@ async def backfill_prices(db: AsyncSession, batch_size: int = 100) -> int:
 
 
 async def _find_nearest_price(
-    db: AsyncSession, stock_code: str, target_time,
+    db: AsyncSession,
+    stock_code: str,
+    target_time,
 ) -> int | None:
     """target_time 근처(±60초)에서 가장 가까운 price_history 가격을 찾는다."""
     from sqlalchemy import func
 
-    result = (await db.execute(
-        select(PriceHistory.price)
-        .where(
-            PriceHistory.stock_code == stock_code,
-            PriceHistory.recorded_at.between(
-                target_time - timedelta(seconds=60),
-                target_time + timedelta(seconds=60),
-            ),
-        )
-        .order_by(
-            func.abs(
-                func.extract("epoch", PriceHistory.recorded_at - target_time)
+    result = (
+        await db.execute(
+            select(PriceHistory.price)
+            .where(
+                PriceHistory.stock_code == stock_code,
+                PriceHistory.recorded_at.between(
+                    target_time - timedelta(seconds=60),
+                    target_time + timedelta(seconds=60),
+                ),
             )
+            .order_by(func.abs(func.extract("epoch", PriceHistory.recorded_at - target_time)))
+            .limit(1)
         )
-        .limit(1)
-    )).scalar_one_or_none()
+    ).scalar_one_or_none()
 
     return int(result) if result else None

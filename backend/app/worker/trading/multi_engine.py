@@ -7,9 +7,9 @@ import redis.asyncio as aioredis
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.setting.repository import SettingRepository
 from app.common.database import async_session_factory
-from app.common.stock_code import normalize_stock_code
+from app.common.stock.code import normalize_stock_code
+from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -196,7 +196,7 @@ class MultiStrategyEngine:
         """
         from sqlalchemy import select
 
-        from app.api.trade.model import Trade
+        from app.domains.trade.models import Trade
 
         normalized_code = normalize_stock_code(stock_code)
         code_candidates = {stock_code.strip(), normalized_code}
@@ -219,8 +219,8 @@ class MultiStrategyEngine:
         """KIS 잔고와 DB Holding 동기화. 변경 건수 반환."""
         from sqlalchemy import select
 
-        from app.api.portfolio.model import Holding
-        from app.api.trade.model import Trade
+        from app.domains.portfolio.models import Holding
+        from app.domains.trade.models import Trade
 
         balance = await kis_stock.get_balance()
         kis_map = {normalize_stock_code(item.stock_code): item for item in balance.items}
@@ -235,7 +235,7 @@ class MultiStrategyEngine:
         # 모의투자 장중에만 "당일 매수" 보호 (장외 시간에는 KIS를 source of truth로 신뢰)
         from datetime import datetime, timezone
 
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         now_kst = _now_kst()
@@ -339,7 +339,7 @@ class MultiStrategyEngine:
         """
         from sqlalchemy import select
 
-        from app.api.portfolio.model import Holding
+        from app.domains.portfolio.models import Holding
         from app.worker.trading.executor.base_executor import BaseOrderExecutor
 
         try:
@@ -469,7 +469,7 @@ class MultiStrategyEngine:
         PRE_MARKET(08:30) ~ MARKET_CLOSE+60분(16:30) 범위.
         새 전략이 추가되어 시간대가 달라지면 상수만 조정하면 된다.
         """
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
         from app.external.kis.constants import (
             MARKET_CLOSE_HOUR,
             MARKET_CLOSE_MINUTE,
@@ -488,7 +488,7 @@ class MultiStrategyEngine:
         """다음 엔진 활성 시간(PRE_MARKET)까지 남은 초를 계산한다."""
         from datetime import timedelta
 
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
         from app.external.kis.constants import PRE_MARKET_HOUR, PRE_MARKET_MINUTE
 
         now = _now_kst()

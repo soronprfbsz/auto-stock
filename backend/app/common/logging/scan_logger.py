@@ -3,7 +3,7 @@
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.scan_log.model import ScanLog
+from app.domains.scan_log.models import ScanLog
 
 logger = structlog.get_logger()
 

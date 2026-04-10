@@ -9,22 +9,22 @@ import structlog
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.api.setting.repository import SettingRepository
-from app.api.trade.model import Trade
-from app.common.telegram import send_telegram
-from app.common.timezone import KST
-from app.common.trading_calendar import is_kr_business_day, is_kr_holiday
+from app.common.market.calendar import is_kr_business_day, is_kr_holiday
+from app.common.market.timezone import KST
+from app.common.notification.telegram import send_telegram
 from app.config import settings
+from app.domains.disclosure.models import Disclosure
+from app.domains.setting.repositories import SettingRepository
+from app.domains.trade.models import Trade
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
+from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC
 from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
-from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
@@ -363,7 +363,7 @@ class SwingEngine:
                 # 활성: 09:10~10:00 (진입), 13:00~14:10 (보조진입/청산), 15:40~16:05 (분석)
                 t = hour * 60 + minute
                 if t > 10 * 60 and t < 13 * 60:
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(13, 0)
                     logger.info(
@@ -375,7 +375,7 @@ class SwingEngine:
                     await asyncio.sleep(wait)
                     continue
                 if t > 14 * 60 + 10 and t < 15 * 60 + 40:
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(15, 40)
                     logger.info(
@@ -387,7 +387,7 @@ class SwingEngine:
                     await asyncio.sleep(wait)
                     continue
                 if t >= 16 * 60 + 5:
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
                     logger.info(
@@ -396,7 +396,7 @@ class SwingEngine:
                     await asyncio.sleep(wait)
                     continue
                 if t < 9 * 60:
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
                     logger.info("장 시작 대기", strategy_type=self._strategy_type, wait_minutes=round(wait / 60))

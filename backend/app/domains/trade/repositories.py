@@ -5,9 +5,9 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.trade.model import Trade
-from app.common.strategy_filter import apply_strategy_filter, strategy_type_condition
-from app.common.timezone import KST
+from app.common.market.timezone import KST
+from app.common.utils.strategy_filter import apply_strategy_filter, strategy_type_condition
+from app.domains.trade.models import Trade
 
 
 class TradeRepository:

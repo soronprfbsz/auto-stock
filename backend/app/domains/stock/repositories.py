@@ -3,7 +3,7 @@
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.stock.model import WatchedStock
+from app.domains.stock.models import WatchedStock
 
 
 class StockRepository:

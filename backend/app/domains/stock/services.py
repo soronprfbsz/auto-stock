@@ -6,18 +6,18 @@ import redis.asyncio as aioredis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.stock import master_loader
-from app.api.stock.model import PriceHistory, WatchedStock
-from app.api.stock.repository import StockRepository
-from app.api.stock.schema import (
+from app.common.exceptions import StockAlreadyExistsError, StockNotFoundError
+from app.domains.stock import master_loader
+from app.domains.stock.models import PriceHistory, WatchedStock
+from app.domains.stock.repositories import StockRepository
+from app.domains.stock.schemas import (
     ChartPeriod,
     ChartPointResponse,
     StockCreateRequest,
     StockPriceResponse,
     StockSearchResult,
 )
-from app.common.exception import StockAlreadyExistsError, StockNotFoundError
-from app.common.kis_factory import create_kis_stock
+from app.external.kis.factory import create_kis_stock
 
 # 기간별 일수 매핑
 _PERIOD_DAYS: dict[ChartPeriod, int] = {
@@ -139,7 +139,7 @@ def _format_minute_time(time_str: str) -> str:
     """
     if len(time_str) < 6:
         return time_str
-    from app.common.timezone import KST as _KST
+    from app.common.market.timezone import KST as _KST
     today = datetime.now(_KST).strftime("%Y-%m-%d")
     return f"{today}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}+09:00"
 
@@ -153,7 +153,7 @@ def _format_daily_date(date_str: str) -> str:
 
 async def _load_today_minute_bars(db: AsyncSession, stock_code: str) -> list[ChartPointResponse]:
     """당일 장 시작 이후 저장된 틱 데이터를 1분 버킷으로 집계해 반환."""
-    from app.common.timezone import KST as _KST
+    from app.common.market.timezone import KST as _KST
 
     now_kst = datetime.now(_KST)
     market_open = now_kst.replace(hour=9, minute=0, second=0, microsecond=0)

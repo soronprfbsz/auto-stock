@@ -2,7 +2,6 @@
 
 import re
 
-
 _PREFIXED_CODE_PATTERN = re.compile(r"^[A-Z]+(\d{6})$")
 
 

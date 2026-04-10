@@ -8,12 +8,12 @@ from sqlalchemy import func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.scan_detail.model import ScanDetail
-from app.api.scan_detail.schema import ScanDetailResponse
-from app.api.scan_log.model import ScanLog
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
-from app.common.strategy_filter import parse_strategy_types
+from app.common.utils.strategy_filter import parse_strategy_types
+from app.domains.scan_detail.models import ScanDetail
+from app.domains.scan_detail.schemas import ScanDetailResponse
+from app.domains.scan_log.models import ScanLog
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()

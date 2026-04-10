@@ -4,11 +4,11 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai_log.schema import AiLogResponse
-from app.api.ai_log.service import AiLogService
 from app.common.dependency import get_db, get_redis
 from app.common.schema import PaginatedResponse, Pagination
-from app.common.stock_resolver import load_stock_name_map
+from app.common.stock.resolver import load_stock_name_map
+from app.domains.ai_log.schemas import AiLogResponse
+from app.domains.ai_log.services import AiLogService
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()

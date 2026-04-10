@@ -127,7 +127,7 @@ class KisDomesticStock:
         """
         from datetime import datetime
 
-        from app.common.timezone import KST
+        from app.common.market.timezone import KST
 
         now_kst = datetime.now(KST)
         # 장 종료 이후면 15:30부터, 아니면 현재 시각부터
@@ -283,7 +283,7 @@ class KisDomesticStock:
 
     async def get_execution_summary(self):  # -> ExecutionSummary
         """당일 체결 요약 — output1(개별) + output2(합계)"""
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
         from app.external.kis.models import ExecutionSummary
 
         now_kst = _now_kst()

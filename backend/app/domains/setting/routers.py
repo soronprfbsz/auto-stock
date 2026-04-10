@@ -2,7 +2,11 @@ import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.setting.schema import (
+from app.common.dependency import get_db, get_redis
+from app.common.exceptions import NotFoundError, ValidationError
+from app.common.schema import ListResponse
+from app.common.seeds import reset_to_defaults
+from app.domains.setting.schemas import (
     EngineParamsResponse,
     ScanCandidateResponse,
     ScanResponse,
@@ -10,11 +14,7 @@ from app.api.setting.schema import (
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
 )
-from app.api.setting.service import SettingService
-from app.common.dependency import get_db, get_redis
-from app.common.exception import NotFoundError, ValidationError
-from app.common.schema import ListResponse
-from app.common.seeds import reset_to_defaults
+from app.domains.setting.services import SettingService
 from app.worker.trading.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,
@@ -56,7 +56,7 @@ async def get_engine_params(
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """엔진 파라미터 (거래 비용, 장 마감 시간, 거래 가능 시간) 조회"""
-    from app.common.market_hours import get_schedule_summary
+    from app.common.market.hours import get_schedule_summary
     from app.external.kis.auth import get_trading_mode
 
     mode = await get_trading_mode(redis)
@@ -104,7 +104,7 @@ async def update_strategy_config(
     if not config:
         raise NotFoundError("Strategy config not found")
     if updates.get("is_active") is True and config.category == "strategy":
-        from app.api.setting.repository import SettingRepository
+        from app.domains.setting.repositories import SettingRepository
 
         repo = SettingRepository(db)
         active_configs = await repo.find_active_strategy_configs("strategy")
@@ -164,7 +164,7 @@ async def run_strategy_scan(
     장 마감 후 언제든 실행 가능하며, 결과는 공시 분석 목록에 저장됩니다.
     strategy_type에 따라 공시 스캔 또는 RSI 모멘텀 스캔이 실행됩니다.
     """
-    from app.api.setting.repository import SettingRepository
+    from app.domains.setting.repositories import SettingRepository
 
     config = await SettingRepository(db).find_strategy_config_by_id(config_id)
     if not config:
@@ -224,7 +224,7 @@ async def _run_closing_scan(
     strategy_type: str,
 ) -> ScanResponse:
     """종가베팅/돌파추격 수동 스캔"""
-    from app.common.kis_factory import create_kis_stock
+    from app.external.kis.factory import create_kis_stock
 
     kis_stock = await create_kis_stock(redis)
     scanner_cfg = cfg.get("scanner", {})
@@ -297,7 +297,7 @@ async def _run_pullback_scan(
     cfg: dict,
 ) -> ScanResponse:
     """눌림목 반등 수동 스캔"""
-    from app.common.kis_factory import create_kis_stock
+    from app.external.kis.factory import create_kis_stock
     from app.worker.trading.strategy.pullback.scanner import PullbackScanner
 
     kis_stock = await create_kis_stock(redis)

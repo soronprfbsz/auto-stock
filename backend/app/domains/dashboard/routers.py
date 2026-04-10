@@ -1,9 +1,9 @@
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 
-from app.api.dashboard.schema import EngineStatusResponse
-from app.api.dashboard.service import DashboardService
 from app.common.dependency import get_redis
+from app.domains.dashboard.schemas import EngineStatusResponse
+from app.domains.dashboard.services import DashboardService
 
 router = APIRouter()
 
