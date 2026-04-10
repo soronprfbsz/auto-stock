@@ -20,6 +20,7 @@ export interface Execution {
     stockCode: string;
     stockName: string;
     strategyType: string | null;
+    tradeReason: string | null;
     side: string;
     quantity: number;
     price: number;
@@ -31,6 +32,7 @@ export interface BalanceItem {
     stockCode: string;
     stockName: string;
     strategyType: string | null;
+    tradeReason: string | null;
     quantity: number;
     averagePrice: number;
     currentPrice: number;
