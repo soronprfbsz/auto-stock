@@ -396,7 +396,8 @@ class DayTradingEngine:
                 volume=int(item.volume),
             )
             candles.append(candle)
-            if item.time < "090500":
+            orb_end = f"09{orb_count:02d}00"  # orb_count=5 → "090500"
+            if item.time <= orb_end:
                 opening_candles.append(candle)
 
         if not candles:
