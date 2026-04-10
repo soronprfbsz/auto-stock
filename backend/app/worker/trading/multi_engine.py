@@ -13,6 +13,7 @@ from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
+from app.worker.trading.capital_manager import CapitalManager
 from app.worker.trading.global_risk_manager import GlobalRiskManager
 from app.worker.trading.shared_order_gateway import SharedOrderGateway
 
@@ -98,8 +99,18 @@ class MultiStrategyEngine:
         gateway_db = async_session_factory()
         self._engine_sessions.append(gateway_db)
         order_gateway = SharedOrderGateway(kis_stock, gateway_db, trading_mode=mode)
-        GlobalRiskManager(
-            total_capital=10_000_000,
+
+        # 5-1. CapitalManager 생성 + KIS 예수금 초기화
+        capital_manager = CapitalManager(kis_client=kis_stock, allocations=allocations)
+        try:
+            await capital_manager.initialize()
+        except Exception:
+            logger.exception("CapitalManager 초기화 실패 — 이번 사이클 스킵")
+            return
+
+        # 5-2. GlobalRiskManager에 실제 자본금 전달
+        global_risk = GlobalRiskManager(
+            total_capital=capital_manager.total_available,
             allocations=allocations,
         )
 
@@ -124,6 +135,7 @@ class MultiStrategyEngine:
                 strategy_config=cfg.config,
                 order_gateway=order_gateway,
             )
+            engine._capital_manager = capital_manager
             task = asyncio.create_task(
                 self._run_engine_with_delay(engine, strategy_type, delay=i * 2),
                 name=f"engine-{strategy_type}",
