@@ -8,7 +8,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { PriceHeader } from "@/widgets/price-header";
 import { PriceLineChart } from "@/widgets/price-chart";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
-import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { stockApi } from "@/entities/stock";
 import { tradeApi } from "@/entities/trade";
 import { PipelineTimeline, type PipelineEntry } from "@/widgets/pipeline-timeline";

@@ -11,7 +11,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
-import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 

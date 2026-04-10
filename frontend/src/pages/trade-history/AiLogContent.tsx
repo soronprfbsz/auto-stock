@@ -10,7 +10,7 @@ import { DecisionBadge, aiDecisionApi } from "@/entities/ai-decision";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
-import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 
 type Category = "all" | "trade" | "disclosure";
