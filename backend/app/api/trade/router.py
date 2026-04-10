@@ -107,6 +107,21 @@ async def get_stats_by_stock(
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 
+@router.post("/reconcile", summary="KIS 체결가로 DB Trade 가격 보정")
+async def reconcile_trades(
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """KIS 당일 체결 내역으로 DB Trade 가격/수량 보정 (수동 트리거)"""
+    from app.common.kis_factory import create_kis_stock
+    from app.worker.trading.trade_reconciler import reconcile_today_trades
+
+    mode = await get_trading_mode(redis)
+    kis_stock = await create_kis_stock(redis)
+    updated = await reconcile_today_trades(db, kis_stock, mode)
+    return {"updated": updated, "mode": mode}
+
+
 @router.post("/fix-stock-names", summary="종목명 누락 일괄 수정")
 async def fix_stock_names(
     db: AsyncSession = Depends(get_db),

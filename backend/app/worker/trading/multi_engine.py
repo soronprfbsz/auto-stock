@@ -143,9 +143,13 @@ class MultiStrategyEngine:
             self._periodic_price_backfill(),
             name="price-backfill",
         )
+        reconcile_task = asyncio.create_task(
+            self._periodic_trade_reconciliation(kis_stock, is_mock=is_mock),
+            name="trade-reconcile",
+        )
 
-        # 엔진 tasks + reload watcher + sync + backfill 동시 실행
-        all_tasks = self._tasks + [reload_task, sync_task, backfill_task]
+        # 엔진 tasks + reload watcher + sync + backfill + reconcile 동시 실행
+        all_tasks = self._tasks + [reload_task, sync_task, backfill_task, reconcile_task]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
         # reload가 트리거됐으면 모든 엔진 정지
@@ -437,6 +441,27 @@ class MultiStrategyEngine:
                 return
             except Exception as e:
                 logger.debug("가격 백필 실패", error=str(e))
+
+    async def _periodic_trade_reconciliation(self, kis_stock: KisDomesticStock, *, is_mock: bool = False) -> None:
+        """장중 60초마다 KIS 체결 내역으로 DB Trade 가격/수량 보정."""
+        from app.worker.trading.trade_reconciler import reconcile_today_trades
+
+        while True:
+            if not self._is_engine_active_hours():
+                wait_sec = self._seconds_until_engine_active()
+                logger.info("체결가 보정: 장외 시간, 대기", wait_minutes=round(wait_sec / 60))
+                await asyncio.sleep(wait_sec)
+                continue
+            await asyncio.sleep(60)
+            try:
+                mode = await get_trading_mode(self._redis)
+                updated = await reconcile_today_trades(self._db, kis_stock, mode)
+                if updated:
+                    logger.info("체결가 보정 완료", updated=updated)
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.debug("체결가 보정 실패", error=str(e))
 
     @staticmethod
     def _is_engine_active_hours() -> bool:
