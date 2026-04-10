@@ -4,19 +4,37 @@ from datetime import datetime, timedelta
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func as sa_func
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
-from app.common.utils.strategy_filter import parse_strategy_types
-from app.domains.scan_detail.models import ScanDetail
+from app.domains.scan_detail.repositories import ScanDetailRepository
 from app.domains.scan_detail.schemas import ScanDetailResponse
-from app.domains.scan_log.models import ScanLog
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
+
+
+def _to_response(r) -> ScanDetailResponse:
+    return ScanDetailResponse(
+        id=r.ScanDetail.id,
+        scan_log_id=r.ScanDetail.scan_log_id,
+        stock_code=r.ScanDetail.stock_code,
+        stock_name=r.ScanDetail.stock_name,
+        phase=r.ScanDetail.phase,
+        signals=r.ScanDetail.signals,
+        block_reason=r.ScanDetail.block_reason,
+        score=r.ScanDetail.score,
+        detail=r.ScanDetail.detail,
+        ai_decision_id=r.ScanDetail.ai_decision_id,
+        price_at_event=r.ScanDetail.price_at_event,
+        price_after_5m=r.ScanDetail.price_after_5m,
+        price_after_10m=r.ScanDetail.price_after_10m,
+        context=r.ScanDetail.context,
+        strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
+        pipeline_id=r.ScanDetail.pipeline_id,
+        created_at=r.ScanDetail.created_at,
+    )
 
 
 @router.get("", response_model=ListResponse[ScanDetailResponse])
@@ -28,42 +46,9 @@ async def get_scan_details(
 ):
     """특정 스캔의 종목별 상세 조회 — 이전 스캔의 파이프라인 진행도 포함"""
     mode = await get_trading_mode(redis)
-    query = (
-        select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
-        .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
-        .where(
-            ScanDetail.scan_log_id == scan_log_id,
-            ScanDetail.trading_mode == mode,
-        )
-    )
+    repo = ScanDetailRepository(db, trading_mode=mode)
 
-    if phase:
-        query = query.where(ScanDetail.phase == phase)
-
-    query = query.order_by(ScanDetail.created_at.desc())
-    results = (await db.execute(query)).all()
-
-    def _to_response(r):
-        return ScanDetailResponse(
-            id=r.ScanDetail.id,
-            scan_log_id=r.ScanDetail.scan_log_id,
-            stock_code=r.ScanDetail.stock_code,
-            stock_name=r.ScanDetail.stock_name,
-            phase=r.ScanDetail.phase,
-            signals=r.ScanDetail.signals,
-            block_reason=r.ScanDetail.block_reason,
-            score=r.ScanDetail.score,
-            detail=r.ScanDetail.detail,
-            ai_decision_id=r.ScanDetail.ai_decision_id,
-            price_at_event=r.ScanDetail.price_at_event,
-            price_after_5m=r.ScanDetail.price_after_5m,
-            price_after_10m=r.ScanDetail.price_after_10m,
-            context=r.ScanDetail.context,
-            strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
-            pipeline_id=r.ScanDetail.pipeline_id,
-            created_at=r.ScanDetail.created_at,
-        )
-
+    results = await repo.find_by_scan_log(scan_log_id, phase=phase)
     items = [_to_response(r) for r in results]
 
     # candidate만 있는 종목의 최근 파이프라인 진행을 이전 scan_log에서 보충
@@ -74,28 +59,12 @@ async def get_scan_details(
     if candidate_only_codes and results:
         scan_time = results[0].ScanDetail.created_at
         lookback = scan_time - timedelta(minutes=10)
-        pipeline_phases = [
-            "signal",
-            "ai_pass",
-            "ai_block",
-            "quality_pass",
-            "quality_block",
-            "risk_block",
-        ]
-        cross_query = (
-            select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
-            .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
-            .where(
-                ScanDetail.stock_code.in_(candidate_only_codes),
-                ScanDetail.scan_log_id != scan_log_id,
-                ScanDetail.phase.in_(pipeline_phases),
-                ScanDetail.trading_mode == mode,
-                ScanDetail.created_at >= lookback,
-                ScanDetail.created_at <= scan_time,
-            )
-            .order_by(ScanDetail.created_at.desc())
+        cross_results = await repo.find_cross_scan_phases(
+            codes=candidate_only_codes,
+            scan_log_id=scan_log_id,
+            lookback=lookback,
+            scan_time=scan_time,
         )
-        cross_results = (await db.execute(cross_query)).all()
         items.extend(_to_response(r) for r in cross_results)
 
     return ListResponse(items=items)
@@ -115,65 +84,19 @@ async def get_scan_details_by_stock(
 ):
     """종목별 파이프라인 이력 조회 (전체 phase, 페이징, 날짜 필터)"""
     mode = await get_trading_mode(redis)
-    effective_strategy = sa_func.coalesce(
-        ScanDetail.strategy_type,
-        ScanLog.strategy_type,
+    repo = ScanDetailRepository(db, trading_mode=mode)
+
+    results, total = await repo.find_by_stock_paginated(
+        stock_code=stock_code,
+        strategy_type=strategy_type,
+        phase=phase,
+        from_dt=from_dt,
+        to_dt=to_dt,
+        page=page,
+        per_page=per_page,
     )
 
-    base = (
-        select(ScanDetail, ScanLog.strategy_type.label("log_strategy_type"))
-        .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
-        .where(ScanDetail.stock_code == stock_code, ScanDetail.trading_mode == mode)
-    )
-    count_base = (
-        select(sa_func.count())
-        .select_from(ScanDetail)
-        .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id, isouter=True)
-        .where(ScanDetail.stock_code == stock_code, ScanDetail.trading_mode == mode)
-    )
-
-    types = parse_strategy_types(strategy_type)
-    if types:
-        cond = effective_strategy == types[0] if len(types) == 1 else effective_strategy.in_(types)
-        base = base.where(cond)
-        count_base = count_base.where(cond)
-    if phase:
-        base = base.where(ScanDetail.phase == phase)
-        count_base = count_base.where(ScanDetail.phase == phase)
-    if from_dt:
-        base = base.where(ScanDetail.created_at >= from_dt)
-        count_base = count_base.where(ScanDetail.created_at >= from_dt)
-    if to_dt:
-        base = base.where(ScanDetail.created_at < to_dt)
-        count_base = count_base.where(ScanDetail.created_at < to_dt)
-
-    total = (await db.execute(count_base)).scalar() or 0
-    results = (
-        await db.execute(base.order_by(ScanDetail.created_at.desc()).offset((page - 1) * per_page).limit(per_page))
-    ).all()
-
-    items = [
-        ScanDetailResponse(
-            id=r.ScanDetail.id,
-            scan_log_id=r.ScanDetail.scan_log_id,
-            stock_code=r.ScanDetail.stock_code,
-            stock_name=r.ScanDetail.stock_name,
-            phase=r.ScanDetail.phase,
-            signals=r.ScanDetail.signals,
-            block_reason=r.ScanDetail.block_reason,
-            score=r.ScanDetail.score,
-            detail=r.ScanDetail.detail,
-            ai_decision_id=r.ScanDetail.ai_decision_id,
-            price_at_event=r.ScanDetail.price_at_event,
-            price_after_5m=r.ScanDetail.price_after_5m,
-            price_after_10m=r.ScanDetail.price_after_10m,
-            context=r.ScanDetail.context,
-            strategy_type=r.ScanDetail.strategy_type or r.log_strategy_type,
-            pipeline_id=r.ScanDetail.pipeline_id,
-            created_at=r.ScanDetail.created_at,
-        )
-        for r in results
-    ]
+    items = [_to_response(r) for r in results]
 
     return PaginatedResponse(
         items=items,

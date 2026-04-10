@@ -1,15 +1,8 @@
 from fastapi import APIRouter
 
-from app.common.schema import CamelModel
+from app.domains.screener.schemas import ScreenerStatusResponse
 
 router = APIRouter()
-
-
-class ScreenerStatusResponse(CamelModel):
-    is_running: bool
-    candidate_count: int
-    last_screened_at: str | None
-    candidates: list[dict]
 
 
 _screener_ref: dict = {"instance": None}
