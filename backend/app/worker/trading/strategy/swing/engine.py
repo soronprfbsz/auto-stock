@@ -549,11 +549,16 @@ class SwingEngine:
                     max_amount = int(total_asset * position_ratio)
                     quantity = max(1, max_amount // current_price)
 
+                if self._capital_manager:
+                    risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+                else:
+                    risk_total_asset = total_asset
+
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
                         candidate.stock_code,
                         current_price * quantity,
-                        total_asset,
+                        risk_total_asset,
                         current_holdings,
                     )
                     if not is_ok:
@@ -586,7 +591,7 @@ class SwingEngine:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
                             trade.total_amount,
-                            total_asset=total_asset,
+                            total_asset=risk_total_asset,
                         )
                     candidate.entered_at = datetime.now(timezone.utc)
                     candidate.entered_price = current_price
@@ -941,13 +946,18 @@ class SwingEngine:
                     max_amount = int(total_asset * position_ratio)
                     quantity = max(1, max_amount // current_price)
 
+                if self._capital_manager:
+                    risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+                else:
+                    risk_total_asset = total_asset
+
                 # 리스크 체크
                 if self._risk_manager:
                     order_amount = current_price * quantity
                     is_ok, reason = self._risk_manager.check_can_trade(
                         candidate.stock_code,
                         order_amount,
-                        total_asset,
+                        risk_total_asset,
                         current_holdings,
                     )
                     if not is_ok:
@@ -980,7 +990,7 @@ class SwingEngine:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
                             trade.total_amount,
-                            total_asset=total_asset,
+                            total_asset=risk_total_asset,
                         )
 
                     # 이벤트 타입별 보유 만기 계산

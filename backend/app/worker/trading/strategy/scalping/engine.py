@@ -1268,11 +1268,16 @@ class TradingEngine:
             quantity = max(1, max_invest_per_trade // current_price)
         order_amount = current_price * quantity
 
+        if self._capital_manager:
+            risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+        else:
+            risk_total_asset = total_asset
+
         current_holding_count = await self._portfolio.get_holdings_count()
         is_ok, reason = self._risk_manager.check_can_trade(
             stock_code,
             order_amount,
-            total_asset,
+            risk_total_asset,
             current_holding_count,
         )
         if not is_ok:
@@ -1326,7 +1331,7 @@ class TradingEngine:
                 await self._portfolio.update_after_buy(stock_code, trade.stock_name, trade.quantity, trade.price)
                 if self._capital_manager:
                     self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
-                self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=total_asset)
+                self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=risk_total_asset)
                 self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)

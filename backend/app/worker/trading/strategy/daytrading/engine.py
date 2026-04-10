@@ -522,7 +522,11 @@ class DayTradingEngine:
 
         # 일일 손실 한도
         total_asset = await self._portfolio.get_total_asset()
-        if not self._risk_manager.check_can_trade(stock_code, 0, total_asset, len(holdings))[0]:
+        if self._capital_manager:
+            risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+        else:
+            risk_total_asset = total_asset
+        if not self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))[0]:
             return
 
         # OR 수집 (09:00~09:05: 첫 5개 캔들)

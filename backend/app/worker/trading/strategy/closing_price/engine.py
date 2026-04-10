@@ -428,11 +428,16 @@ class ClosingPriceEngine:
                     max_amount = int(total_asset * position_ratio)
                     quantity = max(1, max_amount // current_price)
 
+                if self._capital_manager:
+                    risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+                else:
+                    risk_total_asset = total_asset
+
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
                         c.stock_code,
                         current_price * quantity,
-                        total_asset,
+                        risk_total_asset,
                         current_holdings,
                     )
                     if not is_ok:
@@ -468,7 +473,7 @@ class ClosingPriceEngine:
                         self._risk_manager.record_trade(
                             c.stock_code,
                             trade.total_amount,
-                            total_asset=total_asset,
+                            total_asset=risk_total_asset,
                         )
                     current_holdings += 1
                     logger.info(
