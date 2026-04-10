@@ -1,9 +1,9 @@
 import pytest
 
+from app.domains.screener.filters.price_momentum import PriceMomentumFilter
+from app.domains.screener.filters.volume_spike import VolumeSpikeFilter
+from app.domains.screener.services import StockScreener
 from app.external.kis.models import RankItem
-from app.api.screener.screener import StockScreener
-from app.api.screener.filters.price_momentum import PriceMomentumFilter
-from app.api.screener.filters.volume_spike import VolumeSpikeFilter
 
 
 def _make_rank_item(**overrides):

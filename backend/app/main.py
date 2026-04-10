@@ -3,25 +3,29 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 
-from app.api.ai_log.router import router as ai_log_router
-from app.api.dashboard.router import router as dashboard_router
-from app.api.disclosure.router import router as disclosure_router
-from app.api.portfolio.router import router as portfolio_router
-from app.api.scan_detail.router import router as scan_detail_router
-from app.api.scan_log.router import router as scan_log_router
-from app.api.screener.router import router as screener_router
-from app.api.setting.router import router as setting_router
-from app.api.stock.router import router as stock_router
-from app.api.system.router import router as system_router
-from app.api.system.ws_router import router as ws_router
-from app.api.trade.router import router as trade_router
 from app.common.database import async_session_factory
-from app.common.exception import AppException
+from app.common.exceptions import AppException
+from app.common.middlewares.error_handler import (
+    app_exception_handler,
+    generic_exception_handler,
+    validation_exception_handler,
+)
+from app.common.middlewares.logging import setup_logging
+from app.common.middlewares.request_id import RequestIdMiddleware
 from app.common.seeds import seed_strategy_configs
 from app.config import settings
-from app.middleware.error_handler import app_exception_handler, generic_exception_handler, validation_exception_handler
-from app.middleware.logging import setup_logging
-from app.middleware.request_id import RequestIdMiddleware
+from app.domains.ai_log.routers import router as ai_log_router
+from app.domains.dashboard.routers import router as dashboard_router
+from app.domains.disclosure.routers import router as disclosure_router
+from app.domains.portfolio.routers import router as portfolio_router
+from app.domains.scan_detail.routers import router as scan_detail_router
+from app.domains.scan_log.routers import router as scan_log_router
+from app.domains.screener.routers import router as screener_router
+from app.domains.setting.routers import router as setting_router
+from app.domains.stock.routers import router as stock_router
+from app.domains.system.routers import router as system_router
+from app.domains.system.ws_router import router as ws_router
+from app.domains.trade.routers import router as trade_router
 
 # API 서버도 import 시점에 KST 로깅 적용
 setup_logging(settings.app_env)

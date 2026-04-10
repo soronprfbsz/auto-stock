@@ -6,8 +6,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.common.timezone import KST
+from app.common.market.timezone import KST
+from app.domains.disclosure.models import Disclosure
 from app.external.dart.client import DartClient
 
 logger = structlog.get_logger()

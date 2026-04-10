@@ -124,7 +124,7 @@ class RiskManager:
 
     def _maybe_reset_daily(self) -> None:
         """날짜 변경 시 일일 카운터 초기화 (KST 기준)"""
-        from app.common.timezone import now_kst as _now_kst
+        from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
         today = now_kst.strftime("%Y-%m-%d")

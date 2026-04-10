@@ -1,16 +1,12 @@
 """exit_rules 스키마 테스트"""
 
-import pytest
 
 from app.worker.trading.exit.schema import (
     ExitRulesConfig,
-    ForceExitConfig,
     MaxHoldConfig,
     PartialLevel,
     PartialTakeProfitConfig,
     StopLossConfig,
-    TakeProfitConfig,
-    TrailingStopConfig,
 )
 
 

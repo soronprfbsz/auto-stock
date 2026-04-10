@@ -4,8 +4,8 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.model import Holding
-from app.common.stock_code import normalize_stock_code
+from app.common.stock.code import normalize_stock_code
+from app.domains.portfolio.models import Holding
 
 logger = structlog.get_logger()
 

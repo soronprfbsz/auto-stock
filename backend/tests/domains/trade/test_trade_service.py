@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.api.trade.service import TradeService
+from app.domains.trade.services import TradeService
 
 
 class StubTradeRepository:

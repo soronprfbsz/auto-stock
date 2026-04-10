@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.api.portfolio.model import Holding
+from app.domains.portfolio.models import Holding
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
 from app.worker.trading.executor.portfolio import PortfolioManager
 

@@ -50,7 +50,7 @@ class DisclosureScanService:
         new_disclosures = await self._collector.collect_today()
         if not new_disclosures:
             logger.info("오늘 신규 공시 없음", strategy="swing")
-            from app.common.scan_logger import record_scan
+            from app.common.logging.scan_logger import record_scan
 
             await record_scan(
                 self._db,
@@ -68,7 +68,7 @@ class DisclosureScanService:
         ]
         logger.info("긍정 공시 필터링", strategy="swing", total=len(new_disclosures), positive=len(positive))
         if not positive:
-            from app.common.scan_logger import record_scan
+            from app.common.logging.scan_logger import record_scan
 
             await record_scan(
                 self._db,
@@ -83,7 +83,7 @@ class DisclosureScanService:
         candidates: list[DisclosureScanCandidate] = []
 
         # AI 분석 — 병렬 처리
-        from app.common.ai_decision_logger import save_ai_decision
+        from app.common.logging.ai_decision_logger import save_ai_decision
 
         sem = asyncio.Semaphore(5)
 
@@ -147,7 +147,7 @@ class DisclosureScanService:
 
         await self._db.commit()
 
-        from app.common.telegram import send_telegram
+        from app.common.notification.telegram import send_telegram
 
         actionable = [c for c in candidates if c.is_actionable]
         if actionable:
@@ -161,7 +161,7 @@ class DisclosureScanService:
             await send_telegram(msg)
 
         logger.info("공시 스캔 완료", strategy="swing", total=len(candidates), actionable=len(actionable))
-        from app.common.scan_logger import record_scan
+        from app.common.logging.scan_logger import record_scan
 
         scan_log = await record_scan(
             self._db,
@@ -175,7 +175,7 @@ class DisclosureScanService:
 
         from uuid import uuid4
 
-        from app.common.scan_detail_logger import record_scan_detail
+        from app.common.logging.scan_detail_logger import record_scan_detail
 
         for c in candidates:
             await record_scan_detail(

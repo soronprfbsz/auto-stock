@@ -1,4 +1,4 @@
-from app.common.stock_code import normalize_stock_code
+from app.common.stock.code import normalize_stock_code
 
 
 def test_normalize_stock_code_strips_market_prefix():

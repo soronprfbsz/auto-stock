@@ -6,10 +6,10 @@ import redis.asyncio as aioredis
 import structlog
 
 import app.bootstrap  # noqa: F401 — 로깅 KST 설정 (모든 import보다 먼저)
-from app.api.screener.screener import StockScreener
-from app.api.setting.repository import SettingRepository
 from app.common.database import async_session_factory, import_models
 from app.config import settings
+from app.domains.screener.services import StockScreener
+from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient

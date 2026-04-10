@@ -18,15 +18,29 @@ app/
 ├── common/            # 공통 인프라
 │   ├── config.py            # 환경 설정 (pydantic-settings)
 │   ├── database.py          # DB 엔진, 세션 팩토리
-│   ├── middlewares/         # CORS, 인증 등
-│   ├── exceptions/          # 커스텀 예외, 핸들러
-│   ├── logging/             # 로깅 설정
+│   ├── dependency.py        # FastAPI 의존성 (get_db, get_redis)
+│   ├── schema.py            # 공통 Pydantic 스키마
+│   ├── seeds.py             # 초기 데이터 시딩
+│   ├── middlewares/         # CORS, 에러 핸들러, 요청 ID
+│   ├── exceptions/          # 커스텀 예외
+│   ├── logging/             # 비즈니스 로거 (AI 판단, 스캔)
+│   ├── market/              # 장 시간, 거래일, 시간대
+│   ├── stock/               # 종목코드, 종목 조회
+│   ├── notification/        # 텔레그램 등 알림
 │   ├── models/              # 공통 모델 (Base, TimestampMixin)
 │   └── utils/               # 범용 헬퍼
+├── external/          # 외부 API 클라이언트
+│   ├── kis/                 # 한투 API (REST + WebSocket)
+│   └── dart/                # DART 공시 수집
+├── worker/            # 백그라운드 워커
+│   ├── trading/             # 매매 엔진
+│   └── collector/           # 실시간 시세 수집
 ├── main.py            # FastAPI app 생성, 라우터 등록
-└── tests/             # domains/ 미러 구조
+└── tests/             # app/ 미러 구조
     ├── domains/
     │   └── {domain}/
+    ├── worker/
+    ├── external/
     └── common/
 
 ## 규칙

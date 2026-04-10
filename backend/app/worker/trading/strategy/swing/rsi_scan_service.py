@@ -9,9 +9,9 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.disclosure.model import Disclosure
-from app.common.telegram import send_telegram
-from app.common.timezone import KST
+from app.common.market.timezone import KST
+from app.common.notification.telegram import send_telegram
+from app.domains.disclosure.models import Disclosure
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -70,7 +70,7 @@ class RsiMomentumScanService:
         logger.info("RSI 모멘텀 스캔 시작 (수동/자동)", strategy="swing_rsi_momentum")
 
         # strategy_config_id 조회
-        from app.api.setting.repository import SettingRepository
+        from app.domains.setting.repositories import SettingRepository
 
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type("swing_rsi_momentum")
 
@@ -96,7 +96,7 @@ class RsiMomentumScanService:
 
         if not rank_items:
             logger.info("RSI 모멘텀 스캔: 대상 종목 없음", strategy="swing_rsi_momentum")
-            from app.common.scan_logger import record_scan
+            from app.common.logging.scan_logger import record_scan
 
             await record_scan(
                 self._db,
@@ -185,7 +185,7 @@ class RsiMomentumScanService:
         # Phase 2: AI 판단 병렬 처리 (momentum_score >= 60 대상만)
         ai_items = [p for p in pre_assessed if p["needs_ai"]]
         if ai_items:
-            from app.common.ai_decision_logger import save_ai_decision
+            from app.common.logging.ai_decision_logger import save_ai_decision
             from app.worker.trading.ai_advisor.config import create_ai_advisor
 
             vkospi = await self._get_vkospi(kis_stock)
@@ -304,7 +304,7 @@ class RsiMomentumScanService:
 
         logger.info("RSI 모멘텀 스캔 완료", strategy="swing_rsi_momentum", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
-        from app.common.scan_logger import record_scan
+        from app.common.logging.scan_logger import record_scan
 
         scan_log = await record_scan(
             self._db,
@@ -319,7 +319,7 @@ class RsiMomentumScanService:
 
         from uuid import uuid4
 
-        from app.common.scan_detail_logger import record_scan_detail
+        from app.common.logging.scan_detail_logger import record_scan_detail
 
         for c in candidates:
             await record_scan_detail(

@@ -2,7 +2,7 @@ import time
 from datetime import datetime
 from unittest.mock import MagicMock
 
-from app.common.timezone import KST
+from app.common.market.timezone import KST
 from app.external.kis.models import AskingPrice
 from app.worker.trading.strategy.scalping.engine import TradingEngine
 

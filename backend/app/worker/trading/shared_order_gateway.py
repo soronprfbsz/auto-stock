@@ -5,9 +5,9 @@ import asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.portfolio.model import Holding
-from app.common.stock_code import normalize_stock_code
-from app.common.telegram import notify_trade_complete
+from app.common.notification.telegram import notify_trade_complete
+from app.common.stock.code import normalize_stock_code
+from app.domains.portfolio.models import Holding
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
 

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from app.common.timezone import KST
+from app.common.market.timezone import KST
 
 
 @dataclass

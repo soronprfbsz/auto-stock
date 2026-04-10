@@ -210,8 +210,8 @@ class ExitManager:
         """재시작 시 보유 종목의 진입 시점/분할 익절 상태를 DB에서 복구"""
         from sqlalchemy import func
 
-        from app.api.portfolio.model import Holding
-        from app.api.trade.model import Trade
+        from app.domains.portfolio.models import Holding
+        from app.domains.trade.models import Trade
 
         holdings = (
             (

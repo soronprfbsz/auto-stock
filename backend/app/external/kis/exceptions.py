@@ -4,7 +4,7 @@ NOTE: common/exception.py에도 동일 클래스가 정의되어 있음.
 이 모듈은 kis 패키지 내부에서만 import하며, 클래스 변수 방식으로 통일.
 """
 
-from app.common.exception import AppException
+from app.common.exceptions import AppException
 
 
 class KisTokenExpiredError(AppException):

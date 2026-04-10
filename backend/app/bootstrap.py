@@ -4,7 +4,7 @@
     import app.bootstrap  # noqa: F401
 """
 
+from app.common.middlewares.logging import setup_logging
 from app.config import settings
-from app.middleware.logging import setup_logging
 
 setup_logging(settings.app_env)

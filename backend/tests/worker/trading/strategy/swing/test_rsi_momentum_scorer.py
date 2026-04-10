@@ -1,9 +1,7 @@
 """RsiMomentumScorer 단위 테스트"""
 
-import pytest
 
-from app.worker.trading.strategy.swing.rsi_momentum_scorer import RsiMomentumScore, RsiMomentumScorer
-
+from app.worker.trading.strategy.swing.rsi_momentum_scorer import RsiMomentumScorer
 
 # ── 헬퍼 ───────────────────────────────────────────────────────────
 

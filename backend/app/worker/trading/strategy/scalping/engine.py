@@ -10,15 +10,15 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.ai_log.model import AiDecision
-from app.api.scan_log.model import ScanLog
-from app.api.setting.repository import SettingRepository
-from app.api.trade.model import Trade as TradeModel
-from app.common.scan_detail_logger import record_scan_detail
-from app.common.stock_resolver import resolve_stock_name
-from app.common.timezone import KST
-from app.common.trading_calendar import is_kr_business_day
+from app.common.logging.scan_detail_logger import record_scan_detail
+from app.common.market.calendar import is_kr_business_day
+from app.common.market.timezone import KST
+from app.common.stock.resolver import resolve_stock_name
 from app.config import settings
+from app.domains.ai_log.models import AiDecision
+from app.domains.scan_log.models import ScanLog
+from app.domains.setting.repositories import SettingRepository
+from app.domains.trade.models import Trade as TradeModel
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -479,7 +479,7 @@ class TradingEngine:
             return
         try:
             # Redis에서 현재 구독 중인 종목 목록 조회
-            from app.api.scan_log.model import ScanLog
+            from app.domains.scan_log.models import ScanLog
 
             recent_scan = (
                 await self._db.execute(
@@ -493,7 +493,7 @@ class TradingEngine:
             if not recent_scan:
                 return
 
-            from app.api.scan_detail.model import ScanDetail
+            from app.domains.scan_detail.models import ScanDetail
 
             details = (
                 (
@@ -604,14 +604,14 @@ class TradingEngine:
                     continue
 
                 # 장외 시간 → 다음 장 시작까지 sleep
-                from app.common.timezone import now_kst as _now_kst
+                from app.common.market.timezone import now_kst as _now_kst
 
                 _now = _now_kst()
                 _now_min = _now.hour * 60 + _now.minute
                 _market_open = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
                 _market_close = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
                 if _now_min < _market_open or _now_min >= _market_close:
-                    from app.common.market_hours import seconds_until_kst
+                    from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(MARKET_OPEN_HOUR, MARKET_OPEN_MIN)
                     logger.info(
@@ -698,7 +698,7 @@ class TradingEngine:
             if not self._begin_exit_processing(h.stock_code):
                 continue
             try:
-                from app.common.stock_code import kis_query_code
+                from app.common.stock.code import kis_query_code
 
                 current_price = 0
                 for qc in kis_query_code(h.stock_code):
@@ -790,7 +790,7 @@ class TradingEngine:
                     err = trade.error_message or ""
                     if "장종료" in err or "장마감" in err:
                         # 장 종료: 다음 거래 가능 시간까지 대기
-                        from app.common.market_hours import get_schedule
+                        from app.common.market.hours import get_schedule
 
                         schedule = get_schedule(self._trading_mode)
                         now = datetime.now(KST)
