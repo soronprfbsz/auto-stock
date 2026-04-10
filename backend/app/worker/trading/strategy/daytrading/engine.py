@@ -711,6 +711,7 @@ class DayTradingEngine:
                 stock_code=stock_code,
                 quantity=quantity,
                 price=0,  # 시장가
+                estimated_price=current_price,
                 stock_name=stock_name,
             )
         else:
@@ -740,6 +741,7 @@ class DayTradingEngine:
                 stock_code=holding.stock_code,
                 quantity=sell_qty,
                 price=0,
+                estimated_price=int(exit_signal.current_price),
                 stock_name=stock_name,
             )
         else:
@@ -819,6 +821,7 @@ class DayTradingEngine:
                         stock_code=h.stock_code,
                         quantity=h.quantity,
                         price=0,
+                        estimated_price=int(h.average_buy_price),
                         stock_name=stock_name,
                     )
                     if trade and trade.status in ("filled", "simulated"):
