@@ -12,17 +12,16 @@ export function PortfolioSummary() {
   const netAsset = balanceData?.netAsset ?? 0;
   const stockEval = balanceData?.stockEvalAmount ?? 0;
   const deposit = balanceData?.deposit ?? 0;
-  const d2Settlement = balanceData?.d2SettlementAmount ?? 0;
+  const profitLoss = balanceData?.totalProfitLoss ?? 0;
 
-  // D+2 예수금: 양수 = 빨강, 음수 = 파랑
-  const d2Color = d2Settlement > 0 ? "c-up" : d2Settlement < 0 ? "c-down" : "";
+  const plColor = profitLoss > 0 ? "c-up" : profitLoss < 0 ? "c-down" : "";
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">
       <StatCard label="총 자산" value={formatKrw(netAsset)} mono />
       <StatCard label="평가 금액" value={formatKrw(stockEval)} mono />
       <StatCard label="예수금" value={formatKrw(deposit)} mono />
-      <StatCard label="D+2 예수금" value={formatSignedKrw(d2Settlement)} mono colorClass={d2Color} />
+      <StatCard label="평가 손익" value={formatSignedKrw(profitLoss)} mono colorClass={plColor} />
     </div>
   );
 }
