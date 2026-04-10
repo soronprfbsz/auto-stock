@@ -165,6 +165,45 @@ async def test_sync_holdings_restores_strategy_from_recent_sell_when_buy_missing
 
 
 @pytest.mark.asyncio
+async def test_sync_holdings_preserves_strategy_quantities_for_same_stock():
+    scalping_holding = Holding(
+        stock_code="005930",
+        stock_name="삼성전자",
+        strategy_type="scalping",
+        quantity=10,
+        average_buy_price=70000,
+        trading_mode="mock",
+    )
+    swing_holding = Holding(
+        stock_code="005930",
+        stock_name="삼성전자",
+        strategy_type="swing",
+        quantity=5,
+        average_buy_price=71000,
+        trading_mode="mock",
+    )
+    db = _FakeDB(holdings=[scalping_holding, swing_holding])
+    engine = MultiStrategyEngine(db, redis_client=None)
+
+    changed = await engine._sync_holdings_with_kis(
+        _FakeKisStock(
+            stock_code="005930",
+            stock_name="삼성전자",
+            quantity=15,
+            average_price=70333,
+        ),
+        is_mock=True,
+    )
+
+    assert changed == 0
+    assert db.committed is False
+    assert scalping_holding.quantity == 10
+    assert scalping_holding.average_buy_price == 70000
+    assert swing_holding.quantity == 5
+    assert swing_holding.average_buy_price == 71000
+
+
+@pytest.mark.asyncio
 async def test_sync_holdings_deletes_mock_ghost_when_today_sell_exists():
     existing = Holding(
         stock_code="321260",

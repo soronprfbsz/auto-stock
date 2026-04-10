@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.notification.telegram import notify_trade_complete
 from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
+from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
 
@@ -78,6 +79,30 @@ class SharedOrderGateway:
                     )
                 )
             ).scalar_one_or_none()
+            if not holding or holding.quantity <= 0:
+                trade = Trade(
+                    stock_code=normalized_code,
+                    stock_name=stock_name,
+                    side="sell",
+                    order_type="market" if price == 0 else "limit",
+                    quantity=quantity,
+                    price=estimated_price or price,
+                    total_amount=(estimated_price or price) * quantity,
+                    status="rejected",
+                    strategy_type=strategy_type,
+                    ai_decision_id=ai_decision_id,
+                    trade_reason=trade_reason,
+                    error_message="전략별 보유 수량 없음",
+                    trading_mode=self._trading_mode,
+                )
+                self._db.add(trade)
+                await self._db.commit()
+                await self._db.refresh(trade)
+                return trade
+
+            if quantity > holding.quantity:
+                quantity = holding.quantity
+
             buy_avg = holding.average_buy_price if holding else (estimated_price or price)
             buy_qty = holding.quantity if holding else quantity
 

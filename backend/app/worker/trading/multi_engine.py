@@ -228,7 +228,9 @@ class MultiStrategyEngine:
         all_holdings = (
             (await self._db.execute(select(Holding).where(Holding.trading_mode == trading_mode))).scalars().all()
         )
-        db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
+        db_map: dict[str, list[Holding]] = {}
+        for holding in all_holdings:
+            db_map.setdefault(normalize_stock_code(holding.stock_code), []).append(holding)
         changed = 0
 
         # DB에만 있고 KIS에 없음 → 삭제
@@ -241,47 +243,50 @@ class MultiStrategyEngine:
         now_kst = _now_kst()
         now_min = now_kst.hour * 60 + now_kst.minute
         is_during_market = 9 * 60 <= now_min <= 15 * 60 + 30  # 09:00~15:30
-        for code, h in db_map.items():
+        for code, holdings in db_map.items():
             if code not in kis_map:
-                code_variants = {code, h.stock_code}
-                # 모의투자 + 장중: 당일 순 매수 수량이 양수면 보호 (부분 매도 고려)
-                # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제
-                if is_mock and is_during_market:
-                    from sqlalchemy import func as _func
+                for h in holdings:
+                    code_variants = {code, h.stock_code}
+                    # 모의투자 + 장중: 당일 전략별 순 매수 수량이 양수면 보호 (부분 매도 고려)
+                    # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제
+                    if is_mock and is_during_market:
+                        from sqlalchemy import func as _func
 
-                    buy_qty = (
-                        await self._db.execute(
-                            select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
-                                Trade.stock_code.in_(code_variants),
-                                Trade.side == "buy",
-                                Trade.status.in_(["filled", "simulated"]),
-                                Trade.created_at >= today_start,
-                                Trade.trading_mode == trading_mode,
+                        buy_qty = (
+                            await self._db.execute(
+                                select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
+                                    Trade.stock_code.in_(code_variants),
+                                    Trade.side == "buy",
+                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.created_at >= today_start,
+                                    Trade.trading_mode == trading_mode,
+                                    Trade.strategy_type == h.strategy_type,
+                                )
                             )
-                        )
-                    ).scalar() or 0
-                    sell_qty = (
-                        await self._db.execute(
-                            select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
-                                Trade.stock_code.in_(code_variants),
-                                Trade.side == "sell",
-                                Trade.status.in_(["filled", "simulated"]),
-                                Trade.created_at >= today_start,
-                                Trade.trading_mode == trading_mode,
+                        ).scalar() or 0
+                        sell_qty = (
+                            await self._db.execute(
+                                select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
+                                    Trade.stock_code.in_(code_variants),
+                                    Trade.side == "sell",
+                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.created_at >= today_start,
+                                    Trade.trading_mode == trading_mode,
+                                    Trade.strategy_type == h.strategy_type,
+                                )
                             )
-                        )
-                    ).scalar() or 0
-                    if buy_qty > sell_qty:
-                        logger.info(
-                            "KIS 동기화: 장중 당일 잔여 수량 보호",
-                            stock_code=code,
-                            strategy_type=h.strategy_type,
-                            net_qty=buy_qty - sell_qty,
-                        )
-                        continue
-                await self._db.delete(h)
-                changed += 1
-                logger.warning("KIS 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
+                        ).scalar() or 0
+                        if buy_qty > sell_qty:
+                            logger.info(
+                                "KIS 동기화: 장중 당일 전략별 잔여 수량 보호",
+                                stock_code=code,
+                                strategy_type=h.strategy_type,
+                                net_qty=buy_qty - sell_qty,
+                            )
+                            continue
+                    await self._db.delete(h)
+                    changed += 1
+                    logger.warning("KIS 동기화: 유령 holding 삭제", stock_code=code, strategy_type=h.strategy_type)
 
         # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
         for code, item in kis_map.items():
@@ -299,25 +304,43 @@ class MultiStrategyEngine:
                     )
                 continue
 
-            h = db_map.get(code)
-            if h:
-                # KIS 잔고가 있으면 그대로 반영 (KIS가 source of truth)
-                if h.quantity != item.quantity or h.average_buy_price != item.average_price:
-                    h.quantity = item.quantity
-                    h.average_buy_price = item.average_price
-                    h.stock_name = item.stock_name or h.stock_name
-                    changed += 1
-                # strategy_type 보정
-                recent_strategy = await self._find_recent_strategy_type(code, trading_mode)
-                if recent_strategy and recent_strategy != h.strategy_type:
-                    logger.info(
-                        "KIS 동기화: strategy_type 보정",
-                        stock_code=code,
-                        old=h.strategy_type,
-                        new=recent_strategy,
-                    )
-                    h.strategy_type = recent_strategy
-                    changed += 1
+            holdings = db_map.get(code, [])
+            if holdings:
+                if len(holdings) == 1:
+                    # 단일 전략 보유 종목은 KIS 잔고를 그대로 반영한다.
+                    h = holdings[0]
+                    if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                        h.quantity = item.quantity
+                        h.average_buy_price = item.average_price
+                        h.stock_name = item.stock_name or h.stock_name
+                        changed += 1
+                    # 전략이 미확정인 경우에만 최근 체결 이력으로 보정한다.
+                    recent_strategy = await self._find_recent_strategy_type(code, trading_mode)
+                    if recent_strategy and h.strategy_type == "unknown":
+                        logger.info(
+                            "KIS 동기화: unknown strategy_type 보정",
+                            stock_code=code,
+                            old=h.strategy_type,
+                            new=recent_strategy,
+                        )
+                        h.strategy_type = recent_strategy
+                        changed += 1
+                else:
+                    # 같은 종목을 여러 전략이 보유 중이면 KIS 총잔고를 특정 전략에 덮어쓰면 안 된다.
+                    # 전략별 수량은 각 전략의 주문 체결 흐름이 관리하고, 여기서는 공통 종목명만 보정한다.
+                    total_db_quantity = sum(h.quantity for h in holdings)
+                    for h in holdings:
+                        if item.stock_name and h.stock_name != item.stock_name:
+                            h.stock_name = item.stock_name
+                            changed += 1
+                    if total_db_quantity != item.quantity:
+                        logger.warning(
+                            "KIS 동기화: 복수 전략 보유 수량 불일치 — 전략별 holding 보존",
+                            stock_code=code,
+                            kis_quantity=item.quantity,
+                            db_quantity=total_db_quantity,
+                            strategies={h.strategy_type: h.quantity for h in holdings},
+                        )
             else:
                 # KIS 잔고가 실제로 남아 있으면 최근 매도 이력이 있어도 Holding을 복구한다.
                 # 부분 매도 직후 DB holding이 사라진 경우 recent_sell만으로 복구를 막으면

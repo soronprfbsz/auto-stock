@@ -4,7 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.notification.telegram import notify_trade_complete
+from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
+from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
 
@@ -53,19 +55,43 @@ class OrderManager(BaseOrderExecutor):
         stock_name: str | None = None,
     ):
         stock_name = await self.resolve_name(stock_code, stock_name)
+        normalized_code = normalize_stock_code(stock_code)
 
         # 매도 전 holding 조회 (텔레그램 알림용)
         holding = (
             await self._db.execute(
                 select(Holding).where(
-                    Holding.stock_code == stock_code,
+                    Holding.stock_code == normalized_code,
                     Holding.strategy_type == self._strategy_type,
                     Holding.trading_mode == self._trading_mode,
                 )
             )
         ).scalar_one_or_none()
-        buy_avg = holding.average_buy_price if holding else (estimated_price or price)
-        buy_qty = holding.quantity if holding else quantity
+        if not holding or holding.quantity <= 0:
+            trade = Trade(
+                stock_code=normalized_code,
+                stock_name=stock_name,
+                side="sell",
+                order_type="market" if price == 0 else "limit",
+                quantity=quantity,
+                price=estimated_price or price,
+                total_amount=(estimated_price or price) * quantity,
+                status="rejected",
+                strategy_type=self._strategy_type,
+                ai_decision_id=ai_decision_id,
+                error_message="전략별 보유 수량 없음",
+                trading_mode=self._trading_mode,
+            )
+            self._db.add(trade)
+            await self._db.commit()
+            await self._db.refresh(trade)
+            return trade
+
+        if quantity > holding.quantity:
+            quantity = holding.quantity
+
+        buy_avg = holding.average_buy_price
+        buy_qty = holding.quantity
 
         trade = await self.execute_order(
             self._strategy_type,

@@ -1,6 +1,7 @@
 """SharedOrderGateway 단위 테스트"""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -50,6 +51,11 @@ async def test_same_stock_orders_serialized(gateway, mock_kis_stock):
 
     mock_kis_stock.buy_order = slow_buy
     mock_kis_stock.sell_order = fast_sell
+    gateway._db.execute.return_value = MagicMock(
+        scalar_one_or_none=MagicMock(
+            return_value=SimpleNamespace(quantity=5, average_buy_price=70000)
+        )
+    )
 
     with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
         await asyncio.gather(
@@ -58,6 +64,33 @@ async def test_same_stock_orders_serialized(gateway, mock_kis_stock):
         )
 
     assert call_order.index("buy_end") < call_order.index("sell_start")
+
+
+@pytest.mark.asyncio
+async def test_sell_rejected_without_strategy_holding(gateway, mock_kis_stock):
+    """전략별 holding이 없으면 계좌에 같은 종목이 있어도 매도 주문을 보내지 않는다."""
+    gateway._db.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=None))
+
+    trade = await gateway.execute_sell("scalping", "005930", 10, 0, estimated_price=70000)
+
+    assert trade.status == "rejected"
+    assert trade.error_message == "전략별 보유 수량 없음"
+    mock_kis_stock.sell_order.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sell_capped_to_strategy_holding_quantity(gateway, mock_kis_stock):
+    """요청 수량이 해당 전략 holding보다 크면 자기 전략 수량까지만 매도한다."""
+    gateway._db.execute.return_value = MagicMock(
+        scalar_one_or_none=MagicMock(
+            return_value=SimpleNamespace(quantity=3, average_buy_price=70000)
+        )
+    )
+
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
+        await gateway.execute_sell("scalping", "005930", 10, 0, estimated_price=70000)
+
+    mock_kis_stock.sell_order.assert_awaited_once_with("005930", 3, 0)
 
 
 @pytest.mark.asyncio
