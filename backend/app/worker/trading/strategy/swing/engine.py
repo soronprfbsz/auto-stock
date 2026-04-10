@@ -95,7 +95,9 @@ class SwingEngine:
         redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
+        capital_manager=None,
     ) -> None:
+        self._capital_manager = capital_manager
         self._db = db
         self._redis = redis_client
         self._is_running = False
@@ -528,13 +530,24 @@ class SwingEngine:
                     position_ratio = 0.05
                 position_ratio *= position_multiplier
 
-                total_asset = await self._portfolio.get_total_asset()
-                if total_asset <= 0:
+                if self._capital_manager:
+                    quantity = self._capital_manager.calculate_quantity(
+                        self._strategy_type,
+                        current_price,
+                        position_ratio,
+                    )
+                    if quantity == 0:
+                        logger.info("가용자금 부족", stock_code=candidate.stock_code, strategy=self._strategy_type)
+                        continue
+                    total_asset = await self._portfolio.get_total_asset()
+                else:
                     from app.config import settings as _settings
 
-                    total_asset = _settings.default_initial_capital
-                max_amount = int(total_asset * position_ratio)
-                quantity = max(1, max_amount // current_price)
+                    total_asset = await self._portfolio.get_total_asset()
+                    if total_asset <= 0:
+                        total_asset = _settings.default_initial_capital
+                    max_amount = int(total_asset * position_ratio)
+                    quantity = max(1, max_amount // current_price)
 
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
@@ -567,6 +580,8 @@ class SwingEngine:
                         trade.quantity,
                         trade.price,
                     )
+                    if self._capital_manager:
+                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
@@ -723,6 +738,8 @@ class SwingEngine:
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
+                        if self._capital_manager:
+                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         if self._risk_manager:
                             from app.worker.trading.executor.risk_manager import calculate_net_profit
 
@@ -905,11 +922,24 @@ class SwingEngine:
                 else:
                     position_ratio = 0.06
 
-                total_asset = await self._portfolio.get_total_asset()
-                if total_asset <= 0:
-                    total_asset = settings.default_initial_capital
-                max_amount = int(total_asset * position_ratio)
-                quantity = max(1, max_amount // current_price)
+                if self._capital_manager:
+                    quantity = self._capital_manager.calculate_quantity(
+                        self._strategy_type,
+                        current_price,
+                        position_ratio,
+                    )
+                    if quantity == 0:
+                        logger.info(
+                            "가용자금 부족 (추가매수)", stock_code=candidate.stock_code, strategy=self._strategy_type
+                        )
+                        continue
+                    total_asset = await self._portfolio.get_total_asset()
+                else:
+                    total_asset = await self._portfolio.get_total_asset()
+                    if total_asset <= 0:
+                        total_asset = settings.default_initial_capital
+                    max_amount = int(total_asset * position_ratio)
+                    quantity = max(1, max_amount // current_price)
 
                 # 리스크 체크
                 if self._risk_manager:
@@ -944,6 +974,8 @@ class SwingEngine:
                         trade.quantity,
                         trade.price,
                     )
+                    if self._capital_manager:
+                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
@@ -1107,6 +1139,8 @@ class SwingEngine:
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
+                        if self._capital_manager:
+                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         if self._risk_manager:
                             profit = calculate_net_profit(
                                 float(h.average_buy_price),
