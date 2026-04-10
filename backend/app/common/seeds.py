@@ -400,7 +400,7 @@ SEED_CONFIGS = [
                 "daily_max_loss_rate": -0.10,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
-                "daily_max_order_amount": 10000000,
+                "daily_max_order_amount": 100000000,
                 "min_order_interval_sec": 60,
                 "max_concurrent_holdings": 6,
             },

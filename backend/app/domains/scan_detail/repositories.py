@@ -17,6 +17,11 @@ PIPELINE_PHASES = [
     "quality_pass",
     "quality_block",
     "risk_block",
+    "max_holdings_block",
+    "already_holding",
+    "price_block",
+    "order_failed",
+    "entry",
 ]
 
 

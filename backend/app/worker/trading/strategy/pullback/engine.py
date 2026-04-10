@@ -73,6 +73,7 @@ class PullbackEngine:
         # 분할 익절 상태: stock_code → 완료된 익절 레벨 인덱스
         self._partial_exit_done: dict[str, int] = {}
         self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
+        self._scan_log_id: str | None = None
 
     def _is_sell_pending(self, stock_code: str) -> bool:
         ts = self._sell_pending.get(stock_code)
@@ -347,6 +348,7 @@ class PullbackEngine:
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
+        self._scan_log_id = scan_log.id
 
         from uuid import uuid4
 
@@ -369,6 +371,36 @@ class PullbackEngine:
 
     # ── 매수 ─────────────────────────────────────────────
 
+    async def _record_entry_detail(
+        self,
+        candidate,
+        phase: str,
+        *,
+        block_reason: str | None = None,
+        price_at_event: int | None = None,
+        detail: str | None = None,
+    ) -> None:
+        """후보가 매수 단계에서 어디까지 진행됐는지 기록한다."""
+        if not self._scan_log_id:
+            return
+
+        from app.common.logging.scan_detail_logger import record_scan_detail
+
+        await record_scan_detail(
+            self._db,
+            scan_log_id=self._scan_log_id,
+            stock_code=candidate.stock_code,
+            stock_name=candidate.stock_name,
+            phase=phase,
+            block_reason=block_reason,
+            score=candidate.score,
+            detail=(detail or candidate.detail)[:200],
+            trading_mode=self._trading_mode,
+            price_at_event=price_at_event,
+            strategy_type=self._strategy_type,
+        )
+        await self._db.commit()
+
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
         # 재기동으로 인메모리 후보가 사라진 경우 DB에서 당일 후보 복구
@@ -385,16 +417,23 @@ class PullbackEngine:
 
         for c in self._candidates:
             if current_holdings >= max_holdings:
+                await self._record_entry_detail(
+                    c,
+                    "max_holdings_block",
+                    block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
+                )
                 break
 
             existing = await self._portfolio.get_holding(c.stock_code)
             if existing:
+                await self._record_entry_detail(c, "already_holding", block_reason="이미 보유 중")
                 continue
 
             try:
                 price_data = await kis_stock.get_price(c.stock_code)
                 current_price = price_data.current_price
                 if current_price <= 0:
+                    await self._record_entry_detail(c, "price_block", block_reason="현재가 조회 실패")
                     continue
 
                 position_ratio = self._cfg["position_ratio"]
@@ -434,6 +473,12 @@ class PullbackEngine:
                             reason=reason,
                             strategy=self._strategy_type,
                         )
+                        await self._record_entry_detail(
+                            c,
+                            "risk_block",
+                            block_reason=reason,
+                            price_at_event=current_price,
+                        )
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
@@ -471,12 +516,30 @@ class PullbackEngine:
                         quantity=quantity,
                         strategy=self._strategy_type,
                     )
+                    await self._record_entry_detail(
+                        c,
+                        "entry",
+                        price_at_event=trade.price,
+                        detail=f"매수 완료 quantity={trade.quantity} price={trade.price}",
+                    )
+                else:
+                    await self._record_entry_detail(
+                        c,
+                        "order_failed",
+                        block_reason=trade.error_message or trade.status,
+                        price_at_event=current_price,
+                    )
             except Exception as e:
                 logger.error(
                     "눌림목 매수 실패",
                     stock_code=c.stock_code,
                     error=str(e),
                     strategy=self._strategy_type,
+                )
+                await self._record_entry_detail(
+                    c,
+                    "order_failed",
+                    block_reason=str(e),
                 )
 
     # ── 매도 (분할 익절) ─────────────────────────────────

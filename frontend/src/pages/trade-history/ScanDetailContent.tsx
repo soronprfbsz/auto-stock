@@ -20,6 +20,11 @@ const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger
   quality_block: { label: "품질 차단", variant: "danger" },
   quality_pass: { label: "품질 통과", variant: "success" },
   risk_block: { label: "리스크 차단", variant: "danger" },
+  max_holdings_block: { label: "보유한도 차단", variant: "danger" },
+  already_holding: { label: "이미 보유", variant: "default" },
+  price_block: { label: "가격조회 차단", variant: "danger" },
+  order_failed: { label: "주문 실패", variant: "danger" },
+  entry: { label: "진입", variant: "success" },
 };
 
 // ── 종목 목록 빌더 ──
@@ -50,7 +55,21 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
       };
     })
     .sort((a, b) => {
-      const orderMap: Record<string, number> = { quality_pass: 6, entry: 6, quality_block: 5, ai_pass: 4, ai_block: 3, signal: 2, regime_blocked: 1, candidate: 0 };
+      const orderMap: Record<string, number> = {
+        entry: 7,
+        order_failed: 6,
+        max_holdings_block: 6,
+        risk_block: 6,
+        quality_pass: 6,
+        quality_block: 5,
+        already_holding: 5,
+        price_block: 5,
+        ai_pass: 4,
+        ai_block: 3,
+        signal: 2,
+        regime_blocked: 1,
+        candidate: 0,
+      };
       return (orderMap[b.latestPhase] ?? 0) - (orderMap[a.latestPhase] ?? 0);
     });
 }

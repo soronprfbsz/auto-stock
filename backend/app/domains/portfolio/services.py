@@ -90,6 +90,11 @@ class PortfolioService:
                     extra_purchase += cost
                     extra_eval += cost
 
+        # 현재 보유종목 평가손익은 KIS output2 합계보다 개별 잔고(output1) 합산을 우선한다.
+        # 모의투자에서는 output2.evlu_pfls_smtl_amt가 정산/집계 지연으로 보유종목 손익과 어긋날 수 있다.
+        holding_profit_loss = sum(item.profit_loss for item in items)
+        holding_purchase_amount = sum(item.average_price * item.quantity for item in items)
+
         return BalanceResponse(
             initial_capital=0,  # deprecated — 프론트에서 net_asset 기반 수익률 계산 권장
             deposit=balance.deposit,
@@ -98,9 +103,9 @@ class PortfolioService:
             purchase_amount=balance.purchase_amount + extra_purchase,
             total_eval_amount=balance.total_eval_amount + extra_eval,
             stock_eval_amount=balance.stock_eval_amount + extra_eval,
-            total_profit_loss=balance.total_profit_loss,
-            total_profit_rate=round((balance.total_profit_loss / balance.purchase_amount * 100), 2)
-            if balance.purchase_amount > 0
+            total_profit_loss=holding_profit_loss,
+            total_profit_rate=round((holding_profit_loss / holding_purchase_amount * 100), 2)
+            if holding_purchase_amount > 0
             else 0.0,
             net_asset=balance.net_asset,
             items=items,
