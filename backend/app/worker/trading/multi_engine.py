@@ -14,7 +14,6 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.capital_manager import CapitalManager
-from app.worker.trading.global_risk_manager import GlobalRiskManager
 from app.worker.trading.shared_order_gateway import SharedOrderGateway
 
 logger = structlog.get_logger()
@@ -33,6 +32,27 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
 TICK_BASED_STRATEGIES = {"scalping", "daytrading", "default"}
 
 RELOAD_CHANNEL = "engine:reload"
+
+
+def _find_exact_quantity_subset(holdings, target_quantity: int):
+    """KIS 총수량과 정확히 일치하는 전략 holding 조합을 찾는다."""
+    if target_quantity <= 0:
+        return []
+
+    matches = []
+
+    def _search(index: int, selected: list, quantity: int) -> bool:
+        if quantity == target_quantity:
+            matches.extend(selected)
+            return True
+        if quantity > target_quantity or index >= len(holdings):
+            return False
+        for idx in range(index, len(holdings)):
+            if _search(idx + 1, [*selected, holdings[idx]], quantity + holdings[idx].quantity):
+                return True
+        return False
+
+    return matches if _search(0, [], 0) else None
 
 
 def _load_engine_class(strategy_type: str):
@@ -107,12 +127,6 @@ class MultiStrategyEngine:
         except Exception:
             logger.exception("CapitalManager 초기화 실패 — 이번 사이클 스킵")
             return
-
-        # 5-2. GlobalRiskManager에 실제 자본금 전달
-        global_risk = GlobalRiskManager(
-            total_capital=capital_manager.total_available,
-            allocations=allocations,
-        )
 
         # 6. 엔진 상태를 running으로 복원 (reload 후 자동 재개)
         await self._redis.set("engine:status", "running")
@@ -254,7 +268,7 @@ class MultiStrategyEngine:
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         now_kst = _now_kst()
         now_min = now_kst.hour * 60 + now_kst.minute
-        is_during_market = 9 * 60 <= now_min <= 15 * 60 + 30  # 09:00~15:30
+        is_during_market = 9 * 60 <= now_min <= 16 * 60  # 09:00~16:00 (장 마감 후 정산 버퍼 포함)
         for code, holdings in db_map.items():
             if code not in kis_map:
                 for h in holdings:
@@ -303,9 +317,43 @@ class MultiStrategyEngine:
         # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
         for code, item in kis_map.items():
             # 가능수량 0 = 이미 전량 매도됨 (결제 미완료 상태) → DB holding 삭제
+            # 단, 당일 순매수가 양수인 종목은 정산 지연일 수 있으므로 보호
             if item.sellable_quantity <= 0 and item.quantity > 0:
-                h = db_map.get(code)
-                if h:
+                holdings_for_code = db_map.get(code, [])
+                for h in holdings_for_code:
+                    if is_mock:
+                        from sqlalchemy import func as _func2
+
+                        code_variants = {code, h.stock_code}
+                        net_buy = (
+                            await self._db.execute(
+                                select(
+                                    _func2.coalesce(
+                                        _func2.sum(
+                                            _func2.case(
+                                                (Trade.side == "buy", Trade.quantity),
+                                                else_=-Trade.quantity,
+                                            )
+                                        ),
+                                        0,
+                                    )
+                                ).where(
+                                    Trade.stock_code.in_(code_variants),
+                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.created_at >= today_start,
+                                    Trade.trading_mode == trading_mode,
+                                    Trade.strategy_type == h.strategy_type,
+                                )
+                            )
+                        ).scalar() or 0
+                        if net_buy > 0:
+                            logger.info(
+                                "KIS 동기화: 당일 순매수 종목 보호 (가능수량=0, 정산 지연)",
+                                stock_code=code,
+                                strategy_type=h.strategy_type,
+                                net_buy=net_buy,
+                            )
+                            continue
                     await self._db.delete(h)
                     changed += 1
                     logger.info(
@@ -339,13 +387,31 @@ class MultiStrategyEngine:
                         changed += 1
                 else:
                     # 같은 종목을 여러 전략이 보유 중이면 KIS 총잔고를 특정 전략에 덮어쓰면 안 된다.
-                    # 전략별 수량은 각 전략의 주문 체결 흐름이 관리하고, 여기서는 공통 종목명만 보정한다.
+                    # 다만 KIS 총수량과 일부 전략 holding 조합이 정확히 일치하면 나머지는 stale holding으로 정리한다.
                     total_db_quantity = sum(h.quantity for h in holdings)
-                    for h in holdings:
+                    holdings_to_keep = holdings
+                    if total_db_quantity != item.quantity:
+                        exact_subset = _find_exact_quantity_subset(holdings, item.quantity)
+                        if exact_subset is not None:
+                            keep_ids = {id(h) for h in exact_subset}
+                            for h in holdings:
+                                if id(h) not in keep_ids:
+                                    await self._db.delete(h)
+                                    changed += 1
+                                    logger.warning(
+                                        "KIS 동기화: 복수 전략 stale holding 삭제",
+                                        stock_code=code,
+                                        strategy_type=h.strategy_type,
+                                        quantity=h.quantity,
+                                        kis_quantity=item.quantity,
+                                    )
+                            holdings_to_keep = exact_subset
+
+                    for h in holdings_to_keep:
                         if item.stock_name and h.stock_name != item.stock_name:
                             h.stock_name = item.stock_name
                             changed += 1
-                    if total_db_quantity != item.quantity:
+                    if total_db_quantity != item.quantity and holdings_to_keep is holdings:
                         logger.warning(
                             "KIS 동기화: 복수 전략 보유 수량 불일치 — 전략별 holding 보존",
                             stock_code=code,
