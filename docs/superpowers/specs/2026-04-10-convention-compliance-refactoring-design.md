@@ -67,17 +67,26 @@ common/
 │   └── base.py
 ├── models/                # 공통 Base, Mixin
 │   └── __init__.py
-├── logging/               # bootstrap.py 로깅 관련
-│   └── __init__.py
-└── utils/                 # 기존 유틸 파일들 이동
+├── logging/               # 비즈니스 로깅 (도메인 로거)
+│   ├── __init__.py
+│   ├── ai_decision_logger.py
+│   ├── scan_logger.py
+│   └── scan_detail_logger.py
+├── market/                # 시장 운영 관련
+│   ├── __init__.py
+│   ├── hours.py           # ← market_hours.py
+│   ├── calendar.py        # ← trading_calendar.py
+│   └── timezone.py        # ← timezone.py
+├── stock/                 # 종목 공통 헬퍼
+│   ├── __init__.py
+│   ├── code.py            # ← stock_code.py
+│   └── resolver.py        # ← stock_resolver.py
+├── notification/          # 알림 채널
+│   ├── __init__.py
+│   └── telegram.py
+└── utils/                 # 순수 범용 유틸 (분류 안 되는 것만)
     ├── __init__.py
-    ├── market_hours.py
-    ├── stock_code.py
-    ├── stock_resolver.py
-    ├── strategy_filter.py
-    ├── timezone.py
-    ├── trading_calendar.py
-    └── telegram.py
+    └── strategy_filter.py
 ```
 
 **이동 매핑:**
@@ -88,17 +97,20 @@ common/
 | `app/middleware/logging.py` | `app/common/middlewares/logging.py` |
 | `app/middleware/request_id.py` | `app/common/middlewares/request_id.py` |
 | `app/common/exception.py` | `app/common/exceptions/base.py` |
-| `app/common/market_hours.py` | `app/common/utils/market_hours.py` |
-| `app/common/stock_code.py` | `app/common/utils/stock_code.py` |
-| `app/common/stock_resolver.py` | `app/common/utils/stock_resolver.py` |
+| `app/common/ai_decision_logger.py` | `app/common/logging/ai_decision_logger.py` |
+| `app/common/scan_logger.py` | `app/common/logging/scan_logger.py` |
+| `app/common/scan_detail_logger.py` | `app/common/logging/scan_detail_logger.py` |
+| `app/common/market_hours.py` | `app/common/market/hours.py` |
+| `app/common/trading_calendar.py` | `app/common/market/calendar.py` |
+| `app/common/timezone.py` | `app/common/market/timezone.py` |
+| `app/common/stock_code.py` | `app/common/stock/code.py` |
+| `app/common/stock_resolver.py` | `app/common/stock/resolver.py` |
+| `app/common/telegram.py` | `app/common/notification/telegram.py` |
 | `app/common/strategy_filter.py` | `app/common/utils/strategy_filter.py` |
-| `app/common/timezone.py` | `app/common/utils/timezone.py` |
-| `app/common/trading_calendar.py` | `app/common/utils/trading_calendar.py` |
-| `app/common/telegram.py` | `app/common/utils/telegram.py` |
+| `app/common/kis_factory.py` | `app/external/kis/factory.py` |
 
 이동 후 `app/middleware/` 디렉토리 삭제.
-
-비즈니스 로직과 밀접한 파일들(`ai_decision_logger.py`, `scan_logger.py`, `scan_detail_logger.py`, `kis_factory.py`, `seeds.py`)은 성격에 따라 `utils/` 또는 해당 도메인으로 이동 여부를 구현 시 판단.
+`seeds.py`는 DB 초기화 용도이므로 `common/` 루트에 유지.
 
 ### 1-4. 테스트 디렉토리 미러 구조
 
