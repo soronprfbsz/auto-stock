@@ -33,6 +33,7 @@ from app.worker.trading.defaults import (
     ATR_PERIOD,
     DEFAULT_INITIAL_CAPITAL,
     HOLDING_CHECK_INTERVAL_SEC,
+    KIS_SELL_PENDING_TIMEOUT_SEC,
     MAX_CANDLES_TRACKED,
     MIN_CANDLES_FOR_EVAL,
     STREAM_KEY,
@@ -109,6 +110,7 @@ class TradingEngine:
         self._entry_blocked_stocks: dict[str, str] = {}
         self._exit_retry_after: dict[str, float] = {}
         self._exit_in_progress: set[str] = set()
+        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._state_date: str = ""
         self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
@@ -204,13 +206,12 @@ class TradingEngine:
         )
         if trade.status in ("filled", "simulated"):
             self._clear_exit_retry(holding.stock_code)
-            await self._portfolio.update_after_sell(holding.stock_code, trade.quantity, trade.price)
+            self._mark_sell_pending(holding.stock_code)
+            # holding은 건드리지 않음 — KIS sync가 실제 잔고 기반으로 갱신
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
             self._record_exit_result(holding.stock_code, profit)
-            if exit_signal.sell_ratio >= 1.0:
-                self._exit_manager.clear(holding.stock_code)
             return True
         elif trade.status == "rejected":
             self._schedule_exit_retry(holding.stock_code, trade.error_message or "order_rejected")
@@ -256,6 +257,19 @@ class TradingEngine:
 
     def _end_exit_processing(self, stock_code: str) -> None:
         self._exit_in_progress.discard(stock_code)
+
+    def _is_sell_pending(self, stock_code: str) -> bool:
+        """매도 주문이 KIS 확인 대기 중이면 True — 중복 매도 방지"""
+        ts = self._sell_pending.get(stock_code)
+        if ts is None:
+            return False
+        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
+            self._sell_pending.pop(stock_code, None)
+            return False
+        return True
+
+    def _mark_sell_pending(self, stock_code: str) -> None:
+        self._sell_pending[stock_code] = time.monotonic()
 
     def _reset_intraday_state_if_needed(self) -> None:
         today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -677,6 +691,8 @@ class TradingEngine:
 
         now_mono = time.monotonic()
         for h in holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             if self._is_exit_retry_blocked(h.stock_code, now_mono):
                 continue
             if not self._begin_exit_processing(h.stock_code):
@@ -769,9 +785,7 @@ class TradingEngine:
                 )
                 if trade.status in ("filled", "simulated"):
                     self._clear_exit_retry(h.stock_code)
-                    await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
-                    if self._exit_manager:
-                        self._exit_manager.clear(h.stock_code)
+                    self._mark_sell_pending(h.stock_code)
                 elif trade.status == "rejected":
                     err = trade.error_message or ""
                     if "장종료" in err or "장마감" in err:
@@ -910,6 +924,8 @@ class TradingEngine:
         market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
+            if self._is_sell_pending(stock_code):
+                return
             if self._is_exit_retry_blocked(stock_code, time.monotonic()):
                 return
             s_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
@@ -928,14 +944,15 @@ class TradingEngine:
             )
             if trade.status in ("filled", "simulated"):
                 self._clear_exit_retry(stock_code)
-                await self._portfolio.update_after_sell(stock_code, trade.quantity, trade.price)
-                self._exit_manager.clear(stock_code)
+                self._mark_sell_pending(stock_code)
             elif trade.status == "rejected":
                 self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
             return
 
         # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시, 틱 기반 — 빠른 손절 위해)
         if holding and self._exit_manager and self._can_check_exit_now(now_kst):
+            if self._is_sell_pending(stock_code):
+                return
             if self._is_exit_retry_blocked(stock_code, time.monotonic()):
                 return
             if not self._begin_exit_processing(stock_code):

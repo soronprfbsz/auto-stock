@@ -28,17 +28,42 @@ function pctText(value: unknown, digits = 1, withPlus = false): string {
   return `${abs}%`;
 }
 
+/** exit_rules에서 새 구조 / flat 키 양쪽 지원하여 값 추출 */
+function resolveExit(er: Record<string, any>) {
+  const sl = er.stop_loss ?? er.stopLoss ?? {};
+  const tp = er.take_profit ?? er.takeProfit ?? {};
+  const ptp = er.partial_take_profit ?? er.partialTakeProfit ?? {};
+  const mh = er.max_hold ?? er.maxHold ?? {};
+  const ts = er.trailing_stop ?? er.trailingStop ?? {};
+  const lvl0 = Array.isArray(ptp.levels) && ptp.levels.length > 0 ? ptp.levels[0] : null;
+  return {
+    tpPct: tp.pct ?? er.takeProfitPct ?? er.take_profit_pct,
+    partialTpPct: lvl0?.pct ?? er.partialTakeProfitPct ?? er.partial_take_profit_pct,
+    partialTpRatio: lvl0?.sell_ratio ?? lvl0?.sellRatio ?? er.partialTakeProfitRatio ?? er.partial_take_profit_ratio,
+    minSlPct: sl.min_pct ?? sl.minPct ?? er.minStopLossPct ?? er.min_stop_loss_pct,
+    maxSlPct: sl.max_pct ?? sl.maxPct ?? er.maxStopLossPct ?? er.max_stop_loss_pct,
+    slPct: sl.pct ?? er.stopLossPct ?? er.stop_loss_pct,
+    slAtrMult: sl.atr_multiplier ?? sl.atrMultiplier ?? er.stopLossAtrMultiplier ?? er.stop_loss_atr_multiplier,
+    tpAtrMult: tp.atr_multiplier ?? tp.atrMultiplier ?? er.takeProfitAtrMultiplier ?? er.take_profit_atr_multiplier,
+    maxHoldMin: mh.mode === "minutes" ? mh.value : (er.maxHoldMinutes ?? er.max_hold_minutes),
+    maxHoldDays: mh.mode === "days" ? mh.value : (er.maxHoldDays ?? er.max_hold_days),
+    trailingEnabled: ts.is_enabled ?? ts.isEnabled ?? er.trailingStopEnabled ?? er.trailing_stop_enabled,
+    trailingAtrMult: ts.atr_multiplier ?? ts.atrMultiplier ?? er.trailingStopAtrMultiplier ?? er.trailing_stop_atr_multiplier,
+  };
+}
+
 function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   const cfg = config.config as Record<string, any>;
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
   const guide = cfg.guide || {};
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
+  const ex = resolveExit(exitRules);
 
   let fb: StrategyGuide;
   if (st.includes("swing")) {
-    const sl = cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
-    const tp = cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
-    const md = cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
+    const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
+    const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
+    const md = ex.maxHoldDays ?? cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
     const score = cfg.minAiScore ?? cfg.min_ai_score ?? cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score;
     fb = {
       summary: guide.summary || "후보 스캔과 점수 기준을 통과한 종목을 다음 거래일에 진입하는 스윙 전략입니다.",
@@ -49,11 +74,6 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
       sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`,
     };
   } else if (st.includes("scalp")) {
-    const tpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct;
-    const partialTpPct = exitRules.partialTakeProfitPct ?? exitRules.partial_take_profit_pct;
-    const minSlPct = exitRules.minStopLossPct ?? exitRules.min_stop_loss_pct;
-    const maxSlPct = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct;
-    const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes;
     const minSig = cfg.minBuySignalCount ?? cfg.min_buy_signal_count ?? cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
     const opposing = cfg.maxOpposingSignals ?? cfg.max_opposing_signals;
     fb = {
@@ -62,11 +82,11 @@ function getStrategyGuide(config: StrategyConfig): StrategyGuide {
         ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하일 때 진입`
         : `매수 신호 ${minSig}개 이상일 때 진입`,
       holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
-      sellTiming: `분할 ${pctText(partialTpPct, 1, true)} / 전량 ${pctText(tpPct, 1, true)} / 손절 ${pctText(minSlPct)}~${pctText(maxSlPct)} / 최대 ${maxMin ?? "-"}분`,
+      sellTiming: `분할 ${pctText(ex.partialTpPct, 1, true)} / 전량 ${pctText(ex.tpPct, 1, true)} / 손절 ${pctText(ex.minSlPct)}~${pctText(ex.maxSlPct)} / 최대 ${ex.maxHoldMin ?? "-"}분`,
     };
   } else {
-    const sl = cfg.stopLossPct ?? cfg.stop_loss_pct;
-    const tp = cfg.takeProfitPct ?? cfg.take_profit_pct;
+    const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
     fb = {
       summary: guide.summary || "조건을 만족한 종목을 추세와 패턴 기준으로 진입하는 전략입니다.",
       buyTiming: "스캐너와 보조 조건을 통과한 종목만 진입",
@@ -487,14 +507,15 @@ function extractDisplayParams(cfg: Record<string, any>, strategyType: string): {
     const indicators = cfg.indicators || {};
     if (Object.keys(indicators).length > 0) params.push({ label: "지표", value: Object.keys(indicators).join(", ") });
     const exitRules = cfg.exitRules || cfg.exit_rules || {};
-    const slAtr = exitRules.stopLossAtrMultiplier ?? exitRules.stop_loss_atr_multiplier; if (slAtr != null) params.push({ label: "손절 ATR", value: `×${slAtr}` });
-    const etpPct = exitRules.takeProfitPct ?? exitRules.take_profit_pct; if (etpPct != null) params.push({ label: "익절", value: `+${(etpPct * 100).toFixed(1)}%` });
-    const ptp = exitRules.partialTakeProfitPct ?? exitRules.partial_take_profit_pct; if (ptp != null) params.push({ label: "분할 익절", value: `+${(ptp * 100).toFixed(1)}%` });
-    const ptr = exitRules.partialTakeProfitRatio ?? exitRules.partial_take_profit_ratio; if (ptr != null) params.push({ label: "분할 비율", value: `${(ptr * 100).toFixed(0)}%` });
-    const maxSl = exitRules.maxStopLossPct ?? exitRules.max_stop_loss_pct; if (maxSl != null) params.push({ label: "손절", value: `${(maxSl * 100).toFixed(1)}%` });
-    const trail = exitRules.trailingStopEnabled ?? exitRules.trailing_stop_enabled; if (trail != null) params.push({ label: "트레일링", value: trail ? "ON" : "OFF" });
-    const trailAtr = exitRules.trailingStopAtrMultiplier ?? exitRules.trailing_stop_atr_multiplier; if (trailAtr != null) params.push({ label: "트레일링 ATR", value: `×${trailAtr}` });
-    const maxMin = exitRules.maxHoldMinutes ?? exitRules.max_hold_minutes; if (maxMin != null) params.push({ label: "최대 보유", value: `${maxMin}분` });
+    const ex = resolveExit(exitRules);
+    if (ex.slAtrMult != null) params.push({ label: "손절 ATR", value: `×${ex.slAtrMult}` });
+    if (ex.tpPct != null) params.push({ label: "익절", value: `+${(ex.tpPct * 100).toFixed(1)}%` });
+    if (ex.partialTpPct != null) params.push({ label: "분할 익절", value: `+${(ex.partialTpPct * 100).toFixed(1)}%` });
+    if (ex.partialTpRatio != null) params.push({ label: "분할 비율", value: `${(ex.partialTpRatio * 100).toFixed(0)}%` });
+    if (ex.maxSlPct != null) params.push({ label: "손절", value: `${(ex.maxSlPct * 100).toFixed(1)}%` });
+    if (ex.trailingEnabled != null) params.push({ label: "트레일링", value: ex.trailingEnabled ? "ON" : "OFF" });
+    if (ex.trailingAtrMult != null) params.push({ label: "트레일링 ATR", value: `×${ex.trailingAtrMult}` });
+    if (ex.maxHoldMin != null) params.push({ label: "최대 보유", value: `${ex.maxHoldMin}분` });
     params.push({ label: "평가 쿨다운 🔒", value: "30초" });
     params.push({ label: "시초가 대기 🔒", value: "30분" });
     params.push({ label: "AI 차단 신뢰도 🔒", value: "70%" });

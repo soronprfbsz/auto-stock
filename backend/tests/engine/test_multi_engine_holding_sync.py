@@ -15,6 +15,9 @@ class _ScalarResult:
     def scalar_one_or_none(self):
         return self._value
 
+    def scalar(self):
+        return self._value
+
     def scalars(self):
         return self
 
@@ -34,13 +37,24 @@ class _FakeDB:
 
     async def execute(self, stmt):
         text = str(stmt)
-        if 'FROM holding' in text:
+        if "FROM holding" in text:
             return _ScalarResult(self.holdings)
-        if 'FROM trade' in text and 'trade.strategy_type IS NOT NULL' in text and 'ORDER BY trade.created_at DESC' in text and 'trade.side = :side_1' not in text:
+        # aggregate 쿼리 (coalesce/sum) — buy/sell 수량을 숫자로 반환
+        if "coalesce" in text.lower() and "FROM trade" in text:
+            self._agg_call_count = getattr(self, "_agg_call_count", 0) + 1
+            if self._agg_call_count % 2 == 1:
+                return _ScalarResult(self.latest_buy.quantity if self.latest_buy else 0)
+            return _ScalarResult(self.today_sell.quantity if self.today_sell else 0)
+        if (
+            "FROM trade" in text
+            and "trade.strategy_type IS NOT NULL" in text
+            and "ORDER BY trade.created_at DESC" in text
+            and "trade.side = :side_1" not in text
+        ):
             return _ScalarResult(self.recent_trade)
-        if 'FROM trade' in text and 'trade.side = :side_1' in text:
+        if "FROM trade" in text and "trade.side = :side_1" in text:
             return _ScalarResult(self.latest_buy)
-        if 'FROM trade' in text and 'trade.side = :side_1' not in text:
+        if "FROM trade" in text and "trade.side = :side_1" not in text:
             return _ScalarResult(self.today_sell)
         return _ScalarResult(None)
 

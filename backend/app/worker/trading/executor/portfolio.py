@@ -31,9 +31,7 @@ class PortfolioManager:
     async def update_after_buy(self, stock_code: str, stock_name: str, quantity: int, price: int) -> None:
         """매수 후 holding 등록/갱신 — KIS sync가 정확한 값으로 보정"""
         normalized_code = normalize_stock_code(stock_code)
-        result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == normalized_code)
-        )
+        result = await self._db.execute(self._my_holdings_query().where(Holding.stock_code == normalized_code))
         holding = result.scalar_one_or_none()
 
         if holding:
@@ -44,14 +42,16 @@ class PortfolioManager:
                 )
             holding.quantity += quantity
         else:
-            self._db.add(Holding(
-                stock_code=normalized_code,
-                stock_name=stock_name,
-                strategy_type=self._strategy_type,
-                quantity=quantity,
-                average_buy_price=price,
-                trading_mode=self._trading_mode,
-            ))
+            self._db.add(
+                Holding(
+                    stock_code=normalized_code,
+                    stock_name=stock_name,
+                    strategy_type=self._strategy_type,
+                    quantity=quantity,
+                    average_buy_price=price,
+                    trading_mode=self._trading_mode,
+                )
+            )
 
         await self._db.commit()
         logger.info("포트폴리오 매수 반영", stock_code=normalized_code, strategy=self._strategy_type, quantity=quantity)
@@ -59,9 +59,7 @@ class PortfolioManager:
     async def update_after_sell(self, stock_code: str, quantity: int, price: int) -> None:
         """매도 후 holding 갱신/삭제 — KIS sync가 보정"""
         normalized_code = normalize_stock_code(stock_code)
-        result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == normalized_code)
-        )
+        result = await self._db.execute(self._my_holdings_query().where(Holding.stock_code == normalized_code))
         holding = result.scalar_one_or_none()
 
         if not holding:
@@ -76,9 +74,7 @@ class PortfolioManager:
 
     async def get_holding(self, stock_code: str) -> Holding | None:
         normalized_code = normalize_stock_code(stock_code)
-        result = await self._db.execute(
-            self._my_holdings_query().where(Holding.stock_code == normalized_code)
-        )
+        result = await self._db.execute(self._my_holdings_query().where(Holding.stock_code == normalized_code))
         return result.scalar_one_or_none()
 
     async def get_holdings(self) -> list[Holding]:
@@ -87,7 +83,9 @@ class PortfolioManager:
 
     async def get_holdings_count(self) -> int:
         result = await self._db.execute(
-            select(func.count()).select_from(Holding).where(
+            select(func.count())
+            .select_from(Holding)
+            .where(
                 Holding.strategy_type == self._strategy_type,
                 Holding.trading_mode == self._trading_mode,
             )
@@ -101,9 +99,7 @@ class PortfolioManager:
 
     async def get_cross_strategy_holdings(self) -> dict[str, int]:
         """전 전략 합산 보유 금액 (종목코드 → 투자금액)"""
-        result = await self._db.execute(
-            select(Holding).where(Holding.trading_mode == self._trading_mode)
-        )
+        result = await self._db.execute(select(Holding).where(Holding.trading_mode == self._trading_mode))
         totals: dict[str, int] = {}
         for h in result.scalars().all():
             totals[h.stock_code] = totals.get(h.stock_code, 0) + h.quantity * h.average_buy_price

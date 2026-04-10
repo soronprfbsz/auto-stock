@@ -28,7 +28,7 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.defaults import STREAM_KEY
+from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC, STREAM_KEY
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
@@ -119,6 +119,7 @@ class DayTradingEngine:
         self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
         self._pipeline_ids: dict[str, str] = {}  # stock_code -> pipeline_id
+        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
 
     @staticmethod
     def _parse_time(s: str) -> tuple[int, int]:
@@ -127,6 +128,18 @@ class DayTradingEngine:
 
     def _to_minutes(self, h: int, m: int) -> int:
         return h * 60 + m
+
+    def _is_sell_pending(self, stock_code: str) -> bool:
+        ts = self._sell_pending.get(stock_code)
+        if ts is None:
+            return False
+        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
+            self._sell_pending.pop(stock_code, None)
+            return False
+        return True
+
+    def _mark_sell_pending(self, stock_code: str) -> None:
+        self._sell_pending[stock_code] = time.monotonic()
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
@@ -446,6 +459,8 @@ class DayTradingEngine:
             agg = self._candles[stock_code]
 
         # ── 1. 보유 종목 청산 체크 ──
+        if self._is_sell_pending(stock_code):
+            return
         holdings = await self._portfolio.get_holdings()
         for h in holdings:
             if h.stock_code == stock_code:
@@ -748,11 +763,8 @@ class DayTradingEngine:
             return
 
         if trade and trade.status in ("filled", "simulated"):
-            await self._portfolio.update_after_sell(holding.stock_code, trade.quantity, trade.price)
+            self._mark_sell_pending(holding.stock_code)
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
-
-            if exit_signal.sell_ratio >= 1.0:
-                self._exit_mgr.clear(holding.stock_code)
 
             # 손실 기록
             if profit < 0:
@@ -789,6 +801,8 @@ class DayTradingEngine:
         """틱 미수신 종목에 대한 청산 체크 (30초마다)."""
         holdings = await self._portfolio.get_holdings()
         for h in holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             try:
                 price_data = await self._kis_stock.get_price(h.stock_code)
                 current_price = price_data.current_price
@@ -825,8 +839,7 @@ class DayTradingEngine:
                         stock_name=stock_name,
                     )
                     if trade and trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
-                        self._exit_mgr.clear(h.stock_code)
+                        self._mark_sell_pending(h.stock_code)
                     elif trade and trade.status == "rejected":
                         err = trade.error_message or ""
                         if "장종료" in err or "장마감" in err:

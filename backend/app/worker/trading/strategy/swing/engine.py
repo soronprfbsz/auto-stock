@@ -1,6 +1,7 @@
 """스윙 매매 엔진 — 공시 기반 / RSI 모멘텀 전략 공용"""
 
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
@@ -23,6 +24,7 @@ from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
+from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
@@ -129,6 +131,7 @@ class SwingEngine:
         self._pm_entry_attempted_today: str = ""
         self._non_business_day_logged: str = ""
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
+        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._cfg = dict(_DEFAULTS)
 
     async def _load_config(self) -> None:
@@ -198,6 +201,18 @@ class SwingEngine:
         if self._order_gateway:
             return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
         return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
+
+    def _is_sell_pending(self, stock_code: str) -> bool:
+        ts = self._sell_pending.get(stock_code)
+        if ts is None:
+            return False
+        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
+            self._sell_pending.pop(stock_code, None)
+            return False
+        return True
+
+    def _mark_sell_pending(self, stock_code: str) -> None:
+        self._sell_pending[stock_code] = time.monotonic()
 
     async def _get_kis_stock(self) -> KisDomesticStock:
         auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
@@ -604,6 +619,8 @@ class SwingEngine:
         holdings = await self._portfolio.get_holdings()
         rsi_holdings = []
         for h in holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             # RSI 모멘텀 포지션만 필터 (disclosure 태그 확인)
             disclosure = (
                 await self._db.execute(
@@ -626,6 +643,8 @@ class SwingEngine:
         max_hold_days = self._cfg.get("max_hold_days", 10)
 
         for h, disclosure in rsi_holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             buy_trade = (
                 await self._db.execute(
                     select(Trade)
@@ -701,7 +720,7 @@ class SwingEngine:
                         stock_name=h.stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        self._mark_sell_pending(h.stock_code)
                         if self._risk_manager:
                             from app.worker.trading.executor.risk_manager import calculate_net_profit
 
@@ -985,6 +1004,8 @@ class SwingEngine:
         max_hold_days = self._cfg["max_hold_days"]  # 하드 리미트 (disclosure 없어도 적용)
 
         for h in holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             # 관련 disclosure에서 exit_due_at 조회
             disclosure = (
                 await self._db.execute(
@@ -1081,7 +1102,7 @@ class SwingEngine:
                         stock_name=h.stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        self._mark_sell_pending(h.stock_code)
                         if self._risk_manager:
                             profit = calculate_net_profit(
                                 float(h.average_buy_price),

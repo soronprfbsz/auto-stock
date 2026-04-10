@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import time
 from datetime import datetime
 
 import redis.asyncio as aioredis
@@ -20,7 +21,7 @@ from app.common.trading_calendar import is_kr_business_day
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
-from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
+from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, KIS_SELL_PENDING_TIMEOUT_SEC
 from app.worker.trading.executor.order_manager import OrderManager
 from app.worker.trading.executor.portfolio import PortfolioManager
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
@@ -62,6 +63,7 @@ class ClosingPriceEngine:
         self._risk_manager: RiskManager | None = None
 
         self._cfg = dict(_DEFAULTS)
+        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._scan_done_today: str = ""
         self._entry_done_today: str = ""
         self._exit_done_today: str = ""
@@ -119,6 +121,18 @@ class ClosingPriceEngine:
         if self._order_gateway:
             return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
         return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
+
+    def _is_sell_pending(self, stock_code: str) -> bool:
+        ts = self._sell_pending.get(stock_code)
+        if ts is None:
+            return False
+        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
+            self._sell_pending.pop(stock_code, None)
+            return False
+        return True
+
+    def _mark_sell_pending(self, stock_code: str) -> None:
+        self._sell_pending[stock_code] = time.monotonic()
 
     async def start(self) -> None:
         self._is_running = True
@@ -471,6 +485,8 @@ class ClosingPriceEngine:
         force_exit = now.hour > exit_hour or (now.hour == exit_hour and now.minute >= exit_min)
 
         for h in holdings:
+            if self._is_sell_pending(h.stock_code):
+                continue
             try:
                 price_data = await kis_stock.get_price(h.stock_code)
                 current_price = price_data.current_price
@@ -503,7 +519,7 @@ class ClosingPriceEngine:
                         stock_name=stock_name,
                     )
                     if trade.status in ("filled", "simulated"):
-                        await self._portfolio.update_after_sell(h.stock_code, trade.quantity, trade.price)
+                        self._mark_sell_pending(h.stock_code)
                         profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
