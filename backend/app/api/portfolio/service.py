@@ -172,27 +172,70 @@ class PortfolioService:
         redis_client: aioredis.Redis,
         db: AsyncSession | None = None,
     ) -> TodayTradesSummaryResponse:
-        """당일 체결 요약 — KIS API 단일 소스."""
+        """당일 체결 요약 — 실전: KIS 단일 소스, 모의: KIS 우선 + DB 폴백."""
         mode = await get_trading_mode(redis_client)
         kis_stock = await create_kis_stock(redis_client)
-        summary = await kis_stock.get_execution_summary()
 
-        profit = summary.realized_profit
-        profit_rate = 0.0
-        if summary.total_count > 0 and db:
-            # KIS realized_profit이 0이면 DB 매수평균가로 보정
-            if profit == 0 and summary.sell_count > 0:
-                profit, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
-            else:
-                _, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
+        try:
+            summary = await kis_stock.get_execution_summary()
+            if summary.total_count > 0:
+                profit = summary.realized_profit
+                profit_rate = 0.0
+                if db:
+                    if profit == 0 and summary.sell_count > 0:
+                        profit, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
+                    else:
+                        _, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
+                return TodayTradesSummaryResponse(
+                    buy_count=summary.buy_count,
+                    sell_count=summary.sell_count,
+                    buy_amount=summary.buy_amount,
+                    sell_amount=summary.sell_amount,
+                    total_count=summary.total_count,
+                    realized_profit=profit,
+                    realized_profit_rate=profit_rate,
+                )
+        except Exception:
+            pass
+
+        # 모의투자: KIS 결과 없으면 DB 폴백 (모의 KIS는 체결 반영 지연)
+        if mode == "mock" and db:
+            return await PortfolioService._today_trades_from_db(db, mode)
+
+        return TodayTradesSummaryResponse()
+
+    @staticmethod
+    async def _today_trades_from_db(
+        db: AsyncSession,
+        mode: str,
+    ) -> TodayTradesSummaryResponse:
+        """DB Trade 기반 당일 체결 요약 (모의투자 폴백용)."""
+        from app.api.trade.model import Trade
+        from app.common.timezone import KST as _KST
+
+        today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        result = await db.execute(
+            select(Trade).where(
+                Trade.status.in_(["filled", "simulated"]),
+                Trade.created_at >= today_start,
+                Trade.trading_mode == mode,
+            )
+        )
+        today_trades = result.scalars().all()
+        buy_count = sum(1 for t in today_trades if t.side == "buy")
+        sell_count = sum(1 for t in today_trades if t.side == "sell")
+        buy_amount = sum(t.total_amount for t in today_trades if t.side == "buy")
+        sell_amount = sum(t.total_amount for t in today_trades if t.side == "sell")
+
+        realized_profit, profit_rate = await PortfolioService._calc_realized_profit_from_db(db, mode)
 
         return TodayTradesSummaryResponse(
-            buy_count=summary.buy_count,
-            sell_count=summary.sell_count,
-            buy_amount=summary.buy_amount,
-            sell_amount=summary.sell_amount,
-            total_count=summary.total_count,
-            realized_profit=profit,
+            buy_count=buy_count,
+            sell_count=sell_count,
+            buy_amount=buy_amount,
+            sell_amount=sell_amount,
+            total_count=buy_count + sell_count,
+            realized_profit=int(realized_profit),
             realized_profit_rate=profit_rate,
         )
 
@@ -201,15 +244,22 @@ class PortfolioService:
         redis_client: aioredis.Redis,
         db: AsyncSession | None = None,
     ) -> list[ExecutionResponse]:
-        """KIS 당일 체결 내역 — KIS API 단일 소스 + DB에서 전략 정보 보강."""
+        """KIS 당일 체결 내역 — 실전: KIS 단일 소스, 모의: KIS 우선 + DB 폴백."""
         from app.api.trade.model import Trade
 
         mode = await get_trading_mode(redis_client)
         kis_stock = await create_kis_stock(redis_client)
-        executions = await kis_stock.get_executions()
+
+        try:
+            executions = await kis_stock.get_executions()
+        except Exception:
+            executions = []
 
         items: list[ExecutionResponse] = []
         if not executions:
+            # 모의투자: KIS 체결 반영 지연 → DB 폴백
+            if mode == "mock" and db:
+                return await PortfolioService._recent_executions_from_db(db, mode)
             return items
 
         # DB Trade에서 kis_order_no → strategy_type 매핑
@@ -268,6 +318,44 @@ class PortfolioService:
                     price=e.price,
                     total_amount=e.total_amount,
                     executed_at=executed_at_str,
+                )
+            )
+        return items
+
+    @staticmethod
+    async def _recent_executions_from_db(
+        db: AsyncSession,
+        mode: str,
+    ) -> list[ExecutionResponse]:
+        """DB Trade 기반 당일 체결 내역 (모의투자 폴백용)."""
+        from app.api.trade.model import Trade
+        from app.common.timezone import KST as _KST
+
+        today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        result = await db.execute(
+            select(Trade)
+            .where(
+                Trade.status.in_(["filled", "simulated"]),
+                Trade.created_at >= today_start,
+                Trade.trading_mode == mode,
+            )
+            .order_by(Trade.created_at.desc())
+        )
+        items: list[ExecutionResponse] = []
+        for t in result.scalars().all():
+            items.append(
+                ExecutionResponse(
+                    order_no=t.kis_order_no or "",
+                    stock_code=t.stock_code,
+                    stock_name=t.stock_name,
+                    strategy_type=t.strategy_type,
+                    side=t.side,
+                    quantity=t.quantity,
+                    price=t.price,
+                    total_amount=t.total_amount,
+                    executed_at=t.executed_at.isoformat()
+                    if t.executed_at
+                    else (t.created_at.isoformat() if t.created_at else ""),
                 )
             )
         return items
