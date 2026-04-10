@@ -65,7 +65,9 @@ class TradingEngine:
         redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
+        capital_manager=None,
     ) -> None:
+        self._capital_manager = capital_manager
         self._db = db
         self._redis = redis_client
         self._is_running = False
@@ -208,6 +210,8 @@ class TradingEngine:
         if trade.status in ("filled", "simulated"):
             self._clear_exit_retry(holding.stock_code)
             self._mark_sell_pending(holding.stock_code)
+            if self._capital_manager:
+                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             # holding은 건드리지 않음 — KIS sync가 실제 잔고 기반으로 갱신
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
@@ -788,6 +792,8 @@ class TradingEngine:
                 if trade.status in ("filled", "simulated"):
                     self._clear_exit_retry(h.stock_code)
                     self._mark_sell_pending(h.stock_code)
+                    if self._capital_manager:
+                        self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                 elif trade.status == "rejected":
                     err = trade.error_message or ""
                     if "장종료" in err or "장마감" in err:
@@ -948,6 +954,8 @@ class TradingEngine:
             if trade.status in ("filled", "simulated"):
                 self._clear_exit_retry(stock_code)
                 self._mark_sell_pending(stock_code)
+                if self._capital_manager:
+                    self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             elif trade.status == "rejected":
                 self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
             return
@@ -1242,19 +1250,34 @@ class TradingEngine:
         )
 
         # 5. 리스크 검증 및 수량 계산
-        total_asset = await self._portfolio.get_total_asset()
-        if total_asset <= 0:
-            total_asset = DEFAULT_INITIAL_CAPITAL  # 보유 자산 없을 시 기본 1000만원 가정
-
-        max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
-        quantity = max(1, max_invest_per_trade // current_price)
+        if self._capital_manager:
+            quantity = self._capital_manager.calculate_quantity(
+                self._strategy_type,
+                current_price,
+                self._risk_manager.max_position_ratio,
+            )
+            if quantity == 0:
+                logger.info("가용자금 부족으로 매수 스킵", stock_code=stock_code, strategy=self._strategy_type)
+                return
+            total_asset = await self._portfolio.get_total_asset()
+        else:
+            total_asset = await self._portfolio.get_total_asset()
+            if total_asset <= 0:
+                total_asset = DEFAULT_INITIAL_CAPITAL
+            max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
+            quantity = max(1, max_invest_per_trade // current_price)
         order_amount = current_price * quantity
+
+        if self._capital_manager:
+            risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+        else:
+            risk_total_asset = total_asset
 
         current_holding_count = await self._portfolio.get_holdings_count()
         is_ok, reason = self._risk_manager.check_can_trade(
             stock_code,
             order_amount,
-            total_asset,
+            risk_total_asset,
             current_holding_count,
         )
         if not is_ok:
@@ -1306,7 +1329,9 @@ class TradingEngine:
             )
             if trade.status in ("filled", "simulated"):
                 await self._portfolio.update_after_buy(stock_code, trade.stock_name, trade.quantity, trade.price)
-                self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=total_asset)
+                if self._capital_manager:
+                    self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
+                self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=risk_total_asset)
                 self._record_successful_entry(stock_code)
                 if self._exit_manager:
                     self._exit_manager.record_entry(stock_code)

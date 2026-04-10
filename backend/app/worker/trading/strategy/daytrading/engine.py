@@ -56,7 +56,9 @@ class DayTradingEngine:
         redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
+        capital_manager=None,
     ) -> None:
+        self._capital_manager = capital_manager
         self._db = db
         self._redis = redis_client
         self._is_running = False
@@ -520,7 +522,11 @@ class DayTradingEngine:
 
         # 일일 손실 한도
         total_asset = await self._portfolio.get_total_asset()
-        if not self._risk_manager.check_can_trade(stock_code, 0, total_asset, len(holdings))[0]:
+        if self._capital_manager:
+            risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+        else:
+            risk_total_asset = total_asset
+        if not self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))[0]:
             return
 
         # OR 수집 (09:00~09:05: 첫 5개 캔들)
@@ -723,11 +729,21 @@ class DayTradingEngine:
     # ─── 주문 실행 ────────────────────────────────────────
 
     async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
-        total_asset = await self._portfolio.get_total_asset()
-        if total_asset <= 0:
-            total_asset = DEFAULT_INITIAL_CAPITAL
-        buy_amount = int(total_asset * self._position_ratio)
-        quantity = max(1, buy_amount // current_price)
+        if self._capital_manager:
+            quantity = self._capital_manager.calculate_quantity(
+                self._strategy_type,
+                current_price,
+                self._position_ratio,
+            )
+            if quantity == 0:
+                logger.info("가용자금 부족으로 매수 스킵", stock_code=stock_code, strategy=self._strategy_type)
+                return
+        else:
+            total_asset = await self._portfolio.get_total_asset()
+            if total_asset <= 0:
+                total_asset = DEFAULT_INITIAL_CAPITAL
+            buy_amount = int(total_asset * self._position_ratio)
+            quantity = max(1, buy_amount // current_price)
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
 
         if self._order_gateway:
@@ -746,6 +762,8 @@ class DayTradingEngine:
         if trade and trade.status in ("filled", "simulated"):
             actual_price = trade.price or current_price
             await self._portfolio.update_after_buy(stock_code, trade.quantity, actual_price)
+            if self._capital_manager:
+                self._capital_manager.reserve(self._strategy_type, actual_price * trade.quantity)
             self._exit_mgr.record_entry(stock_code, float(actual_price))
             self._daily_trade_count += 1
             logger.info(
@@ -776,6 +794,8 @@ class DayTradingEngine:
 
         if trade and trade.status in ("filled", "simulated"):
             self._mark_sell_pending(holding.stock_code)
+            if self._capital_manager:
+                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
 
             # 손실 기록
@@ -853,6 +873,8 @@ class DayTradingEngine:
                     )
                     if trade and trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
+                        if self._capital_manager:
+                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                     elif trade and trade.status == "rejected":
                         err = trade.error_message or ""
                         if "장종료" in err or "장마감" in err:

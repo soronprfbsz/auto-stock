@@ -49,7 +49,9 @@ class PullbackEngine:
         redis_client: aioredis.Redis,
         strategy_config: dict | None = None,
         order_gateway=None,
+        capital_manager=None,
     ) -> None:
+        self._capital_manager = capital_manager
         self._db = db
         self._redis = redis_client
         self._is_running = False
@@ -395,19 +397,34 @@ class PullbackEngine:
                 if current_price <= 0:
                     continue
 
-                total_asset = await self._portfolio.get_total_asset()
-                if total_asset <= 0:
-                    total_asset = DEFAULT_INITIAL_CAPITAL
-
                 position_ratio = self._cfg["position_ratio"]
-                max_amount = int(total_asset * position_ratio)
-                quantity = max(1, max_amount // current_price)
+                if self._capital_manager:
+                    quantity = self._capital_manager.calculate_quantity(
+                        self._strategy_type,
+                        current_price,
+                        position_ratio,
+                    )
+                    if quantity == 0:
+                        logger.info("가용자금 부족", stock_code=c.stock_code, strategy=self._strategy_type)
+                        continue
+                    total_asset = await self._portfolio.get_total_asset()
+                else:
+                    total_asset = await self._portfolio.get_total_asset()
+                    if total_asset <= 0:
+                        total_asset = DEFAULT_INITIAL_CAPITAL
+                    max_amount = int(total_asset * position_ratio)
+                    quantity = max(1, max_amount // current_price)
+
+                if self._capital_manager:
+                    risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
+                else:
+                    risk_total_asset = total_asset
 
                 if self._risk_manager:
                     is_ok, reason = self._risk_manager.check_can_trade(
                         c.stock_code,
                         current_price * quantity,
-                        total_asset,
+                        risk_total_asset,
                         current_holdings,
                     )
                     if not is_ok:
@@ -436,12 +453,14 @@ class PullbackEngine:
                         trade.quantity,
                         trade.price,
                     )
+                    if self._capital_manager:
+                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
                     self._partial_exit_done[c.stock_code] = 0
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             c.stock_code,
                             trade.total_amount,
-                            total_asset=total_asset,
+                            total_asset=risk_total_asset,
                         )
                     current_holdings += 1
                     logger.info(
@@ -526,6 +545,8 @@ class PullbackEngine:
                     )
                     if trade.status in ("filled", "simulated"):
                         self._mark_sell_pending(h.stock_code)
+                        if self._capital_manager:
+                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
@@ -568,6 +589,8 @@ class PullbackEngine:
         if trade.status in ("filled", "simulated"):
             buy_price = float(holding.average_buy_price)
             self._mark_sell_pending(holding.stock_code)
+            if self._capital_manager:
+                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             if self._risk_manager:
