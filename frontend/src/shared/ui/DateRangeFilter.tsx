@@ -98,6 +98,6 @@ export function getDefaultDateRange(): DateRange {
 export function dateRangeToParams(range: DateRange): { from?: string; to?: string } {
   return {
     from: `${range.from}T00:00:00+09:00`,
-    to: `${range.to}T23:59:59.999+09:00`,
+    to: `${range.to}T23:59:59+09:00`,
   };
 }
