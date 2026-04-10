@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { portfolioApi } from "@/entities/portfolio/api";
+import { portfolioApi } from "@/entities/portfolio/api/portfolioApi";
 import { formatKrw, formatSignedKrw } from "@/shared/lib/format-number";
 
 export function PortfolioSummary() {

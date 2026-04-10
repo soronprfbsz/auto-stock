@@ -4,7 +4,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import AddStockForm from "@/features/stock/add-stock/AddStockForm";
 import RemoveStockButton from "@/features/stock/remove-stock/RemoveStockButton";
-import { stockApi } from "@/entities/stock/api";
+import { stockApi } from "@/entities/stock/api/stockApi";
 import { formatDateTime } from "@/shared/lib/format-date";
 
 export function Component() {

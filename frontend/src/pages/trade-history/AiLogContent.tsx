@@ -7,7 +7,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
 import DecisionBadge from "@/entities/ai-decision/ui/DecisionBadge";
-import { aiDecisionApi } from "@/entities/ai-decision/api";
+import { aiDecisionApi } from "@/entities/ai-decision/api/aiDecisionApi";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";

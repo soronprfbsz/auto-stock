@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { Execution, Holding, AccountBalance, TodayTradesSummary } from "./model";
+import type { Execution, Holding, AccountBalance, TodayTradesSummary } from "../model/types";
 
 export const portfolioApi = {
     getHoldings: () =>

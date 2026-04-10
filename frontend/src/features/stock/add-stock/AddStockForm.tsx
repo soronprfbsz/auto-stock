@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Loader2 } from "lucide-react";
-import { stockApi } from "@/entities/stock/api";
+import { stockApi } from "@/entities/stock/api/stockApi";
 import type { ApiError } from "@/shared/api/client";
 
 interface SearchResult {

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { portfolioApi } from "@/entities/portfolio/api";
+import { portfolioApi } from "@/entities/portfolio/api/portfolioApi";
 import { Card } from "@/shared/ui/Card";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";

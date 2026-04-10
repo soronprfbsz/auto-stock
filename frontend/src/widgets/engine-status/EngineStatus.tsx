@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/shared/api/client";
-import { strategyApi } from "@/entities/strategy/api";
+import { strategyApi } from "@/entities/strategy/api/strategyApi";
 import { Badge } from "@/shared/ui/Badge";
 import { Button } from "@/shared/ui/Button";
 import { Play, Square, Activity } from "lucide-react";

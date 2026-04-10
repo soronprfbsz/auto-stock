@@ -12,10 +12,10 @@ import {
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
-import { stockApi } from "@/entities/stock/api";
+import { stockApi } from "@/entities/stock/api/stockApi";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { WS_BASE_URL } from "@/shared/config/constants";
-import type { ChartPoint } from "@/entities/stock/model";
+import type { ChartPoint } from "@/entities/stock/model/types";
 import dayjs from "dayjs";
 
 interface PriceLineChartProps {

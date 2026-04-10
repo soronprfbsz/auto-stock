@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { strategyApi } from "@/entities/strategy/api";
+import { strategyApi } from "@/entities/strategy/api/strategyApi";
 import { Button } from "@/shared/ui/Button";
 
 interface ToggleStrategyButtonProps {

@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { Spinner } from "@/shared/ui/Spinner";
-import { stockApi } from "@/entities/stock/api";
+import { stockApi } from "@/entities/stock/api/stockApi";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 import { WS_BASE_URL } from "@/shared/config/constants";
-import type { StockPrice } from "@/entities/stock/model";
+import type { StockPrice } from "@/entities/stock/model/types";
 
 interface PriceHeaderProps {
   stockCode: string;
