@@ -204,6 +204,44 @@ async def test_sync_holdings_preserves_strategy_quantities_for_same_stock():
 
 
 @pytest.mark.asyncio
+async def test_sync_holdings_deletes_stale_strategy_when_subset_matches_kis_quantity():
+    scalping_holding = Holding(
+        stock_code="203650",
+        stock_name="드림시큐리티",
+        strategy_type="scalping",
+        quantity=1093,
+        average_buy_price=1829,
+        trading_mode="mock",
+    )
+    breakout_holding = Holding(
+        stock_code="203650",
+        stock_name="드림시큐리티",
+        strategy_type="breakout",
+        quantity=177,
+        average_buy_price=1846,
+        trading_mode="mock",
+    )
+    db = _FakeDB(holdings=[scalping_holding, breakout_holding])
+    engine = MultiStrategyEngine(db, redis_client=None)
+
+    changed = await engine._sync_holdings_with_kis(
+        _FakeKisStock(
+            stock_code="203650",
+            stock_name="드림시큐리티",
+            quantity=177,
+            average_price=1846,
+        ),
+        is_mock=True,
+    )
+
+    assert changed == 1
+    assert db.committed is True
+    assert scalping_holding in db.deleted
+    assert breakout_holding not in db.deleted
+    assert breakout_holding.quantity == 177
+
+
+@pytest.mark.asyncio
 async def test_sync_holdings_deletes_mock_ghost_when_today_sell_exists():
     existing = Holding(
         stock_code="321260",

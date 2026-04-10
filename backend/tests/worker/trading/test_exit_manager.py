@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from app.worker.trading.strategy.scalping.exit_manager import ExitManager
@@ -106,6 +108,29 @@ def test_take_profit_requires_net_profit_after_costs(manager):
     )
     signal = low_target_manager.check_exit("005930", current_price=10010, buy_price=10000, atr=100.0)
     assert signal is None
+
+
+def test_fast_fail_triggers_after_configured_minutes_when_net_loss():
+    fast_fail_manager = ExitManager(
+        config={
+            "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
+            "stop_loss": {
+                "is_enabled": True,
+                "mode": "atr",
+                "atr_multiplier": 2.0,
+                "min_pct": -0.008,
+                "max_pct": -0.013,
+            },
+            "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.02},
+        }
+    )
+    fast_fail_manager.record_entry("005930")
+    fast_fail_manager._entry_times["005930"] = datetime.now(timezone.utc) - timedelta(minutes=3, seconds=1)
+
+    signal = fast_fail_manager.check_exit("005930", current_price=9990, buy_price=10000, atr=20.0, quantity=10)
+
+    assert signal is not None
+    assert signal.reason == "fast_fail"
 
 
 def test_clear_removes_watermark(manager):

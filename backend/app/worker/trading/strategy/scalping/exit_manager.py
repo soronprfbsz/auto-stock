@@ -18,7 +18,7 @@ class ExitSignal:
     """청산 신호"""
 
     stock_code: str
-    reason: str  # stop_loss | partial_take_profit | take_profit | trailing_stop | time_exit
+    reason: str  # fast_fail | stop_loss | partial_take_profit | take_profit | trailing_stop | time_exit
     current_price: float
     target_price: float
     sell_ratio: float = 1.0  # 매도 비율 (0.5 = 50%)
@@ -39,6 +39,8 @@ class ExitManager:
         self._max_sl_pct: float = ec.stop_loss.max_pct if ec.stop_loss.max_pct != 0 else -0.03
         self._trailing_enabled: bool = ec.trailing_stop.is_enabled
         self._trailing_atr_mult: float = ec.trailing_stop.atr_multiplier
+        self._fast_fail_minutes: int = ec.fast_fail.minutes if ec.fast_fail.is_enabled else 0
+        self._fast_fail_threshold_pct: float = ec.fast_fail.threshold_pct
 
         # 퍼센트 기반 익절 (스캘핑용)
         self._tp_pct: float = ec.take_profit.pct
@@ -71,7 +73,31 @@ class ExitManager:
         if buy_price <= 0:
             return None
 
-        # 1. 시간 초과 강제 청산 (ATR 무관)
+        pnl_pct = (current_price - buy_price) / buy_price
+
+        # 1. 빠른 실패: 진입 후 지정 시간까지 비용 차감 기준 수익 전환이 안 되면 정리
+        if self._fast_fail_minutes > 0 and stock_code in self._entry_times:
+            elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
+            if (
+                elapsed >= self._fast_fail_minutes * 60
+                and pnl_pct <= self._fast_fail_threshold_pct
+                and not self._has_net_profit(buy_price, current_price, quantity)
+            ):
+                logger.info(
+                    "빠른 실패 청산",
+                    stock_code=stock_code,
+                    minutes=round(elapsed / 60, 1),
+                    pnl=f"{pnl_pct:.2%}",
+                    strategy="scalping",
+                )
+                return ExitSignal(
+                    stock_code=stock_code,
+                    reason="fast_fail",
+                    current_price=current_price,
+                    target_price=buy_price * (1 + self._fast_fail_threshold_pct),
+                )
+
+        # 2. 시간 초과 강제 청산 (ATR 무관)
         if self._max_hold_minutes > 0 and stock_code in self._entry_times:
             elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
             if elapsed >= self._max_hold_minutes * 60:
@@ -88,7 +114,7 @@ class ExitManager:
                     target_price=current_price,
                 )
 
-        # 2. Stop loss
+        # 3. Stop loss
         # ATR 기반 손절은 너무 촘촘해지지 않도록 최소/최대 손절 폭 사이로 clamp 한다.
         if atr > 0:
             atr_stop_pct = -((atr * self._sl_atr_mult) / buy_price)
@@ -111,7 +137,7 @@ class ExitManager:
                 target_price=stop_loss_price,
             )
 
-        # 3. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
+        # 4. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
         if self._partial_tp_pct > 0 and stock_code not in self._partial_done:
             partial_target = buy_price * (1 + self._partial_tp_pct)
             if current_price >= partial_target and self._has_net_profit(buy_price, current_price, quantity):
@@ -132,7 +158,7 @@ class ExitManager:
                     sell_ratio=self._partial_tp_ratio,
                 )
 
-        # 4. 전량 익절
+        # 5. 전량 익절
         if self._tp_pct > 0:
             pct_target = buy_price * (1 + self._tp_pct)
             if current_price >= pct_target and self._has_net_profit(buy_price, current_price, quantity):
@@ -166,7 +192,7 @@ class ExitManager:
                     target_price=take_profit_price,
                 )
 
-        # 5. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
+        # 6. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
         if (
             self._trailing_enabled
             and atr > 0

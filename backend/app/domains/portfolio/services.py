@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
+import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,28 @@ from app.domains.portfolio.schemas import (
 from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import get_trading_mode
 from app.external.kis.factory import create_kis_stock
+
+logger = structlog.get_logger()
+
+
+def _find_exact_quantity_subset(holdings: list[Holding], target_quantity: int) -> list[Holding] | None:
+    """KIS 총수량과 정확히 일치하는 전략 holding 조합을 찾는다."""
+    if target_quantity <= 0:
+        return []
+    matches: list[Holding] = []
+
+    def _search(index: int, selected: list[Holding], quantity: int) -> bool:
+        if quantity == target_quantity:
+            matches.extend(selected)
+            return True
+        if quantity > target_quantity or index >= len(holdings):
+            return False
+        for idx in range(index, len(holdings)):
+            if _search(idx + 1, [*selected, holdings[idx]], quantity + holdings[idx].quantity):
+                return True
+        return False
+
+    return matches if _search(0, [], 0) else None
 
 
 class PortfolioService:
@@ -117,9 +140,6 @@ class PortfolioService:
         db: AsyncSession,
     ) -> dict:
         """KIS 잔고와 DB Holding 테이블 동기화. 잔존 데이터 정리."""
-        import structlog
-
-        logger = structlog.get_logger()
         mode = await get_trading_mode(redis_client)
         kis_stock = await create_kis_stock(redis_client)
         balance = await kis_stock.get_balance()
@@ -140,16 +160,49 @@ class PortfolioService:
                 logger.info("잔고 동기화: 삭제", stock_code=code)
 
         # KIS에 있는 종목 → 수량/가격 보정 또는 신규 추가
-        db_map = {normalize_stock_code(h.stock_code): h for h in all_holdings}
+        db_map: dict[str, list[Holding]] = {}
+        for h in all_holdings:
+            db_map.setdefault(normalize_stock_code(h.stock_code), []).append(h)
         for code, item in kis_map.items():
-            h = db_map.get(code)
-            if h:
-                if h.quantity != item.quantity or h.average_buy_price != item.average_price:
-                    h.quantity = item.quantity
-                    h.average_buy_price = item.average_price
-                    h.stock_name = item.stock_name or h.stock_name
-                    updated.append({"stock_code": code, "stock_name": item.stock_name})
-                    logger.info("잔고 동기화: 수정", stock_code=code)
+            holdings = db_map.get(code, [])
+            if holdings:
+                if len(holdings) == 1:
+                    h = holdings[0]
+                    if h.quantity != item.quantity or h.average_buy_price != item.average_price:
+                        h.quantity = item.quantity
+                        h.average_buy_price = item.average_price
+                        h.stock_name = item.stock_name or h.stock_name
+                        updated.append({"stock_code": code, "stock_name": item.stock_name})
+                        logger.info("잔고 동기화: 수정", stock_code=code)
+                else:
+                    holdings_to_keep = holdings
+                    total_db_quantity = sum(h.quantity for h in holdings)
+                    if total_db_quantity != item.quantity:
+                        exact_subset = _find_exact_quantity_subset(holdings, item.quantity)
+                        if exact_subset is not None:
+                            keep_ids = {id(h) for h in exact_subset}
+                            for h in holdings:
+                                if id(h) not in keep_ids:
+                                    deleted.append({"stock_code": h.stock_code, "stock_name": h.stock_name})
+                                    await db.delete(h)
+                                    logger.info(
+                                        "잔고 동기화: 복수 전략 stale holding 삭제",
+                                        stock_code=code,
+                                        strategy_type=h.strategy_type,
+                                    )
+                            holdings_to_keep = exact_subset
+                    for h in holdings_to_keep:
+                        if item.stock_name and h.stock_name != item.stock_name:
+                            h.stock_name = item.stock_name
+                            updated.append({"stock_code": code, "stock_name": item.stock_name})
+                    if total_db_quantity != item.quantity and holdings_to_keep is holdings:
+                        logger.warning(
+                            "잔고 동기화: 복수 전략 수량 불일치 보존",
+                            stock_code=code,
+                            kis_quantity=item.quantity,
+                            db_quantity=total_db_quantity,
+                            strategies={h.strategy_type: h.quantity for h in holdings},
+                        )
             else:
                 db.add(
                     Holding(
