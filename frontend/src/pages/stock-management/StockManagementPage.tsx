@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import AddStockForm from "@/features/stock/add-stock/AddStockForm";
-import RemoveStockButton from "@/features/stock/remove-stock/RemoveStockButton";
-import { stockApi } from "@/entities/stock/api";
+import { AddStockForm } from "@/features/stock/add-stock";
+import { RemoveStockButton } from "@/features/stock/remove-stock";
+import { stockApi } from "@/entities/stock";
 import { formatDateTime } from "@/shared/lib/format-date";
 
 export function Component() {

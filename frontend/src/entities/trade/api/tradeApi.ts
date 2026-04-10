@@ -1,5 +1,5 @@
 import { apiClient, type PaginatedResponse, type ListResponse } from "@/shared/api/client";
-import type { Trade, TradeStats, DailyPnl, StockStats } from "./model";
+import type { Trade, TradeStats, DailyPnl, StockStats } from "../model/types";
 
 export const tradeApi = {
     getList: (params: { page?: number; perPage?: number; from?: string; to?: string; stockCode?: string; strategyType?: string }) =>

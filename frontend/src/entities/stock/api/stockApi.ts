@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { WatchedStock, StockPrice, ChartPoint } from "./model";
+import type { WatchedStock, StockPrice, ChartPoint } from "../model/types";
 
 export const stockApi = {
     getList: () =>

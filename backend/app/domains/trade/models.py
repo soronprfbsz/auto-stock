@@ -25,7 +25,7 @@ class Trade(Base):
     ai_decision_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), ForeignKey("ai_decision.id"))
     strategy_type: Mapped[str | None] = mapped_column(String(32))
     kis_order_no: Mapped[str | None] = mapped_column(String(32))
-    trade_reason: Mapped[str | None] = mapped_column(String(64))
+    trade_reason: Mapped[str | None] = mapped_column(String(64))  # 매수/매도 사유
     error_message: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)

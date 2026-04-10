@@ -7,7 +7,7 @@
  */
 
 import { X, RotateCcw } from "lucide-react";
-import type { StrategyFilterItem } from "@/shared/lib/useStrategyFilter";
+import type { StrategyFilterItem } from "@/shared/hooks/useStrategyFilter";
 
 const COLOR_MAP: Record<string, string> = {
   blue: "bg-blue-500/20 text-blue-400 border-blue-500/30",

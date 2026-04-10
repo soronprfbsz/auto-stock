@@ -1,5 +1,5 @@
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
-import type { Holding } from "../model";
+import type { Holding } from "../model/types";
 
 interface Props { holding: Holding; }
 

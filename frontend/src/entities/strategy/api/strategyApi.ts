@@ -1,5 +1,5 @@
 import { apiClient, type ListResponse } from "@/shared/api/client";
-import type { StrategyConfig, EngineParams, ScanResult } from "./model";
+import type { StrategyConfig, EngineParams, ScanResult } from "../model/types";
 
 export const strategyApi = {
   // 전략/리스크 설정

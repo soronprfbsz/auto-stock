@@ -7,8 +7,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
-import { PipelineTimeline } from "@/widgets/pipeline-timeline/PipelineTimeline";
-import type { PipelineEntry } from "@/widgets/pipeline-timeline/PipelineTimeline";
+import { PipelineTimeline, type PipelineEntry } from "@/widgets/pipeline-timeline";
 import dayjs from "dayjs";
 
 // ── Phase 설정 (종목 목록용) ──

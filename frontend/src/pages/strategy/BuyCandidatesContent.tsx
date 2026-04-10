@@ -10,7 +10,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
-import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 

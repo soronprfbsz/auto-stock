@@ -1,6 +1,6 @@
 import { Outlet, RouterProvider, createBrowserRouter } from "react-router-dom";
 import Providers from "./providers";
-import { Sidebar } from "@/widgets/sidebar/Sidebar";
+import { Sidebar } from "@/widgets/sidebar";
 
 function Layout() {
   return (

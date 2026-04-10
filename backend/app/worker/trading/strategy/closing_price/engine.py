@@ -433,7 +433,8 @@ class ClosingPriceEngine:
                         continue
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
-                buy_reason = f"종가돌파 (score:{c.score:.0f})"[:64]
+                label = "종가돌파" if self._strategy_type == "breakout" else "종가베팅"
+                buy_reason = f"{label} (score:{c.score:.0f})"[:64]
                 trade = await self._execute_buy(
                     c.stock_code,
                     quantity,

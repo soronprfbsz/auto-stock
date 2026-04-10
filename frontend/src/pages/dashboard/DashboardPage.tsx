@@ -1,9 +1,9 @@
-import { PortfolioSummary } from "@/widgets/portfolio-summary/PortfolioSummary";
-import { PerformanceSummary } from "@/widgets/performance-summary/PerformanceSummary";
-import EngineStatus from "@/widgets/engine-status/EngineStatus";
-import { TodaySummary } from "@/widgets/today-summary/TodaySummary";
-import TradeTable from "@/widgets/trade-table/TradeTable";
-import { HoldingsSummary } from "@/widgets/holdings-summary/HoldingsSummary";
+import { PortfolioSummary } from "@/widgets/portfolio-summary";
+import { PerformanceSummary } from "@/widgets/performance-summary";
+import { EngineStatus } from "@/widgets/engine-status";
+import { TodaySummary } from "@/widgets/today-summary";
+import { TradeTable } from "@/widgets/trade-table";
+import { HoldingsSummary } from "@/widgets/holdings-summary";
 
 export function Component() {
   return (

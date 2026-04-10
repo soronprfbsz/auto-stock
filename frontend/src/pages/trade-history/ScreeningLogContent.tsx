@@ -8,7 +8,7 @@ import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { useStrategyFilter } from "@/shared/lib/useStrategyFilter";
+import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 

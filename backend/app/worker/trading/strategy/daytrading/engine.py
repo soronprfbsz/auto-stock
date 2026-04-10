@@ -711,11 +711,11 @@ class DayTradingEngine:
             await self._db.commit()
 
         # ── 5. 매수 실행 ──
-        await self._execute_buy(stock_code, current_price, signal_type=signal_type)
+        await self._execute_buy(stock_code, current_price, trade_reason=signal_type)
 
     # ─── 주문 실행 ────────────────────────────────────────
 
-    async def _execute_buy(self, stock_code: str, current_price: int, *, signal_type: str = "signal") -> None:
+    async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
         total_asset = await self._portfolio.get_total_asset()
         buy_amount = int(total_asset * self._position_ratio)
         quantity = max(1, buy_amount // current_price)
@@ -729,7 +729,7 @@ class DayTradingEngine:
                 price=0,  # 시장가
                 estimated_price=current_price,
                 stock_name=stock_name,
-                trade_reason=signal_type[:64],
+                trade_reason=trade_reason[:64] if trade_reason else None,
             )
         else:
             return
