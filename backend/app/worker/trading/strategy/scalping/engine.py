@@ -608,14 +608,14 @@ class TradingEngine:
                     await asyncio.sleep(1)
                     continue
 
-                # 장외 시간 → 다음 장 시작까지 sleep
+                # 비영업일 또는 장외 시간 → 다음 장 시작까지 sleep
                 from app.common.market.timezone import now_kst as _now_kst
 
                 _now = _now_kst()
                 _now_min = _now.hour * 60 + _now.minute
                 _market_open = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
                 _market_close = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
-                if _now_min < _market_open or _now_min >= _market_close:
+                if not is_kr_business_day(_now) or _now_min < _market_open or _now_min >= _market_close:
                     from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(MARKET_OPEN_HOUR, MARKET_OPEN_MIN)
