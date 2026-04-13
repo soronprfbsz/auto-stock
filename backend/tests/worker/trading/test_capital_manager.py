@@ -118,6 +118,65 @@ class TestCalculateQuantity:
         assert qty == 1000
 
 
+class TestCalculateQuantityByTier:
+    """Tier 기반 수량 계산 (scalping)"""
+
+    @pytest.mark.asyncio
+    async def test_max_tier_uses_50_percent(self, cm):
+        """max tier: 배분금의 50% 사용"""
+        await cm.initialize()
+        # scalping 배분금: 2,500,000, max = 50%
+        # invest_amount = 2,500,000 * 0.50 = 1,250,000
+        # 현재가 50,000: 1,250,000 / 50,000 = 25주
+        qty = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="max")
+        assert qty == 25
+
+    @pytest.mark.asyncio
+    async def test_base_tier_uses_35_percent(self, cm):
+        """base tier: 배분금의 35% 사용"""
+        await cm.initialize()
+        # scalping 배분금: 2,500,000, base = 35%
+        # invest_amount = 2,500,000 * 0.35 = 875,000
+        # 현재가 50,000: 875,000 / 50,000 = 17주
+        qty = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="base")
+        assert qty == 17
+
+    @pytest.mark.asyncio
+    async def test_min_tier_uses_25_percent(self, cm):
+        """min tier: 배분금의 25% 사용"""
+        await cm.initialize()
+        # scalping 배분금: 2,500,000, min = 25%
+        # invest_amount = 2,500,000 * 0.25 = 625,000
+        # 현재가 50,000: 625,000 / 50,000 = 12주 (실제 12.5)
+        qty = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="min")
+        assert qty == 12
+
+    @pytest.mark.asyncio
+    async def test_default_to_min_for_unknown_tier(self, cm):
+        """알 수 없는 tier: min tier로 기본값"""
+        await cm.initialize()
+        qty_unknown = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="unknown")
+        qty_min = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="min")
+        assert qty_unknown == qty_min
+
+    @pytest.mark.asyncio
+    async def test_none_tier_defaults_to_min(self, cm):
+        """None tier: min tier로 기본값"""
+        await cm.initialize()
+        qty_none = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier=None)
+        qty_min = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="min")
+        assert qty_none == qty_min
+
+    @pytest.mark.asyncio
+    async def test_tier_respects_reserve(self, cm):
+        """reserve된 금액은 tier 계산에 반영"""
+        await cm.initialize()
+        cm.reserve("scalping", 2_000_000)  # 2,500,000 중 2,000,000 차감
+        qty = cm.calculate_quantity_by_tier("scalping", current_price=50_000, signal_tier="max")
+        # 남은 금액: 500,000, max=50%=250,000, 250,000 / 50,000 = 5주
+        assert qty == 5
+
+
 class TestReserveRelease:
     @pytest.mark.asyncio
     async def test_reserve_accumulates(self, cm):

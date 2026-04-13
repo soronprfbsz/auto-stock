@@ -52,6 +52,25 @@ class CapitalManager:
             return 0
         return invest_amount // current_price
 
+    def calculate_quantity_by_tier(self, strategy: str, current_price: int, signal_tier: str | None) -> int:
+        """Tier 기반 매수 수량 계산 (scalping)
+
+        Args:
+            strategy: 전략명
+            current_price: 현재 주가
+            signal_tier: "max" (50%) | "base" (35%) | "min" (25%)
+
+        Returns:
+            int: 매수 수량 (최소 주문단위 1주)
+        """
+        tier_ratios = {
+            "max": 0.50,  # 강력한 신호: 배분금의 50% 사용
+            "base": 0.35,  # 중간 신호: 배분금의 35% 사용
+            "min": 0.25,  # 약한 신호: 배분금의 25% 사용
+        }
+        position_ratio = tier_ratios.get(signal_tier, 0.25)
+        return self.calculate_quantity(strategy, current_price, position_ratio)
+
     def reserve(self, strategy: str, amount: int) -> None:
         """매수 체결 후 사용금액 차감"""
         self._used[strategy] = self._used.get(strategy, 0) + amount
