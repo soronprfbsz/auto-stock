@@ -147,9 +147,9 @@ class SwingEngine:
             self._ps_min_ratio: float = 0.25
             self._ps_base_ratio: float = 0.35
             self._ps_max_ratio: float = 0.50
-        # tier 경계값 (entry_score 기준, 공시/RSI는 0~30 범위)
-        self._ps_tier_max_threshold: int = 25
-        self._ps_tier_base_threshold: int = 18
+        # tier 경계값 (entry_score 0~100 정규화 기준)
+        self._ps_tier_max_threshold: int = 80
+        self._ps_tier_base_threshold: int = 50
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)

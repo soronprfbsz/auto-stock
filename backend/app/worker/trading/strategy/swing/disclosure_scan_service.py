@@ -102,7 +102,7 @@ class DisclosureScanService:
             d.ai_reasoning = result.reasoning
             d.event_type = result.event_type
             d.risk_flags = _json.dumps(result.risk_flags) if result.risk_flags else None
-            d.entry_score = result.final_score
+            d.entry_score = min(100, int(result.final_score / 30 * 100))
             d.is_actionable = result.final_score >= min_score and not result.risk_flags
 
             decision = "buy" if d.is_actionable else "hold"

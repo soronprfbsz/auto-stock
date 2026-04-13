@@ -173,7 +173,7 @@ class RsiMomentumScanService:
                         "stock_code": stock_code,
                         "corp_name": item.stock_name or stock_code,
                         "result": result,
-                        "ai_score": min(30, int(result.momentum_score / 100 * 30)),
+                        "ai_score": min(100, int(result.momentum_score)),
                         "needs_ai": result.momentum_score >= 60,
                         "stock_verdict": "buy_ok",
                         "ai_reasoning": result.detail,
