@@ -101,7 +101,6 @@ class DayTradingEngine:
         self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:15"))
         self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:20"))
 
-        self._position_ratio: float = self._cfg.get("position_ratio", 0.12)
         self._max_holdings: int = self._cfg.get("max_holdings", 3)
 
         # position_sizing 기본값 (_load_config 없이 __init__에서 직접 파싱)

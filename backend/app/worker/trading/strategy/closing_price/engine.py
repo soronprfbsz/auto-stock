@@ -38,7 +38,6 @@ _DEFAULTS = {
     "morning_exit_hour": 10,
     "morning_exit_minute": 0,
     "max_holdings": 5,
-    "position_ratio": 0.10,
 }
 
 

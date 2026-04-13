@@ -21,7 +21,6 @@ SEED_CONFIGS = [
             "max_hold_days": 10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.10,
-            "position_ratio": 0.15,
             "partial_take_profit_pct": 0.06,
             "partial_take_profit_ratio": 0.5,
             "no_reaction_days": 3,
@@ -247,7 +246,6 @@ SEED_CONFIGS = [
             "take_profit_pct": 0.05,
             "morning_exit_hour": 10,
             "morning_exit_minute": 0,
-            "position_ratio": 0.15,
             "max_holdings": 6,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
@@ -307,7 +305,6 @@ SEED_CONFIGS = [
             "take_profit_pct": 0.07,
             "morning_exit_hour": 10,
             "morning_exit_minute": 0,
-            "position_ratio": 0.15,
             "max_holdings": 6,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.03},
@@ -370,7 +367,6 @@ SEED_CONFIGS = [
             "morning_exit_hour": 10,
             "morning_exit_minute": 30,
             "max_holdings": 6,
-            "position_ratio": 0.15,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.04},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.05},
@@ -434,7 +430,6 @@ SEED_CONFIGS = [
             "strategy_type": "daytrading",
             "engine_type": "daytrading",
             "capital_allocation_pct": 0.15,
-            "position_ratio": 0.12,
             "max_holdings": 3,
             "orb_candle_count": 5,
             "orb_volume_ratio": 1.5,

@@ -23,6 +23,7 @@ class StrategyConfigCreateRequest(CamelModel):
 
 class StrategyConfigUpdateRequest(CamelModel):
     display_name: str | None = None
+    sort_order: int | None = None
     config: dict | None = None
     is_active: bool | None = None
 

@@ -115,17 +115,6 @@ class SwingScoreResult:
             "other": 5,
         }.get(self.event_type, 10)
 
-    @property
-    def position_ratio(self) -> float:
-        """final_score 연동 포지션 비율"""
-        s = self.final_score
-        if s >= 25:
-            return 0.15
-        if s >= 20:
-            return 0.10
-        return 0.06
-
-
 class AiAdvisorBase(ABC):
     """AI 판단 추상 클래스"""
 

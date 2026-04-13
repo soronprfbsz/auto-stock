@@ -89,6 +89,9 @@ async def create_strategy_config(body: StrategyConfigCreateRequest, db: AsyncSes
         category=config.category,
         config=config.config,
         is_active=config.is_active,
+        color=config.color,
+        sort_order=config.sort_order,
+        scan_tag=config.scan_tag,
     )
 
 

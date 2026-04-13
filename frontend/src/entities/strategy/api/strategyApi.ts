@@ -11,7 +11,7 @@ export const strategyApi = {
     const { data } = await apiClient.post<StrategyConfig>("/settings/strategy-configs", body);
     return data;
   },
-  update: async (id: string, body: Partial<Pick<StrategyConfig, "displayName" | "config" | "isActive">>): Promise<StrategyConfig> => {
+  update: async (id: string, body: Partial<Pick<StrategyConfig, "displayName" | "sortOrder" | "config" | "isActive">>): Promise<StrategyConfig> => {
     const { data } = await apiClient.patch<StrategyConfig>(`/settings/strategy-configs/${id}`, body);
     return data;
   },

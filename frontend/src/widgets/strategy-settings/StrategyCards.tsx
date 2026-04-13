@@ -35,6 +35,11 @@ function CompactMetric({
   );
 }
 
+function formatSizingValue(value: unknown): string {
+  if (value == null || Number.isNaN(Number(value))) return "-";
+  return `${(Number(value) * 100).toFixed(0)}%`;
+}
+
 export function StrategySummaryBar({
   activeStrategies,
   totalStrategies,
@@ -125,10 +130,20 @@ export function StrategyCard({
   const iconBgStyle = { backgroundColor: config.isActive ? `${strategyColorValue}20` : `${strategyColorValue}10` };
   const activeBadgeStyle = { backgroundColor: `${strategyColorValue}1F`, color: strategyColorValue };
   const inactiveBadgeStyle = { backgroundColor: `${strategyColorValue}12`, color: `${strategyColorValue}CC` };
+  const modeBadgeStyle = {
+    backgroundColor: `${strategyColorValue}18`,
+    color: config.isActive ? strategyColorValue : `${strategyColorValue}CC`,
+    border: `1px solid ${config.isActive ? `${strategyColorValue}55` : `${strategyColorValue}33`}`,
+  };
   const capitalAllocationPct = ((cfg.capital_allocation_pct ?? cfg.capitalAllocationPct ?? 0) as number) * 100;
-  const maxPositionRatio = ((risk.max_position_ratio ?? cfg.position_ratio ?? cfg.positionRatio ?? 0) as number) * 100;
   const maxHoldings = risk.max_concurrent_holdings ?? cfg.max_holdings ?? cfg.maxHoldings ?? "-";
-  const riskSummary = guide.sellTiming;
+  const strategySummary = `${guide.buyTiming} / ${guide.sellTiming}`;
+  const sizing = cfg.position_sizing ?? {};
+  const positionSizingText = [
+    formatSizingValue(sizing.min_ratio),
+    formatSizingValue(sizing.base_ratio),
+    formatSizingValue(sizing.max_ratio),
+  ].join(" / ");
 
   return (
     <div className={`ui-card overflow-hidden ${borderColor}`} style={cardBorderStyle}>
@@ -145,7 +160,7 @@ export function StrategyCard({
                 {config.isActive
                   ? <Badge variant="default" className="border border-transparent" style={activeBadgeStyle}>사용 중</Badge>
                   : <Badge variant="default" className="border border-transparent" style={inactiveBadgeStyle}>미사용</Badge>}
-                <span className={`rounded-full px-2 py-0.5 text-[10px] ${schedule.mode === "realtime" ? "bg-green-500/10 text-green-400" : "bg-blue-500/10 text-blue-400"}`}>
+                <span className="rounded-full px-2 py-0.5 text-[10px]" style={modeBadgeStyle}>
                   {schedule.mode === "realtime" ? "실시간" : "예약형"}
                 </span>
               </div>
@@ -176,17 +191,18 @@ export function StrategyCard({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-5">
+          <CompactMetric label="스크리닝 시점" value={schedule.scanTime} />
           <CompactMetric label="진입 윈도우" value={schedule.entryWindow} />
           <CompactMetric label="청산 기준" value={schedule.exitTime} />
           <CompactMetric label="예산 비중" value={`${capitalAllocationPct.toFixed(0)}%`} emphasize />
-          <CompactMetric label="종목당 최대" value={`${maxPositionRatio.toFixed(0)}%`} />
+          <CompactMetric label="포지션 Min/Base/Max" value={positionSizingText} />
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-[1.4fr,1fr]">
           <div className="rounded-xl border border-border/60 bg-bg px-3 py-3">
-            <p className="text-[10px] uppercase tracking-wider text-tx-3">리스크 요약</p>
-            <p className="mt-1 text-sm leading-5 text-tx-2">{riskSummary}</p>
+            <p className="text-[10px] uppercase tracking-wider text-tx-3">매수/매도 기본 전략</p>
+            <p className="mt-1 text-sm leading-5 text-tx-2">{strategySummary}</p>
           </div>
           <div className="rounded-xl border border-border/60 bg-bg px-3 py-3">
             <p className="text-[10px] uppercase tracking-wider text-tx-3">운영 한도</p>

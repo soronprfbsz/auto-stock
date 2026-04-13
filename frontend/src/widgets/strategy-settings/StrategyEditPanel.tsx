@@ -406,13 +406,20 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
 
 export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig; onClose: () => void }) {
   const [editTab, setEditTab] = useState<EditTab>("common");
+  const [displayName, setDisplayName] = useState(config.displayName);
+  const [sortOrder, setSortOrder] = useState(config.sortOrder ?? 99);
   const [cfg, setCfg] = useState<Record<string, any>>(() => JSON.parse(JSON.stringify(config.config)));
   const [json, setJson] = useState(() => JSON.stringify(config.config, null, 2));
   const [err, setErr] = useState("");
 
   const qc = useQueryClient();
   const m = useMutation({
-    mutationFn: (c: Record<string, unknown>) => strategyApi.update(config.id, { config: c as any }),
+    mutationFn: (c: Record<string, unknown>) =>
+      strategyApi.update(config.id, {
+        displayName: displayName.trim() || config.displayName,
+        sortOrder,
+        config: c as any,
+      }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["strategy-configs"] }); onClose(); },
   });
 
@@ -453,14 +460,35 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
   const hasField = (key: string) => key in cfg;
   const hasRisk = cfg.risk && typeof cfg.risk === "object";
   const tabs = EDIT_TABS.filter((tabDef) => tabDef.isVisible(cfg));
+  const lockedFields = LOCKED_FIELDS
+    .map((field) => ({ ...field, value: field.getValue(config, cfg) }))
+    .filter((field) => field.value && field.value !== "-");
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="mb-4 rounded-xl border border-border/60 bg-bg/80 p-3 backdrop-blur">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] uppercase tracking-wider text-tx-3">편집 대상</p>
-            <p className="truncate text-sm font-semibold text-tx">{config.displayName}</p>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-3 text-sm font-semibold text-tx transition-colors focus:border-gold focus:outline-none"
+              placeholder="전략 표시 이름"
+            />
+          </div>
+          <div className="w-full sm:w-28">
+            <p className="text-[11px] uppercase tracking-wider text-tx-3">정렬 순서</p>
+            <input
+              type="number"
+              min="0"
+              max="999"
+              step="1"
+              value={sortOrder}
+              onChange={(e) => setSortOrder(parseInt(e.target.value || "0", 10) || 0)}
+              className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-3 text-sm font-semibold text-tx transition-colors focus:border-gold focus:outline-none"
+            />
           </div>
           <div className="flex flex-wrap gap-2 text-[11px] text-tx-3">
             <span className="rounded-full border border-border/70 bg-card px-2.5 py-1">
@@ -486,20 +514,22 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
       {editTab === "common" && (
         <div className="space-y-5">
-          <div className="rounded-xl border border-border/60 bg-bg p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-tx-2">시스템 정보</p>
-                <p className="mt-0.5 text-[11px] text-tx-3">엔진 식별값과 UI에서 직접 수정하지 않는 필드입니다.</p>
+          {lockedFields.length > 0 && (
+            <div className="rounded-xl border border-border/60 bg-bg p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-tx-2">시스템 정보</p>
+                  <p className="mt-0.5 text-[11px] text-tx-3">엔진 식별값과 UI에서 직접 수정하지 않는 필드입니다.</p>
+                </div>
+                <span className="flex items-center gap-1 text-[11px] text-tx-3"><Lock size={11} />잠금</span>
               </div>
-              <span className="flex items-center gap-1 text-[11px] text-tx-3"><Lock size={11} />잠금</span>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {lockedFields.map((field) => (
+                  <LockedField key={field.label} label={field.label} value={field.value} />
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {LOCKED_FIELDS.map((field) => (
-                <LockedField key={field.label} label={field.label} value={field.getValue(config, cfg)} />
-              ))}
-            </div>
-          </div>
+          )}
 
           <div>
             <p className="mb-3 text-xs font-semibold text-tx-2">기본 파라미터</p>

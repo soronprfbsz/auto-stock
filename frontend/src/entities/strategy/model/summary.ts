@@ -120,13 +120,9 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
 
   if (st.includes("scalp")) {
-    const intervalSec = cfg.screener?.polling_interval_sec ?? cfg.screener?.pollingIntervalSec ?? 60;
-    const intervalLabel = intervalSec >= 60 ? `${Math.round(intervalSec / 60)}분` : `${intervalSec}초`;
-    return { scanTime: `장중 실시간 (${intervalLabel} 간격)`, entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
+    return { scanTime: "상시", entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
   }
   if (st === "daytrading") {
-    const intervalSec = cfg.scan_interval_sec ?? cfg.scanIntervalSec ?? 300;
-    const intervalLabel = intervalSec >= 60 ? `${Math.round(intervalSec / 60)}분` : `${intervalSec}초`;
     const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};
     const orbStart = tw.orb_start ?? tw.orbStart ?? "09:05";
     const orbEnd = tw.orb_end ?? tw.orbEnd ?? "10:30";
@@ -135,7 +131,7 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
     const feStart = tw.force_exit_start ?? tw.forceExitStart ?? "15:15";
     const feEnd = tw.force_exit_end ?? tw.forceExitEnd ?? "15:20";
     return {
-      scanTime: `장중 실시간 (${intervalLabel} 간격)`,
+      scanTime: "상시",
       entryWindow: `ORB ${orbStart}~${orbEnd} / VWAP ${pbStart}~${pbEnd}`,
       exitTime: `${feStart} ~ ${feEnd} 강제청산`,
       mode: "realtime",
