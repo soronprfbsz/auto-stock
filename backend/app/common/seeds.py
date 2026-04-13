@@ -259,7 +259,7 @@ SEED_CONFIGS = [
                 "force_exit": {"is_enabled": True, "hour": 10, "minute": 0},
             },
             "scanner": {
-                "volume_ratio_max": 0.8,
+                "volume_ratio_max": 1.0,
                 "high_change_min": 0.07,
                 "ma_period": 120,
                 "min_trading_value": 500000000,
