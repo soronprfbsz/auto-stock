@@ -419,9 +419,8 @@ class PullbackEngine:
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
-        # 재기동으로 인메모리 후보가 사라진 경우 DB에서 당일 후보 복구
-        if not self._candidates:
-            self._candidates = await self._restore_candidates_from_db()
+        # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
+        self._candidates = await self._restore_candidates_from_db()
 
         if not self._candidates:
             logger.info("눌림목 반등: 매수 후보 없음", strategy=self._strategy_type)
@@ -713,6 +712,7 @@ class PullbackEngine:
             .where(
                 Disclosure.rcept_no.like(f"pullback_%_{today_str}"),
                 Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.is_representative == True,  # noqa: E712
                 Disclosure.entered_at.is_(None),
                 Disclosure.trading_mode == self._trading_mode,
             )
