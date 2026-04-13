@@ -207,9 +207,9 @@ export function StrategyCard({
           <div className="rounded-xl border border-border/60 bg-bg px-3 py-3">
             <p className="text-[10px] uppercase tracking-wider text-tx-3">운영 한도</p>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-tx-2">
-              <span>보유 {maxHoldings}개</span>
-              {risk.daily_max_trades != null && <span>일일 {risk.daily_max_trades}건</span>}
-              {risk.max_consecutive_losses != null && <span>연속손실 {risk.max_consecutive_losses}회</span>}
+              <span>동시 보유 한도 {maxHoldings}개</span>
+              {risk.daily_max_trades != null && <span>일일 거래 한도 {risk.daily_max_trades}건</span>}
+              {risk.max_consecutive_losses != null && <span>연속 손실 한도 {risk.max_consecutive_losses}회</span>}
             </div>
           </div>
         </div>
