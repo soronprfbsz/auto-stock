@@ -1,5 +1,12 @@
 import type { StrategyConfig } from "./types";
 
+/** 백엔드 normalize_threshold_100 동일 로직: 30점 이하 값을 100점 스케일로 변환 */
+function normalizeScore(value: number | null | undefined): number | null {
+  if (value == null) return null;
+  if (value <= 30) return Math.round(value / 30 * 100);
+  return Math.round(value);
+}
+
 export type StrategyGuide = {
   summary: string;
   buyTiming: string;
@@ -89,7 +96,8 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
     const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
     const md = ex.maxHoldDays ?? cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
-    const score = cfg.minAiScore ?? cfg.min_ai_score ?? cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score;
+    const rawScore = cfg.minAiScore ?? cfg.min_ai_score ?? cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score;
+    const score = normalizeScore(rawScore);
     const rsiThr: number = cfg.rsiThreshold ?? cfg.rsi_threshold ?? 30;
     const isRsi = st.includes("rsi_momentum");
     return {
