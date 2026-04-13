@@ -32,7 +32,7 @@ def _prepend_kst_to_output(logger, method_name, event_dict):
 
 
 class KstPrefixRenderer:
-    """[KST시간][등급] 이벤트 key=value 형태로 출력"""
+    """[KST시간][등급][전략] 이벤트 key=value 형태로 출력"""
 
     def __call__(self, logger, method_name, event_dict):
         prefix = event_dict.pop("_kst_prefix", "")
@@ -40,13 +40,16 @@ class KstPrefixRenderer:
         event = event_dict.pop("event", "")
         event_dict.pop("timestamp", None)  # JSON 내부 UTC timestamp 제거
 
+        strategy = event_dict.pop("strategy", None)
+        strategy_part = f"[{strategy}]" if strategy else ""
+
         # key=value 형태로 나머지 필드 출력
         parts = []
         for k, v in event_dict.items():
             parts.append(f"{k}={v}")
         detail = " ".join(parts)
 
-        line = f"{prefix}[{level:8s}] {event}"
+        line = f"{prefix}[{level:8s}]{strategy_part} {event}"
         if detail:
             line += f"  {detail}"
         return line

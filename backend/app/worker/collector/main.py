@@ -20,16 +20,14 @@ logger = structlog.get_logger().bind(strategy="collector")
 
 
 async def run() -> None:
+    structlog.contextvars.bind_contextvars(strategy="collector")
     import_models()
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
     async with async_session_factory() as db:
         # 활성 전략 확인
         repo = SettingRepository(db)
         active_configs = await repo.find_active_strategy_configs("strategy")
-        needs_ticks = any(
-            cfg.config.get("strategy_type", "") in TICK_BASED_STRATEGIES
-            for cfg in active_configs
-        )
+        needs_ticks = any(cfg.config.get("strategy_type", "") in TICK_BASED_STRATEGIES for cfg in active_configs)
 
         # 틱 기반 전략이 아니면 수집기 대기 모드
         if not needs_ticks:

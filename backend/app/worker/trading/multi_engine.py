@@ -691,6 +691,7 @@ class MultiStrategyEngine:
 
     async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
         """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
+        structlog.contextvars.bind_contextvars(strategy=strategy_type)
         if delay > 0:
             logger.info("엔진 시작 대기", strategy_type=strategy_type, delay_sec=delay)
             await asyncio.sleep(delay)
