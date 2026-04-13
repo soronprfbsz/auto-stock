@@ -189,7 +189,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                               <td className="max-w-[200px]"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
                               <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
                               <td className="text-right">
-                                {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
+                                {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 60 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
                               </td>
                               <td className="text-center">
                                 {d.isActionable ? <Badge variant="success">적합</Badge> : d.excludeReason ? <Badge variant="default">제외</Badge> : <Badge variant="default">미달</Badge>}

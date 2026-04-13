@@ -81,30 +81,91 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   const exitRules = cfg.exitRules || cfg.exit_rules || {};
   const ex = resolveExit(exitRules);
 
+  const tierMax: number = cfg.tier_max_threshold ?? cfg.tierMaxThreshold ?? 80;
+  const tierBase: number = cfg.tier_base_threshold ?? cfg.tierBaseThreshold ?? 50;
+
+  // ── 스윙 / RSI 모멘텀 ──────────────────────────────────────────
   if (st.includes("swing")) {
     const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct ?? -0.05;
     const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct ?? 0.10;
     const md = ex.maxHoldDays ?? cfg.maxHoldDays ?? cfg.max_hold_days ?? 10;
     const score = cfg.minAiScore ?? cfg.min_ai_score ?? cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score;
+    const rsiThr: number = cfg.rsiThreshold ?? cfg.rsi_threshold ?? 30;
+    const isRsi = st.includes("rsi_momentum");
     return {
       summary: guide.summary || "후보 스캔과 점수 기준을 통과한 종목을 다음 거래일에 진입하는 스윙 전략입니다.",
-      buyTiming: score != null ? `후보를 스캔한 뒤 기준 점수 ${score} 이상 종목만 다음 거래일에 매수` : "후보를 스캔한 뒤 조건을 통과한 종목만 다음 거래일에 매수",
+      buyTiming: isRsi
+        ? `RSI ${rsiThr} 이하 + 모멘텀 점수 ${score != null ? `${score}/100` : "기준"} 이상 종목을 익일 매수`
+        : (score != null
+            ? `AI 점수 ${score}/100 이상 통과 종목만 다음 거래일에 매수`
+            : "AI 점수 기준 통과 종목만 다음 거래일에 매수"),
       holdTiming: "매일 보유 종목의 손절, 익절, 기간만료 조건을 점검",
       sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`,
     };
   }
 
+  // ── 종가베팅 / 브레이크아웃 ────────────────────────────────────
+  if (st === "closing_price" || st === "breakout") {
+    const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
+    const defaultSummary = st === "breakout"
+      ? "거래량·급등 신호 포착 후 동시호가 진입하는 브레이크아웃 전략입니다."
+      : "장 후반 눌림 + 거래량 감소 종목을 동시호가 매수하는 종가베팅 전략입니다.";
+    return {
+      summary: guide.summary || defaultSummary,
+      buyTiming: `스캐너 통과 즉시 동시호가 진입 (점수 무관 매수 — 점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`,
+      holdTiming: "다음날 오전 지정가 매도, 손절·익절 조건 도달 시 즉시 청산",
+      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`,
+    };
+  }
+
+  // ── 눌림목 ──────────────────────────────────────────────────────
+  if (st === "pullback") {
+    const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
+    const minScore: number = cfg.minScore ?? cfg.min_score ?? 0;
+    return {
+      summary: guide.summary || "고점 대비 눌림 후 반등 가능성이 높은 종목을 동시호가 매수하는 전략입니다.",
+      buyTiming: minScore > 0
+        ? `스캐너 점수 ${minScore}/100 이상 종목만 동시호가 진입 (점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`
+        : `스캐너 통과 즉시 동시호가 진입 (점수 무관 매수 — 점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`,
+      holdTiming: "다음날 오전 지정가 매도, 손절·익절 조건 도달 시 즉시 청산",
+      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`,
+    };
+  }
+
+  // ── 데이트레이딩 ────────────────────────────────────────────────
+  if (st === "daytrading") {
+    const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};
+    const orbStart: string = tw.orb_start ?? tw.orbStart ?? "09:05";
+    const orbEnd: string = tw.orb_end ?? tw.orbEnd ?? "10:30";
+    const pbStart: string = tw.pullback_start ?? tw.pullbackStart ?? "13:00";
+    const pbEnd: string = tw.pullback_end ?? tw.pullbackEnd ?? "14:20";
+    const sl = ex.minSlPct ?? ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
+    return {
+      summary: guide.summary || "ORB 돌파 또는 VWAP 눌림 복귀 신호를 기반으로 장중 진입하는 데이트레이딩 전략입니다.",
+      buyTiming: `ORB ${orbStart}~${orbEnd} 돌파 또는 VWAP ${pbStart}~${pbEnd} 이탈 복귀 시 신호 기반 진입 (점수 기준 없음)`,
+      holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
+      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / ${ex.maxHoldMin != null ? `최대 ${ex.maxHoldMin}분` : "장마감 강제청산"}`,
+    };
+  }
+
+  // ── 스캘핑 ──────────────────────────────────────────────────────
   if (st.includes("scalp")) {
     const minSig = cfg.minBuySignalCount ?? cfg.min_buy_signal_count ?? cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
     const opposing = cfg.maxOpposingSignals ?? cfg.max_opposing_signals;
     return {
       summary: guide.summary || "1분봉 기반 단기 스캘핑. 짧은 구간의 모멘텀과 체결 품질을 기준으로 진입합니다.",
-      buyTiming: opposing != null ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하일 때 진입` : `매수 신호 ${minSig}개 이상일 때 진입`,
+      buyTiming: opposing != null
+        ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하 시 진입 (점수 기준 없음, 신호 기반)`
+        : `매수 신호 ${minSig}개 이상 시 진입 (점수 기준 없음, 신호 기반)`,
       holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
       sellTiming: `분할 ${pctText(ex.partialTpPct, 1, true)} / 전량 ${pctText(ex.tpPct, 1, true)} / 손절 ${pctText(ex.minSlPct)}~${pctText(ex.maxSlPct)} / 최대 ${ex.maxHoldMin ?? "-"}분`,
     };
   }
 
+  // ── 기타 (fallback) ────────────────────────────────────────────
   const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
   const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
   return {
