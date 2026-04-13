@@ -6,7 +6,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { Modal } from "@/shared/ui/Modal";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Button } from "@/shared/ui/Button";
-import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch } from "lucide-react";
+import { Pencil, Zap, TrendingUp, Crosshair, Lock, Info, RotateCcw, ScanSearch, ChevronDown, ChevronRight } from "lucide-react";
 import { getStrategyColorValue, getStrategyBorderColor, getStrategyAccentLine, initStrategyLabels } from "@/shared/lib/strategy-label";
 
 const TABS = [
@@ -144,6 +144,228 @@ function StrategyTypeIcon({ type, color, active }: { type: string; color: string
   if (type.includes("scalp")) return <Zap size={15} style={style} />;
   if (type.includes("swing")) return <TrendingUp size={15} style={style} />;
   return <Crosshair size={15} style={style} />;
+}
+
+// ── 한글 라벨 매핑 ──────────────────────────────────────────────
+const CONFIG_LABELS: Record<string, string> = {
+  // scanner
+  volume_ratio_max: "거래량비율 상한", high_change_min: "최소 등락률", ma_period: "이동평균 기간",
+  min_trading_value: "최소 거래대금", bb_period: "볼린저밴드 기간", bb_num_std: "볼린저밴드 표준편차",
+  max_candidates: "최대 후보 수", volume_ratio_min: "거래량비율 하한",
+  min_change_rate: "최소 등락률", max_change_rate: "최대 등락률",
+  close_vs_high_min: "종가/고가 비율(min)", close_vs_high_exclude: "종가/고가 제외",
+  high_lookback: "고가 조회 기간", pullback_min: "눌림 최소", pullback_max: "눌림 최대",
+  ma_short: "단기 이평", ma_long: "장기 이평", max_bearish_candles: "최대 음봉 수", min_score: "최소 점수",
+  // screener
+  polling_interval_sec: "폴링 간격(초)", min_volume_change_rate: "최소 거래량변화율",
+  max_price: "최대 가격", max_spread_pct: "최대 스프레드",
+  momentum_exception_min_change_rate: "모멘텀예외 최소등락",
+  momentum_exception_max_change_rate: "모멘텀예외 최대등락",
+  momentum_exception_min_volume_change_rate: "모멘텀예외 최소거래량",
+  momentum_exception_min_trading_value: "모멘텀예외 최소거래대금",
+  momentum_exception_max_spread_pct: "모멘텀예외 최대스프레드",
+  quality_check_limit: "품질 체크 한도", quality_cache_ttl_sec: "품질 캐시 TTL(초)",
+  candidate_retention_sec: "후보 유지(초)",
+  // screening
+  min_volume_change_ratio: "최소 거래량변화비", scan_pool_size: "스캔 풀 크기",
+  // entry_filters
+  max_intraday_pullback_pct: "최대 장중 눌림", min_recent_up_candles: "최소 양봉 수",
+  require_above_vwap: "VWAP 위 필수", max_rsi: "최대 RSI",
+  // indicators
+  period: "기간", oversold: "과매도", overbought: "과매수", threshold: "임계값",
+  fast: "빠른 기간", slow: "느린 기간", signal: "시그널", min_bars: "최소 봉 수",
+  deviation_threshold: "이탈 임계값", direction_filter: "방향 필터", ma_period_vr: "MA 기간",
+  num_std: "표준편차",
+  // trading_windows
+  orb_start: "ORB 시작", orb_end: "ORB 종료",
+  pullback_start: "눌림목 시작", pullback_end: "눌림목 종료",
+  force_exit_start: "강제청산 시작", force_exit_end: "강제청산 종료",
+  // position_sizing
+  min_ratio: "최소 비율", base_ratio: "기본 비율", max_ratio: "최대 비율",
+  tier_max_threshold: "Max Tier 기준", tier_base_threshold: "Base Tier 기준",
+  // rsi_momentum
+  rsi_threshold: "RSI 임계값", min_3m_performance: "최소 3개월 성과",
+  // ai
+  role: "AI 역할", top_n_candidates: "AI 후보 수",
+  // custom
+  rsi_exit_threshold: "RSI 청산 임계값", bollinger_upper_exit: "볼린저 상단 청산",
+  vwap_exit: "VWAP 청산", post_partial_vwap_exit: "분할 후 VWAP 청산",
+  // general
+  morning_exit_hour: "오전 청산 시", morning_exit_minute: "오전 청산 분",
+  scan_universe_limit: "스캔 범위", min_rsi_momentum_score: "최소 모멘텀 점수",
+  orb_candle_count: "ORB 캔들 수", orb_volume_ratio: "ORB 거래량 비율",
+  min_signal_count: "최소 신호 수", min_buy_signal_count: "최소 매수 신호",
+  max_opposing_signals: "최대 반대 신호", min_data_length: "최소 데이터 수",
+  max_daily_entries_per_stock: "종목당 일일 최대 진입",
+  loss_reentry_cooldown_minutes: "손실 후 재진입 쿨다운(분)",
+  min_top_bid_ask_ratio: "최소 매수/매도 비율",
+  min_top3_bid_ask_ratio: "최소 Top3 매수/매도",
+  skip_ai: "AI 건너뛰기",
+  // risk extra
+  daily_max_order_amount: "일일 최대 주문액", min_order_interval_sec: "최소 주문 간격(초)",
+  consecutive_loss_cooldown_min: "연속 손실 쿨다운(분)",
+  same_stock_loss_cooldown_min: "동일종목 손실 쿨다운(분)",
+  max_loss_per_stock_per_day: "종목당 일일 최대 손실 횟수",
+};
+
+/** 키에 대한 한글 라벨 반환 */
+function getLabel(key: string): string {
+  return CONFIG_LABELS[key] ?? key.replace(/_/g, " ");
+}
+
+/** 값을 사람이 읽기 좋게 포맷 */
+function formatConfigValue(key: string, val: unknown): string {
+  if (val == null) return "-";
+  if (typeof val === "boolean") return val ? "ON" : "OFF";
+  if (typeof val === "number") {
+    // 비율 (0~1 범위의 소수이고 키 이름이 ratio/pct/rate 등)
+    if ((key.includes("pct") || key.includes("ratio") || key.includes("rate") || key.includes("performance")) && Math.abs(val) <= 1) {
+      return `${(val * 100).toFixed(1)}%`;
+    }
+    if (key.includes("amount") || key.includes("trading_value")) {
+      if (val >= 100000000) return `${(val / 100000000).toFixed(1)}억`;
+      return `${(val / 10000).toLocaleString()}만원`;
+    }
+    return String(val);
+  }
+  return String(val);
+}
+
+/** 스캔/진입/커스텀 등의 중첩 객체에서 주요 키-값 가져오기 (카드 표시용, flat) */
+function flattenForCard(obj: Record<string, any>, prefix = ""): { key: string; label: string; value: string }[] {
+  const items: { key: string; label: string; value: string }[] = [];
+  for (const [k, v] of Object.entries(obj)) {
+    const fullKey = prefix ? `${prefix}.${k}` : k;
+    if (v != null && typeof v === "object" && !Array.isArray(v)) {
+      // 중첩 객체는 그룹명을 prefix로
+      items.push(...flattenForCard(v, k));
+    } else {
+      items.push({ key: fullKey, label: getLabel(k), value: formatConfigValue(k, v) });
+    }
+  }
+  return items;
+}
+
+// ── 동적 설정 섹션 렌더러 ──────────────────────────────────────
+function ConfigSection({ data, path, onChange }: {
+  data: Record<string, any>;
+  path: string[];
+  onChange: (path: string[], key: string, value: any) => void;
+}) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  return (
+    <div className="space-y-2">
+      {Object.entries(data).map(([key, val]) => {
+        if (val != null && typeof val === "object" && !Array.isArray(val)) {
+          const isOpen = !collapsed[key];
+          return (
+            <div key={key} className="border border-border/50 rounded-lg overflow-hidden">
+              <button
+                onClick={() => setCollapsed((p) => ({ ...p, [key]: !p[key] }))}
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-tx-2 bg-bg hover:bg-elevated transition-colors"
+              >
+                {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                {getLabel(key)}
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 pt-1">
+                  <ConfigSection data={val} path={[...path, key]} onChange={onChange} />
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        if (typeof val === "boolean") {
+          return (
+            <label key={key} className="flex items-center justify-between py-2 px-3 rounded-lg bg-bg text-xs">
+              <span className="text-tx-2">{getLabel(key)}</span>
+              <button
+                onClick={() => onChange(path, key, !val)}
+                className={`relative w-9 h-5 rounded-full transition-colors ${val ? "bg-green" : "bg-border"}`}
+              >
+                <span className={`block w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${val ? "translate-x-[18px]" : "translate-x-[3px]"}`} />
+              </button>
+            </label>
+          );
+        }
+
+        if (typeof val === "number") {
+          return (
+            <div key={key} className="py-2 px-3 rounded-lg bg-bg">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-tx-2">{getLabel(key)}</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={val}
+                  onChange={(e) => {
+                    const n = parseFloat(e.target.value);
+                    if (!isNaN(n)) onChange(path, key, n);
+                  }}
+                  className="w-24 h-7 px-2 text-xs text-right num bg-card border border-border rounded-md focus:outline-none focus:border-gold transition-colors"
+                />
+              </div>
+            </div>
+          );
+        }
+
+        if (typeof val === "string") {
+          return (
+            <div key={key} className="py-2 px-3 rounded-lg bg-bg">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs text-tx-2 shrink-0">{getLabel(key)}</label>
+                <input
+                  type="text"
+                  value={val}
+                  onChange={(e) => onChange(path, key, e.target.value)}
+                  className="flex-1 h-7 px-2 text-xs bg-card border border-border rounded-md focus:outline-none focus:border-gold transition-colors"
+                />
+              </div>
+            </div>
+          );
+        }
+
+        if (Array.isArray(val)) {
+          return (
+            <div key={key} className="py-2 px-3 rounded-lg bg-bg">
+              <label className="text-xs text-tx-2 block mb-1">{getLabel(key)}</label>
+              <textarea
+                value={JSON.stringify(val, null, 2)}
+                onChange={(e) => {
+                  try { onChange(path, key, JSON.parse(e.target.value)); } catch { /* ignore invalid json */ }
+                }}
+                className="w-full h-20 px-2 py-1 text-xs font-mono bg-card border border-border rounded-md resize-y focus:outline-none focus:border-gold"
+              />
+            </div>
+          );
+        }
+
+        return null;
+      })}
+    </div>
+  );
+}
+
+// ── 스캔/진입 관련 키 ──────────────────────────────────────────
+const SCAN_ENTRY_KEYS = ["scanner", "screener", "screening", "indicators", "entry_filters", "trading_windows"] as const;
+const CUSTOM_KEYS = ["rsi_momentum", "custom", "ai"] as const;
+
+/** exit_rules에서 활성 규칙만 한 줄 요약 */
+function getExitRulesSummary(exitRules: Record<string, any>): string {
+  if (!exitRules) return "";
+  const parts: string[] = [];
+  const rules: [string, string][] = [
+    ["stop_loss", "손절"], ["take_profit", "익절"], ["partial_take_profit", "분할익절"],
+    ["trailing_stop", "트레일링"], ["max_hold", "최대보유"], ["no_reaction", "무반응"],
+    ["fast_fail", "빠른실패"], ["force_exit", "강제청산"],
+  ];
+  for (const [key, label] of rules) {
+    const rule = exitRules[key];
+    if (rule?.is_enabled) parts.push(label);
+  }
+  return parts.join(" / ") || "없음";
 }
 
 // ── 리스크 라벨 ──────────────────────────────────────────────────
@@ -494,6 +716,55 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
           </div>
         )}
 
+        {/* 스캔/진입 필터 */}
+        {(() => {
+          const scanEntryData = SCAN_ENTRY_KEYS.reduce<Record<string, any>>((acc, k) => {
+            if (cfg[k] && typeof cfg[k] === "object") acc[k] = cfg[k];
+            return acc;
+          }, {});
+          if (Object.keys(scanEntryData).length === 0) return null;
+          const items = flattenForCard(scanEntryData);
+          return (
+            <div className="pt-3 border-t border-border">
+              <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">스캔 & 진입 필터</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                {items.slice(0, 12).map((item) => <Stat key={item.key} label={item.label} value={item.value} />)}
+              </div>
+              {items.length > 12 && (
+                <p className="text-[10px] text-tx-3 mt-1">외 {items.length - 12}개 항목 (수정 모달에서 전체 확인)</p>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* 매도 규칙 요약 */}
+        {cfg.exit_rules && (
+          <div className="pt-3 border-t border-border">
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">매도 규칙</p>
+            <div className="py-1.5 px-2.5 rounded-md bg-bg">
+              <p className="text-sm font-medium">{getExitRulesSummary(cfg.exit_rules)}</p>
+            </div>
+          </div>
+        )}
+
+        {/* 커스텀 설정 */}
+        {(() => {
+          const customData = CUSTOM_KEYS.reduce<Record<string, any>>((acc, k) => {
+            if (cfg[k] && typeof cfg[k] === "object") acc[k] = cfg[k];
+            return acc;
+          }, {});
+          if (Object.keys(customData).length === 0) return null;
+          const items = flattenForCard(customData);
+          return (
+            <div className="pt-3 border-t border-border">
+              <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">커스텀 설정</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                {items.map((item) => <Stat key={item.key} label={item.label} value={item.value} />)}
+              </div>
+            </div>
+          );
+        })()}
+
         {aiPrompt && (
           <div className="pt-3 mt-3 border-t border-border">
             <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">AI 시스템 프롬프트</p>
@@ -554,8 +825,8 @@ function Stat({ label, value, multiline = false }: { label: string; value: strin
   );
 }
 
-// ── 편집 폼 (공통 설정 + 고급 JSON) ─────────────────────────────
-type EditTab = "common" | "exit" | "json";
+// ── 편집 폼 ─────────────────────────────────────────────────────
+type EditTab = "common" | "position" | "scan" | "exit" | "risk" | "json";
 
 function pctToNum(val: unknown): string {
   if (val == null) return "";
@@ -568,6 +839,8 @@ const COMMON_FIELDS: { key: string; label: string; type: "pct" | "negpct" | "int
   { key: "max_holdings", label: "최대 보유 종목", type: "int", desc: "동시에 보유할 수 있는 최대 종목 수", min: 1, max: 30, step: 1 },
   { key: "stop_loss_pct", label: "손절 기준", type: "negpct", desc: "매수가 대비 손절 매도 기준 (음수)", min: -30, max: 0, step: 0.5 },
   { key: "take_profit_pct", label: "익절 기준", type: "pct", desc: "매수가 대비 전량 익절 기준", min: 0, max: 50, step: 0.5 },
+  { key: "morning_exit_hour", label: "오전 청산 시", type: "int", desc: "오전 강제 청산 시각 (시)", min: 0, max: 23, step: 1 },
+  { key: "morning_exit_minute", label: "오전 청산 분", type: "int", desc: "오전 강제 청산 시각 (분)", min: 0, max: 59, step: 1 },
 ];
 
 const RISK_FIELDS: { key: string; label: string; type: "pct" | "negpct" | "int"; desc: string; min?: number; max?: number; step?: number }[] = [
@@ -575,6 +848,8 @@ const RISK_FIELDS: { key: string; label: string; type: "pct" | "negpct" | "int";
   { key: "daily_max_loss_rate", label: "일일 손실 한도", type: "negpct", desc: "일일 최대 허용 손실률 (음수)", min: -100, max: 0, step: 1 },
   { key: "max_consecutive_losses", label: "연속 손실 한도", type: "int", desc: "연속 손실 허용 횟수 (초과 시 거래 중지)", min: 1, max: 999, step: 1 },
   { key: "daily_max_trades", label: "일일 최대 거래", type: "int", desc: "하루 최대 매매 횟수", min: 1, max: 999, step: 1 },
+  { key: "daily_max_order_amount", label: "일일 최대 주문액", type: "int", desc: "하루 최대 주문 금액 (원)", min: 0, max: 10000000000, step: 1000000 },
+  { key: "min_order_interval_sec", label: "최소 주문 간격(초)", type: "int", desc: "동일 종목 재주문 최소 간격 (초)", min: 0, max: 3600, step: 10 },
   { key: "max_concurrent_holdings", label: "최대 동시 보유", type: "int", desc: "동시에 보유할 수 있는 최대 포지션 수", min: 1, max: 30, step: 1 },
 ];
 
@@ -592,9 +867,9 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
 
   // 탭 전환 시 동기화
   const switchTab = (next: EditTab) => {
-    if (editTab === "json" && next === "common") {
+    if (editTab === "json" && next !== "json") {
       try { setCfg(JSON.parse(json)); setErr(""); } catch { setErr("유효한 JSON 형식이 아닙니다."); return; }
-    } else if (editTab === "common" && next === "json") {
+    } else if (editTab !== "json" && next === "json") {
       setJson(JSON.stringify(cfg, null, 2));
     }
     setEditTab(next);
@@ -608,6 +883,20 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
     setCfg((prev) => ({ ...prev, risk: { ...(prev.risk || {}), [key]: val } }));
   };
 
+  /** 동적 섹션(ConfigSection)에서 중첩 경로를 통해 값 업데이트 */
+  const updateNestedField = (path: string[], key: string, val: unknown) => {
+    setCfg((prev) => {
+      const next = JSON.parse(JSON.stringify(prev));
+      let target = next;
+      for (const p of path) {
+        if (!target[p] || typeof target[p] !== "object") target[p] = {};
+        target = target[p];
+      }
+      target[key] = val;
+      return next;
+    });
+  };
+
   const save = () => {
     try {
       const data = editTab === "json" ? JSON.parse(json) : cfg;
@@ -617,19 +906,37 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
 
   const hasField = (key: string) => key in cfg;
   const hasRisk = cfg.risk && typeof cfg.risk === "object";
+  const hasScanEntry = SCAN_ENTRY_KEYS.some((k) => cfg[k] && typeof cfg[k] === "object");
+  const hasCustom = CUSTOM_KEYS.some((k) => cfg[k] && typeof cfg[k] === "object");
+
+  // 탭 정의
+  const tabs: { key: EditTab; label: string; show: boolean }[] = [
+    { key: "common", label: "기본 설정", show: true },
+    { key: "position", label: "포지션", show: !!cfg.position_sizing },
+    { key: "scan", label: "스캔 & 진입", show: hasScanEntry || hasCustom },
+    { key: "exit", label: "매도 규칙", show: !!cfg.exit_rules },
+    { key: "risk", label: "리스크", show: !!hasRisk },
+    { key: "json", label: "JSON", show: true },
+  ];
 
   return (
     <div className="space-y-4">
       {/* 탭 헤더 */}
-      <div className="flex gap-1 bg-bg rounded-lg p-1">
-        <button onClick={() => switchTab("common")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "common" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>공통 설정</button>
-        {cfg.exit_rules && <button onClick={() => switchTab("exit")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "exit" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>매도 규칙</button>}
-        <button onClick={() => switchTab("json")} className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${editTab === "json" ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>고급 설정 (JSON)</button>
+      <div className="flex gap-1 bg-bg rounded-lg p-1 overflow-x-auto">
+        {tabs.filter((t) => t.show).map((t) => (
+          <button
+            key={t.key}
+            onClick={() => switchTab(t.key)}
+            className={`flex-1 min-w-0 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap px-2 ${editTab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      {editTab === "common" ? (
+      {/* ── 기본 설정 탭 ── */}
+      {editTab === "common" && (
         <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
-          {/* 기본 파라미터 */}
           <div>
             <p className="text-xs font-semibold text-tx-2 mb-3">기본 파라미터</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -638,75 +945,134 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
               ))}
             </div>
           </div>
+        </div>
+      )}
 
-          {/* 포지션 사이징 */}
-          {cfg.position_sizing && (
-            <div className="pt-4 border-t border-border">
-              <p className="text-xs font-semibold text-tx-2 mb-3">포지션 사이징 (종목당 투자 비율)</p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {[
-                  { key: "min_ratio", label: "최소 비율", desc: "약한 신호일 때" },
-                  { key: "base_ratio", label: "기본 비율", desc: "보통 신호일 때" },
-                  { key: "max_ratio", label: "최대 비율", desc: "강한 신호일 때" },
-                ].map((f) => (
-                  <div key={f.key}>
-                    <label className="block text-[11px] text-tx-3 mb-1">{f.label} <span className="text-tx-4">({f.desc})</span></label>
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.01"
-                        max="1.0"
-                        className="ui-input text-xs flex-1"
-                        value={cfg.position_sizing[f.key] ?? 0}
-                        onChange={(e) => setCfg((prev) => ({
-                          ...prev,
-                          position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseFloat(e.target.value) || 0 },
-                        }))}
-                      />
-                      <span className="text-[11px] text-tx-3 w-10 text-right">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+      {/* ── 포지션 사이징 탭 ── */}
+      {editTab === "position" && cfg.position_sizing && (
+        <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
+          <div>
+            <p className="text-xs font-semibold text-tx-2 mb-3">포지션 사이징 (종목당 투자 비율)</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { key: "tier_max_threshold", label: "Max Tier 기준점", desc: "이 점수 이상이면 최대 비율" },
-                { key: "tier_base_threshold", label: "Base Tier 기준점", desc: "이 점수 이상이면 기본 비율" },
-              ].filter((f) => cfg.position_sizing?.[f.key] != null).map((f) => (
-                <div key={f.key} className="mt-3">
+                { key: "min_ratio", label: "최소 비율", desc: "약한 신호일 때" },
+                { key: "base_ratio", label: "기본 비율", desc: "보통 신호일 때" },
+                { key: "max_ratio", label: "최대 비율", desc: "강한 신호일 때" },
+              ].map((f) => (
+                <div key={f.key}>
                   <label className="block text-[11px] text-tx-3 mb-1">{f.label} <span className="text-tx-4">({f.desc})</span></label>
-                  <input
-                    type="number"
-                    step="1"
-                    min="0"
-                    max="100"
-                    className="ui-input text-xs w-full"
-                    value={cfg.position_sizing[f.key] ?? 0}
-                    onChange={(e) => setCfg((prev) => ({
-                      ...prev,
-                      position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseInt(e.target.value) || 0 },
-                    }))}
-                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      max="1.0"
+                      className="ui-input text-xs flex-1"
+                      value={cfg.position_sizing[f.key] ?? 0}
+                      onChange={(e) => setCfg((prev) => ({
+                        ...prev,
+                        position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseFloat(e.target.value) || 0 },
+                      }))}
+                    />
+                    <span className="text-[11px] text-tx-3 w-10 text-right">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
+                  </div>
                 </div>
               ))}
             </div>
-          )}
-
-          {/* 리스크 관리 */}
-          {hasRisk && (
-            <div className="pt-4 border-t border-border">
-              <p className="text-xs font-semibold text-tx-2 mb-3">리스크 관리</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {RISK_FIELDS.filter((f) => f.key in (cfg.risk || {})).map((f) => (
-                  <FieldInput key={f.key} field={f} value={cfg.risk[f.key]} onChange={(v) => updateRiskField(f.key, v)} />
-                ))}
+            {[
+              { key: "tier_max_threshold", label: "Max Tier 기준점", desc: "이 점수 이상이면 최대 비율" },
+              { key: "tier_base_threshold", label: "Base Tier 기준점", desc: "이 점수 이상이면 기본 비율" },
+            ].filter((f) => cfg.position_sizing?.[f.key] != null).map((f) => (
+              <div key={f.key} className="mt-3">
+                <label className="block text-[11px] text-tx-3 mb-1">{f.label} <span className="text-tx-4">({f.desc})</span></label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="100"
+                  className="ui-input text-xs w-full"
+                  value={cfg.position_sizing[f.key] ?? 0}
+                  onChange={(e) => setCfg((prev) => ({
+                    ...prev,
+                    position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseInt(e.target.value) || 0 },
+                  }))}
+                />
               </div>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
-      ) : editTab === "exit" ? (
+      )}
+
+      {/* ── 스캔 & 진입 탭 ── */}
+      {editTab === "scan" && (
+        <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-1">
+          {SCAN_ENTRY_KEYS.map((sectionKey) => {
+            const sectionData = cfg[sectionKey];
+            if (!sectionData || typeof sectionData !== "object") return null;
+            const sectionLabels: Record<string, string> = {
+              scanner: "스캐너", screener: "스크리너", screening: "스크리닝",
+              indicators: "기술 지표", entry_filters: "진입 필터", trading_windows: "거래 시간대",
+            };
+            return (
+              <div key={sectionKey}>
+                <p className="text-xs font-semibold text-tx-2 mb-2">{sectionLabels[sectionKey] ?? sectionKey}</p>
+                <ConfigSection data={sectionData} path={[sectionKey]} onChange={updateNestedField} />
+              </div>
+            );
+          })}
+          {CUSTOM_KEYS.map((sectionKey) => {
+            const sectionData = cfg[sectionKey];
+            if (!sectionData || typeof sectionData !== "object") return null;
+            const sectionLabels: Record<string, string> = {
+              rsi_momentum: "RSI 모멘텀", custom: "커스텀", ai: "AI 설정",
+            };
+            return (
+              <div key={sectionKey} className="pt-4 border-t border-border">
+                <p className="text-xs font-semibold text-tx-2 mb-2">{sectionLabels[sectionKey] ?? sectionKey}</p>
+                <ConfigSection data={sectionData} path={[sectionKey]} onChange={updateNestedField} />
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── 매도 규칙 탭 ── */}
+      {editTab === "exit" && (
         <ExitRulesEditor exitRules={cfg.exit_rules || {}} onChange={(er) => setCfg((prev) => ({ ...prev, exit_rules: er }))} />
-      ) : (
+      )}
+
+      {/* ── 리스크 관리 탭 ── */}
+      {editTab === "risk" && hasRisk && (
+        <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
+          <div>
+            <p className="text-xs font-semibold text-tx-2 mb-3">리스크 관리</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {RISK_FIELDS.filter((f) => f.key in (cfg.risk || {})).map((f) => (
+                <FieldInput key={f.key} field={f} value={cfg.risk[f.key]} onChange={(v) => updateRiskField(f.key, v)} />
+              ))}
+            </div>
+          </div>
+          {/* risk 내 정의된 필드 외의 추가 키도 표시 */}
+          {(() => {
+            const definedKeys = new Set(RISK_FIELDS.map((f) => f.key));
+            const extraEntries = Object.entries(cfg.risk || {}).filter(([k]) => !definedKeys.has(k));
+            if (extraEntries.length === 0) return null;
+            return (
+              <div className="pt-4 border-t border-border">
+                <p className="text-xs font-semibold text-tx-2 mb-3">추가 리스크 설정</p>
+                <ConfigSection
+                  data={Object.fromEntries(extraEntries)}
+                  path={["risk"]}
+                  onChange={updateNestedField}
+                />
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ── JSON 탭 ── */}
+      {editTab === "json" && (
         <div>
           <p className="text-xs text-tx-3 mb-2">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
           <textarea
