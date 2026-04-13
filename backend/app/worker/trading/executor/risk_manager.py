@@ -47,7 +47,11 @@ class RiskManager:
         self._last_reset_date: str = ""
 
     def check_can_trade(
-        self, stock_code: str, order_amount: int, total_asset: int, current_holding_count: int = 0,
+        self,
+        stock_code: str,
+        order_amount: int,
+        total_asset: int,
+        current_holding_count: int = 0,
     ) -> tuple[bool, str]:
         """거래 가능 여부 확인. (가능여부, 사유) 반환"""
         self._maybe_reset_daily()
@@ -68,9 +72,8 @@ class RiskManager:
         if self._daily_order_amount + order_amount > self.daily_max_order_amount:
             return False, f"일일 최대 주문 금액 초과 ({self.daily_max_order_amount:,}원)"
 
-        # 종목당 최대 투자 비율
-        if total_asset > 0 and order_amount / total_asset > self.max_position_ratio:
-            return False, f"종목당 최대 투자 비율 초과 ({self.max_position_ratio * 100}%)"
+        # 종목당 최대 투자 비율 — position_sizing으로 대체됨 (제거)
+        # CapitalManager의 3-tier position_sizing이 상한을 관리하므로 중복 체크 불필요
 
         # 연속 손실 횟수
         if self._consecutive_losses >= self.max_consecutive_losses:

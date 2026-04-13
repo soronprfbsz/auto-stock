@@ -50,7 +50,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.08,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
@@ -159,7 +158,6 @@ SEED_CONFIGS = [
                 "max_ratio": 0.50,
             },
             "risk": {
-                "max_position_ratio": 0.2,
                 "daily_max_loss_rate": -1.0,
                 "max_consecutive_losses": 999,
                 "daily_max_trades": 999,
@@ -225,7 +223,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.08,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
@@ -294,7 +291,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.10,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
@@ -361,7 +357,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.10,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
@@ -437,7 +432,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.10,
                 "max_consecutive_losses": 4,
                 "daily_max_trades": 15,
@@ -516,7 +510,6 @@ SEED_CONFIGS = [
                 "max_ratio": 0.50,
             },
             "risk": {
-                "max_position_ratio": 0.12,
                 "daily_max_loss_rate": -1.0,
                 "max_consecutive_losses": 999,
                 "consecutive_loss_cooldown_min": 30,
