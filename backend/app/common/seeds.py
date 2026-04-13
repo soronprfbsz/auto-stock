@@ -17,7 +17,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.05,
             "max_hold_days": 10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.10,
@@ -183,7 +183,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "swing_rsi_momentum",
             "engine_type": "swing",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.05,
             "max_hold_days": 10,
             "take_profit_pct": 0.03,
             "soft_stop_pct": -0.05,
@@ -241,7 +241,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "closing_price",
             "engine_type": "closing_price",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.05,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
             "morning_exit_hour": 10,
@@ -300,7 +300,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "breakout",
             "engine_type": "breakout",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.03,
             "take_profit_pct": 0.07,
             "morning_exit_hour": 10,
@@ -360,7 +360,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "pullback",
             "engine_type": "pullback",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.30,
             "stop_loss_pct": -0.04,
             "take_profit_pct": 0.05,
             "partial_exit_levels": [0.02, 0.04, 0.05],
@@ -429,7 +429,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "daytrading",
             "engine_type": "daytrading",
-            "capital_allocation_pct": 0.25,
+            "capital_allocation_pct": 0.15,
             "position_ratio": 0.12,
             "max_holdings": 3,
             "orb_candle_count": 5,
