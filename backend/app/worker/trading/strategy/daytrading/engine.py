@@ -178,12 +178,82 @@ class DayTradingEngine:
     def _in_window(self, now_min: int, start: tuple[int, int], end: tuple[int, int]) -> bool:
         return self._to_minutes(*start) <= now_min < self._to_minutes(*end)
 
+    async def _restore_holding_stocks_orb(self, now: datetime) -> None:
+        """장중 재시작 시 보유 종목의 ORB를 즉시 복원 + 구독 요청."""
+        if now.hour < 9:
+            return
+
+        try:
+            holdings = await self._portfolio.get_holdings()
+            if not holdings:
+                return
+
+            holding_codes = [h.stock_code for h in holdings]
+            logger.info(
+                "장중 재시작 — 보유 종목 ORB 복원 시작",
+                stocks=len(holding_codes),
+                strategy="daytrading",
+            )
+
+            # ORB 복원
+            for stock_code in holding_codes:
+                await self._maybe_preload_intraday_state(stock_code, now)
+
+            # 개선: 보유 종목 강제 구독 요청 (Pub/Sub 메시지 손실 대비)
+            from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+
+            try:
+                import json
+
+                # 1차: 강제 플래그와 함께 발행
+                await self._redis.publish(
+                    SUBSCRIBE_REQUEST_CHANNEL,
+                    json.dumps(
+                        {
+                            "codes": holding_codes,
+                            "source": "daytrading",
+                            "force": True,
+                        }
+                    ),
+                )
+                logger.info(
+                    "시작 시 보유 종목 구독 요청",
+                    codes=holding_codes,
+                    strategy="daytrading",
+                )
+
+                # 2차: 50ms 후 재발행 (콜렉터 미처리 대비)
+                await asyncio.sleep(0.05)
+                await self._redis.publish(
+                    SUBSCRIBE_REQUEST_CHANNEL,
+                    json.dumps(
+                        {
+                            "codes": holding_codes,
+                            "source": "daytrading",
+                            "force": True,
+                            "retry": True,
+                        }
+                    ),
+                )
+            except Exception as e:
+                logger.warning("보유 종목 구독 요청 실패", error=str(e), strategy="daytrading")
+
+        except Exception as e:
+            logger.warning("보유 종목 ORB 복원 실패 (무시)", error=str(e), strategy="daytrading")
+
     async def start(self) -> None:
         """엔진 시작"""
         self._is_running = True
         logger.info("엔진 시작", strategy_type=self._strategy_type, label="데이트레이딩")
 
         await self._init_kis()
+
+        # 개선: 장중 재시작 시 보유 종목의 ORB 즉시 복원
+        from app.common.market.timezone import now_kst
+
+        now = now_kst()
+        if now.hour >= 9:
+            await self._restore_holding_stocks_orb(now)
 
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
@@ -358,11 +428,41 @@ class DayTradingEngine:
             try:
                 import json
 
-                await self._redis.publish(
-                    SUBSCRIBE_REQUEST_CHANNEL,
-                    json.dumps({"codes": codes, "source": "daytrading"}),
-                )
-                logger.info("콜렉터 구독 요청 전송", codes=codes, strategy="daytrading")
+                # 개선: 재시도 로직 추가 (1회 기본 + 100ms 후 재발행)
+                for attempt in range(2):
+                    try:
+                        await self._redis.publish(
+                            SUBSCRIBE_REQUEST_CHANNEL,
+                            json.dumps(
+                                {
+                                    "codes": codes,
+                                    "source": "daytrading",
+                                    "attempt": attempt + 1,
+                                }
+                            ),
+                        )
+                        if attempt == 0:
+                            logger.info(
+                                "콜렉터 구독 요청 전송",
+                                codes=codes[:5],
+                                strategy="daytrading",
+                            )
+                            await asyncio.sleep(0.1)
+                        break
+                    except Exception as e:
+                        if attempt == 0:
+                            logger.debug(
+                                "콜렉터 구독 요청 재시도",
+                                error=str(e),
+                                strategy="daytrading",
+                            )
+                        else:
+                            logger.warning(
+                                "콜렉터 구독 요청 실패",
+                                codes=codes[:5],
+                                error=str(e),
+                                strategy="daytrading",
+                            )
             except Exception as e:
                 logger.warning("콜렉터 구독 요청 실패", error=str(e), strategy="daytrading")
 
@@ -373,18 +473,51 @@ class DayTradingEngine:
         if now.hour < 9 or (now.hour == 9 and now.minute < 5):
             return
 
-        # 재시도 간격 제한: 5분에 1회
+        # 개선: 재시도 쿨다운을 초기화 (강제 복원)
+        # 첫 등장 시 또는 엔진 시작 직후(1분 이내)면 강제 시도
         last_attempt = self._preload_attempts.get(stock_code, 0)
-        if time.monotonic() - last_attempt < 300:
+        is_forced_retry = stock_code not in self._preload_attempts or time.monotonic() - last_attempt < 60
+        if not is_forced_retry and time.monotonic() - last_attempt < 300:
             return
         self._preload_attempts[stock_code] = time.monotonic()
 
         orb_count = self._cfg.get("orb_candle_count", 5)
 
-        try:
-            minutes = await self._kis_stock.get_today_full_minutes(stock_code)
-        except Exception as e:
-            logger.warning("데이트레이딩 분봉 백필 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
+        # 개선: 재시도 로직 추가 (최대 3회, 1초 간격)
+        minutes = None
+        for attempt in range(3):
+            try:
+                minutes = await self._kis_stock.get_today_full_minutes(stock_code)
+                if minutes:
+                    break
+                if attempt < 2:
+                    await asyncio.sleep(1)
+            except Exception as e:
+                if attempt < 2:
+                    logger.debug(
+                        "데이트레이딩 분봉 백필 재시도",
+                        stock_code=stock_code,
+                        attempt=attempt + 1,
+                        error=str(e),
+                        strategy="daytrading",
+                    )
+                    await asyncio.sleep(1)
+                else:
+                    logger.warning(
+                        "데이트레이딩 분봉 백필 실패",
+                        stock_code=stock_code,
+                        attempts=3,
+                        error=str(e),
+                        strategy="daytrading",
+                    )
+                    return
+
+        if not minutes:
+            logger.warning(
+                "데이트레이딩 ORB 복원 실패 — 분봉 데이터 없음",
+                stock_code=stock_code,
+                strategy="daytrading",
+            )
             return
 
         candles: list[Candle] = []
@@ -417,7 +550,7 @@ class DayTradingEngine:
 
         if not candles:
             logger.warning(
-                "데이트레이딩 ORB 복원 실패 — 분봉 데이터 없음",
+                "데이트레이딩 ORB 복원 실패 — 유효한 캔들 없음",
                 stock_code=stock_code,
                 strategy="daytrading",
             )

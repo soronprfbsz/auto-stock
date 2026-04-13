@@ -190,6 +190,9 @@ class TradingEngine:
         self._ps_base_ratio: float = ps.get("base_ratio", 0.15)
         self._ps_max_ratio: float = ps.get("max_ratio", 0.25)
 
+        # 당일 시가 캐시 (장중 재시작 복원 용)
+        self._daily_open_cache: dict[str, float] = {}
+
     async def _init_kis_client(self) -> None:
         """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
         mode = await get_trading_mode(self._redis)
@@ -400,7 +403,8 @@ class TradingEngine:
             price_data = await self._kis_stock.get_price(stock_code)
             trading_value = getattr(price_data, "trading_value", 0)
             high_price = getattr(price_data, "high_price", 0)
-            open_price = getattr(price_data, "open_price", 0)
+            # 캐시된 시가 우선 사용 (없으면 get_price 결과 폴백)
+            open_price = self._daily_open_cache.get(stock_code, getattr(price_data, "open_price", 0))
             change_rate = abs(float(getattr(price_data, "change_rate", 0.0)))
 
             recent_closes = self._candles.get(stock_code).get_closes()[:3] if stock_code in self._candles else []
@@ -574,6 +578,56 @@ class TradingEngine:
         except Exception as e:
             logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e), strategy=self._strategy_type)
 
+    async def _restore_daily_open_price(self) -> None:
+        """장중 재시작 시 당일 정확한 시가를 KIS API로 조회 및 캐시."""
+        if not self._kis_stock:
+            return
+
+        try:
+            from app.common.market.timezone import now_kst
+
+            now = now_kst()
+
+            # 장중 재시작만 처리 (09:00 이후)
+            if now.hour < 9:
+                return
+
+            # 보유 종목 조회
+            holdings = await self._portfolio.get_holdings()
+            if not holdings:
+                return
+
+            holding_codes = [h.stock_code for h in holdings]
+            logger.info(
+                "당일 시가 복구 시작",
+                stocks=len(holding_codes),
+                strategy=self._strategy_type,
+            )
+
+            for stock_code in holding_codes:
+                try:
+                    # 일봉 조회 (당일 시가만 필요)
+                    daily = await self._kis_stock.get_daily_price(stock_code, period="D")
+                    if daily:
+                        today_open = float(daily[0].open_price)
+                        if today_open > 0:
+                            self._daily_open_cache[stock_code] = today_open
+                            logger.debug(
+                                "당일 시가 복구",
+                                stock_code=stock_code,
+                                open_price=today_open,
+                                strategy=self._strategy_type,
+                            )
+                except Exception as e:
+                    logger.warning(
+                        "시가 복구 실패",
+                        stock_code=stock_code,
+                        error=str(e),
+                        strategy=self._strategy_type,
+                    )
+        except Exception as e:
+            logger.error("시가 복구 루틴 실패 (무시)", error=str(e), strategy=self._strategy_type)
+
     async def _get_latest_scan_log(self) -> ScanLog | None:
         return (
             await self._db.execute(
@@ -604,6 +658,9 @@ class TradingEngine:
 
         # 기존 구독 종목의 과거 분봉 사전 로드 (재기동 시 즉시 지표 계산 가능)
         await self._preload_candles()
+
+        # 장중 재시작 시 당일 시가 복원 (시가 하회 필터 정상화)
+        await self._restore_daily_open_price()
 
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
