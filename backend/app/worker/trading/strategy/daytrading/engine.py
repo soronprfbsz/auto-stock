@@ -103,6 +103,12 @@ class DayTradingEngine:
 
         self._position_ratio: float = self._cfg.get("position_ratio", 0.12)
         self._max_holdings: int = self._cfg.get("max_holdings", 3)
+
+        # position_sizing 기본값 (_load_config 없이 __init__에서 직접 파싱)
+        ps = self._cfg.get("position_sizing", {})
+        self._ps_min_ratio: float = ps.get("min_ratio", 0.08)
+        self._ps_base_ratio: float = ps.get("base_ratio", 0.12)
+        self._ps_max_ratio: float = ps.get("max_ratio", 0.18)
         self._daily_soft_trade_limit: int = risk_cfg.get("daily_max_trades", 8)
 
         # 종목별 캔들 + 상태
@@ -729,11 +735,30 @@ class DayTradingEngine:
     # ─── 주문 실행 ────────────────────────────────────────
 
     async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
+        # trade_reason 기반 3-tier 포지션 사이징: ORB → max, VWAP → base, 기타 → min
+        if trade_reason and "ORB" in trade_reason:
+            position_ratio = self._ps_max_ratio
+            ps_tier = "large"
+        elif trade_reason and "VWAP" in trade_reason:
+            position_ratio = self._ps_base_ratio
+            ps_tier = "base"
+        else:
+            position_ratio = self._ps_min_ratio
+            ps_tier = "small"
+        logger.info(
+            "포지션 사이징",
+            tier=ps_tier,
+            ratio=position_ratio,
+            score=trade_reason,
+            stock_code=stock_code,
+            strategy=self._strategy_type,
+        )
+
         if self._capital_manager:
             quantity = self._capital_manager.calculate_quantity(
                 self._strategy_type,
                 current_price,
-                self._position_ratio,
+                position_ratio,
             )
             if quantity == 0:
                 logger.info("가용자금 부족으로 매수 스킵", stock_code=stock_code, strategy=self._strategy_type)
@@ -742,7 +767,7 @@ class DayTradingEngine:
             total_asset = await self._portfolio.get_total_asset()
             if total_asset <= 0:
                 total_asset = DEFAULT_INITIAL_CAPITAL
-            buy_amount = int(total_asset * self._position_ratio)
+            buy_amount = int(total_asset * position_ratio)
             quantity = max(1, buy_amount // current_price)
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
 
