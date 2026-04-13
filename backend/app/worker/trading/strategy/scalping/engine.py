@@ -120,6 +120,11 @@ class TradingEngine:
         self._stock_locks: dict[str, asyncio.Lock] = {}
         self._db_lock = asyncio.Lock()
 
+        # position_sizing 기본값 (_load_config에서 덮어씀)
+        self._ps_min_ratio: float = 0.10
+        self._ps_base_ratio: float = 0.15
+        self._ps_max_ratio: float = 0.25
+
     async def _safe_commit(self) -> None:
         """DB commit을 락으로 보호 — 종목별 병렬 처리 시 세션 안전 보장"""
         async with self._db_lock:
@@ -178,6 +183,12 @@ class TradingEngine:
             risk_cfg = await repo.find_active_strategy_config("risk")
             risk_config = risk_cfg.config if risk_cfg else {}
         self._risk_manager = RiskManager(risk_config)
+
+        # position_sizing 설정 로드 (없으면 리스크 매니저 기본값으로 fallback)
+        ps = (config or {}).get("position_sizing", {})
+        self._ps_min_ratio: float = ps.get("min_ratio", 0.10)
+        self._ps_base_ratio: float = ps.get("base_ratio", 0.15)
+        self._ps_max_ratio: float = ps.get("max_ratio", 0.25)
 
     async def _init_kis_client(self) -> None:
         """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
@@ -1250,11 +1261,31 @@ class TradingEngine:
         )
 
         # 5. 리스크 검증 및 수량 계산
+        # 신호 개수(signal_count) 기반 3-tier 포지션 사이징
+        signal_count = len(signal.signal_names) if signal.signal_names else 1
+        if signal_count >= 4:
+            position_ratio = self._ps_max_ratio
+            ps_tier = "large"
+        elif signal_count >= 2:
+            position_ratio = self._ps_base_ratio
+            ps_tier = "base"
+        else:
+            position_ratio = self._ps_min_ratio
+            ps_tier = "small"
+        logger.info(
+            "포지션 사이징",
+            tier=ps_tier,
+            ratio=position_ratio,
+            score=signal_count,
+            stock_code=stock_code,
+            strategy=self._strategy_type,
+        )
+
         if self._capital_manager:
             quantity = self._capital_manager.calculate_quantity(
                 self._strategy_type,
                 current_price,
-                self._risk_manager.max_position_ratio,
+                position_ratio,
             )
             if quantity == 0:
                 logger.info("가용자금 부족으로 매수 스킵", stock_code=stock_code, strategy=self._strategy_type)
@@ -1264,7 +1295,7 @@ class TradingEngine:
             total_asset = await self._portfolio.get_total_asset()
             if total_asset <= 0:
                 total_asset = DEFAULT_INITIAL_CAPITAL
-            max_invest_per_trade = int(total_asset * self._risk_manager.max_position_ratio)
+            max_invest_per_trade = int(total_asset * position_ratio)
             quantity = max(1, max_invest_per_trade // current_price)
         order_amount = current_price * quantity
 
