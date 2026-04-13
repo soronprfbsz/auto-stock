@@ -50,6 +50,7 @@ class RsiMomentumScanService:
             min_rsi_threshold=rsi_cfg.get("rsi_threshold", 30.0),
             min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
         )
+        self._scan_universe_limit = strategy_config.get("scan_universe_limit", 120)
         self._market_regime: str = "normal"
 
     async def _get_kis_stock(self) -> KisDomesticStock:
@@ -67,7 +68,11 @@ class RsiMomentumScanService:
     async def run(self) -> list[RsiScanCandidate]:
         """스캔 실행 — 결과를 Disclosure 테이블에 저장하고 후보 목록 반환"""
         self._trading_mode = await get_trading_mode(self._redis)
-        logger.info("RSI 모멘텀 스캔 시작 (수동/자동)", strategy="swing_rsi_momentum")
+        logger.info(
+            "RSI 모멘텀 스캔 시작",
+            strategy="swing_rsi_momentum",
+            scan_universe_limit=self._scan_universe_limit,
+        )
 
         # strategy_config_id 조회
         from app.domains.setting.repositories import SettingRepository
@@ -78,11 +83,11 @@ class RsiMomentumScanService:
 
         rank_items: list = []
         try:
-            rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=120))
+            rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=self._scan_universe_limit))
         except Exception as e:
             logger.warning("등락률 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
         try:
-            lower_rank = await kis_stock.get_change_rank(is_upper=False, count=120)
+            lower_rank = await kis_stock.get_change_rank(is_upper=False, count=self._scan_universe_limit)
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
         except Exception as e:
