@@ -147,6 +147,9 @@ class SwingEngine:
             self._ps_min_ratio: float = 0.25
             self._ps_base_ratio: float = 0.35
             self._ps_max_ratio: float = 0.50
+        # tier 경계값 (entry_score 기준, 공시/RSI는 0~30 범위)
+        self._ps_tier_max_threshold: int = 25
+        self._ps_tier_base_threshold: int = 18
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
@@ -195,6 +198,8 @@ class SwingEngine:
             self._ps_min_ratio = ps.get("min_ratio", self._ps_min_ratio)
             self._ps_base_ratio = ps.get("base_ratio", self._ps_base_ratio)
             self._ps_max_ratio = ps.get("max_ratio", self._ps_max_ratio)
+            self._ps_tier_max_threshold = ps.get("tier_max_threshold", self._ps_tier_max_threshold)
+            self._ps_tier_base_threshold = ps.get("tier_base_threshold", self._ps_tier_base_threshold)
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
@@ -541,10 +546,10 @@ class SwingEngine:
 
                 # 포지션 크기 결정 — 3-tier 스코어 연동 + 레짐 조정
                 score = candidate.entry_score or candidate.ai_score or 15
-                if score >= 80:
+                if score >= self._ps_tier_max_threshold:
                     position_ratio = self._ps_max_ratio
                     ps_tier = "large"
-                elif score >= 50:
+                elif score >= self._ps_tier_base_threshold:
                     position_ratio = self._ps_base_ratio
                     ps_tier = "base"
                 else:
@@ -950,10 +955,10 @@ class SwingEngine:
 
                 # final_score 연동 3-tier 포지션 크기
                 score = candidate.entry_score or candidate.ai_score or 15
-                if score >= 80:
+                if score >= self._ps_tier_max_threshold:
                     position_ratio = self._ps_max_ratio
                     ps_tier = "large"
-                elif score >= 50:
+                elif score >= self._ps_tier_base_threshold:
                     position_ratio = self._ps_base_ratio
                     ps_tier = "base"
                 else:

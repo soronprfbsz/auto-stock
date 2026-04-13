@@ -46,6 +46,8 @@ SEED_CONFIGS = [
                 "min_ratio": 0.25,
                 "base_ratio": 0.35,
                 "max_ratio": 0.50,
+                "tier_max_threshold": 25,
+                "tier_base_threshold": 18,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -219,6 +221,8 @@ SEED_CONFIGS = [
                 "min_ratio": 0.25,
                 "base_ratio": 0.35,
                 "max_ratio": 0.50,
+                "tier_max_threshold": 25,
+                "tier_base_threshold": 18,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -286,6 +290,8 @@ SEED_CONFIGS = [
                 "min_ratio": 0.20,
                 "base_ratio": 0.30,
                 "max_ratio": 0.45,
+                "tier_max_threshold": 80,
+                "tier_base_threshold": 50,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -351,6 +357,8 @@ SEED_CONFIGS = [
                 "min_ratio": 0.20,
                 "base_ratio": 0.30,
                 "max_ratio": 0.45,
+                "tier_max_threshold": 80,
+                "tier_base_threshold": 50,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -425,6 +433,8 @@ SEED_CONFIGS = [
                 "min_ratio": 0.20,
                 "base_ratio": 0.30,
                 "max_ratio": 0.45,
+                "tier_max_threshold": 80,
+                "tier_base_threshold": 50,
             },
             "risk": {
                 "max_position_ratio": 0.15,

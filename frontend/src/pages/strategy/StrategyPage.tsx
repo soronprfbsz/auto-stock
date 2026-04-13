@@ -471,6 +471,16 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
               <Stat label="기본 비율" value={`${((cfg.position_sizing.base_ratio ?? 0) * 100).toFixed(0)}%`} />
               <Stat label="최대 비율" value={`${((cfg.position_sizing.max_ratio ?? 0) * 100).toFixed(0)}%`} />
             </div>
+            {(cfg.position_sizing.tier_max_threshold != null || cfg.position_sizing.tier_base_threshold != null) && (
+              <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                {cfg.position_sizing.tier_max_threshold != null && (
+                  <Stat label="Max Tier 기준점" value={String(cfg.position_sizing.tier_max_threshold)} />
+                )}
+                {cfg.position_sizing.tier_base_threshold != null && (
+                  <Stat label="Base Tier 기준점" value={String(cfg.position_sizing.tier_base_threshold)} />
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -659,6 +669,26 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
                   </div>
                 ))}
               </div>
+              {[
+                { key: "tier_max_threshold", label: "Max Tier 기준점", desc: "이 점수 이상이면 최대 비율" },
+                { key: "tier_base_threshold", label: "Base Tier 기준점", desc: "이 점수 이상이면 기본 비율" },
+              ].filter((f) => cfg.position_sizing?.[f.key] != null).map((f) => (
+                <div key={f.key} className="mt-3">
+                  <label className="block text-[11px] text-tx-3 mb-1">{f.label} <span className="text-tx-4">({f.desc})</span></label>
+                  <input
+                    type="number"
+                    step="1"
+                    min="0"
+                    max="100"
+                    className="ui-input text-xs w-full"
+                    value={cfg.position_sizing[f.key] ?? 0}
+                    onChange={(e) => setCfg((prev) => ({
+                      ...prev,
+                      position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseInt(e.target.value) || 0 },
+                    }))}
+                  />
+                </div>
+              ))}
             </div>
           )}
 

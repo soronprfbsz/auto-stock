@@ -79,6 +79,8 @@ class PullbackEngine:
         self._ps_min_ratio: float = 0.20
         self._ps_base_ratio: float = 0.30
         self._ps_max_ratio: float = 0.45
+        self._ps_tier_max_threshold: int = 80
+        self._ps_tier_base_threshold: int = 50
 
     def _is_sell_pending(self, stock_code: str) -> bool:
         ts = self._sell_pending.get(stock_code)
@@ -123,6 +125,8 @@ class PullbackEngine:
             self._ps_min_ratio = ps.get("min_ratio", self._ps_min_ratio)
             self._ps_base_ratio = ps.get("base_ratio", self._ps_base_ratio)
             self._ps_max_ratio = ps.get("max_ratio", self._ps_max_ratio)
+            self._ps_tier_max_threshold = ps.get("tier_max_threshold", self._ps_tier_max_threshold)
+            self._ps_tier_base_threshold = ps.get("tier_base_threshold", self._ps_tier_base_threshold)
         logger.info("눌림목 반등 설정 로드", config=self._cfg, strategy=self._strategy_type)
 
     async def _init_kis(self) -> None:
@@ -450,10 +454,10 @@ class PullbackEngine:
 
                 # entry_score 기반 3-tier 포지션 사이징
                 score = c.score or 0
-                if score >= 80:
+                if score >= self._ps_tier_max_threshold:
                     position_ratio = self._ps_max_ratio
                     ps_tier = "large"
-                elif score >= 50:
+                elif score >= self._ps_tier_base_threshold:
                     position_ratio = self._ps_base_ratio
                     ps_tier = "base"
                 else:
