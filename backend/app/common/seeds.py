@@ -42,6 +42,11 @@ SEED_CONFIGS = [
                 "fast_fail": {"is_enabled": False},
                 "force_exit": {"is_enabled": False},
             },
+            "position_sizing": {
+                "min_ratio": 0.25,
+                "base_ratio": 0.35,
+                "max_ratio": 0.50,
+            },
             "risk": {
                 "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.08,
@@ -146,6 +151,11 @@ SEED_CONFIGS = [
                 "candidate_retention_sec": 300,
                 "max_candidates": 20,
             },
+            "position_sizing": {
+                "min_ratio": 0.25,
+                "base_ratio": 0.35,
+                "max_ratio": 0.50,
+            },
             "risk": {
                 "max_position_ratio": 0.2,
                 "daily_max_loss_rate": -1.0,
@@ -204,6 +214,11 @@ SEED_CONFIGS = [
                 "fast_fail": {"is_enabled": False},
                 "force_exit": {"is_enabled": False},
                 "custom": {"rsi_exit_threshold": 70, "bollinger_upper_exit": True},
+            },
+            "position_sizing": {
+                "min_ratio": 0.25,
+                "base_ratio": 0.35,
+                "max_ratio": 0.50,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -267,6 +282,11 @@ SEED_CONFIGS = [
                 "bb_num_std": 2.0,
                 "max_candidates": 10,
             },
+            "position_sizing": {
+                "min_ratio": 0.20,
+                "base_ratio": 0.30,
+                "max_ratio": 0.45,
+            },
             "risk": {
                 "max_position_ratio": 0.15,
                 "daily_max_loss_rate": -0.10,
@@ -326,6 +346,11 @@ SEED_CONFIGS = [
                 "high_lookback": 20,
                 "min_trading_value": 500000000,
                 "max_candidates": 10,
+            },
+            "position_sizing": {
+                "min_ratio": 0.20,
+                "base_ratio": 0.30,
+                "max_ratio": 0.45,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -395,6 +420,11 @@ SEED_CONFIGS = [
                 "max_bearish_candles": 3,
                 "min_score": 50,
                 "max_candidates": 10,
+            },
+            "position_sizing": {
+                "min_ratio": 0.20,
+                "base_ratio": 0.30,
+                "max_ratio": 0.45,
             },
             "risk": {
                 "max_position_ratio": 0.15,
@@ -469,6 +499,11 @@ SEED_CONFIGS = [
                 "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
                 "force_exit": {"is_enabled": False},
                 "custom": {"vwap_exit": True, "post_partial_vwap_exit": True},
+            },
+            "position_sizing": {
+                "min_ratio": 0.30,
+                "base_ratio": 0.40,
+                "max_ratio": 0.50,
             },
             "risk": {
                 "max_position_ratio": 0.12,

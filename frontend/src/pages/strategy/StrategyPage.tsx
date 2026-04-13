@@ -462,6 +462,18 @@ function StrategyCard({ config, onToggle, onEdit, onScanDone, isToggling }: {
           </div>
         </div>
 
+        {/* 포지션 사이징 */}
+        {cfg.position_sizing && (
+          <div className="pt-3 border-t border-border">
+            <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-2">포지션 사이징</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              <Stat label="최소 비율" value={`${((cfg.position_sizing.min_ratio ?? 0) * 100).toFixed(0)}%`} />
+              <Stat label="기본 비율" value={`${((cfg.position_sizing.base_ratio ?? 0) * 100).toFixed(0)}%`} />
+              <Stat label="최대 비율" value={`${((cfg.position_sizing.max_ratio ?? 0) * 100).toFixed(0)}%`} />
+            </div>
+          </div>
+        )}
+
         {/* 리스크 관리 */}
         {Object.keys(risk).length > 0 && (
           <div className="pt-3 border-t border-border">
@@ -616,6 +628,39 @@ function EditForm({ config, onClose }: { config: StrategyConfig; onClose: () => 
               ))}
             </div>
           </div>
+
+          {/* 포지션 사이징 */}
+          {cfg.position_sizing && (
+            <div className="pt-4 border-t border-border">
+              <p className="text-xs font-semibold text-tx-2 mb-3">포지션 사이징 (종목당 투자 비율)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  { key: "min_ratio", label: "최소 비율", desc: "약한 신호일 때" },
+                  { key: "base_ratio", label: "기본 비율", desc: "보통 신호일 때" },
+                  { key: "max_ratio", label: "최대 비율", desc: "강한 신호일 때" },
+                ].map((f) => (
+                  <div key={f.key}>
+                    <label className="block text-[11px] text-tx-3 mb-1">{f.label} <span className="text-tx-4">({f.desc})</span></label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max="1.0"
+                        className="ui-input text-xs flex-1"
+                        value={cfg.position_sizing[f.key] ?? 0}
+                        onChange={(e) => setCfg((prev) => ({
+                          ...prev,
+                          position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseFloat(e.target.value) || 0 },
+                        }))}
+                      />
+                      <span className="text-[11px] text-tx-3 w-10 text-right">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 리스크 관리 */}
           {hasRisk && (
