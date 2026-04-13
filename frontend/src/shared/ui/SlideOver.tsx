@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface SlideOverProps {
   title: string;
@@ -21,24 +21,45 @@ export function SlideOver({
   children,
   width = "lg",
 }: SlideOverProps) {
+  const [isClosing, setIsClosing] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const requestClose = useCallback(() => {
+    if (isClosing) return;
+    setIsClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      onClose();
+    }, 220);
+  }, [isClosing, onClose]);
+
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") requestClose();
     };
     document.addEventListener("keydown", h);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", h);
       document.body.style.overflow = "";
+      if (closeTimerRef.current != null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
     };
-  }, [onClose]);
+  }, [requestClose]);
 
   return (
     <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div
+        className={`absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity duration-200 ${
+          isClosing ? "opacity-0" : "opacity-100"
+        }`}
+        onClick={requestClose}
+      />
       <div className="absolute inset-y-0 right-0 flex w-full justify-end">
         <div
-          className={`relative flex h-full w-full max-w-full flex-col rounded-none border-border ui-card shadow-2xl md:border-l ${WIDTH[width]}`}
+          className={`relative flex h-full w-full max-w-full flex-col rounded-none border-border ui-card shadow-2xl transition-transform duration-200 ease-out md:border-l ${WIDTH[width]} ${
+            isClosing ? "translate-x-full" : "translate-x-0"
+          }`}
         >
           <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 md:px-6">
             <div className="min-w-0">
@@ -46,7 +67,7 @@ export function SlideOver({
               {description && <p className="mt-1 text-xs text-tx-3">{description}</p>}
             </div>
             <button
-              onClick={onClose}
+              onClick={requestClose}
               className="flex h-8 w-8 shrink-0 items-center justify-center text-xl text-tx-3 hover:text-tx"
             >
               &times;
