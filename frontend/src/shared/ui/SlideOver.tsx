@@ -21,18 +21,22 @@ export function SlideOver({
   children,
   width = "lg",
 }: SlideOverProps) {
-  const [isClosing, setIsClosing] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
+  const openFrameRef = useRef<number | null>(null);
 
   const requestClose = useCallback(() => {
-    if (isClosing) return;
-    setIsClosing(true);
+    if (!isOpen) return;
+    setIsOpen(false);
     closeTimerRef.current = window.setTimeout(() => {
       onClose();
-    }, 220);
-  }, [isClosing, onClose]);
+    }, 240);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
+    openFrameRef.current = window.requestAnimationFrame(() => {
+      setIsOpen(true);
+    });
     const h = (e: KeyboardEvent) => {
       if (e.key === "Escape") requestClose();
     };
@@ -44,6 +48,9 @@ export function SlideOver({
       if (closeTimerRef.current != null) {
         window.clearTimeout(closeTimerRef.current);
       }
+      if (openFrameRef.current != null) {
+        window.cancelAnimationFrame(openFrameRef.current);
+      }
     };
   }, [requestClose]);
 
@@ -51,14 +58,14 @@ export function SlideOver({
     <div className="fixed inset-0 z-50">
       <div
         className={`absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity duration-200 ${
-          isClosing ? "opacity-0" : "opacity-100"
+          isOpen ? "opacity-100" : "opacity-0"
         }`}
         onClick={requestClose}
       />
-      <div className="absolute inset-y-0 right-0 flex w-full justify-end">
+      <div className="pointer-events-none absolute inset-0 flex justify-end">
         <div
-          className={`relative flex h-full w-full max-w-full flex-col rounded-none border-border ui-card shadow-2xl transition-transform duration-200 ease-out md:border-l ${WIDTH[width]} ${
-            isClosing ? "translate-x-full" : "translate-x-0"
+          className={`pointer-events-auto relative flex h-full w-full max-w-full flex-col rounded-none border-border ui-card shadow-2xl transition-transform duration-200 ease-out md:border-l ${WIDTH[width]} ${
+            isOpen ? "translate-x-0" : "translate-x-full"
           }`}
         >
           <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 md:px-6">
