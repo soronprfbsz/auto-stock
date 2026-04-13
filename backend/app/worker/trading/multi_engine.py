@@ -14,6 +14,11 @@ from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.capital_manager import CapitalManager
+from app.worker.trading.entry_representative_selector import (
+    EntryRepresentativeSelector,
+    GROUP_1,
+    GROUP_2,
+)
 from app.worker.trading.shared_order_gateway import SharedOrderGateway
 
 logger = structlog.get_logger()
@@ -173,9 +178,13 @@ class MultiStrategyEngine:
             self._periodic_trade_reconciliation(kis_stock, is_mock=is_mock),
             name="trade-reconcile",
         )
+        selector_task = asyncio.create_task(
+            self._run_representative_selector(capital_manager),
+            name="representative-selector",
+        )
 
-        # 엔진 tasks + reload watcher + sync + backfill + reconcile 동시 실행
-        all_tasks = self._tasks + [reload_task, sync_task, backfill_task, reconcile_task]
+        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector 동시 실행
+        all_tasks = self._tasks + [reload_task, sync_task, backfill_task, reconcile_task, selector_task]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
         # reload가 트리거됐으면 모든 엔진 정지
@@ -197,6 +206,73 @@ class MultiStrategyEngine:
             except Exception:
                 pass
         self._engine_sessions.clear()
+
+    async def _run_representative_selector(
+        self,
+        capital_manager,
+    ) -> None:
+        """15:19/16:10에 그룹별 대표 선정 실행 + 재시작 catchup."""
+        from app.common.database import async_session_factory
+        from app.common.market.timezone import now_kst
+
+        db = async_session_factory()
+        self._engine_sessions.append(db)
+        selector = EntryRepresentativeSelector(db=db, allocations=capital_manager._allocations)
+
+        await self._catchup_selection(selector)
+
+        last_group1_date = ""
+        last_group2_date = ""
+        while True:
+            try:
+                now = now_kst()
+                today = now.strftime("%Y%m%d")
+                hhmm = now.hour * 100 + now.minute
+
+                if hhmm == 1519 and last_group1_date != today:
+                    if not await selector.already_selected(GROUP_1, today):
+                        count = await selector.select_for_group(GROUP_1, today)
+                        logger.info("그룹1 대표 선정 완료", count=count, date=today)
+                    last_group1_date = today
+
+                if hhmm == 1610 and last_group2_date != today:
+                    if not await selector.already_selected(GROUP_2, today):
+                        count = await selector.select_for_group(GROUP_2, today)
+                        logger.info("그룹2 대표 선정 완료", count=count, date=today)
+                    last_group2_date = today
+            except asyncio.CancelledError:
+                return
+            except Exception as e:
+                logger.error("대표 선정 배치 오류", error=str(e))
+            await asyncio.sleep(30)
+
+    async def _catchup_selection(self, selector: EntryRepresentativeSelector) -> None:
+        """재시작 시 놓친 배치 보정."""
+        from app.common.market.timezone import now_kst
+
+        now = now_kst()
+        today = now.strftime("%Y%m%d")
+        hhmm = now.hour * 100 + now.minute
+
+        try:
+            if 1519 <= hhmm <= 1530:
+                if not await selector.already_selected(GROUP_1, today):
+                    count = await selector.select_for_group(GROUP_1, today)
+                    logger.warning(
+                        "catchup 그룹1 대표 선정",
+                        count=count,
+                        hhmm=hhmm,
+                    )
+            if 1610 <= hhmm <= 2359:
+                if not await selector.already_selected(GROUP_2, today):
+                    count = await selector.select_for_group(GROUP_2, today)
+                    logger.warning(
+                        "catchup 그룹2 대표 선정",
+                        count=count,
+                        hhmm=hhmm,
+                    )
+        except Exception as e:
+            logger.error("catchup 대표 선정 오류", error=str(e))
 
     async def _watch_reload(self) -> None:
         """Redis Pub/Sub으로 reload 신호를 대기"""
