@@ -190,7 +190,7 @@ SEED_CONFIGS = [
             "max_holdings": 7,
             "min_rsi_momentum_score": 30,
             "rsi_momentum": {
-                "rsi_threshold": 32.0,
+                "rsi_threshold": 34.0,
                 "min_3m_performance": -0.05,
             },
             "scan_universe_limit": 120,
@@ -222,7 +222,7 @@ SEED_CONFIGS = [
                 ),
                 "buyTiming": (
                     "15:40 장 마감 후 등락률 상하위+거래량 상위 종목의 일봉 RSI를 계산합니다. "
-                    "RSI<32 + 3개월 성과 -5% 이상 + 모멘텀 점수≥30인 종목을 후보로 등록. "
+                    "RSI<34 + 3개월 성과 -5% 이상 + 모멘텀 점수≥30인 종목을 후보로 등록. "
                     "다음 날 09:10~09:20에 진입 (VKOSPI 높으면 포지션 50% 축소)."
                 ),
                 "holdTiming": "매일 14:00에 청산 조건(익절/볼린저상단/RSI70/손절/기간만료)을 체크합니다.",
