@@ -106,9 +106,9 @@ class DayTradingEngine:
 
         # position_sizing 기본값 (_load_config 없이 __init__에서 직접 파싱)
         ps = self._cfg.get("position_sizing", {})
-        self._ps_min_ratio: float = ps.get("min_ratio", 0.08)
-        self._ps_base_ratio: float = ps.get("base_ratio", 0.12)
-        self._ps_max_ratio: float = ps.get("max_ratio", 0.18)
+        self._ps_min_ratio: float = ps.get("min_ratio", 0.30)
+        self._ps_base_ratio: float = ps.get("base_ratio", 0.40)
+        self._ps_max_ratio: float = ps.get("max_ratio", 0.50)
         self._daily_soft_trade_limit: int = risk_cfg.get("daily_max_trades", 8)
 
         # 종목별 캔들 + 상태

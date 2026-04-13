@@ -76,9 +76,9 @@ class PullbackEngine:
         self._scan_log_id: str | None = None
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
-        self._ps_min_ratio: float = 0.08
-        self._ps_base_ratio: float = 0.12
-        self._ps_max_ratio: float = 0.18
+        self._ps_min_ratio: float = 0.20
+        self._ps_base_ratio: float = 0.30
+        self._ps_max_ratio: float = 0.45
 
     def _is_sell_pending(self, stock_code: str) -> bool:
         ts = self._sell_pending.get(stock_code)

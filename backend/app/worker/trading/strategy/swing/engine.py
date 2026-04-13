@@ -140,13 +140,13 @@ class SwingEngine:
         # swing: 공시 기반 (min=0.06, base=0.10, max=0.15)
         # swing_rsi_momentum: RSI 기반 (min=0.05, base=0.08, max=0.12)
         if strategy_type == "swing_rsi_momentum":
-            self._ps_min_ratio: float = 0.05
-            self._ps_base_ratio: float = 0.08
-            self._ps_max_ratio: float = 0.12
+            self._ps_min_ratio: float = 0.25
+            self._ps_base_ratio: float = 0.35
+            self._ps_max_ratio: float = 0.50
         else:
-            self._ps_min_ratio: float = 0.06
-            self._ps_base_ratio: float = 0.10
-            self._ps_max_ratio: float = 0.15
+            self._ps_min_ratio: float = 0.25
+            self._ps_base_ratio: float = 0.35
+            self._ps_max_ratio: float = 0.50
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)

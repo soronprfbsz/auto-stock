@@ -121,9 +121,9 @@ class TradingEngine:
         self._db_lock = asyncio.Lock()
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
-        self._ps_min_ratio: float = 0.10
-        self._ps_base_ratio: float = 0.15
-        self._ps_max_ratio: float = 0.25
+        self._ps_min_ratio: float = 0.25
+        self._ps_base_ratio: float = 0.35
+        self._ps_max_ratio: float = 0.50
 
     async def _safe_commit(self) -> None:
         """DB commit을 락으로 보호 — 종목별 병렬 처리 시 세션 안전 보장"""
@@ -186,9 +186,9 @@ class TradingEngine:
 
         # position_sizing 설정 로드 (없으면 리스크 매니저 기본값으로 fallback)
         ps = (config or {}).get("position_sizing", {})
-        self._ps_min_ratio: float = ps.get("min_ratio", 0.10)
-        self._ps_base_ratio: float = ps.get("base_ratio", 0.15)
-        self._ps_max_ratio: float = ps.get("max_ratio", 0.25)
+        self._ps_min_ratio: float = ps.get("min_ratio", 0.25)
+        self._ps_base_ratio: float = ps.get("base_ratio", 0.35)
+        self._ps_max_ratio: float = ps.get("max_ratio", 0.50)
 
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}
