@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.stock.code import normalize_stock_code
 from app.domains.disclosure.models import Disclosure
+from app.domains.disclosure.score_utils import normalize_score_100
 from app.domains.portfolio.models import Holding
 from app.domains.portfolio.repositories import PortfolioRepository
 from app.domains.portfolio.schemas import (
@@ -547,7 +548,7 @@ class PortfolioService:
                     take_profit_price=tp_price,
                     event_type=disc.event_type if disc else None,
                     report_nm=disc.report_nm if disc else None,
-                    ai_score=disc.ai_score if disc else None,
+                    ai_score=normalize_score_100(disc.ai_score, disc.entry_score) if disc else None,
                     entered_at=buy_dt.isoformat() if buy_dt else None,
                 )
             )

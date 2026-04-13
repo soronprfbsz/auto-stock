@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.disclosure.repositories import DisclosureRepository
 from app.domains.disclosure.schemas import CollectResultResponse, DisclosureResponse
+from app.domains.disclosure.score_utils import normalize_score_100, normalize_threshold_100
 from app.domains.setting.repositories import SettingRepository
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
@@ -48,13 +49,13 @@ class DisclosureService:
                 report_nm=d.report_nm,
                 rcept_dt=d.rcept_dt,
                 event_type=d.event_type,
-                ai_score=d.ai_score,
+                ai_score=normalize_score_100(d.ai_score, d.entry_score),
                 ai_sentiment=d.ai_sentiment,
                 ai_reasoning=d.ai_reasoning,
                 is_actionable=d.is_actionable,
                 risk_flags=d.risk_flags,
                 exclude_reason=d.exclude_reason,
-                entry_score=d.entry_score,
+                entry_score=normalize_score_100(d.ai_score, d.entry_score),
                 entered_price=d.entered_price,
                 entered_at=d.entered_at,
                 exit_due_at=d.exit_due_at,
@@ -96,20 +97,24 @@ class DisclosureService:
         # 3. AI 분석 + 점수 부여
         repo = SettingRepository(self._db)
         strategy_cfg = await repo.find_active_strategy_config("strategy")
-        min_score = (strategy_cfg.config if strategy_cfg else {}).get("min_ai_score", 20)
+        min_score = normalize_threshold_100(
+            (strategy_cfg.config if strategy_cfg else {}).get("min_ai_score", 20),
+            default=50.0,
+        )
 
         analyzer = SwingAnalyzer()
         actionable_count = 0
         for d in positive:
             try:
                 result = await analyzer.analyze(d)
-                d.ai_score = result.final_score
+                normalized_score = normalize_score_100(result.final_score)
+                d.ai_score = normalized_score
                 d.ai_sentiment = result.sentiment
                 d.ai_reasoning = result.reasoning
                 d.event_type = result.event_type
                 d.risk_flags = json.dumps(result.risk_flags) if result.risk_flags else None
-                d.entry_score = result.final_score
-                d.is_actionable = result.final_score >= min_score and not result.risk_flags
+                d.entry_score = normalized_score
+                d.is_actionable = (normalized_score or 0) >= min_score and not result.risk_flags
                 if d.is_actionable:
                     actionable_count += 1
             except Exception as e:

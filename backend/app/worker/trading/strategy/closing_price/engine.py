@@ -17,6 +17,7 @@ from app.common.market.timezone import KST
 from app.common.notification.telegram import send_telegram
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.disclosure.models import Disclosure
+from app.domains.disclosure.score_utils import clamp_score_100
 from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
@@ -332,6 +333,7 @@ class ClosingPriceEngine:
         tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
         for c in self._candidates:
+            normalized_score = int(clamp_score_100(c.score) or 0)
             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
             self._db.add(
                 Disclosure(
@@ -342,11 +344,11 @@ class ClosingPriceEngine:
                     report_nm=f"{tag} {c.detail[:60]}",
                     rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
                     rcept_dt=today_str,
-                    ai_score=min(30, int(c.score)),
+                    ai_score=normalized_score,
                     ai_sentiment="positive",
                     ai_reasoning=c.detail[:500],
                     event_type="other",
-                    entry_score=int(c.score),
+                    entry_score=normalized_score,
                     is_actionable=True,
                     trading_mode=self._trading_mode,
                 )

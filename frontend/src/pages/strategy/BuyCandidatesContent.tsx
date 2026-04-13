@@ -10,6 +10,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getDisplayScore, getDisplayScoreScale, isPassingDisplayScore } from "@/shared/lib/disclosure-score";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
@@ -150,6 +151,9 @@ export function BuyCandidatesContent() {
             const rsiMeta = parseRsiMeta(d.reportNm);
             const status = getStatusInfo(d);
             const isExpanded = expandedId === d.id;
+            const displayScore = getDisplayScore(d.entryScore, d.aiScore);
+            const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);
+            const scorePassed = isPassingDisplayScore(displayScore, scoreScale);
 
             return (
               <div key={d.id} className={`ui-card overflow-hidden ${d.isActionable && !d.enteredAt ? "border-gold/20" : ""}`}>
@@ -190,10 +194,10 @@ export function BuyCandidatesContent() {
 
                     {/* 점수 + 토글 */}
                     <div className="flex items-center gap-2 shrink-0">
-                      {d.aiScore != null && (
+                      {displayScore != null && scoreScale != null && (
                         <div className="text-right">
-                          <p className={`text-lg font-bold num leading-tight ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(0)}</p>
-                          <p className="text-[9px] text-tx-3">/30점</p>
+                          <p className={`text-lg font-bold num leading-tight ${scorePassed ? "text-gold" : "text-tx-3"}`}>{displayScore.toFixed(0)}</p>
+                          <p className="text-[9px] text-tx-3">/{scoreScale}점</p>
                         </div>
                       )}
                       <button
@@ -233,7 +237,7 @@ export function BuyCandidatesContent() {
                         <div className="flex items-center gap-3 text-xs text-tx-3">
                           {d.eventType && <span>이벤트: {EVENT_LABELS[d.eventType] ?? d.eventType}</span>}
                           {d.aiSentiment && <span>감정: {d.aiSentiment}</span>}
-                          {d.entryScore != null && <span>진입점수: <span className="num">{d.entryScore.toFixed(1)}</span></span>}
+                          {displayScore != null && scoreScale != null && <span>평가점수: <span className="num">{displayScore.toFixed(1)}/{scoreScale}</span></span>}
                         </div>
                       )}
                       <div className="text-[10px] text-tx-3">

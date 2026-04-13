@@ -6,6 +6,7 @@ from app.common.dependency import get_db, get_redis
 from app.common.exceptions import NotFoundError, ValidationError
 from app.common.schema import ListResponse
 from app.common.seeds import reset_to_defaults
+from app.domains.disclosure.score_utils import clamp_score_100
 from app.domains.setting.schemas import (
     EngineParamsResponse,
     ScanCandidateResponse,
@@ -247,7 +248,7 @@ async def _run_closing_scan(
             ScanCandidateResponse(
                 stock_code=c.stock_code,
                 corp_name=c.stock_name,
-                score=int(c.score),
+                score=int(clamp_score_100(c.score) or 0),
                 headline=c.detail[:60],
                 detail=c.detail,
                 tags=[
@@ -312,7 +313,7 @@ async def _run_pullback_scan(
             ScanCandidateResponse(
                 stock_code=c.stock_code,
                 corp_name=c.stock_name,
-                score=int(c.score),
+                score=int(clamp_score_100(c.score) or 0),
                 headline=c.detail[:60],
                 detail=c.detail,
                 tags=[

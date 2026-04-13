@@ -546,7 +546,7 @@ class SwingEngine:
                         continue
 
                 # 포지션 크기 결정 — 3-tier 스코어 연동 + 레짐 조정
-                score = candidate.entry_score or candidate.ai_score or 15
+                score = candidate.entry_score or candidate.ai_score or 50
                 if score >= self._ps_tier_max_threshold:
                     position_ratio = self._ps_max_ratio
                     ps_tier = "large"
@@ -651,7 +651,7 @@ class SwingEngine:
                     await send_telegram(
                         f"[RSI모멘텀 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
                         f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
-                        f"  점수: {score}/30 | 포지션: {position_ratio:.0%}\n"
+                        f"  점수: {score}/100 | 포지션: {position_ratio:.0%}\n"
                         f"  {candidate.report_nm[:50]}"
                     )
                     current_holdings += 1
@@ -956,7 +956,7 @@ class SwingEngine:
                         continue
 
                 # final_score 연동 3-tier 포지션 크기
-                score = candidate.entry_score or candidate.ai_score or 15
+                score = candidate.entry_score or candidate.ai_score or 50
                 if score >= self._ps_tier_max_threshold:
                     position_ratio = self._ps_max_ratio
                     ps_tier = "large"
@@ -1068,7 +1068,7 @@ class SwingEngine:
                     await send_telegram(
                         f"{entry_label} {candidate.corp_name}({candidate.stock_code})\n"
                         f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
-                        f"  유형: {event_type} | 점수: {score}/30\n"
+                        f"  유형: {event_type} | 점수: {score}/100\n"
                         f"  만기: {exit_due_str} ({max_days}거래일)\n"
                         f"  사유: {candidate.report_nm[:40]}"
                     )

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.disclosure.score_utils import normalize_score_100, normalize_threshold_100
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
@@ -79,7 +80,7 @@ class DisclosureScanService:
             )
             return []
 
-        min_score = self._cfg.get("min_ai_score", 18)
+        min_score = normalize_threshold_100(self._cfg.get("min_ai_score", 18), default=50.0)
         candidates: list[DisclosureScanCandidate] = []
 
         # AI 분석 — 병렬 처리
@@ -97,13 +98,14 @@ class DisclosureScanService:
             if isinstance(result, BaseException):
                 logger.warning("스윙 AI 분석 실패", stock_code=d.stock_code, error=str(result))
                 continue
-            d.ai_score = result.final_score
+            normalized_score = normalize_score_100(result.final_score)
+            d.ai_score = normalized_score
             d.ai_sentiment = result.sentiment
             d.ai_reasoning = result.reasoning
             d.event_type = result.event_type
             d.risk_flags = _json.dumps(result.risk_flags) if result.risk_flags else None
-            d.entry_score = min(100, int(result.final_score / 30 * 100))
-            d.is_actionable = result.final_score >= min_score and not result.risk_flags
+            d.entry_score = normalized_score
+            d.is_actionable = (normalized_score or 0) >= min_score and not result.risk_flags
 
             decision = "buy" if d.is_actionable else "hold"
             try:
@@ -127,7 +129,7 @@ class DisclosureScanService:
                     stock_code=d.stock_code,
                     corp_name=d.corp_name,
                     report_nm=d.report_nm,
-                    ai_score=result.final_score,
+                    ai_score=int(normalized_score or 0),
                     event_type=result.event_type,
                     sentiment=result.sentiment,
                     reasoning=result.reasoning[:300],
@@ -141,7 +143,7 @@ class DisclosureScanService:
                     strategy="swing",
                     stock_code=d.stock_code,
                     corp_name=d.corp_name,
-                    score=d.ai_score,
+                    score=normalized_score,
                     event_type=d.event_type,
                 )
 
@@ -156,7 +158,7 @@ class DisclosureScanService:
                 msg += (
                     f"• {c.corp_name}({c.stock_code})\n"
                     f"  {c.report_nm[:35]}\n"
-                    f"  점수: {c.ai_score}/30 | 유형: {c.event_type}\n"
+                    f"  점수: {c.ai_score}/100 | 유형: {c.event_type}\n"
                 )
             await send_telegram(msg)
 

@@ -8,6 +8,7 @@ import { Button } from "@/shared/ui/Button";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getDisplayScore, getDisplayScoreScale, isPassingDisplayScore } from "@/shared/lib/disclosure-score";
 import usePagination from "@/shared/hooks/usePagination";
 
 interface Disclosure {
@@ -60,13 +61,17 @@ export function DisclosureContent() {
               <table className="ui-table">
                 <thead><tr>
                   <th className="text-center">수집일</th><th>종목</th><th>공시 제목</th>
-                  <th className="text-center">유형</th><th className="text-right">AI 점수</th>
+                  <th className="text-center">유형</th><th className="text-right">평가 점수</th>
                   <th className="text-center">판정</th>
                   <th className="text-right hidden md:table-cell">진입가</th>
                   <th className="text-center hidden md:table-cell">만기</th>
                 </tr></thead>
                 <tbody>
-                  {data.items.map((d) => (
+                  {data.items.map((d) => {
+                    const displayScore = getDisplayScore(d.entryScore, d.aiScore);
+                    const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);
+                    const scorePassed = isPassingDisplayScore(displayScore, scoreScale);
+                    return (
                     <tr key={d.id}>
                       <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
                       <td className="whitespace-nowrap">
@@ -77,7 +82,7 @@ export function DisclosureContent() {
                       <td className="max-w-xs"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
                       <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
                       <td className="text-right">
-                        {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : <span className="text-tx-3">-</span>}
+                        {displayScore != null ? <span className={`num font-semibold text-sm ${scorePassed ? "text-gold" : "text-tx-3"}`}>{displayScore.toFixed(1)}{scoreScale != null ? `/${scoreScale}` : ""}</span> : <span className="text-tx-3">-</span>}
                       </td>
                       <td className="text-center">
                         {d.enteredAt ? <Badge variant="success">진입</Badge> : d.excludeReason ? <span title={d.excludeReason ?? undefined}><Badge variant="default">제외</Badge></span> : d.isActionable ? <Badge variant="warning">대기</Badge> : <Badge variant="default">미달</Badge>}
@@ -85,23 +90,27 @@ export function DisclosureContent() {
                       <td className="text-right num text-tx-2 text-xs hidden md:table-cell">{d.enteredPrice ? formatKrw(d.enteredPrice) : "-"}</td>
                       <td className="text-center num text-tx-3 text-xs hidden md:table-cell whitespace-nowrap">{d.exitDueAt ? formatDateTime(d.exitDueAt) : "-"}</td>
                     </tr>
-                  ))}
+                  )})}
                 </tbody>
               </table>
             </div>
 
             <div className="px-4 md:px-5 py-3 space-y-3 border-t border-border">
               <p className="text-xs font-semibold text-tx-3">최근 AI 분석 근거</p>
-              {data.items.filter((d) => d.aiReasoning).slice(0, 3).map((d) => (
+              {data.items.filter((d) => d.aiReasoning).slice(0, 3).map((d) => {
+                const displayScore = getDisplayScore(d.entryScore, d.aiScore);
+                const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);
+                const scorePassed = isPassingDisplayScore(displayScore, scoreScale);
+                return (
                 <div key={d.id} className="bg-bg rounded-lg p-3">
                   <div className="flex items-center gap-2 mb-1">
                     <span className="text-xs font-medium">{d.corpName}</span>
                     <span className="num text-xs text-tx-3">{d.stockCode}</span>
-                    {d.aiScore != null && <span className={`num text-xs font-semibold ${d.aiScore >= 18 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}점</span>}
+                    {displayScore != null && <span className={`num text-xs font-semibold ${scorePassed ? "text-gold" : "text-tx-3"}`}>{displayScore.toFixed(1)}{scoreScale != null ? `/${scoreScale}` : ""}점</span>}
                   </div>
                   <p className="text-xs text-tx-2 leading-relaxed line-clamp-3">{d.aiReasoning}</p>
                 </div>
-              ))}
+              )})}
             </div>
 
             {data.pagination && data.pagination.totalCount > 0 && (
