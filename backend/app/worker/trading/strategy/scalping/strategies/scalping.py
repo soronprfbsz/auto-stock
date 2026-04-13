@@ -6,6 +6,7 @@ from app.worker.trading.ai_advisor.base import AiAdvisorBase
 from app.worker.trading.constants import AI_BLOCK_MIN_CONFIDENCE
 from app.worker.trading.strategy.scalping.indicators.registry import IndicatorRegistry
 from app.worker.trading.strategy.scalping.strategies.base import Signal, StrategyBase
+from app.worker.trading.strategy.scalping.tier_classifier import SignalTierClassifier
 
 logger = structlog.get_logger()
 
@@ -13,7 +14,7 @@ logger = structlog.get_logger()
 class ScalpingStrategy(StrategyBase):
     """지표 기반 스캘핑 전략
 
-    진입 판단: 기술적 지표 다수결 (2개 이상 일치)
+    진입 판단: 신호 조합의 신뢰도 기반 Tier 분류 (max/base/min)
     AI 역할: 예외 차단 필터 (명확히 위험한 상황만 거부)
     """
 
@@ -70,15 +71,19 @@ class ScalpingStrategy(StrategyBase):
             )
             return None
 
+        signal_names = [s["indicator"] for s in signals]
+        tier, tier_reason = SignalTierClassifier.classify(signal_names)
+
         logger.info(
             "스캘핑 신호 감지",
             stock_code=stock_code,
             direction=primary_direction,
             strength=signal_strength,
-            signals=[s["indicator"] for s in signals],
+            tier=tier,
+            tier_reason=tier_reason,
+            signals=signal_names,
             strategy="scalping",
         )
-        signal_names = [s["indicator"] for s in signals]
 
         # AI 예외 차단 필터: 명확히 위험한 상황만 거부 (skip_ai=True면 생략)
         ai_decision = "skipped" if self._skip_ai else None
@@ -139,11 +144,12 @@ class ScalpingStrategy(StrategyBase):
         return Signal(
             stock_code=stock_code,
             action=primary_direction,
-            reason=f"지표 {signal_strength}개 일치 ({', '.join(signal_names)})",
+            reason=f"Tier {tier.upper()}: {tier_reason} ({', '.join(signal_names)})",
             indicators=indicator_values,
             confidence=signal_strength / len(self._registry._indicators),
             signal_names=signal_names,
             ai_decision=ai_decision,
             ai_reasoning=ai_reasoning,
             evaluation_stage="ai_pass" if not self._skip_ai else "signal",
+            signal_tier=tier,
         )

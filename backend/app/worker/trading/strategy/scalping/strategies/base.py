@@ -17,6 +17,7 @@ class Signal:
     ai_decision: str | None = None
     ai_reasoning: str | None = None
     evaluation_stage: str = "signal"
+    signal_tier: str | None = None  # scalping: max | base | min
 
 
 class StrategyBase(ABC):
