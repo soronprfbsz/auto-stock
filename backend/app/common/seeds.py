@@ -50,11 +50,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "daily_max_loss_rate": -0.08,
-                "max_consecutive_losses": 4,
-                "daily_max_trades": 15,
-                "daily_max_order_amount": 10000000,
-                "min_order_interval_sec": 600,
                 "max_concurrent_holdings": 7,
             },
             "guide": {
@@ -158,11 +153,6 @@ SEED_CONFIGS = [
                 "max_ratio": 0.50,
             },
             "risk": {
-                "daily_max_loss_rate": -1.0,
-                "max_consecutive_losses": 999,
-                "daily_max_trades": 999,
-                "daily_max_order_amount": 1000000000,
-                "min_order_interval_sec": 120,
                 "max_concurrent_holdings": 6,
             },
             "guide": {
@@ -223,11 +213,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "daily_max_loss_rate": -0.08,
-                "max_consecutive_losses": 4,
-                "daily_max_trades": 15,
-                "daily_max_order_amount": 10000000,
-                "min_order_interval_sec": 600,
                 "max_concurrent_holdings": 7,
             },
             "guide": {
@@ -291,11 +276,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "daily_max_loss_rate": -0.10,
-                "max_consecutive_losses": 4,
-                "daily_max_trades": 15,
-                "daily_max_order_amount": 10000000,
-                "min_order_interval_sec": 60,
                 "max_concurrent_holdings": 6,
             },
             "guide": {
@@ -357,11 +337,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "daily_max_loss_rate": -0.10,
-                "max_consecutive_losses": 4,
-                "daily_max_trades": 15,
-                "daily_max_order_amount": 10000000,
-                "min_order_interval_sec": 60,
                 "max_concurrent_holdings": 6,
             },
             "guide": {
@@ -432,11 +407,6 @@ SEED_CONFIGS = [
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "daily_max_loss_rate": -0.10,
-                "max_consecutive_losses": 4,
-                "daily_max_trades": 15,
-                "daily_max_order_amount": 100000000,
-                "min_order_interval_sec": 60,
                 "max_concurrent_holdings": 6,
             },
             "guide": {
@@ -510,15 +480,10 @@ SEED_CONFIGS = [
                 "max_ratio": 0.50,
             },
             "risk": {
-                "daily_max_loss_rate": -1.0,
-                "max_consecutive_losses": 999,
-                "consecutive_loss_cooldown_min": 30,
-                "daily_max_trades": 999,
                 "max_concurrent_holdings": 3,
+                "consecutive_loss_cooldown_min": 30,
                 "same_stock_loss_cooldown_min": 20,
                 "max_loss_per_stock_per_day": 2,
-                "daily_max_order_amount": 1_000_000_000,
-                "min_order_interval_sec": 60,
             },
             "ai": {
                 "role": "block_only",

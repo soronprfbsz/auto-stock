@@ -24,18 +24,13 @@ class RiskManager:
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
-        # 리스크 한도 (설정 가능)
-        self.max_position_ratio: float = cfg.get("max_position_ratio", 0.2)
-        self.daily_max_loss_rate: float = cfg.get("daily_max_loss_rate", -0.03)
-        self.weekly_max_loss_rate: float = cfg.get("weekly_max_loss_rate", -0.07)
-        self.monthly_max_loss_rate: float = cfg.get("monthly_max_loss_rate", -0.15)
-        self.max_consecutive_losses: int = cfg.get("max_consecutive_losses", 3)
-        self.daily_max_trades: int = cfg.get("daily_max_trades", 20)
-        self.daily_max_order_amount: int = cfg.get("daily_max_order_amount", 10_000_000)
-        self.min_order_interval_sec: int = cfg.get("min_order_interval_sec", 120)
-        self.stop_loss_rate: float = cfg.get("stop_loss_rate", -0.05)
-        self.take_profit_rate: float = cfg.get("take_profit_rate", 0.10)
-        self._max_concurrent_holdings: int = cfg.get("max_concurrent_holdings", 3)
+        # 리스크 한도 — None이면 해당 체크를 건너뜀 (전략에 맞지 않는 제한은 설정하지 않음)
+        self.daily_max_loss_rate: float | None = cfg.get("daily_max_loss_rate")
+        self.max_consecutive_losses: int | None = cfg.get("max_consecutive_losses")
+        self.daily_max_trades: int | None = cfg.get("daily_max_trades")
+        self.daily_max_order_amount: int | None = cfg.get("daily_max_order_amount")
+        self.min_order_interval_sec: int | None = cfg.get("min_order_interval_sec")
+        self._max_concurrent_holdings: int = cfg.get("max_concurrent_holdings", 10)
 
         # 상태 추적
         self._daily_trade_count: int = 0
@@ -60,32 +55,33 @@ class RiskManager:
         if current_holding_count >= self._max_concurrent_holdings:
             return False, f"동시 보유 종목 수 제한({self._max_concurrent_holdings}개) 도달"
 
-        # 일일 거래 중단 상태
+        # 일일 거래 중단 상태 (daily_max_loss_rate 설정 시에만)
         if self._is_daily_stopped:
             return False, "일일 손실 한도 초과로 거래 중단"
 
-        # 일일 거래 횟수
-        if self._daily_trade_count >= self.daily_max_trades:
+        # 일일 거래 횟수 (설정 시에만)
+        if self.daily_max_trades is not None and self._daily_trade_count >= self.daily_max_trades:
             return False, f"일일 최대 거래 횟수 초과 ({self.daily_max_trades})"
 
-        # 일일 주문 금액 상한
-        if self._daily_order_amount + order_amount > self.daily_max_order_amount:
+        # 일일 주문 금액 상한 (설정 시에만)
+        if (
+            self.daily_max_order_amount is not None
+            and self._daily_order_amount + order_amount > self.daily_max_order_amount
+        ):
             return False, f"일일 최대 주문 금액 초과 ({self.daily_max_order_amount:,}원)"
 
-        # 종목당 최대 투자 비율 — position_sizing으로 대체됨 (제거)
-        # CapitalManager의 3-tier position_sizing이 상한을 관리하므로 중복 체크 불필요
-
-        # 연속 손실 횟수
-        if self._consecutive_losses >= self.max_consecutive_losses:
+        # 연속 손실 횟수 (설정 시에만)
+        if self.max_consecutive_losses is not None and self._consecutive_losses >= self.max_consecutive_losses:
             return False, f"연속 손실 {self.max_consecutive_losses}회 도달, 당일 거래 중단"
 
-        # 동일 종목 최소 주문 간격
-        last_time = self._last_order_times.get(stock_code)
-        if last_time:
-            elapsed = (datetime.now(timezone.utc) - last_time).total_seconds()
-            if elapsed < self.min_order_interval_sec:
-                remaining = int(self.min_order_interval_sec - elapsed)
-                return False, f"동일 종목 주문 간격 미충족 (잔여 {remaining}초)"
+        # 동일 종목 최소 주문 간격 (설정 시에만)
+        if self.min_order_interval_sec is not None:
+            last_time = self._last_order_times.get(stock_code)
+            if last_time:
+                elapsed = (datetime.now(timezone.utc) - last_time).total_seconds()
+                if elapsed < self.min_order_interval_sec:
+                    remaining = int(self.min_order_interval_sec - elapsed)
+                    return False, f"동일 종목 주문 간격 미충족 (잔여 {remaining}초)"
 
         return True, "OK"
 
@@ -102,8 +98,8 @@ class RiskManager:
         else:
             self._consecutive_losses = 0
 
-        # 일일 손실률 체크 및 한도 초과 시 거래 중단
-        if self._daily_profit_loss < 0 and total_asset > 0:
+        # 일일 손실률 체크 및 한도 초과 시 거래 중단 (설정 시에만)
+        if self.daily_max_loss_rate is not None and self._daily_profit_loss < 0 and total_asset > 0:
             daily_loss_rate = self._daily_profit_loss / total_asset
             if daily_loss_rate <= self.daily_max_loss_rate:
                 self._is_daily_stopped = True
