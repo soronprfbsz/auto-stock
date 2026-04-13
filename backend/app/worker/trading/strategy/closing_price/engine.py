@@ -72,6 +72,11 @@ class ClosingPriceEngine:
         self._non_business_day_logged: str = ""
         self._candidates: list = []
 
+        # position_sizing 기본값 (_load_config에서 덮어씀)
+        self._ps_min_ratio: float = 0.08
+        self._ps_base_ratio: float = 0.12
+        self._ps_max_ratio: float = 0.18
+
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
         config = self._injected_config
@@ -94,6 +99,13 @@ class ClosingPriceEngine:
 
         risk_config = config.get("risk", {}) if config else {}
         self._risk_manager = RiskManager(risk_config)
+
+        # position_sizing 설정 로드 (없으면 기본값 유지)
+        ps = (config or {}).get("position_sizing", {})
+        if ps:
+            self._ps_min_ratio = ps.get("min_ratio", self._ps_min_ratio)
+            self._ps_base_ratio = ps.get("base_ratio", self._ps_base_ratio)
+            self._ps_max_ratio = ps.get("max_ratio", self._ps_max_ratio)
         logger.info("종가베팅 설정 로드", config=self._cfg, strategy=self._strategy_type)
 
     async def _init_kis(self) -> None:
@@ -410,7 +422,26 @@ class ClosingPriceEngine:
                 if current_price <= 0:
                     continue
 
-                position_ratio = self._cfg["position_ratio"]
+                # entry_score 기반 3-tier 포지션 사이징
+                score = c.score or 0
+                if score >= 80:
+                    position_ratio = self._ps_max_ratio
+                    ps_tier = "large"
+                elif score >= 50:
+                    position_ratio = self._ps_base_ratio
+                    ps_tier = "base"
+                else:
+                    position_ratio = self._ps_min_ratio
+                    ps_tier = "small"
+                logger.info(
+                    "포지션 사이징",
+                    tier=ps_tier,
+                    ratio=position_ratio,
+                    score=score,
+                    stock_code=c.stock_code,
+                    strategy=self._strategy_type,
+                )
+
                 if self._capital_manager:
                     quantity = self._capital_manager.calculate_quantity(
                         self._strategy_type,
