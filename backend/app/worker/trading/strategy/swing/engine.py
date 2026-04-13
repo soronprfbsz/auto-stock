@@ -136,6 +136,18 @@ class SwingEngine:
         self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._cfg = dict(_DEFAULTS)
 
+        # position_sizing 기본값 (_load_config에서 덮어씀)
+        # swing: 공시 기반 (min=0.06, base=0.10, max=0.15)
+        # swing_rsi_momentum: RSI 기반 (min=0.05, base=0.08, max=0.12)
+        if strategy_type == "swing_rsi_momentum":
+            self._ps_min_ratio: float = 0.05
+            self._ps_base_ratio: float = 0.08
+            self._ps_max_ratio: float = 0.12
+        else:
+            self._ps_min_ratio: float = 0.06
+            self._ps_base_ratio: float = 0.10
+            self._ps_max_ratio: float = 0.15
+
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
 
@@ -176,6 +188,13 @@ class SwingEngine:
             risk_cfg = await repo.find_active_strategy_config("risk")
             risk_config = risk_cfg.config if risk_cfg else {}
         self._risk_manager = RiskManager(risk_config)
+
+        # position_sizing 설정 로드 (없으면 기본값 유지)
+        ps = (config or {}).get("position_sizing", {})
+        if ps:
+            self._ps_min_ratio = ps.get("min_ratio", self._ps_min_ratio)
+            self._ps_base_ratio = ps.get("base_ratio", self._ps_base_ratio)
+            self._ps_max_ratio = ps.get("max_ratio", self._ps_max_ratio)
 
     async def _init_kis(self) -> None:
         mode = await get_trading_mode(self._redis)
@@ -520,15 +539,26 @@ class SwingEngine:
                         )
                         continue
 
-                # 포지션 크기 결정 — 스코어 연동 + 레짐 조정
+                # 포지션 크기 결정 — 3-tier 스코어 연동 + 레짐 조정
                 score = candidate.entry_score or candidate.ai_score or 15
-                if score >= 25:
-                    position_ratio = 0.12
-                elif score >= 20:
-                    position_ratio = 0.08
+                if score >= 80:
+                    position_ratio = self._ps_max_ratio
+                    ps_tier = "large"
+                elif score >= 50:
+                    position_ratio = self._ps_base_ratio
+                    ps_tier = "base"
                 else:
-                    position_ratio = 0.05
+                    position_ratio = self._ps_min_ratio
+                    ps_tier = "small"
                 position_ratio *= position_multiplier
+                logger.info(
+                    "포지션 사이징",
+                    tier=ps_tier,
+                    ratio=position_ratio,
+                    score=score,
+                    stock_code=candidate.stock_code,
+                    strategy=self._strategy_type,
+                )
 
                 if self._capital_manager:
                     quantity = self._capital_manager.calculate_quantity(
@@ -918,14 +948,25 @@ class SwingEngine:
                         )
                         continue
 
-                # final_score 연동 포지션 크기
+                # final_score 연동 3-tier 포지션 크기
                 score = candidate.entry_score or candidate.ai_score or 15
-                if score >= 25:
-                    position_ratio = 0.15
-                elif score >= 20:
-                    position_ratio = 0.10
+                if score >= 80:
+                    position_ratio = self._ps_max_ratio
+                    ps_tier = "large"
+                elif score >= 50:
+                    position_ratio = self._ps_base_ratio
+                    ps_tier = "base"
                 else:
-                    position_ratio = 0.06
+                    position_ratio = self._ps_min_ratio
+                    ps_tier = "small"
+                logger.info(
+                    "포지션 사이징",
+                    tier=ps_tier,
+                    ratio=position_ratio,
+                    score=score,
+                    stock_code=candidate.stock_code,
+                    strategy=self._strategy_type,
+                )
 
                 if self._capital_manager:
                     quantity = self._capital_manager.calculate_quantity(
