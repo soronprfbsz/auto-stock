@@ -50,7 +50,7 @@ class RsiMomentumScanService:
             min_rsi_threshold=rsi_cfg.get("rsi_threshold", 30.0),
             min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
         )
-        self._scan_universe_limit = strategy_config.get("scan_universe_limit", 120)
+        self._scan_universe_limit = strategy_config.get("scan_universe_limit", 150)
         self._market_regime: str = "normal"
 
     async def _get_kis_stock(self) -> KisDomesticStock:

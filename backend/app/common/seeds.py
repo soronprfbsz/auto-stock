@@ -192,7 +192,7 @@ SEED_CONFIGS = [
                 "rsi_threshold": 34.0,
                 "min_3m_performance": -0.05,
             },
-            "scan_universe_limit": 120,
+            "scan_universe_limit": 150,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.03},

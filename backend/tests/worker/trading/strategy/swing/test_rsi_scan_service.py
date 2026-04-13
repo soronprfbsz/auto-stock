@@ -30,11 +30,11 @@ async def test_scan_universe_limit_initialization():
 
 @pytest.mark.asyncio
 async def test_scan_universe_limit_default():
-    """scan_universe_limit이 없을 때 기본값 120 사용"""
+    """scan_universe_limit이 없을 때 기본값 150 사용"""
     db = AsyncMock(spec=AsyncSession)
     redis_client = MagicMock()
 
-    # scan_universe_limit 없음 → 기본값 120
+    # scan_universe_limit 없음 → 기본값 150
     strategy_config = {
         "rsi_momentum": {
             "rsi_threshold": 32.0,
@@ -44,7 +44,7 @@ async def test_scan_universe_limit_default():
 
     service = RsiMomentumScanService(db, redis_client, strategy_config)
 
-    assert service._scan_universe_limit == 120, "기본값 120이 사용되어야 함"
+    assert service._scan_universe_limit == 150, "기본값 150이 사용되어야 함"
 
 
 @pytest.mark.asyncio
