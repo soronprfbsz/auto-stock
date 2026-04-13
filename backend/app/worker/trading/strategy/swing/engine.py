@@ -483,6 +483,7 @@ class SwingEngine:
                     select(Disclosure)
                     .where(
                         Disclosure.is_actionable == True,  # noqa: E712
+                        Disclosure.is_representative == True,  # noqa: E712
                         Disclosure.entered_at.is_(None),
                         Disclosure.trading_mode == self._trading_mode,
                     )
@@ -894,6 +895,7 @@ class SwingEngine:
                     select(Disclosure)
                     .where(
                         Disclosure.is_actionable == True,  # noqa: E712
+                        Disclosure.is_representative == True,  # noqa: E712
                         Disclosure.entered_at.is_(None),
                         Disclosure.trading_mode == self._trading_mode,
                     )

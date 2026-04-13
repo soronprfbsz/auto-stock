@@ -12,14 +12,14 @@ from app.common.database import Base
 
 class Disclosure(Base):
     __tablename__ = "disclosure"
-    __table_args__ = (
-        UniqueConstraint("rcept_no", "trading_mode", name="uq_disclosure_rcept_no_mode"),
-    )
+    __table_args__ = (UniqueConstraint("rcept_no", "trading_mode", name="uq_disclosure_rcept_no_mode"),)
 
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     rcept_no: Mapped[str] = mapped_column(String(40), nullable=False)
     strategy_config_id: Mapped[str | None] = mapped_column(
-        UUID(as_uuid=False), ForeignKey("strategy_config.id"), index=True,
+        UUID(as_uuid=False),
+        ForeignKey("strategy_config.id"),
+        index=True,
     )
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     corp_name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -46,5 +46,12 @@ class Disclosure(Base):
     entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     exit_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 보유 만기일
 
+    is_representative: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default="false",
+        default=False,
+        index=True,
+    )
     trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
