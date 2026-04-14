@@ -1,7 +1,9 @@
-"""횡보장 감지기
+"""레짐 감지기
 
-지수 등락률, ATR 수준, 스크리닝 통과 종목수를 종합하여
-장중 횡보 상태를 판단하고 신규 진입을 제한한다.
+KOSPI 등락률 기반으로 시장 폭락 또는 횡보 상태를 판단하고 신규 진입을 제한한다.
+
+- 시장 폭락 (hard block): KOSPI < -1.5%
+- 횡보장 (soft block): KOSPI 등락 ±0.1% 이하 + 스캔 통과 종목 부족
 """
 
 import structlog
@@ -12,13 +14,16 @@ logger = structlog.get_logger()
 
 
 class RegimeDetector:
-    """장 상태 감지 — 횡보장이면 신규 진입을 제한한다."""
+    """장 상태 감지 — 시장 폭락 또는 횡보장이면 신규 진입을 제한한다."""
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
         self._index_flat_threshold: float = cfg.get("index_flat_threshold", 0.001)
-        self._atr_low_ratio: float = cfg.get("atr_low_ratio", 0.7)
+        self._market_crash_threshold: float = cfg.get("market_crash_threshold", -0.015)
         self._min_active_stocks: int = cfg.get("min_active_stocks", 0)
+        # VKOSPI 임계값 (향후 KIS API 연동 시 활성화)
+        self._vkospi_caution: float = cfg.get("vkospi_caution_threshold", 28)
+        self._vkospi_block: float = cfg.get("vkospi_block_threshold", 35)
         self._is_sideways: bool = False
 
     @property
@@ -30,17 +35,32 @@ class RegimeDetector:
         kis_stock: KisDomesticStock,
         scan_passed_count: int,
     ) -> bool:
-        """횡보장 여부를 갱신하고 반환한다."""
+        """레짐 상태를 갱신하고 진입 차단 여부를 반환한다."""
         sideways_signals = 0
 
-        # 1. 지수 등락률 체크 (KOSPI: 0001, KOSDAQ: 1001)
+        # 1. KOSPI 등락률 체크
         try:
             kospi = await kis_stock.get_price("0001")
-            change_rate = abs(float(kospi.change_rate or 0)) / 100
-            if change_rate <= self._index_flat_threshold:
+            change_rate = float(kospi.change_rate or 0) / 100  # 부호 보존
+
+            # 시장 폭락 감지 (hard block): KOSPI < -1.5%
+            if change_rate < self._market_crash_threshold:
+                prev = self._is_sideways
+                self._is_sideways = True
+                if not prev:
+                    logger.info(
+                        "시장 폭락 감지 — 진입 차단",
+                        kospi_change=f"{change_rate:.2%}",
+                        threshold=f"{self._market_crash_threshold:.2%}",
+                        strategy="daytrading",
+                    )
+                return True
+
+            # 횡보장 감지 (방향성 없는 flat)
+            if abs(change_rate) <= self._index_flat_threshold:
                 sideways_signals += 1
         except Exception:
-            pass  # 지수 조회 실패 시 이 조건 스킵
+            pass  # 지수 조회 실패 시 스킵
 
         # 2. 스크리닝 통과 종목수 부족
         if scan_passed_count < self._min_active_stocks:

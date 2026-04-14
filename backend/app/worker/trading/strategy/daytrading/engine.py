@@ -1,14 +1,14 @@
-"""데이트레이딩 엔진 — ORB 돌파 + VWAP 눌림 재개 장중 매매
+"""데이트레이딩 엔진 — 인트라데이 스윙 (ORB 돌파 + VWAP 눌림 재개)
 
 진입 경로:
-- 1차 ORB 돌파 (09:05~10:30): 개장 5분 레인지 수집 → 돌파 진입
-- 2차 VWAP 눌림 재개 (13:00~14:20): 추세 고점 형성 후 VWAP 눌림→복귀 시 진입
+- 1차 ORB 돌파 (09:30~10:30): 09:00~09:30 첫 30분봉으로 오프닝 레인지 확정 → 돌파 진입
+- 2차 VWAP 눌림 재개 (14:00~14:30): 추세 고점 형성 후 VWAP 눌림→복귀 시 진입
   - ORB range 미설정(장중 재기동 등) 시 VWAP fallback 경로로 오후 진입 가능
   - fallback은 강화 필터 적용 (min_candles, min_recent_up_candles)
 
 청산:
 - 장중 청산 (손절/빠른실패/VWAP이탈/분할익절)
-- 15:15~15:20 강제 청산
+- 15:00~15:05 강제 청산
 """
 
 import asyncio
@@ -94,12 +94,13 @@ class DayTradingEngine:
         self._atr = AtrIndicator(period=14)
 
         # 시간 윈도우 파싱 (HH:MM → (hour, minute))
-        self._orb_start = self._parse_time(windows.get("orb_start", "09:05"))
+        self._orb_start = self._parse_time(windows.get("orb_start", "09:00"))  # OR 수집 시작
+        self._orb_entry_start = self._parse_time(windows.get("orb_entry_start", "09:30"))  # 실제 진입 허용
         self._orb_end = self._parse_time(windows.get("orb_end", "10:30"))
-        self._pb_start = self._parse_time(windows.get("pullback_start", "13:00"))
-        self._pb_end = self._parse_time(windows.get("pullback_end", "14:20"))
-        self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:15"))
-        self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:20"))
+        self._pb_start = self._parse_time(windows.get("pullback_start", "14:00"))
+        self._pb_end = self._parse_time(windows.get("pullback_end", "14:30"))
+        self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:00"))
+        self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:05"))
 
         self._max_holdings: int = self._cfg.get("max_holdings", 3)
 
@@ -277,14 +278,14 @@ class DayTradingEngine:
                     await asyncio.sleep(300)
                     continue
 
-                # 강제 청산 (15:15~15:20)
+                # 강제 청산 (15:00~15:05)
                 if self._in_window(now_min, self._force_exit_start, self._force_exit_end):
                     if not self._force_exit_done_today:
                         await self._force_exit_all()
                         self._force_exit_done_today = True
 
                 # 장 외 시간 대기 → 다음 활성 시간까지 sleep
-                if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 20):
+                if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 5):
                     from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
@@ -298,10 +299,10 @@ class DayTradingEngine:
                     _last_holding_check = now_mono
                     await self._check_held_positions(now)
 
-                # 종목 스캔 (5분 간격, 09:05~14:20)
+                # 종목 스캔 (5분 간격, 09:00~14:30): OR 관찰 구간부터 시작해 구독 확보
                 if now_mono - self._last_scan >= self._scan_interval_sec and self._to_minutes(
-                    9, 5
-                ) <= now_min < self._to_minutes(14, 20):
+                    9, 0
+                ) <= now_min < self._to_minutes(14, 30):
                     self._last_scan = now_mono
                     await self._run_scan()
 
@@ -469,7 +470,7 @@ class DayTradingEngine:
         """장중 재기동 시 ORB/VWAP 계산을 위해 당일 1분봉을 복원한다."""
         if not self._kis_stock or stock_code in self._preloaded_stocks:
             return
-        if now.hour < 9 or (now.hour == 9 and now.minute < 5):
+        if now.hour < 9:
             return
 
         # 개선: 재시도 쿨다운을 초기화 (강제 복원)
@@ -636,8 +637,9 @@ class DayTradingEngine:
 
         # ── 2. 신규 진입 조건 ──
 
-        # 시간 윈도우: 1차 ORB (09:05~10:30) 또는 2차 VWAP (13:00~14:20)
-        in_orb_window = self._in_window(now_min, self._orb_start, self._orb_end)
+        # 시간 윈도우: OR 수집 09:00~10:30, 진입은 09:30(orb_entry_start) 이후만 허용
+        in_orb_window = self._in_window(now_min, self._orb_start, self._orb_end)  # OR 수집 포함
+        in_orb_entry = in_orb_window and now_min >= self._to_minutes(*self._orb_entry_start)
         in_pb_window = self._in_window(now_min, self._pb_start, self._pb_end)
         if not in_orb_window and not in_pb_window:
             return
@@ -667,13 +669,15 @@ class DayTradingEngine:
         if not self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))[0]:
             return
 
-        # OR 수집 (09:00~09:05: 첫 5개 캔들)
+        # OR 수집 (09:00~09:30: 첫 30개 1분봉으로 오프닝 레인지 확정)
         candles = agg.get_candles() if agg else []
-        if not self._orb.has_range(stock_code) and len(candles) >= self._cfg.get("orb_candle_count", 5):
+        if not self._orb.has_range(stock_code) and len(candles) >= self._cfg.get("orb_candle_count", 30):
             self._orb.try_set_range(stock_code, candles)
 
-        # ORB 윈도우에서는 ORB range 필수, VWAP 윈도우에서는 없어도 진입 가능
+        # ORB 윈도우: range 필수 + 09:30 이후만 진입 허용 / VWAP: range 없어도 가능
         if not self._orb.has_range(stock_code) and not in_pb_window:
+            return
+        if not in_orb_entry and not in_pb_window:
             return
 
         vwap = agg.get_intraday_vwap() if agg else 0

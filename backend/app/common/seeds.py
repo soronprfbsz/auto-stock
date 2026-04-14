@@ -75,7 +75,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "scalping",
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.25,
+            "capital_allocation_pct": 0.15,
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
@@ -241,7 +241,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "closing_price",
             "engine_type": "closing_price",
-            "capital_allocation_pct": 0.05,
+            "capital_allocation_pct": 0.10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
             "morning_exit_hour": 10,
@@ -300,7 +300,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "breakout",
             "engine_type": "breakout",
-            "capital_allocation_pct": 0.15,
+            "capital_allocation_pct": 0.20,
             "stop_loss_pct": -0.03,
             "take_profit_pct": 0.07,
             "morning_exit_hour": 10,
@@ -431,15 +431,16 @@ SEED_CONFIGS = [
             "engine_type": "daytrading",
             "capital_allocation_pct": 0.15,
             "max_holdings": 3,
-            "orb_candle_count": 5,
-            "orb_volume_ratio": 1.5,
+            "orb_candle_count": 30,
+            "orb_volume_ratio": 2.0,
             "trading_windows": {
-                "orb_start": "09:05",
+                "orb_start": "09:00",
+                "orb_entry_start": "09:30",
                 "orb_end": "10:30",
-                "pullback_start": "13:00",
-                "pullback_end": "14:20",
-                "force_exit_start": "15:15",
-                "force_exit_end": "15:20",
+                "pullback_start": "14:00",
+                "pullback_end": "14:30",
+                "force_exit_start": "15:00",
+                "force_exit_end": "15:05",
             },
             "screening": {
                 "min_trading_value": 30_000_000_000,
@@ -456,11 +457,11 @@ SEED_CONFIGS = [
                 "max_rsi": 75,
             },
             "exit_rules": {
-                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 1.5},
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 2.0},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.045},
                 "partial_take_profit": {
                     "is_enabled": True,
-                    "levels": [{"pct": 0.025, "sell_ratio": 0.5}],
+                    "levels": [{"pct": 0.025, "sell_ratio": 0.4}],
                 },
                 "trailing_stop": {"is_enabled": False},
                 "max_hold": {"is_enabled": False},
@@ -480,21 +481,32 @@ SEED_CONFIGS = [
                 "same_stock_loss_cooldown_min": 20,
                 "max_loss_per_stock_per_day": 2,
             },
+            "regime": {
+                "market_crash_threshold": -0.015,
+                "index_flat_threshold": 0.001,
+                "vkospi_caution_threshold": 28,
+                "vkospi_block_threshold": 35,
+                "min_active_stocks": 0,
+            },
             "ai": {
                 "role": "block_only",
                 "top_n_candidates": 5,
             },
             "guide": {
                 "summary": (
-                    "장 초반 강한 수급 종목을 오프닝 레인지 돌파(ORB)로 포착하여 "
-                    "당일 안에 전량 청산하는 모멘텀 데이트레이딩."
+                    "09:00~09:30 오프닝 레인지 확정 후, 09:30~10:30에 OR 고가 돌파 종목에 진입해 "
+                    "당일 1~3% 수익을 목표로 청산하는 인트라데이 스윙 전략."
                 ),
                 "buyTiming": (
-                    "09:00~09:05 오프닝 레인지 계산 후 09:05~10:30에 "
-                    "OR 고가 돌파 + VWAP 위 + 거래량 1.5배 확인 시 매수."
+                    "09:00~09:30 첫 30분봉 고가/저가로 오프닝 레인지 확정. "
+                    "09:30~10:30에 OR 고가 돌파 + VWAP 위 + 거래량 2배 확인 시 매수. "
+                    "오후 보조 진입: 14:00~14:30 VWAP 눌림 재개 패턴."
                 ),
-                "holdTiming": ("손절 -2.2% / 빠른 실패 3분 / VWAP+저점 이탈 / 분할 익절 +2.5%(50%) + +4.5%(전량)."),
-                "sellTiming": ("15:15 미청산 포지션 강제 청산 시작, 15:20까지 전량 종료. overnight 보유 금지."),
+                "holdTiming": (
+                    "손절 -2.2%(ATR×2.0 중 좁은 쪽) / 빠른 실패 3분 / VWAP+저점 이탈 / "
+                    "1차 익절 +2.5%(40%) → 잔량 VWAP 이탈 또는 2차 익절 +4.5% 전량."
+                ),
+                "sellTiming": "15:00 미청산 포지션 강제 청산 시작, 15:05까지 전량 종료. overnight 보유 금지.",
             },
         },
     },
