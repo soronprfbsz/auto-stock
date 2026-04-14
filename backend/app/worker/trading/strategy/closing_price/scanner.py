@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 import structlog
 
+from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
@@ -48,45 +49,70 @@ class ClosingPriceScanner:
         self._bb_period: int = cfg.get("bb_period", 20)
         self._bb_num_std: float = cfg.get("bb_num_std", 2.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
+        self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[ClosingPriceCandidate]:
         """종가베팅 후보 스캔"""
-        logger.info("종가베팅 스캔 시작", strategy="closing_price")
+        logger.info(
+            "종가베팅 스캔 시작",
+            strategy="closing_price",
+            scan_universe_limit=self._scan_universe_limit,
+        )
 
-        # 1. 등락률 상위 + 거래량 상위 종목 풀
-        rank_items = []
+        # 스캔 유니버스: KOSPI 마스터 → 코드 순 정렬 → 상위 N개 (대형주 proxy)
+        universe: list[dict] = []
         try:
-            change_rank = await kis_stock.get_change_rank(is_upper=True)
-            rank_items.extend(change_rank)
+            all_stocks = await load_stock_master()
+            kospi_stocks = sorted(
+                [s for s in all_stocks if s["market"] == "kospi"],
+                key=lambda x: x["code"],
+            )
+            universe = kospi_stocks[: self._scan_universe_limit]
+            logger.info(
+                "종가베팅 스캔 유니버스 (마스터)",
+                strategy="closing_price",
+                total_kospi=len(kospi_stocks),
+                universe_size=len(universe),
+            )
         except Exception as e:
-            logger.warning("등락률 순위 조회 실패", error=str(e), strategy="closing_price")
-        try:
-            vol_rank = await kis_stock.get_volume_rank()
-            seen = {r.stock_code for r in rank_items}
-            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
-        except Exception as e:
-            logger.error("거래량 순위 조회 실패", error=str(e), strategy="closing_price")
+            logger.warning("마스터 로드 실패, 등락률/거래량 순위 fallback", strategy="closing_price", error=str(e))
 
-        if not rank_items:
+        # fallback: 마스터 실패 시 기존 등락률/거래량 순위 사용
+        if not universe:
+            rank_items: list = []
+            try:
+                rank_items.extend(await kis_stock.get_change_rank(is_upper=True))
+            except Exception as e:
+                logger.warning("등락률 순위 조회 실패", error=str(e), strategy="closing_price")
+            try:
+                vol_rank = await kis_stock.get_volume_rank()
+                seen = {r.stock_code for r in rank_items}
+                rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+            except Exception as e:
+                logger.error("거래량 순위 조회 실패", error=str(e), strategy="closing_price")
+            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+
+        if not universe:
             return []
 
         candidates: list[ClosingPriceCandidate] = []
 
-        for item in rank_items[:100]:
+        for item in universe:
+            stock_code = item["code"]
+            stock_name = item.get("name") or stock_code
             try:
-                candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
+                candidate = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:
                     candidates.append(candidate)
             except Exception as e:
-                logger.debug("종가베팅 개별 평가 실패", stock_code=item.stock_code, error=str(e))
+                logger.debug("종가베팅 개별 평가 실패", stock_code=stock_code, error=str(e))
 
-        # 점수순 정렬
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
 
         logger.info(
             "종가베팅 스캔 완료",
-            total_checked=min(100, len(rank_items)),
+            total_checked=len(universe),
             passed=len(result),
             strategy="closing_price",
         )

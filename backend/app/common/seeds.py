@@ -265,6 +265,7 @@ SEED_CONFIGS = [
                 "bb_period": 20,
                 "bb_num_std": 2.0,
                 "max_candidates": 10,
+                "scan_universe_limit": 120,
             },
             "position_sizing": {
                 "min_ratio": 0.20,
@@ -325,6 +326,7 @@ SEED_CONFIGS = [
                 "high_lookback": 20,
                 "min_trading_value": 500000000,
                 "max_candidates": 10,
+                "scan_universe_limit": 120,
             },
             "position_sizing": {
                 "min_ratio": 0.20,
