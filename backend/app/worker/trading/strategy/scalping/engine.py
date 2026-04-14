@@ -352,10 +352,10 @@ class TradingEngine:
             return
         cfg = self._active_config
         if exit_reason in ("fast_fail", "time_exit"):
-            cooldown_min = cfg.get("fast_fail_reentry_cooldown_minutes", 10)
+            cooldown_min = cfg.get("fast_fail_reentry_cooldown_minutes", 3)
         else:
-            # stop_loss 또는 기타 (보수적으로 더 긴 대기)
-            cooldown_min = cfg.get("stop_loss_reentry_cooldown_minutes", 30)
+            # stop_loss 또는 기타 (실제 하락 추세 가능성 → 더 긴 대기)
+            cooldown_min = cfg.get("stop_loss_reentry_cooldown_minutes", 15)
         if profit < 0 and cooldown_min > 0:
             self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=cooldown_min)
 
@@ -437,6 +437,11 @@ class TradingEngine:
                 min_top_bid_ask_ratio=momentum_exception_min_top_bid_ask_ratio,
                 min_top3_bid_ask_ratio=momentum_exception_min_top3_bid_ask_ratio,
             )
+
+            # 시가 대비 과도 약세만 차단 (완전 하회 아닌 -2% 기준)
+            max_open_drop_pct = cfg.get("max_open_drop_pct", -0.02)
+            if open_price > 0 and (current_price - open_price) / open_price < max_open_drop_pct:
+                return False, f"시가 대비 과도 하락 ({(current_price - open_price) / open_price:.1%})"
 
             regular_pass = trading_value >= min_trading_value and spread <= max_spread_pct and regular_orderbook_pass
             momentum_exception = (
