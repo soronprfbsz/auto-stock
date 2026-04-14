@@ -136,7 +136,7 @@ class RsiMomentumScanService:
             )
             return []
 
-        min_score = self._cfg.get("min_rsi_momentum_score", 35)
+        min_score = self._cfg.get("min_rsi_momentum_score", 30)
         candidates: list[RsiScanCandidate] = []
         today_str = datetime.now(KST).strftime("%Y%m%d")
 

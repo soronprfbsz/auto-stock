@@ -135,13 +135,22 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const sl = ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
     const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
     const minScore: number = cfg.minScore ?? cfg.min_score ?? 0;
+    const partialLevels = exitRules.partial_take_profit ?? exitRules.partialTakeProfit;
+    const hasPartial = partialLevels?.is_enabled && Array.isArray(partialLevels?.levels) && partialLevels.levels.length > 0;
+    let sellTiming: string;
+    if (hasPartial) {
+      const levelStr = partialLevels.levels.map((l: any) => pctText(l.pct, 1, true)).join("·");
+      sellTiming = `손절 ${pctText(sl)} / 분할 익절 ${levelStr}`;
+    } else {
+      sellTiming = `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`;
+    }
     return {
       summary: guide.summary || "고점 대비 눌림 후 반등 가능성이 높은 종목을 동시호가 매수하는 전략입니다.",
       buyTiming: minScore > 0
         ? `스캐너 점수 ${minScore}/100 이상 종목만 동시호가 진입 (점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`
         : `스캐너 통과 즉시 동시호가 진입 (점수 무관 매수 — 점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`,
       holdTiming: "다음날 오전 지정가 매도, 손절·익절 조건 도달 시 즉시 청산",
-      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`,
+      sellTiming,
     };
   }
 

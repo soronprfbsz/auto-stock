@@ -135,6 +135,8 @@ class SwingEngine:
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
         self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._cfg = dict(_DEFAULTS)
+        self._rsi_exit_threshold: float = 70
+        self._bollinger_upper_exit: bool = True
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
         # swing: 공시 기반 (min=0.06, base=0.10, max=0.15)
@@ -176,6 +178,10 @@ class SwingEngine:
                 self._cfg["max_hold_days"] = ec.max_hold.value
             if ec.no_reaction.is_enabled:
                 self._cfg["no_reaction_days"] = ec.no_reaction.days
+            # custom 섹션 (rsi_momentum 청산 파라미터 등)
+            custom_cfg = config.get("custom", {})
+            self._rsi_exit_threshold = custom_cfg.get("rsi_exit_threshold", 70)
+            self._bollinger_upper_exit = custom_cfg.get("bollinger_upper_exit", True)
             # 커스텀 AI 프롬프트가 있으면 적용
             custom_prompt = config.get("ai_prompt")
             if custom_prompt:
@@ -745,17 +751,17 @@ class SwingEngine:
                             bb = BollingerBandIndicator(period=20)
                             bb_result = bb.calculate(closes)
                             bb_upper = bb_result.get("upper")
-                            if bb_upper and current_price >= bb_upper * 0.99:
+                            if self._bollinger_upper_exit and bb_upper and current_price >= bb_upper * 0.99:
                                 sell_reason = f"볼린저 상단 도달 ({pnl_pct:+.1%}, BB상단={bb_upper:,.0f})"
 
-                            # 3. RSI ≥ 70 (평균회귀 완료)
+                            # 3. RSI ≥ rsi_exit_threshold (평균회귀 완료)
                             if not sell_reason:
                                 from app.worker.trading.strategy.scalping.indicators.rsi import RsiIndicator
 
                                 rsi_ind = RsiIndicator(period=14)
                                 rsi_result = rsi_ind.calculate(closes)
                                 rsi_now = rsi_result.get("rsi")
-                                if rsi_now and rsi_now >= 70 and pnl_pct >= 0:
+                                if rsi_now and rsi_now >= self._rsi_exit_threshold and pnl_pct >= 0:
                                     sell_reason = f"RSI 평균회귀 완료 ({rsi_now:.1f}, {pnl_pct:+.1%})"
                     except Exception:
                         pass  # 일봉 조회 실패 시 skip
