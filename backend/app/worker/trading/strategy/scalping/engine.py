@@ -386,14 +386,12 @@ class TradingEngine:
         cfg = self._active_config
         min_trading_value = cfg.get("min_trading_value", 300_000_000)
         max_spread_pct = cfg.get("max_spread_pct", 0.015)
-        max_intraday_pullback_pct = cfg.get("max_intraday_pullback_pct", 0.09)
         min_up_candles = cfg.get("min_recent_up_candles", 1)
         momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
         momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
 
         momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
-        momentum_exception_max_intraday_pullback_pct = cfg.get("momentum_exception_max_intraday_pullback_pct", 0.06)
         min_top_bid_ask_ratio = cfg.get("min_top_bid_ask_ratio", 1.1)
         min_top3_bid_ask_ratio = cfg.get("min_top3_bid_ask_ratio", 1.05)
         momentum_exception_min_top_bid_ask_ratio = cfg.get("momentum_exception_min_top_bid_ask_ratio", 1.0)
@@ -402,7 +400,6 @@ class TradingEngine:
         try:
             price_data = await self._kis_stock.get_price(stock_code)
             trading_value = getattr(price_data, "trading_value", 0)
-            high_price = getattr(price_data, "high_price", 0)
             # 캐시된 시가 우선 사용 (없으면 get_price 결과 폴백)
             open_price = self._daily_open_cache.get(stock_code, getattr(price_data, "open_price", 0))
             change_rate = abs(float(getattr(price_data, "change_rate", 0.0)))
@@ -415,11 +412,6 @@ class TradingEngine:
                 recent_avg = sum(recent_volumes[:3]) / 3
                 base_avg = sum(recent_volumes[3:6]) / 3
                 volume_ratio = recent_avg / base_avg if base_avg > 0 else 0.0
-
-            if high_price > 0:
-                pullback = (high_price - current_price) / high_price
-            else:
-                pullback = 0.0
 
             if open_price > 0 and current_price < open_price:
                 return False, "시가 하회"
@@ -441,17 +433,11 @@ class TradingEngine:
                 min_top3_bid_ask_ratio=momentum_exception_min_top3_bid_ask_ratio,
             )
 
-            regular_pass = (
-                trading_value >= min_trading_value
-                and spread <= max_spread_pct
-                and pullback <= max_intraday_pullback_pct
-                and regular_orderbook_pass
-            )
+            regular_pass = trading_value >= min_trading_value and spread <= max_spread_pct and regular_orderbook_pass
             momentum_exception = (
                 momentum_exception_min_change_rate <= change_rate <= momentum_exception_max_change_rate
                 and trading_value >= momentum_exception_min_trading_value
                 and spread <= momentum_exception_max_spread_pct
-                and pullback <= momentum_exception_max_intraday_pullback_pct
                 and up_count >= 2
                 and volume_ratio >= 1.2
                 and momentum_orderbook_pass
@@ -461,8 +447,6 @@ class TradingEngine:
                     return False, f"거래대금 부족 ({trading_value // 100_000_000}억)"
                 if spread > momentum_exception_max_spread_pct:
                     return False, f"호가 스프레드 과다 ({spread:.2%})"
-                if pullback > momentum_exception_max_intraday_pullback_pct:
-                    return False, f"고점 대비 눌림 과다 ({pullback:.1%})"
                 if not regular_orderbook_pass:
                     return False, regular_orderbook_reason
                 return False, "모멘텀 예외 조건 미충족"
