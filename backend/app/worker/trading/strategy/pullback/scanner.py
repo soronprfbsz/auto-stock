@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import structlog
 
+from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
@@ -16,11 +17,11 @@ class PullbackCandidate:
     current_price: int
     prev_close: int
     today_high: int
-    high_change_pct: float       # 장중 고가/전일종가 변동률
-    pullback_pct: float          # 고점 대비 눌림 비율
-    trading_value: int           # 거래대금
-    ma5: float                   # 5일 이동평균
-    ma20: float                  # 20일 이동평균
+    high_change_pct: float  # 장중 고가/전일종가 변동률
+    pullback_pct: float  # 고점 대비 눌림 비율
+    trading_value: int  # 거래대금
+    ma5: float  # 5일 이동평균
+    ma20: float  # 20일 이동평균
     score: float = 0.0
     detail: str = ""
 
@@ -51,50 +52,79 @@ class PullbackScanner:
         self._max_bearish_candles: int = cfg.get("max_bearish_candles", 3)
         self._min_score: float = cfg.get("min_score", 0.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
+        self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[PullbackCandidate]:
         """눌림목 반등 후보 스캔"""
-        logger.info("눌림목 반등 스캔 시작", strategy="pullback")
+        logger.info(
+            "눌림목 반등 스캔 시작",
+            strategy="pullback",
+            scan_universe_limit=self._scan_universe_limit,
+        )
 
-        # 등락률 상위 + 거래량 상위 종목 풀
-        rank_items = []
+        # 스캔 유니버스: KOSPI 마스터 → 코드 순 정렬 → 상위 N개 (대형주 proxy)
+        universe: list[dict] = []
         try:
-            change_rank = await kis_stock.get_change_rank(is_upper=True)
-            rank_items.extend(change_rank)
+            all_stocks = await load_stock_master()
+            kospi_stocks = sorted(
+                [s for s in all_stocks if s["market"] == "kospi"],
+                key=lambda x: x["code"],
+            )
+            universe = kospi_stocks[: self._scan_universe_limit]
+            logger.info(
+                "눌림목 반등 스캔 유니버스 (마스터)",
+                strategy="pullback",
+                total_kospi=len(kospi_stocks),
+                universe_size=len(universe),
+            )
         except Exception as e:
-            logger.warning("등락률 순위 조회 실패", error=str(e), strategy="pullback")
-        try:
-            vol_rank = await kis_stock.get_volume_rank()
-            seen = {r.stock_code for r in rank_items}
-            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
-        except Exception as e:
-            logger.warning("거래량 순위 조회 실패", error=str(e), strategy="pullback")
+            logger.warning("마스터 로드 실패, 등락률/거래량 순위 fallback", strategy="pullback", error=str(e))
 
-        if not rank_items:
+        # fallback: 마스터 실패 시 기존 등락률/거래량 순위 사용
+        if not universe:
+            rank_items: list = []
+            try:
+                rank_items.extend(await kis_stock.get_change_rank(is_upper=True))
+            except Exception as e:
+                logger.warning("등락률 순위 조회 실패", error=str(e), strategy="pullback")
+            try:
+                vol_rank = await kis_stock.get_volume_rank()
+                seen = {r.stock_code for r in rank_items}
+                rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+            except Exception as e:
+                logger.warning("거래량 순위 조회 실패", error=str(e), strategy="pullback")
+            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+
+        if not universe:
             return []
 
         candidates: list[PullbackCandidate] = []
 
-        for item in rank_items[:100]:
+        for item in universe:
+            stock_code = item["code"]
+            stock_name = item.get("name") or stock_code
             try:
-                candidate = await self._evaluate(kis_stock, item.stock_code, item.stock_name)
+                candidate = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:
                     candidates.append(candidate)
             except Exception as e:
-                logger.debug("눌림목 개별 평가 실패", stock_code=item.stock_code, error=str(e))
+                logger.debug("눌림목 개별 평가 실패", stock_code=stock_code, error=str(e))
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
         logger.info(
             "눌림목 반등 스캔 완료",
-            total_checked=min(100, len(rank_items)),
+            total_checked=len(universe),
             passed=len(result),
             strategy="pullback",
         )
         return result
 
     async def _evaluate(
-        self, kis_stock: KisDomesticStock, stock_code: str, stock_name: str,
+        self,
+        kis_stock: KisDomesticStock,
+        stock_code: str,
+        stock_name: str,
     ) -> PullbackCandidate | None:
         """단일 종목 눌림목 평가"""
         daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
@@ -132,13 +162,13 @@ class PullbackScanner:
             return None
 
         # 4. 20일 이동평균선 위
-        closes_20 = [p.close_price for p in daily_prices[1: self._ma_long + 1]]
+        closes_20 = [p.close_price for p in daily_prices[1 : self._ma_long + 1]]
         ma20 = sum(closes_20) / len(closes_20)
         if current_price <= ma20:
             return None
 
         # 5. 5일 이동평균선 위
-        closes_5 = [p.close_price for p in daily_prices[1: self._ma_short + 1]]
+        closes_5 = [p.close_price for p in daily_prices[1 : self._ma_short + 1]]
         ma5 = sum(closes_5) / len(closes_5)
         if current_price <= ma5:
             return None

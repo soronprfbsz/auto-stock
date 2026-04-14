@@ -394,6 +394,7 @@ SEED_CONFIGS = [
                 "max_bearish_candles": 3,
                 "min_score": 50,
                 "max_candidates": 10,
+                "scan_universe_limit": 120,
             },
             "position_sizing": {
                 "min_ratio": 0.20,
