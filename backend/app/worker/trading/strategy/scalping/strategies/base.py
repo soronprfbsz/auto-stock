@@ -24,6 +24,6 @@ class StrategyBase(ABC):
     """매매 전략 Base"""
 
     @abstractmethod
-    async def evaluate(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
-        """틱 데이터 + 과거 가격으로 매매 신호 판단"""
+    async def detect(self, stock_code: str, tick_data: dict, price_history: list[float]) -> Signal | None:
+        """기술지표 검출만 수행 (AI 호출 없음) — 엔진이 품질·AI 게이트를 순서대로 적용"""
         ...

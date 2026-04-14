@@ -24,6 +24,7 @@ from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
 from app.worker.trading.constants import (
+    AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
     MARKET_CLOSE_EXIT_MIN,
@@ -1108,7 +1109,8 @@ class TradingEngine:
             "intraday_vwap": agg.get_intraday_vwap(),
             **data,
         }
-        signal = await self._strategy.evaluate(stock_code, candle_data, closes)
+        # 1단계: 기술지표 신호 검출 (AI 호출 없음)
+        signal = await self._strategy.detect(stock_code, candle_data, closes)
         self._last_eval[stock_code] = time.monotonic()
 
         if not signal:
@@ -1142,64 +1144,21 @@ class TradingEngine:
                     context=signal.indicators,
                     pipeline_id=pipe_id,
                 )
-                if signal.evaluation_stage == "ai_block":
-                    await record_scan_detail(
-                        self._db,
-                        scan_log_id=recent_scan.id,
-                        stock_code=stock_code,
-                        stock_name="",
-                        phase="ai_block",
-                        signals=signal.signal_names,
-                        block_reason=signal.ai_reasoning or signal.reason,
-                        score=signal.confidence * 100,
-                        detail=signal.reason,
-                        trading_mode=self._trading_mode,
-                        price_at_event=current_price,
-                        strategy_type=self._strategy_type,
-                        context=signal.indicators,
-                        pipeline_id=pipe_id,
-                    )
-                    await self._safe_commit()
-        except Exception:
-            await self._safe_rollback()
-            logger.warning(
-                "scan_detail 기록 실패 (signal/ai_block)",
-                stock_code=stock_code,
-                exc_info=True,
-                strategy=self._strategy_type,
-            )
-
-        if signal.evaluation_stage == "ai_block" or signal.action != "buy":
-            await self._redis.delete(f"pipeline:scalping:{stock_code}")
-            return
-
-        try:
-            if recent_scan:
-                await record_scan_detail(
-                    self._db,
-                    scan_log_id=recent_scan.id,
-                    stock_code=stock_code,
-                    stock_name="",
-                    phase="ai_pass",
-                    signals=signal.signal_names,
-                    score=signal.confidence * 100,
-                    detail=signal.ai_reasoning or signal.reason,
-                    trading_mode=self._trading_mode,
-                    price_at_event=current_price,
-                    strategy_type=self._strategy_type,
-                    context=signal.indicators,
-                    pipeline_id=pipe_id,
-                )
                 await self._safe_commit()
         except Exception:
             await self._safe_rollback()
             logger.warning(
-                "scan_detail 기록 실패 (ai_pass)",
+                "scan_detail 기록 실패 (signal)",
                 stock_code=stock_code,
                 exc_info=True,
                 strategy=self._strategy_type,
             )
 
+        if signal.action != "buy":
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
+            return
+
+        # 2단계: 품질 필터 (AI 호출 전 — 부적격 종목 조기 탈락으로 API 비용 절감)
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
         if not passed_quality:
             self._quality_block_count += 1
@@ -1270,17 +1229,94 @@ class TradingEngine:
                 strategy=self._strategy_type,
             )
 
+        # 3단계: AI 최종 게이트 (품질 통과 종목만 호출 — API 비용 최소화)
+        ai_result = await self._ai_advisor.safe_advise(
+            stock_code=stock_code,
+            indicators=signal.indicators,
+            recent_trades=candle_data.get("recent_trades"),
+        )
+
+        # 차단 조건: hold 또는 반대 방향 고확신(≥0.7)
+        ai_blocked = ai_result.decision == "hold" or (
+            ai_result.decision != "buy" and ai_result.confidence >= AI_BLOCK_MIN_CONFIDENCE
+        )
+        if ai_blocked:
+            logger.info(
+                "AI 최종 게이트 차단",
+                stock_code=stock_code,
+                ai_decision=ai_result.decision,
+                confidence=ai_result.confidence,
+                reason=ai_result.reasoning,
+                strategy=self._strategy_type,
+            )
+            try:
+                if recent_scan:
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=recent_scan.id,
+                        stock_code=stock_code,
+                        stock_name="",
+                        phase="ai_block",
+                        signals=signal.signal_names,
+                        block_reason=ai_result.reasoning,
+                        score=ai_result.confidence * 100,
+                        detail=ai_result.reasoning,
+                        trading_mode=self._trading_mode,
+                        price_at_event=current_price,
+                        strategy_type=self._strategy_type,
+                        context=signal.indicators,
+                        pipeline_id=pipe_id,
+                    )
+                    await self._safe_commit()
+            except Exception:
+                await self._safe_rollback()
+                logger.warning(
+                    "scan_detail 기록 실패 (ai_block)",
+                    stock_code=stock_code,
+                    exc_info=True,
+                    strategy=self._strategy_type,
+                )
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
+            return
+
+        try:
+            if recent_scan:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=recent_scan.id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="ai_pass",
+                    signals=signal.signal_names,
+                    score=ai_result.confidence * 100,
+                    detail=ai_result.reasoning,
+                    trading_mode=self._trading_mode,
+                    price_at_event=current_price,
+                    strategy_type=self._strategy_type,
+                    context=signal.indicators,
+                    pipeline_id=pipe_id,
+                )
+                await self._safe_commit()
+        except Exception:
+            await self._safe_rollback()
+            logger.warning(
+                "scan_detail 기록 실패 (ai_pass)",
+                stock_code=stock_code,
+                exc_info=True,
+                strategy=self._strategy_type,
+            )
+
         # AI 판단 결과 DB 저장
         ai_decision = AiDecision(
             stock_code=stock_code,
             strategy_type=self._strategy_type,
-            decision=signal.action,
-            confidence=signal.confidence,
+            decision=ai_result.decision,
+            confidence=ai_result.confidence,
             indicator_snapshot=signal.indicators if signal.indicators else {},
             prompt_text=json.dumps(signal.indicators, ensure_ascii=False, default=str)[:2000]
             if signal.indicators
             else "",
-            response_text=signal.reason if signal.reason else "",
+            response_text=ai_result.reasoning if ai_result.reasoning else "",
             provider=settings.ai_provider,
             model=settings.ai_model,
             token_usage_input=0,
@@ -1296,8 +1332,8 @@ class TradingEngine:
         logger.info(
             "AI 판단 결과 저장",
             stock_code=stock_code,
-            action=signal.action,
-            confidence=signal.confidence,
+            action=ai_result.decision,
+            confidence=ai_result.confidence,
             strategy=self._strategy_type,
         )
 
