@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.market.timezone import KST
 from app.common.notification.telegram import send_telegram
 from app.domains.disclosure.models import Disclosure
+from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
@@ -50,7 +51,7 @@ class RsiMomentumScanService:
             min_rsi_threshold=rsi_cfg.get("rsi_threshold", 30.0),
             min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
         )
-        self._scan_universe_limit = strategy_config.get("scan_universe_limit", 150)
+        self._scan_universe_limit = strategy_config.get("scan_universe_limit", 300)
         self._market_regime: str = "normal"
 
     async def _get_kis_stock(self) -> KisDomesticStock:
@@ -81,25 +82,47 @@ class RsiMomentumScanService:
 
         kis_stock = await self._get_kis_stock()
 
-        rank_items: list = []
+        # 스캔 유니버스: KOSPI 마스터 → 코드 순 정렬 → 상위 N개 (대형주 proxy)
+        universe: list[dict] = []
         try:
-            rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=self._scan_universe_limit))
+            all_stocks = await load_stock_master()
+            kospi_stocks = sorted(
+                [s for s in all_stocks if s["market"] == "kospi"],
+                key=lambda x: x["code"],
+            )
+            universe = kospi_stocks[: self._scan_universe_limit]
+            logger.info(
+                "RSI 모멘텀 스캔 유니버스 (마스터)",
+                strategy="swing_rsi_momentum",
+                total_kospi=len(kospi_stocks),
+                universe_size=len(universe),
+            )
         except Exception as e:
-            logger.warning("등락률 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
-        try:
-            lower_rank = await kis_stock.get_change_rank(is_upper=False, count=self._scan_universe_limit)
-            seen = {r.stock_code for r in rank_items}
-            rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
-        except Exception as e:
-            logger.warning("등락률 하위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
-        try:
-            vol_rank = await kis_stock.get_volume_rank()
-            seen = {r.stock_code for r in rank_items}
-            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
-        except Exception as e:
-            logger.warning("거래량 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
+            logger.warning("마스터 로드 실패, 등락률/거래량 순위 fallback", strategy="swing_rsi_momentum", error=str(e))
 
-        if not rank_items:
+        # fallback: 마스터 실패 시 기존 등락률/거래량 순위 사용
+        if not universe:
+            rank_items: list = []
+            try:
+                rank_items.extend(await kis_stock.get_change_rank(is_upper=True, count=self._scan_universe_limit))
+            except Exception as e:
+                logger.warning("등락률 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
+            try:
+                lower_rank = await kis_stock.get_change_rank(is_upper=False, count=self._scan_universe_limit)
+                seen = {r.stock_code for r in rank_items}
+                rank_items.extend(r for r in lower_rank if r.stock_code not in seen)
+            except Exception as e:
+                logger.warning("등락률 하위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
+            try:
+                vol_rank = await kis_stock.get_volume_rank()
+                seen = {r.stock_code for r in rank_items}
+                rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+            except Exception as e:
+                logger.warning("거래량 상위 조회 실패", strategy="swing_rsi_momentum", error=str(e))
+            # RankItem → dict 변환 (이하 동일 인터페이스)
+            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+
+        if not universe:
             logger.info("RSI 모멘텀 스캔: 대상 종목 없음", strategy="swing_rsi_momentum")
             from app.common.logging.scan_logger import record_scan
 
@@ -119,11 +142,14 @@ class RsiMomentumScanService:
 
         # Phase 1: KIS 데이터 조회 + 스코어링 (순차 — KIS rate limit)
         pre_assessed: list[dict] = []
-        for item in rank_items:
-            stock_code = item.stock_code
+        filter_stats = {"data_fail": 0, "score_none": 0, "score_low": 0, "pass": 0}
+        for item in universe:
+            stock_code = item["code"]
+            stock_name = item.get("name") or stock_code
             try:
                 daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
                 if not daily_prices or len(daily_prices) < 20:
+                    filter_stats["data_fail"] += 1
                     continue
 
                 candles = [
@@ -138,8 +164,13 @@ class RsiMomentumScanService:
                 ]
 
                 result = self._scorer.score(stock_code, candles)
-                if result is None or result.momentum_score < min_score:
+                if result is None:
+                    filter_stats["score_none"] += 1
                     continue
+                if result.momentum_score < min_score:
+                    filter_stats["score_low"] += 1
+                    continue
+                filter_stats["pass"] += 1
 
                 existing = (
                     await self._db.execute(
@@ -156,7 +187,7 @@ class RsiMomentumScanService:
                     candidates.append(
                         RsiScanCandidate(
                             stock_code=stock_code,
-                            corp_name=item.stock_name or stock_code,
+                            corp_name=stock_name,
                             rsi=result.rsi_current,
                             is_new_crossover=result.is_new_crossover,
                             momentum_score=result.momentum_score,
@@ -171,7 +202,7 @@ class RsiMomentumScanService:
                 pre_assessed.append(
                     {
                         "stock_code": stock_code,
-                        "corp_name": item.stock_name or stock_code,
+                        "corp_name": stock_name,
                         "result": result,
                         "ai_score": min(100, int(result.momentum_score)),
                         "needs_ai": result.momentum_score >= 60,
@@ -186,6 +217,16 @@ class RsiMomentumScanService:
                     stock_code=stock_code,
                     error=str(e),
                 )
+
+        logger.info(
+            "RSI 모멘텀 스캔 필터 결과",
+            strategy="swing_rsi_momentum",
+            universe_size=len(universe),
+            data_fail=filter_stats["data_fail"],
+            score_none=filter_stats["score_none"],
+            score_low=filter_stats["score_low"],
+            passed=filter_stats["pass"],
+        )
 
         # Phase 2: AI 판단 병렬 처리 (momentum_score >= 60 대상만)
         ai_items = [p for p in pre_assessed if p["needs_ai"]]
@@ -315,10 +356,10 @@ class RsiMomentumScanService:
         scan_log = await record_scan(
             self._db,
             "swing_rsi_momentum",
-            total_checked=len(rank_items),
+            total_checked=len(universe),
             candidates_found=len(candidates),
             candidates_passed=len(new_candidates),
-            message=f"{len(rank_items)}종목 스캔 → {len(candidates)}건 필터 통과 → {len(new_candidates)}건 매수 후보",
+            message=f"{len(universe)}종목 스캔 → {len(candidates)}건 필터 통과 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )

@@ -19,12 +19,12 @@ class ClosingPriceCandidate:
     today_high: int
     today_volume: int
     prev_volume: int
-    volume_ratio: float          # 당일/전일 거래량 비율
-    high_change_pct: float       # 당일고가/전일종가 변동률
-    ma120: float                 # 120일 이평선
-    bb_lower: float              # 볼린저 하단
-    trading_value: int           # 거래대금
-    score: float = 0.0           # 종합 점수
+    volume_ratio: float  # 당일/전일 거래량 비율
+    high_change_pct: float  # 당일고가/전일종가 변동률
+    ma120: float  # 120일 이평선
+    bb_lower: float  # 볼린저 하단
+    trading_value: int  # 거래대금
+    score: float = 0.0  # 종합 점수
     detail: str = ""
 
 
@@ -43,7 +43,7 @@ class ClosingPriceScanner:
         cfg = config or {}
         self._volume_ratio_max: float = cfg.get("volume_ratio_max", 0.5)
         self._high_change_min: float = cfg.get("high_change_min", 0.10)
-        self._ma_period: int = cfg.get("ma_period", 120)
+        self._ma_period: int = cfg.get("ma_period", 60)
         self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
         self._bb_period: int = cfg.get("bb_period", 20)
         self._bb_num_std: float = cfg.get("bb_num_std", 2.0)
@@ -82,7 +82,7 @@ class ClosingPriceScanner:
 
         # 점수순 정렬
         candidates.sort(key=lambda c: c.score, reverse=True)
-        result = candidates[:self._max_candidates]
+        result = candidates[: self._max_candidates]
 
         logger.info(
             "종가베팅 스캔 완료",
@@ -93,7 +93,10 @@ class ClosingPriceScanner:
         return result
 
     async def _evaluate(
-        self, kis_stock: KisDomesticStock, stock_code: str, stock_name: str,
+        self,
+        kis_stock: KisDomesticStock,
+        stock_code: str,
+        stock_name: str,
     ) -> ClosingPriceCandidate | None:
         """단일 종목 평가"""
         # 일봉 데이터 (120일선 계산에 최소 120개 필요)
@@ -170,7 +173,7 @@ class ClosingPriceScanner:
 
         detail = (
             f"거래량비={volume_ratio:.1%} 고가변동={high_change_pct:+.1%} "
-            f"MA120={ma120:,.0f} BB하단={bb_lower:,.0f} 거래대금={trading_value/1e8:.1f}억"
+            f"MA120={ma120:,.0f} BB하단={bb_lower:,.0f} 거래대금={trading_value / 1e8:.1f}억"
         )
 
         return ClosingPriceCandidate(
