@@ -137,12 +137,18 @@ class MultiStrategyEngine:
         await self._redis.set("engine:status", "running")
 
         # 7. 전략별 엔진 인스턴스 생성 + asyncio task 실행
+        # 익절 기대값이 높은 전략을 먼저 실행 (KIS API 우선권 + 더 짧은 delay)
+        active_configs_ordered = sorted(
+            active_configs,
+            key=lambda c: c.config.get("take_profit_pct") or 0,
+            reverse=True,
+        )
         logger.info(
             "멀티 전략 엔진 시작",
-            strategies=[cfg.config.get("strategy_type") for cfg in active_configs],
+            strategies=[cfg.config.get("strategy_type") for cfg in active_configs_ordered],
             allocations=allocations,
         )
-        for i, cfg in enumerate(active_configs):
+        for i, cfg in enumerate(active_configs_ordered):
             strategy_type = cfg.config.get("strategy_type", "swing")
             engine_cls = _load_engine_class(strategy_type)
             # 각 엔진에 독립 DB 세션 할당 (AsyncSession 동시 사용 불가)
