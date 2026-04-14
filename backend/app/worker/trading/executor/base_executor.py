@@ -55,7 +55,10 @@ class BaseOrderExecutor:
                         executed_at = datetime.now(timezone.utc)
                 return fill_price or fallback_price, total_qty or fallback_quantity, executed_at
 
-        return fallback_price, fallback_quantity, datetime.now(timezone.utc)
+        # 3회 재시도 후에도 체결 내역 미확인 → quantity=0 반환
+        # Holding 생성을 막고, KIS 잔고 동기화가 실제 체결 여부를 보정한다
+        logger.warning("주문 체결 미확인 (체결내역 조회 실패)", order_no=order_no)
+        return fallback_price, 0, datetime.now(timezone.utc)
 
     async def resolve_name(self, stock_code: str, stock_name: str | None = None) -> str:
         if stock_name and stock_name != stock_code:

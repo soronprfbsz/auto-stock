@@ -30,6 +30,13 @@ class PortfolioManager:
 
     async def update_after_buy(self, stock_code: str, stock_name: str, quantity: int, price: int) -> None:
         """매수 후 holding 등록/갱신 — KIS sync가 정확한 값으로 보정"""
+        if quantity <= 0:
+            logger.warning(
+                "체결 수량 0 — Holding 생성 건너뜀 (체결 미확인)",
+                stock_code=stock_code,
+                strategy=self._strategy_type,
+            )
+            return
         normalized_code = normalize_stock_code(stock_code)
         result = await self._db.execute(self._my_holdings_query().where(Holding.stock_code == normalized_code))
         holding = result.scalar_one_or_none()
