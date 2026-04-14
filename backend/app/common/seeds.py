@@ -466,7 +466,7 @@ SEED_CONFIGS = [
                 "trailing_stop": {"is_enabled": False},
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
-                "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
+                "fast_fail": {"is_enabled": False, "minutes": 3, "threshold_pct": 0.0},
                 "force_exit": {"is_enabled": False},
                 "custom": {"vwap_exit": True, "post_partial_vwap_exit": True},
             },

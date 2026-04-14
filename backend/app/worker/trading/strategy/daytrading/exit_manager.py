@@ -1,8 +1,11 @@
 """데이트레이딩 청산 관리
 
-손절: 고정 -2.2% / 빠른 실패 3분 / VWAP 이탈
-익절: 1차 +2.5% 50% / 2차 +4.5% 전량 / 분할 후 VWAP·저점 이탈
-강제 청산: 15:15~15:20
+손절: 고정 -2.2% (ATR×2.0 중 좁은 쪽) / VWAP+저점 이탈
+익절: 1차 +2.5% 40% / 2차 +4.5% 전량 / 분할 후 VWAP·저점 이탈
+강제 청산: 15:00~15:05
+
+fast_fail 미사용: ORB 돌파 후 OR 고가 부근 눌림(retest)은 정상 패턴이므로
+시간 기반 조기 청산은 이 전략에 맞지 않음. 손절/-VWAP이탈로 하방 통제.
 """
 
 from dataclasses import dataclass
@@ -86,38 +89,7 @@ class DayTradingExitManager:
                 target_price=stop_price,
             )
 
-        # 2. 빠른 실패: 진입 후 N분 내 OR 고가 재돌파 실패 (현재가 ≤ 매수가)
-        if self._fast_fail_minutes > 0 and stock_code in self._entry_times:
-            elapsed_sec = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
-            if elapsed_sec <= self._fast_fail_minutes * 60 and current_price <= buy_price:
-                # 3분 이내에 매수가도 못 넘기면 실패
-                if elapsed_sec >= self._fast_fail_minutes * 60:
-                    logger.info(
-                        "데이트레이딩 빠른 실패",
-                        stock_code=stock_code,
-                        elapsed=f"{elapsed_sec:.0f}s",
-                        strategy="daytrading",
-                    )
-                    return DayExitSignal(
-                        stock_code=stock_code,
-                        reason="fast_fail",
-                        current_price=current_price,
-                        target_price=buy_price,
-                    )
-            # 정확히 3분 경과 시점에 매수가 이하면 청산
-            if elapsed_sec >= self._fast_fail_minutes * 60 and current_price <= buy_price:
-                logger.info(
-                    "데이트레이딩 빠른 실패",
-                    stock_code=stock_code,
-                    elapsed=f"{elapsed_sec:.0f}s",
-                    strategy="daytrading",
-                )
-                return DayExitSignal(
-                    stock_code=stock_code,
-                    reason="fast_fail",
-                    current_price=current_price,
-                    target_price=buy_price,
-                )
+        # fast_fail 미사용: ORB retest는 정상 패턴. 하방은 stop_loss/VWAP으로 통제.
 
         # 3. VWAP 이탈 손절 (VWAP 아래 + 직전 저점 이탈)
         if intraday_vwap > 0 and current_price < intraday_vwap:
