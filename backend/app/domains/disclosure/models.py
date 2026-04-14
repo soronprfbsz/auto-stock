@@ -42,6 +42,7 @@ class Disclosure(Base):
 
     # 진입 추적
     entry_score: Mapped[float | None] = mapped_column(Float)  # 최종 진입 점수
+    scan_price: Mapped[int | None] = mapped_column()  # 후보 등록 시점 가격
     entered_price: Mapped[int | None] = mapped_column()  # 진입가
     entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     exit_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # 보유 만기일

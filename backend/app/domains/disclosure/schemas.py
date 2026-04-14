@@ -28,6 +28,7 @@ class DisclosureResponse(CamelModel):
     risk_flags: str | None = None
     exclude_reason: str | None = None
     entry_score: float | None = None
+    scan_price: int | None = None
     entered_price: int | None = None
     entered_at: datetime | None = None
     exit_due_at: datetime | None = None

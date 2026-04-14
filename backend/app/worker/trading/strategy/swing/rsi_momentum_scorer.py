@@ -24,24 +24,25 @@ class RsiMomentumScore:
     """RSI 모멘텀 스코어 결과"""
 
     stock_code: str
-    rsi_current: float          # 현재 RSI(14)
-    rsi_prev: float             # 전일 RSI(14)
-    is_new_crossover: bool      # True = 전일≥30 & 오늘<30 (신규 과매도 진입)
+    current_price: int  # 스캔 시점 현재가 (일봉 최근 종가)
+    rsi_current: float  # 현재 RSI(14)
+    rsi_prev: float  # 전일 RSI(14)
+    is_new_crossover: bool  # True = 전일≥30 & 오늘<30 (신규 과매도 진입)
 
-    momentum_score: float       # 종합 점수 0~100 (매수 임계값: 기본 40)
+    momentum_score: float  # 종합 점수 0~100 (매수 임계값: 기본 40)
 
-    performance_3m: float       # 3개월 수익률 (0.15 = +15%)
-    performance_6m: float       # 6개월 수익률
-    from_high_pct: float        # 52주 고점 대비 낙폭 (0.20 = 20% 하락)
+    performance_3m: float  # 3개월 수익률 (0.15 = +15%)
+    performance_6m: float  # 6개월 수익률
+    from_high_pct: float  # 52주 고점 대비 낙폭 (0.20 = 20% 하락)
 
-    bb_position: str            # "below_lower" | "at_lower" | "above_lower"
-    bb_upper: float | None      # 볼린저 상단 (익절 참고선)
-    bb_lower: float | None      # 볼린저 하단
+    bb_position: str  # "below_lower" | "at_lower" | "above_lower"
+    bb_upper: float | None  # 볼린저 상단 (익절 참고선)
+    bb_lower: float | None  # 볼린저 하단
 
-    volume_ok: bool             # 최근 거래량 정상 여부
-    is_52w_low: bool            # 52주 신저가 근처 (진입 금지 플래그)
+    volume_ok: bool  # 최근 거래량 정상 여부
+    is_52w_low: bool  # 52주 신저가 근처 (진입 금지 플래그)
 
-    detail: str                 # 사람이 읽을 수 있는 요약
+    detail: str  # 사람이 읽을 수 있는 요약
 
     # 개별 점수 구성 (디버그용)
     score_breakdown: dict = field(default_factory=dict)
@@ -192,6 +193,7 @@ class RsiMomentumScorer:
 
         return RsiMomentumScore(
             stock_code=stock_code,
+            current_price=int(current_price),
             rsi_current=rsi_current,
             rsi_prev=rsi_prev,
             is_new_crossover=is_new_crossover,
@@ -214,7 +216,7 @@ def _crossover_age_score(rsi: float) -> float:
     (과매도가 길어질수록 추가 하락 위험 증가)
     """
     if rsi <= 20:
-        return 2.0   # 극단적 과매도 — 반등 가능하지만 위험 높음
+        return 2.0  # 극단적 과매도 — 반등 가능하지만 위험 높음
     if rsi <= 25:
         return 5.0
     return 7.0  # 29~25 구간 — 아직 비교적 신선

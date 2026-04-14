@@ -348,6 +348,7 @@ class ClosingPriceEngine:
                     ai_reasoning=c.detail[:500],
                     event_type="other",
                     entry_score=normalized_score,
+                    scan_price=c.current_price,
                     is_actionable=True,
                     trading_mode=self._trading_mode,
                 )

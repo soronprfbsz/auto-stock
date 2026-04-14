@@ -18,8 +18,8 @@ import usePagination from "@/shared/hooks/usePagination";
 interface Disclosure {
   id: string; rceptNo: string; stockCode: string; corpName: string; reportNm: string; rceptDt: string;
   eventType: string | null; aiScore: number | null; aiSentiment: string | null; aiReasoning: string | null;
-  isActionable: boolean; excludeReason: string | null; entryScore: number | null; enteredPrice: number | null;
-  enteredAt: string | null; exitDueAt: string | null; createdAt: string;
+  isActionable: boolean; excludeReason: string | null; entryScore: number | null; scanPrice: number | null;
+  enteredPrice: number | null; enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
 type StatusFilter = "all" | "actionable" | "entered" | "excluded";
@@ -174,6 +174,9 @@ export function BuyCandidatesContent() {
                       {/* 핵심 지표 */}
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-tx-2">
                         <span className="text-tx-3 num">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</span>
+                        {d.scanPrice != null && (
+                          <span>등록가 <span className="num font-medium">{formatKrw(d.scanPrice)}</span></span>
+                        )}
 
                         {strategyType === "swing" && (
                           <>

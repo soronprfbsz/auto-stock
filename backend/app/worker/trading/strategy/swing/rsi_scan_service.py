@@ -266,6 +266,7 @@ class RsiMomentumScanService:
                     ai_reasoning=p["ai_reasoning"][:500],
                     event_type="other",
                     entry_score=p["ai_score"],
+                    scan_price=p["result"].current_price,
                     is_actionable=True,
                     trading_mode=self._trading_mode,
                 )
