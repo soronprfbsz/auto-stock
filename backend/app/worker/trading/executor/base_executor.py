@@ -1,5 +1,6 @@
 """주문 실행 공통 베이스"""
 
+import asyncio
 from datetime import datetime, timezone
 
 import structlog
@@ -31,7 +32,9 @@ class BaseOrderExecutor:
         if not order_no:
             return fallback_price, fallback_quantity, datetime.now(timezone.utc)
 
-        for _ in range(3):
+        for attempt in range(5):
+            if attempt > 0:
+                await asyncio.sleep(0.5 * attempt)  # 0.5s → 1.0s → 1.5s → 2.0s
             try:
                 executions = await self._kis.get_executions()
             except Exception:
@@ -55,10 +58,14 @@ class BaseOrderExecutor:
                         executed_at = datetime.now(timezone.utc)
                 return fill_price or fallback_price, total_qty or fallback_quantity, executed_at
 
-        # 3회 재시도 후에도 체결 내역 미확인 → quantity=0 반환
-        # Holding 생성을 막고, KIS 잔고 동기화가 실제 체결 여부를 보정한다
-        logger.warning("주문 체결 미확인 (체결내역 조회 실패)", order_no=order_no)
-        return fallback_price, 0, datetime.now(timezone.utc)
+        # 5회 재시도 후에도 체결 내역 미확인 → 주문 수량을 그대로 사용
+        # (0으로 기록하면 holding 생성 누락·중복 주문·텔레그램 ZeroDivisionError 유발)
+        logger.warning(
+            "주문 체결 미확인 — 주문 수량으로 fallback",
+            order_no=order_no,
+            fallback_quantity=fallback_quantity,
+        )
+        return fallback_price, fallback_quantity, datetime.now(timezone.utc)
 
     async def resolve_name(self, stock_code: str, stock_name: str | None = None) -> str:
         if stock_name and stock_name != stock_code:
