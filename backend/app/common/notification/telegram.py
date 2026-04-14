@@ -22,11 +22,14 @@ async def send_telegram(message: str) -> None:
     url = f"{TELEGRAM_API}/bot{token}/sendMessage"
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            await client.post(url, json={
-                "chat_id": chat_id,
-                "text": message,
-                "parse_mode": "HTML",
-            })
+            await client.post(
+                url,
+                json={
+                    "chat_id": chat_id,
+                    "text": message,
+                    "parse_mode": "HTML",
+                },
+            )
     except Exception:
         logger.warning("텔레그램 알림 전송 실패", exc_info=True)
 
@@ -45,7 +48,7 @@ async def notify_trade_complete(
     buy_cost = buy_price * quantity * COMMISSION_RATE
     sell_cost = sell_price * quantity * (COMMISSION_RATE + TAX_RATE)
     net_profit = int(gross - buy_cost - sell_cost)
-    profit_rate = (net_profit / (buy_price * quantity) * 100) if buy_price > 0 else 0.0
+    profit_rate = (net_profit / (buy_price * quantity) * 100) if (buy_price > 0 and quantity > 0) else 0.0
 
     emoji = "🟢" if net_profit >= 0 else "🔴"
     sign = "+" if net_profit >= 0 else ""
