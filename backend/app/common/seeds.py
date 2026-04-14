@@ -83,28 +83,30 @@ SEED_CONFIGS = [
             "max_daily_entries_per_stock": 4,
             "stop_loss_reentry_cooldown_minutes": 15,
             "fast_fail_reentry_cooldown_minutes": 3,
-            "max_open_drop_pct": -0.02,
-            "regime_filter_enabled": True,
-            "adx_trending_threshold": 25.0,
-            "adx_min_candles": 30,
-            "max_gap_down_pct": -0.02,
+            # 품질 필터
+            "max_open_drop_pct": -0.01,
             "min_trading_value": 300000000,
             "max_spread_pct": 0.015,
             "min_top_bid_ask_ratio": 1.1,
             "min_top3_bid_ask_ratio": 1.05,
-            "momentum_exception_min_change_rate": 3.0,
-            "momentum_exception_max_change_rate": 12.0,
-            "momentum_exception_min_volume_change_rate": 150.0,
-            "momentum_exception_min_trading_value": 100000000,
-            "momentum_exception_max_spread_pct": 0.025,
-            "momentum_exception_min_top_bid_ask_ratio": 1.0,
-            "momentum_exception_min_top3_bid_ask_ratio": 1.0,
+            # 레짐 필터 (모멘텀 눌림목 전략 기반)
+            "regime_filter_enabled": True,
+            "market_crash_threshold": -0.015,  # KOSPI ≤ -1.5% → 전체 차단
+            "adx_trending_threshold": 25.0,  # -DI > +DI이면서 ADX > 25 → 하락 추세 차단
+            "adx_min_candles": 30,
+            "max_gap_down_pct": -0.02,  # 시가 갭하락 -2% 이상 → 당일 차단
             "skip_ai": False,
+            # 지표 파라미터 (모멘텀 눌림목 최적화)
             "indicators": {
-                "rsi": {"period": 5, "oversold": 30, "overbought": 70},
+                # RSI: 9기간 / 임계값 ≤35 (5기간 ≤30 보다 안정적이고 빈도 적정)
+                "rsi": {"period": 9, "oversold": 35, "overbought": 70},
+                # MACD: 단기 민감 설정 유지 (1분봉 스캘핑용), 보조 신호로 사용
                 "macd": {"fast": 5, "slow": 13, "signal": 6},
-                "vwap": {"min_bars": 5, "deviation_threshold": 0.3, "direction_filter": False},
-                "volume_ratio": {"ma_period": 20, "threshold": 1.5},
+                # VWAP: 1.0% 이탈 기준 (0.3%는 정상 변동 범위 내로 변별력 없음)
+                "vwap": {"min_bars": 5, "deviation_threshold": 1.0, "direction_filter": False},
+                # Volume Ratio: 2.0x 이상 (1.5x는 통계적 유의성 부족)
+                "volume_ratio": {"ma_period": 20, "threshold": 2.0},
+                # 볼린저밴드: 핵심 지표로 사용 (20기간 2σ 유지)
                 "bollinger": {"period": 20, "num_std": 2.0},
                 "atr": {"period": 14},
             },
@@ -134,16 +136,11 @@ SEED_CONFIGS = [
             "screener": {
                 "polling_interval_sec": 60,
                 "min_volume_change_rate": 100.0,
-                "min_change_rate": 1.5,
-                "max_change_rate": 8.0,
+                "min_change_rate": 2.0,
+                "max_change_rate": 15.0,
                 "max_price": 500000,
                 "min_trading_value": 300000000,
                 "max_spread_pct": 0.015,
-                "momentum_exception_min_change_rate": 3.0,
-                "momentum_exception_max_change_rate": 12.0,
-                "momentum_exception_min_volume_change_rate": 150.0,
-                "momentum_exception_min_trading_value": 100000000,
-                "momentum_exception_max_spread_pct": 0.025,
                 "quality_check_limit": 4,
                 "quality_cache_ttl_sec": 180,
                 "candidate_retention_sec": 300,
@@ -159,18 +156,18 @@ SEED_CONFIGS = [
             },
             "guide": {
                 "summary": (
-                    "1분봉 기반 초단기 모멘텀 추종. "
-                    "2개 이상 지표가 같은 방향을 보이고 매수 호가 우위가 확인될 때 진입합니다."
+                    "당일 강세 모멘텀 종목(+2% 이상, 거래량 2배 이상)에서 "
+                    "장중 단기 과매도 눌림이 발생할 때 진입해 빠른 반등을 포착합니다."
                 ),
                 "buyTiming": (
-                    "RSI(5), MACD(5,13,6), VWAP, 볼린저밴드, 거래량 신호가 "
-                    "동시에 강해지고 상위 호가 잔량이 매수 우위일 때 매수."
+                    "RSI(9)≤35 과매도 + 볼린저밴드 하단 이탈 + 거래량 2배 이상 신호가 "
+                    "동시에 발생하고 호가 매수우위 확인 시 매수."
                 ),
                 "holdTiming": (
-                    "호가 스프레드/잔량 필터를 통과한 종목만 진입하고, "
-                    "ATR 기반 동적 손절/트레일링 + 분할 익절 규칙을 적용합니다."
+                    "레짐 필터(KOSPI 급락·갭하락·하락추세)와 품질 필터(거래대금·스프레드·호가) "
+                    "통과 후 AI가 추세 반전 징후 없음을 확인한 종목만 진입."
                 ),
-                "sellTiming": "익절 +2% / 분할 +1% / 손절 -0.8~-1.3% / 빠른 실패 3분 / 최대 보유 12분",
+                "sellTiming": "익절 +2% / 분할 +1% / 손절 -0.8~-1.3% / 빠른 실패 5분 / 최대 보유 12분",
             },
         },
     },

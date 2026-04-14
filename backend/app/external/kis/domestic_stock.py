@@ -166,6 +166,17 @@ class KisDomesticStock:
 
         return sorted(all_items.values(), key=lambda x: x.time)
 
+    async def get_index_change_rate(self, index_code: str = "0001") -> float:
+        """KOSPI(0001) 또는 KOSDAQ(1001) 지수 전일 대비 등락률(%) 조회.
+
+        Returns:
+            float: 등락률. 예) -1.5 = -1.5%
+        """
+        params = {"fid_cond_mrkt_div_code": "U", "fid_input_iscd": index_code}
+        data = await self._client.get(API_PATHS["price"], "price", params=params)
+        output = data.get("output", {})
+        return float(output.get("prdy_ctrt", 0))
+
     # --- 주문 ---
 
     async def buy_order(self, stock_code: str, quantity: int, price: int = 0) -> OrderResponse:

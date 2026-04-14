@@ -1,8 +1,13 @@
 """스캘핑 신호 조합 Tier 분류기
 
-신뢰도 기반 신호 조합을 분석하여 매수 수량 tier(max/base/min)를 결정.
-- Core signals: MACD, RSI, Volume Ratio (진입의 필수 요소)
-- Supplementary: VWAP, Bollinger, Moving Average (보조 확인 지표)
+모멘텀 눌림목 매수 전략 기반으로 신뢰도 tier(max/base/min)를 결정.
+
+- Pullback signals (Core): RSI, Bollinger, Volume Ratio
+    → "얼마나 눌렸고, 거래량이 뒷받침되는가"를 측정
+    → RSI(과매도 깊이) + BB(가격 위치) + Volume(반등 에너지)
+- Trend signals (Supplementary): MACD, VWAP, Moving Average
+    → "모멘텀이 살아있는가"를 보조 확인
+    → 눌림목 진입의 전제(당일 모멘텀)를 지표 레벨에서 재확인
 """
 
 
@@ -10,16 +15,17 @@ class SignalTierClassifier:
     """진입 신호의 신뢰도 기반 티어 분류
 
     신호의 '개수'가 아닌 '조합의 질'을 평가하여 매수 수량을 결정.
-    - max (50%): Core 신호 2개 이상
-    - base (35%): Core 신호 1개 + Supplementary 신호 1개 이상
-    - min (25%): 그 외 (신뢰도 낮은 조합)
+    - max (50%): Pullback Core 신호 2개 이상 (눌림목 강하게 확인)
+    - base (35%): Pullback Core 1개 + Trend Supplementary 1개 이상
+    - min (25%): 그 외 (신호 조합 신뢰도 낮음)
     """
 
-    # 진입의 핵심 3대 지표: 이 중 몇 개가 있는가가 진입 신뢰도의 핵심
-    CORE_SIGNALS = {"macd", "rsi", "volume_ratio"}
+    # 눌림 깊이 확인 지표 (과매도 포착 핵심)
+    # RSI: 단기 모멘텀 과매도 / BB: 가격 위치 극단 / Volume: 반등 에너지
+    CORE_SIGNALS = {"rsi", "bollinger", "volume_ratio"}
 
-    # 보조 확인 지표: Core 신호의 신뢰도를 강화하는 필터
-    SUPPLEMENTARY = {"vwap", "bollinger", "moving_average"}
+    # 추세 유효성 확인 지표 (모멘텀이 살아있는지 보조 확인)
+    SUPPLEMENTARY = {"macd", "vwap", "moving_average"}
 
     # Tier별 규칙 (순서대로 확인)
     TIER_RULES = [

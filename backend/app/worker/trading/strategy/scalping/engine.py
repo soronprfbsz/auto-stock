@@ -362,10 +362,15 @@ class TradingEngine:
             self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=cooldown_min)
 
     @staticmethod
-    def _compute_adx(highs: list[float], lows: list[float], closes: list[float], period: int = 14) -> float | None:
-        """Wilder 스무딩 ADX 계산 (최신 인덱스 0 기준).
+    def _compute_adx(
+        highs: list[float], lows: list[float], closes: list[float], period: int = 14
+    ) -> tuple[float, float, float] | None:
+        """Wilder 스무딩 ADX + ±DI 계산 (최신 인덱스 0 기준).
 
-        Returns None if insufficient data.
+        Returns:
+            (adx, plus_di, minus_di) 또는 데이터 부족 시 None.
+            plus_di > minus_di: 상승 추세
+            minus_di > plus_di: 하락 추세
         """
         # 인덱스 0이 최신 → 과거순으로 뒤집어 계산
         highs = list(reversed(highs))
@@ -394,14 +399,16 @@ class TradingEngine:
         minus_dm_s = sum(minus_dm_list[:period])
 
         dx_list: list[float] = []
+        last_plus_di = 0.0
+        last_minus_di = 0.0
         for i in range(period, len(tr_list)):
             atr = atr - atr / period + tr_list[i]
             plus_dm_s = plus_dm_s - plus_dm_s / period + plus_dm_list[i]
             minus_dm_s = minus_dm_s - minus_dm_s / period + minus_dm_list[i]
-            plus_di = 100 * plus_dm_s / atr if atr > 0 else 0.0
-            minus_di = 100 * minus_dm_s / atr if atr > 0 else 0.0
-            di_sum = plus_di + minus_di
-            dx = 100 * abs(plus_di - minus_di) / di_sum if di_sum > 0 else 0.0
+            last_plus_di = 100 * plus_dm_s / atr if atr > 0 else 0.0
+            last_minus_di = 100 * minus_dm_s / atr if atr > 0 else 0.0
+            di_sum = last_plus_di + last_minus_di
+            dx = 100 * abs(last_plus_di - last_minus_di) / di_sum if di_sum > 0 else 0.0
             dx_list.append(dx)
 
         if len(dx_list) < period:
@@ -412,21 +419,41 @@ class TradingEngine:
         for dx in dx_list[period:]:
             adx = (adx * (period - 1) + dx) / period
 
-        return round(adx, 2)
+        return round(adx, 2), round(last_plus_di, 2), round(last_minus_di, 2)
 
     async def _check_regime(self, stock_code: str, current_price: int) -> tuple[bool, str]:
-        """레짐 필터: 추세장 억제 (ADX) + 갭하락 억제.
+        """레짐 필터: 시장 급락 차단 + 갭하락 차단 + 종목 하락 추세 차단.
 
+        모멘텀 눌림목 매수 전략에 정합한 3단계 레짐 필터.
         Returns (pass, reason) — pass=True이면 진입 허용.
         """
         cfg = self._active_config
         if not cfg.get("regime_filter_enabled", True):
             return True, ""
 
-        # ── 1. 갭하락 억제 (일별 캐시) ────────────────────────────────────────
         self._reset_intraday_state_if_needed()
+
+        # ── 1. 시장 전체 급락 차단 (KOSPI 지수, Redis 5분 캐시) ──────────────
+        # 지수 급락 중 개별 과매도 신호는 반등이 아닌 추세 하락 중간 단계일 가능성↑
+        market_crash_threshold: float = cfg.get("market_crash_threshold", -0.015)
+        if self._kis_stock:
+            try:
+                cache_key = "market:kospi_change_rate:cache"
+                cached = await self._redis.get(cache_key)
+                if cached is None:
+                    kospi_change_pct = await self._kis_stock.get_index_change_rate("0001")
+                    await self._redis.set(cache_key, str(kospi_change_pct), ex=300)
+                else:
+                    kospi_change_pct = float(cached)
+                if kospi_change_pct / 100 < market_crash_threshold:
+                    return False, f"시장 급락 차단 (KOSPI {kospi_change_pct:.2f}%)"
+            except Exception:
+                pass  # API 실패 시 시장 체크 스킵
+
+        # ── 2. 갭하락 차단 (일별 캐시, 당일 1회 판단) ────────────────────────
+        # 전일 대비 갭하락 시가는 매도 세력이 해소되지 않은 상태 → 눌림목 아닌 추가 하락 위험
         if stock_code in self._gap_down_blocked_stocks:
-            return False, "갭하락 억제 종목 (당일)"
+            return False, "갭하락 차단 종목 (당일)"
 
         max_gap_down_pct: float = cfg.get("max_gap_down_pct", -0.02)
         open_price = self._daily_open_cache.get(stock_code, 0)
@@ -441,11 +468,13 @@ class TradingEngine:
                     gap_pct = (ref_open - prev_close) / prev_close
                     if gap_pct < max_gap_down_pct:
                         self._gap_down_blocked_stocks.add(stock_code)
-                        return False, f"갭하락 억제 ({gap_pct:.1%})"
+                        return False, f"갭하락 차단 ({gap_pct:.1%})"
             except Exception:
-                pass  # API 실패 시 갭 체크 스킵
+                pass
 
-        # ── 2. ADX 추세 강도 체크 (캔들 데이터) ──────────────────────────────
+        # ── 3. 종목 하락 추세 차단 (-DI > +DI이고 ADX 강한 경우만) ─────────
+        # 핵심: 상승 추세(+DI > -DI)는 허용 — 눌림목 반등의 최적 환경
+        # 하락 추세(-DI > +DI)이면서 ADX가 강할 때만 차단
         adx_threshold: float = cfg.get("adx_trending_threshold", 25.0)
         adx_min_candles: int = cfg.get("adx_min_candles", 30)
         agg = self._candles.get(stock_code)
@@ -453,9 +482,11 @@ class TradingEngine:
             highs = agg.get_highs()
             lows = agg.get_lows()
             closes = agg.get_closes()
-            adx_val = self._compute_adx(highs, lows, closes)
-            if adx_val is not None and adx_val > adx_threshold:
-                return False, f"추세장 억제 (ADX {adx_val:.1f} > {adx_threshold})"
+            adx_result = self._compute_adx(highs, lows, closes)
+            if adx_result is not None:
+                adx_val, plus_di, minus_di = adx_result
+                if adx_val > adx_threshold and minus_di > plus_di:
+                    return False, f"하락 추세 차단 (ADX {adx_val:.1f}, -DI {minus_di:.1f} > +DI {plus_di:.1f})"
 
         return True, ""
 
@@ -487,79 +518,48 @@ class TradingEngine:
         return True, "", top_bid_ratio, top3_bid_ratio
 
     async def _entry_quality_check(self, stock_code: str, current_price: int) -> tuple[bool, str]:
-        """실제 주문 직전 유동성/스프레드/단기 모멘텀을 검사한다."""
+        """모멘텀 눌림목 매수 전략: 유동성·스프레드·호가 잔량·시가 이탈 검사.
+
+        모멘텀 예외 경로(momentum_exception) 제거 — 전략 철학(눌림목) 일관성 유지.
+        """
         if not self._kis_stock:
             return True, ""
 
         cfg = self._active_config
         min_trading_value = cfg.get("min_trading_value", 300_000_000)
         max_spread_pct = cfg.get("max_spread_pct", 0.015)
-        min_up_candles = cfg.get("min_recent_up_candles", 1)
-        momentum_exception_min_change_rate = cfg.get("momentum_exception_min_change_rate", 3.0)
-        momentum_exception_max_change_rate = cfg.get("momentum_exception_max_change_rate", 12.0)
-
-        momentum_exception_min_trading_value = cfg.get("momentum_exception_min_trading_value", 100_000_000)
-        momentum_exception_max_spread_pct = cfg.get("momentum_exception_max_spread_pct", 0.025)
         min_top_bid_ask_ratio = cfg.get("min_top_bid_ask_ratio", 1.1)
         min_top3_bid_ask_ratio = cfg.get("min_top3_bid_ask_ratio", 1.05)
-        momentum_exception_min_top_bid_ask_ratio = cfg.get("momentum_exception_min_top_bid_ask_ratio", 1.0)
-        momentum_exception_min_top3_bid_ask_ratio = cfg.get("momentum_exception_min_top3_bid_ask_ratio", 1.0)
+        max_open_drop_pct = cfg.get("max_open_drop_pct", -0.01)
 
         try:
             price_data = await self._kis_stock.get_price(stock_code)
             trading_value = getattr(price_data, "trading_value", 0)
-            # 캐시된 시가 우선 사용 (없으면 get_price 결과 폴백)
             open_price = self._daily_open_cache.get(stock_code, getattr(price_data, "open_price", 0))
-            change_rate = abs(float(getattr(price_data, "change_rate", 0.0)))
 
-            recent_closes = self._candles.get(stock_code).get_closes()[:3] if stock_code in self._candles else []
-            recent_volumes = self._candles.get(stock_code).get_volumes()[:6] if stock_code in self._candles else []
-            up_count = sum(1 for i in range(2) if len(recent_closes) >= 3 and recent_closes[i] > recent_closes[i + 1])
-            volume_ratio = 0.0
-            if len(recent_volumes) >= 6 and sum(recent_volumes[3:6]) > 0:
-                recent_avg = sum(recent_volumes[:3]) / 3
-                base_avg = sum(recent_volumes[3:6]) / 3
-                volume_ratio = recent_avg / base_avg if base_avg > 0 else 0.0
+            # 시가 대비 과도 하락 차단 (모멘텀 반전 여부 확인)
+            # 눌림목 전략: 시가 대비 -1% 초과 하락 = 단순 눌림이 아닌 추세 반전 가능성
+            if open_price > 0 and (current_price - open_price) / open_price < max_open_drop_pct:
+                return False, f"시가 대비 과도 하락 ({(current_price - open_price) / open_price:.1%})"
+
+            if trading_value < min_trading_value:
+                return False, f"거래대금 부족 ({trading_value // 100_000_000}억)"
 
             asking = await self._kis_stock.get_asking_price(stock_code)
             spread = 0.0
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                 spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
-            (regular_orderbook_pass, regular_orderbook_reason, top_bid_ratio, top3_bid_ratio) = (
-                self._get_orderbook_quality(
-                    asking,
-                    min_top_bid_ask_ratio=min_top_bid_ask_ratio,
-                    min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
-                )
-            )
-            momentum_orderbook_pass, _, _, _ = self._get_orderbook_quality(
+            if spread > max_spread_pct:
+                return False, f"호가 스프레드 과다 ({spread:.2%})"
+
+            orderbook_pass, orderbook_reason, _, _ = self._get_orderbook_quality(
                 asking,
-                min_top_bid_ask_ratio=momentum_exception_min_top_bid_ask_ratio,
-                min_top3_bid_ask_ratio=momentum_exception_min_top3_bid_ask_ratio,
+                min_top_bid_ask_ratio=min_top_bid_ask_ratio,
+                min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
             )
+            if not orderbook_pass:
+                return False, orderbook_reason
 
-            # 시가 대비 과도 약세만 차단 (완전 하회 아닌 -2% 기준)
-            max_open_drop_pct = cfg.get("max_open_drop_pct", -0.02)
-            if open_price > 0 and (current_price - open_price) / open_price < max_open_drop_pct:
-                return False, f"시가 대비 과도 하락 ({(current_price - open_price) / open_price:.1%})"
-
-            regular_pass = trading_value >= min_trading_value and spread <= max_spread_pct and regular_orderbook_pass
-            momentum_exception = (
-                momentum_exception_min_change_rate <= change_rate <= momentum_exception_max_change_rate
-                and trading_value >= momentum_exception_min_trading_value
-                and spread <= momentum_exception_max_spread_pct
-                and up_count >= 2
-                and volume_ratio >= 1.2
-                and momentum_orderbook_pass
-            )
-            if not regular_pass and not momentum_exception:
-                if trading_value < momentum_exception_min_trading_value:
-                    return False, f"거래대금 부족 ({trading_value // 100_000_000}억)"
-                if spread > momentum_exception_max_spread_pct:
-                    return False, f"호가 스프레드 과다 ({spread:.2%})"
-                if not regular_orderbook_pass:
-                    return False, regular_orderbook_reason
-                return False, "모멘텀 예외 조건 미충족"
         except Exception as e:
             logger.warning(
                 "스캘핑 진입 품질 조회 실패",
