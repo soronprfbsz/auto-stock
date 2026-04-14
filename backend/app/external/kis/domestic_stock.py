@@ -156,6 +156,11 @@ class KisDomesticStock:
             h, m = int(earliest[:2]), int(earliest[2:4])
             total_min = h * 60 + m - 30
             if total_min < 540:  # 09:00 = 540분
+                # earliest가 09:05 이후이면 개장 캔들(09:00~09:05)이 아직 미수집
+                if earliest > "090500":
+                    opening_batch = await self.get_minute_chart(stock_code, start_time="090500")
+                    for item in opening_batch:
+                        all_items.setdefault(item.time, item)
                 break
             end_time = f"{total_min // 60:02d}{total_min % 60:02d}00"
 
