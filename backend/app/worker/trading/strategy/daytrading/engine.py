@@ -764,9 +764,13 @@ class DayTradingEngine:
                 from app.common.logging.ai_decision_logger import save_ai_decision
 
                 indicators = {
-                    "vwap": vwap,
+                    "entry_type": entry_type,
                     "price": current_price,
+                    "vwap": vwap,
                     "or_high": orb_signal.or_high if orb_signal else 0,
+                    "or_low": orb_signal.or_low if orb_signal else 0,
+                    "intraday_high": intraday_high,
+                    "volume": volume,
                 }
                 ai_result = await self._ai_advisor.safe_advise(
                     stock_code=stock_code,
