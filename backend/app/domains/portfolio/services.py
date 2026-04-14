@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.stock.code import normalize_stock_code
@@ -423,7 +423,12 @@ class PortfolioService:
 
     @staticmethod
     async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> tuple[int, float]:
-        """DB에서 오늘 매도 건의 실현손익/수익률 계산 (KIS rlzt_pfls 미제공 시 폴백)"""
+        """DB에서 오늘 매도 건의 실현손익/수익률 계산 (KIS rlzt_pfls 미제공 시 폴백)
+
+        시계열 WAC(가중평균 이동) 방식으로 매수→매도→재진입 패턴에서도 정확한
+        cost basis를 계산합니다. 전체 이력을 순회하며 running average를 유지하고,
+        완전 청산(qty=0) 시 리셋하여 과거 이력이 현재 진입에 영향을 주지 않습니다.
+        """
         from app.common.market.timezone import KST as _KST
         from app.domains.trade.models import Trade
         from app.worker.trading.executor.risk_manager import calculate_net_profit
@@ -447,30 +452,46 @@ class PortfolioService:
         if not today_sells:
             return 0, 0.0
 
-        buy_avg_result = await db.execute(
-            select(
-                Trade.stock_code,
-                func.sum(Trade.price * Trade.quantity).label("total_cost"),
-                func.sum(Trade.quantity).label("total_qty"),
-            )
-            .where(
-                Trade.side == "buy",
-                Trade.status.in_(["filled", "simulated"]),
-                Trade.trading_mode == trading_mode,
-            )
-            .group_by(Trade.stock_code)
-        )
-        buy_avg_map: dict[str, float] = {}
-        for row in buy_avg_result.all():
-            if row.total_qty > 0:
-                buy_avg_map[row.stock_code] = float(row.total_cost / row.total_qty)
+        today_sell_ids = {t.id for t in today_sells}
+        # (stock_code, strategy_type) 단위로 분리하여 전략별 독립 계산
+        sell_pairs = {(t.stock_code, t.strategy_type) for t in today_sells}
 
         profit = 0
         total_cost_basis = 0.0
-        for t in today_sells:
-            avg_buy = buy_avg_map.get(t.stock_code, t.price)
-            profit += calculate_net_profit(avg_buy, float(t.price), t.quantity)
-            total_cost_basis += avg_buy * t.quantity
+
+        for stock_code, strategy_type in sell_pairs:
+            all_trades = (
+                (
+                    await db.execute(
+                        select(Trade)
+                        .where(
+                            Trade.stock_code == stock_code,
+                            Trade.strategy_type == strategy_type,
+                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.trading_mode == trading_mode,
+                        )
+                        .order_by(Trade.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+            running_qty = 0
+            running_avg = 0.0
+            for t in all_trades:
+                if t.side == "buy":
+                    total_cost = running_avg * running_qty + float(t.price) * t.quantity
+                    running_qty += t.quantity
+                    running_avg = total_cost / running_qty
+                elif t.side == "sell":
+                    if t.id in today_sell_ids:
+                        profit += calculate_net_profit(running_avg, float(t.price), t.quantity)
+                        total_cost_basis += running_avg * t.quantity
+                    running_qty = max(0, running_qty - t.quantity)
+                    if running_qty == 0:
+                        running_avg = 0.0
+
         profit_rate = round(profit / total_cost_basis * 100, 2) if total_cost_basis > 0 else 0.0
         return int(profit), profit_rate
 
