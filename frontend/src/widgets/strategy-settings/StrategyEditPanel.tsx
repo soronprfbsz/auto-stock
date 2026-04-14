@@ -73,24 +73,24 @@ const EXIT_RULE_SECTIONS: {
   key: string;
   label: string;
   desc: string;
-  fields: { key: string; label: string; type: "pct" | "negpct" | "int" | "bool" | "select"; options?: string[]; min?: number; max?: number; step?: number }[];
+  fields: { key: string; label: string; type: "pct" | "negpct" | "int" | "bool" | "select"; options?: string[]; min?: number; max?: number; step?: number; showWhen?: (data: Record<string, unknown>) => boolean }[];
 }[] = [
   {
     key: "stop_loss", label: "손절", desc: "매수가 대비 손절 매도 기준",
     fields: [
       { key: "mode", label: "모드", type: "select", options: ["fixed", "atr"] },
-      { key: "pct", label: "손절 비율", type: "negpct", min: -30, max: 0, step: 0.5 },
-      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1 },
-      { key: "min_pct", label: "ATR 최소 손절", type: "negpct", min: -30, max: 0, step: 0.5 },
-      { key: "max_pct", label: "ATR 최대 손절", type: "negpct", min: -30, max: 0, step: 0.5 },
+      { key: "pct", label: "손절 비율", type: "negpct", min: -30, max: 0, step: 0.5, showWhen: (d) => d.mode !== "atr" },
+      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1, showWhen: (d) => d.mode === "atr" },
+      { key: "min_pct", label: "ATR 최소 손절", type: "negpct", min: -30, max: 0, step: 0.5, showWhen: (d) => d.mode === "atr" },
+      { key: "max_pct", label: "ATR 최대 손절", type: "negpct", min: -30, max: 0, step: 0.5, showWhen: (d) => d.mode === "atr" },
     ],
   },
   {
     key: "take_profit", label: "익절", desc: "매수가 대비 전량 익절 기준",
     fields: [
       { key: "mode", label: "모드", type: "select", options: ["fixed", "atr"] },
-      { key: "pct", label: "익절 비율", type: "pct", min: 0, max: 50, step: 0.5 },
-      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1 },
+      { key: "pct", label: "익절 비율", type: "pct", min: 0, max: 50, step: 0.5, showWhen: (d) => d.mode !== "atr" },
+      { key: "atr_multiplier", label: "ATR 배수", type: "int", min: 0.1, max: 10, step: 0.1, showWhen: (d) => d.mode === "atr" },
     ],
   },
   { key: "partial_take_profit", label: "분할 익절", desc: "단계별 목표가에서 일부 매도", fields: [] },
@@ -374,6 +374,7 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
                 {sec.key === "partial_take_profit" && <PartialLevelsEditor levels={data.levels || []} onChange={(levels) => update(sec.key, "levels", levels)} />}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {sec.fields.map((f) => {
+                    if (f.showWhen && !f.showWhen(data)) return null;
                     if (f.type === "bool") {
                       return (
                         <label key={f.key} className="flex items-center gap-2 rounded-lg bg-bg px-3 py-2 text-xs">

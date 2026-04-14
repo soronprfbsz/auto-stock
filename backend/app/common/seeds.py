@@ -433,7 +433,7 @@ SEED_CONFIGS = [
             "strategy_type": "daytrading",
             "engine_type": "daytrading",
             "capital_allocation_pct": 0.15,
-            "max_holdings": 3,
+            "max_holdings": 6,
             "orb_candle_count": 30,
             "orb_volume_ratio": 2.0,
             "trading_windows": {
@@ -479,7 +479,7 @@ SEED_CONFIGS = [
                 "max_ratio": 0.50,
             },
             "risk": {
-                "max_concurrent_holdings": 3,
+                "max_concurrent_holdings": 6,
                 "consecutive_loss_cooldown_min": 30,
                 "same_stock_loss_cooldown_min": 20,
                 "max_loss_per_stock_per_day": 2,
