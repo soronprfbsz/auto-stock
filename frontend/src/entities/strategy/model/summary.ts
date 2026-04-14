@@ -196,7 +196,7 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   }
   if (st === "daytrading") {
     const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};
-    const orbStart = tw.orb_start ?? tw.orbStart ?? "09:05";
+    const orbStart = tw.orb_entry_start ?? tw.orbEntryStart ?? "09:30";
     const orbEnd = tw.orb_end ?? tw.orbEnd ?? "10:30";
     const pbStart = tw.pullback_start ?? tw.pullbackStart ?? "13:00";
     const pbEnd = tw.pullback_end ?? tw.pullbackEnd ?? "14:20";
