@@ -231,7 +231,7 @@ class TradingEngine:
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
-            self._record_exit_result(holding.stock_code, profit)
+            self._record_exit_result(holding.stock_code, profit, exit_reason=exit_signal.reason)
             return True
         elif trade.status == "rejected":
             self._schedule_exit_retry(holding.stock_code, trade.error_message or "order_rejected")
@@ -345,12 +345,19 @@ class TradingEngine:
         self._reset_intraday_state_if_needed()
         self._entry_counts[stock_code] = self._entry_counts.get(stock_code, 0) + 1
 
-    def _record_exit_result(self, stock_code: str, profit: float) -> None:
+    def _record_exit_result(self, stock_code: str, profit: float, exit_reason: str = "") -> None:
         self._reset_intraday_state_if_needed()
+        # 수익 청산(익절·트레일링)은 재진입 즉시 허용
+        if exit_reason in ("take_profit", "partial_take_profit", "trailing_stop"):
+            return
         cfg = self._active_config
-        loss_cooldown_min = cfg.get("loss_reentry_cooldown_minutes", 30)
-        if profit < 0 and loss_cooldown_min > 0:
-            self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=loss_cooldown_min)
+        if exit_reason in ("fast_fail", "time_exit"):
+            cooldown_min = cfg.get("fast_fail_reentry_cooldown_minutes", 10)
+        else:
+            # stop_loss 또는 기타 (보수적으로 더 긴 대기)
+            cooldown_min = cfg.get("stop_loss_reentry_cooldown_minutes", 30)
+        if profit < 0 and cooldown_min > 0:
+            self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=cooldown_min)
 
     @staticmethod
     def _safe_ratio(numerator: int, denominator: int) -> float:
@@ -414,9 +421,6 @@ class TradingEngine:
                 base_avg = sum(recent_volumes[3:6]) / 3
                 volume_ratio = recent_avg / base_avg if base_avg > 0 else 0.0
 
-            if open_price > 0 and current_price < open_price:
-                return False, "시가 하회"
-
             asking = await self._kis_stock.get_asking_price(stock_code)
             spread = 0.0
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
@@ -459,10 +463,6 @@ class TradingEngine:
                 strategy=self._strategy_type,
             )
             return False, "진입 품질 조회 실패"
-
-        if len(recent_closes) >= 3:
-            if up_count < min_up_candles:
-                return False, f"최근 분봉 모멘텀 부족 ({up_count}/2)"
 
         return True, ""
 
