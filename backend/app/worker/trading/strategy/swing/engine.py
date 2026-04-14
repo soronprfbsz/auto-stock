@@ -339,9 +339,9 @@ class SwingEngine:
                         entry_done=self._entry_attempted_today == today,
                     )
 
-                # 분석 시간: RSI모멘텀은 15:40, 거래량모멘텀은 15:30, 공시는 16:00
+                # 분석 시간: RSI모멘텀은 15:20, 거래량모멘텀은 15:30, 공시는 16:00
                 if self._is_rsi_momentum:
-                    analysis_hour, analysis_min_start, analysis_min_end = 15, 40, 50
+                    analysis_hour, analysis_min_start, analysis_min_end = 15, 20, 30
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
 
