@@ -123,7 +123,7 @@ SEED_CONFIGS = [
                 },
                 "max_hold": {"is_enabled": True, "mode": "minutes", "value": 12},
                 "no_reaction": {"is_enabled": False},
-                "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
+                "fast_fail": {"is_enabled": True, "minutes": 5, "threshold_pct": 0.0},
                 "force_exit": {"is_enabled": False},
             },
             "screener": {
