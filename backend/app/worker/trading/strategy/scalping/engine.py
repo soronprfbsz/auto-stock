@@ -114,6 +114,7 @@ class TradingEngine:
         self._exit_retry_after: dict[str, float] = {}
         self._exit_in_progress: set[str] = set()
         self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
+        self._gap_down_blocked_stocks: set[str] = set()  # 갭하락 억제 종목 (일별 초기화)
         self._state_date: str = ""
         self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
@@ -299,6 +300,7 @@ class TradingEngine:
         self._entry_counts.clear()
         self._reentry_block_until.clear()
         self._entry_blocked_stocks.clear()
+        self._gap_down_blocked_stocks.clear()
 
     @staticmethod
     def _is_non_tradable_order_error(message: str) -> bool:
@@ -358,6 +360,104 @@ class TradingEngine:
             cooldown_min = cfg.get("stop_loss_reentry_cooldown_minutes", 15)
         if profit < 0 and cooldown_min > 0:
             self._reentry_block_until[stock_code] = datetime.now(timezone.utc) + timedelta(minutes=cooldown_min)
+
+    @staticmethod
+    def _compute_adx(highs: list[float], lows: list[float], closes: list[float], period: int = 14) -> float | None:
+        """Wilder 스무딩 ADX 계산 (최신 인덱스 0 기준).
+
+        Returns None if insufficient data.
+        """
+        # 인덱스 0이 최신 → 과거순으로 뒤집어 계산
+        highs = list(reversed(highs))
+        lows = list(reversed(lows))
+        closes = list(reversed(closes))
+
+        min_len = period * 2 + 1
+        if len(closes) < min_len:
+            return None
+
+        tr_list, plus_dm_list, minus_dm_list = [], [], []
+        for i in range(1, len(closes)):
+            h, l, pc = highs[i], lows[i], closes[i - 1]
+            tr = max(h - l, abs(h - pc), abs(l - pc))
+            up = highs[i] - highs[i - 1]
+            dn = lows[i - 1] - lows[i]
+            plus_dm = up if up > dn and up > 0 else 0.0
+            minus_dm = dn if dn > up and dn > 0 else 0.0
+            tr_list.append(tr)
+            plus_dm_list.append(plus_dm)
+            minus_dm_list.append(minus_dm)
+
+        # Wilder 초기 스무딩 (첫 period 합산)
+        atr = sum(tr_list[:period])
+        plus_dm_s = sum(plus_dm_list[:period])
+        minus_dm_s = sum(minus_dm_list[:period])
+
+        dx_list: list[float] = []
+        for i in range(period, len(tr_list)):
+            atr = atr - atr / period + tr_list[i]
+            plus_dm_s = plus_dm_s - plus_dm_s / period + plus_dm_list[i]
+            minus_dm_s = minus_dm_s - minus_dm_s / period + minus_dm_list[i]
+            plus_di = 100 * plus_dm_s / atr if atr > 0 else 0.0
+            minus_di = 100 * minus_dm_s / atr if atr > 0 else 0.0
+            di_sum = plus_di + minus_di
+            dx = 100 * abs(plus_di - minus_di) / di_sum if di_sum > 0 else 0.0
+            dx_list.append(dx)
+
+        if len(dx_list) < period:
+            return None
+
+        # ADX = Wilder 스무딩된 DX
+        adx = sum(dx_list[:period]) / period
+        for dx in dx_list[period:]:
+            adx = (adx * (period - 1) + dx) / period
+
+        return round(adx, 2)
+
+    async def _check_regime(self, stock_code: str, current_price: int) -> tuple[bool, str]:
+        """레짐 필터: 추세장 억제 (ADX) + 갭하락 억제.
+
+        Returns (pass, reason) — pass=True이면 진입 허용.
+        """
+        cfg = self._active_config
+        if not cfg.get("regime_filter_enabled", True):
+            return True, ""
+
+        # ── 1. 갭하락 억제 (일별 캐시) ────────────────────────────────────────
+        self._reset_intraday_state_if_needed()
+        if stock_code in self._gap_down_blocked_stocks:
+            return False, "갭하락 억제 종목 (당일)"
+
+        max_gap_down_pct: float = cfg.get("max_gap_down_pct", -0.02)
+        open_price = self._daily_open_cache.get(stock_code, 0)
+        if open_price > 0 and self._kis_stock:
+            try:
+                price_data = await self._kis_stock.get_price(stock_code)
+                change_price = getattr(price_data, "change_price", 0)
+                fetched_open = getattr(price_data, "open_price", 0)
+                prev_close = int(current_price) - int(change_price)
+                ref_open = open_price if open_price > 0 else fetched_open
+                if prev_close > 0 and ref_open > 0:
+                    gap_pct = (ref_open - prev_close) / prev_close
+                    if gap_pct < max_gap_down_pct:
+                        self._gap_down_blocked_stocks.add(stock_code)
+                        return False, f"갭하락 억제 ({gap_pct:.1%})"
+            except Exception:
+                pass  # API 실패 시 갭 체크 스킵
+
+        # ── 2. ADX 추세 강도 체크 (캔들 데이터) ──────────────────────────────
+        adx_threshold: float = cfg.get("adx_trending_threshold", 25.0)
+        adx_min_candles: int = cfg.get("adx_min_candles", 30)
+        agg = self._candles.get(stock_code)
+        if agg and agg.candle_count >= adx_min_candles:
+            highs = agg.get_highs()
+            lows = agg.get_lows()
+            closes = agg.get_closes()
+            adx_val = self._compute_adx(highs, lows, closes)
+            if adx_val is not None and adx_val > adx_threshold:
+                return False, f"추세장 억제 (ADX {adx_val:.1f} > {adx_threshold})"
+
+        return True, ""
 
     @staticmethod
     def _safe_ratio(numerator: int, denominator: int) -> float:
@@ -1163,7 +1263,46 @@ class TradingEngine:
             await self._redis.delete(f"pipeline:scalping:{stock_code}")
             return
 
-        # 2단계: 품질 필터 (AI 호출 전 — 부적격 종목 조기 탈락으로 API 비용 절감)
+        # 2단계: 레짐 필터 (추세장 억제 + 갭하락 억제 — API 비용 없이 조기 탈락)
+        regime_pass, regime_reason = await self._check_regime(stock_code, current_price)
+        if not regime_pass:
+            logger.info(
+                "레짐 필터 차단",
+                stock_code=stock_code,
+                reason=regime_reason,
+                strategy=self._strategy_type,
+            )
+            try:
+                if recent_scan:
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=recent_scan.id,
+                        stock_code=stock_code,
+                        stock_name="",
+                        phase="regime_block",
+                        signals=signal.signal_names,
+                        block_reason=regime_reason,
+                        score=signal.confidence * 100,
+                        detail=signal.reason,
+                        trading_mode=self._trading_mode,
+                        price_at_event=current_price,
+                        strategy_type=self._strategy_type,
+                        context=signal.indicators,
+                        pipeline_id=pipe_id,
+                    )
+                    await self._safe_commit()
+            except Exception:
+                await self._safe_rollback()
+                logger.warning(
+                    "scan_detail 기록 실패 (regime_block)",
+                    stock_code=stock_code,
+                    exc_info=True,
+                    strategy=self._strategy_type,
+                )
+            await self._redis.delete(f"pipeline:scalping:{stock_code}")
+            return
+
+        # 3단계: 품질 필터 (AI 호출 전 — 부적격 종목 조기 탈락으로 API 비용 절감)
         passed_quality, quality_reason = await self._entry_quality_check(stock_code, current_price)
         if not passed_quality:
             self._quality_block_count += 1
@@ -1234,7 +1373,7 @@ class TradingEngine:
                 strategy=self._strategy_type,
             )
 
-        # 3단계: AI 최종 게이트 (품질 통과 종목만 호출 — API 비용 최소화)
+        # 4단계: AI 최종 게이트 (품질 통과 종목만 호출 — API 비용 최소화)
         ai_result = await self._ai_advisor.safe_advise(
             stock_code=stock_code,
             indicators=signal.indicators,
