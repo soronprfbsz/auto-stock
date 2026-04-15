@@ -122,8 +122,8 @@ class KisDomesticStock:
     async def get_today_full_minutes(self, stock_code: str) -> list[MinutePrice]:
         """당일 전체 1분봉 조회 (09:00~현재).
 
-        KIS API는 한 번에 30건만 반환하므로, 현재 시각부터 30분씩 거슬러 올라가며
-        반복 호출하여 전체 장중 데이터를 모은다.
+        KIS API는 한 번에 30건만 반환하므로, 조회 시작 시각을 1분씩 거슬러
+        연속 구간으로 반복 호출하여 전체 장중 데이터를 모은다.
         """
         from datetime import datetime
 
@@ -152,15 +152,10 @@ class KisDomesticStock:
             if earliest <= "090000":
                 break
 
-            # 30분 감소
+            # 1분 감소(연속 구간 보장: 중간 누락 방지)
             h, m = int(earliest[:2]), int(earliest[2:4])
-            total_min = h * 60 + m - 30
+            total_min = h * 60 + m - 1
             if total_min < 540:  # 09:00 = 540분
-                # earliest가 09:05 이후이면 개장 캔들(09:00~09:05)이 아직 미수집
-                if earliest > "090500":
-                    opening_batch = await self.get_minute_chart(stock_code, start_time="090500")
-                    for item in opening_batch:
-                        all_items.setdefault(item.time, item)
                 break
             end_time = f"{total_min // 60:02d}{total_min % 60:02d}00"
 
