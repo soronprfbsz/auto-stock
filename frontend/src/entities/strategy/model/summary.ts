@@ -33,7 +33,7 @@ export const STRATEGY_GROUPS: {
     key: "realtime",
     title: "실시간 신호",
     description: "장중 신호를 지속 평가하며 짧은 시간 안에 진입과 청산이 반복되는 전략 그룹입니다.",
-    strategyTypes: ["scalping", "daytrading"],
+    strategyTypes: ["scalping", "scalping_momentum", "daytrading"],
   },
   {
     key: "close",
@@ -175,13 +175,15 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
   if (st.includes("scalp")) {
     const minSig = cfg.minBuySignalCount ?? cfg.min_buy_signal_count ?? cfg.minSignalCount ?? cfg.min_signal_count ?? 2;
     const opposing = cfg.maxOpposingSignals ?? cfg.max_opposing_signals;
+    const defaultBuyTiming = opposing != null
+      ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하 시 진입 (점수 기준 없음, 신호 기반)`
+      : `매수 신호 ${minSig}개 이상 시 진입 (점수 기준 없음, 신호 기반)`;
+    const defaultSellTiming = `분할 ${pctText(ex.partialTpPct, 1, true)} / 전량 ${pctText(ex.tpPct, 1, true)} / 손절 ${pctText(ex.minSlPct)}~${pctText(ex.maxSlPct)} / 최대 ${ex.maxHoldMin ?? "-"}분`;
     return {
       summary: guide.summary || "1분봉 기반 단기 스캘핑. 짧은 구간의 모멘텀과 체결 품질을 기준으로 진입합니다.",
-      buyTiming: opposing != null
-        ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하 시 진입 (점수 기준 없음, 신호 기반)`
-        : `매수 신호 ${minSig}개 이상 시 진입 (점수 기준 없음, 신호 기반)`,
-      holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
-      sellTiming: `분할 ${pctText(ex.partialTpPct, 1, true)} / 전량 ${pctText(ex.tpPct, 1, true)} / 손절 ${pctText(ex.minSlPct)}~${pctText(ex.maxSlPct)} / 최대 ${ex.maxHoldMin ?? "-"}분`,
+      buyTiming: guide.buyTiming || guide.buy_timing || defaultBuyTiming,
+      holdTiming: guide.holdTiming || guide.hold_timing || "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
+      sellTiming: guide.sellTiming || guide.sell_timing || defaultSellTiming,
     };
   }
 

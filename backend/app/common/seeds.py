@@ -178,8 +178,7 @@ SEED_CONFIGS = [
         "color": "pink",
         "sort_order": 1,
         "scan_tag": None,
-        # PM A2: 운영자가 명시적으로 켜야 병렬 운영 시작
-        "is_active": False,
+        "is_active": True,
         "config": {
             "strategy_type": "scalping_momentum",
             "engine_type": "scalping_momentum",
