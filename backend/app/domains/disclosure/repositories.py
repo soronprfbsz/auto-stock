@@ -15,9 +15,11 @@ class DisclosureRepository:
 
     async def _get_strategy_config_id(self, strategy_type: str) -> str | None:
         """strategy_type에 해당하는 strategy_config.id 조회"""
+        from sqlalchemy import String, cast
+
         result = await self._db.execute(
             select(StrategyConfig.id).where(
-                StrategyConfig.config["strategy_type"].astext == strategy_type,
+                cast(StrategyConfig.config["strategy_type"], String) == strategy_type,
             )
         )
         row = result.scalar_one_or_none()

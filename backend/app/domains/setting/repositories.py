@@ -10,9 +10,11 @@ class SettingRepository:
 
     async def find_config_id_by_strategy_type(self, strategy_type: str) -> str | None:
         """strategy_type으로 strategy_config.id 조회"""
+        from sqlalchemy import String, cast
+
         result = await self._db.execute(
             select(StrategyConfig.id).where(
-                StrategyConfig.config["strategy_type"].astext == strategy_type,
+                cast(StrategyConfig.config["strategy_type"], String) == strategy_type,
             )
         )
         return result.scalar_one_or_none()
@@ -60,4 +62,3 @@ class SettingRepository:
         await self._db.commit()
         await self._db.refresh(config)
         return config
-
