@@ -688,7 +688,6 @@ class TradingEngine(EngineBase):
                 await self._exit_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
         except Exception as e:
             logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e), strategy=self._strategy_type)
-        await self._redis.set("engine:status", "running")
 
         # 기존 구독 종목의 과거 분봉 사전 로드 (재기동 시 즉시 지표 계산 가능)
         await self._preload_candles()
@@ -704,12 +703,6 @@ class TradingEngine(EngineBase):
         _last_holding_check: float = 0.0
         while self._is_running:
             try:
-                # Redis 플래그로 엔진 일시 정지 제어
-                engine_status = await self._redis.get("engine:status")
-                if engine_status == "stopped":
-                    await asyncio.sleep(1)
-                    continue
-
                 # 비영업일 또는 장외 시간 → 다음 장 시작까지 sleep
                 from app.common.market.timezone import now_kst as _now_kst
 

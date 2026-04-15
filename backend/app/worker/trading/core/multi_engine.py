@@ -70,8 +70,17 @@ class MultiStrategyEngine:
 
     async def _run_cycle(self) -> None:
         """활성 전략을 로드하고 실행. reload 신호 시 전부 중지 후 반환."""
-        # 1. 활성 전략 목록 로드
         loader = StrategyLoader(self._db, self._redis)
+
+        # 0. 글로벌 kill switch 체크 — stopped 상태면 엔진 미생성/청산 없이 대기
+        engine_status = await self._redis.get("engine:status")
+        if engine_status == "stopped":
+            logger.info("engine:status=stopped — 엔진 작동 중지, reload 대기")
+            await loader.watch_reload()
+            self._reload_requested = loader.reload_requested
+            return
+
+        # 1. 활성 전략 목록 로드
         active_configs = await loader.load_active_configs()
 
         if not active_configs:
@@ -112,10 +121,7 @@ class MultiStrategyEngine:
             logger.exception("CapitalManager 초기화 실패 — 이번 사이클 스킵")
             return
 
-        # 6. 엔진 상태를 running으로 복원 (reload 후 자동 재개)
-        await self._redis.set("engine:status", "running")
-
-        # 7. 전략별 엔진 인스턴스 생성 + asyncio task 실행
+        # 6. 전략별 엔진 인스턴스 생성 + asyncio task 실행
         # 익절 기대값이 높은 전략을 먼저 실행 (KIS API 우선권 + 더 짧은 delay)
         active_configs_ordered = sorted(
             active_configs,

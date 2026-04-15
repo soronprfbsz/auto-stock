@@ -10,11 +10,11 @@ class DashboardService:
         self._redis = redis_client
 
     async def get_engine_status(self) -> dict:
-        # Redis에서 엔진 상태 조회
-        engine_status = "unknown"
+        # Redis에서 엔진 상태 조회 (기본값 running — kill switch 미설정 시 정상 동작)
+        engine_status = "running"
         if self._redis:
             try:
-                engine_status = await self._redis.get("engine:status") or "unknown"
+                engine_status = await self._redis.get("engine:status") or "running"
             except Exception:
                 pass
 
