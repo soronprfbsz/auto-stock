@@ -228,7 +228,7 @@ class DataCollector:
         from time import time as time_now
 
         from app.external.kis.constants import MAX_WS_SUBSCRIPTIONS
-        from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+        from app.worker.trading.core.defaults import SUBSCRIBE_REQUEST_CHANNEL
 
         pubsub = self._redis.pubsub()
         await pubsub.subscribe(SUBSCRIBE_REQUEST_CHANNEL)

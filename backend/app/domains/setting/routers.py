@@ -16,7 +16,7 @@ from app.domains.setting.schemas import (
     StrategyConfigUpdateRequest,
 )
 from app.domains.setting.services import SettingService
-from app.worker.trading.constants import (
+from app.worker.trading.core.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,

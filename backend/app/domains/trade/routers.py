@@ -114,7 +114,7 @@ async def reconcile_trades(
 ):
     """KIS 당일 체결 내역으로 DB Trade 가격/수량 보정 (수동 트리거)"""
     from app.external.kis.factory import create_kis_stock
-    from app.worker.trading.trade_reconciler import reconcile_today_trades
+    from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades
 
     mode = await get_trading_mode(redis)
     kis_stock = await create_kis_stock(redis)

@@ -25,8 +25,8 @@ from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, STREAM_KEY
-from app.worker.trading.engine_base import EngineBase
+from app.worker.trading.core.defaults import DEFAULT_INITIAL_CAPITAL, STREAM_KEY
+from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
@@ -179,7 +179,7 @@ class DayTradingEngine(EngineBase):
                 await self._maybe_preload_intraday_state(stock_code, now)
 
             # 개선: 보유 종목 강제 구독 요청 (Pub/Sub 메시지 손실 대비)
-            from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+            from app.worker.trading.core.defaults import SUBSCRIBE_REQUEST_CHANNEL
 
             try:
                 import json
@@ -399,7 +399,7 @@ class DayTradingEngine(EngineBase):
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
 
             # 콜렉터에 구독 요청 — 콜렉터가 WebSocket에 추가 구독하여 틱 발행
-            from app.worker.trading.defaults import SUBSCRIBE_REQUEST_CHANNEL
+            from app.worker.trading.core.defaults import SUBSCRIBE_REQUEST_CHANNEL
 
             try:
                 import json

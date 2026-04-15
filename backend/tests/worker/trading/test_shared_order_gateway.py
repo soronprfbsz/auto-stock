@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.worker.trading.shared_order_gateway import SharedOrderGateway
+from app.worker.trading.executor.order_gateway import SharedOrderGateway
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.worker.trading.global_risk_manager import GlobalRiskManager
+from app.worker.trading.executor.global_risk_manager import GlobalRiskManager
 
 
 @pytest.fixture

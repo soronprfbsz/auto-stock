@@ -20,14 +20,14 @@ from app.domains.scan_log.models import ScanLog
 from app.domains.setting.repositories import SettingRepository
 from app.domains.trade.models import Trade as TradeModel
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.constants import (
+from app.worker.trading.core.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
     EVAL_COOLDOWN_SEC,
     MARKET_CLOSE_EXIT_HOUR,
     MARKET_CLOSE_EXIT_MIN,
     MARKET_OPEN_BUFFER_MIN,
 )
-from app.worker.trading.defaults import (
+from app.worker.trading.core.defaults import (
     ATR_PERIOD,
     DEFAULT_INITIAL_CAPITAL,
     HOLDING_CHECK_INTERVAL_SEC,
@@ -35,7 +35,7 @@ from app.worker.trading.defaults import (
     MIN_CANDLES_FOR_EVAL,
     STREAM_KEY,
 )
-from app.worker.trading.engine_base import EngineBase
+from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy.scalping.candle import CandleAggregator

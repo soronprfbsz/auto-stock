@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import redis.asyncio as aioredis
 import structlog
 
-from app.worker.trading.defaults import STREAM_KEY, STREAM_MAXLEN
+from app.worker.trading.core.defaults import STREAM_KEY, STREAM_MAXLEN
 
 logger = structlog.get_logger().bind(strategy="collector")
 

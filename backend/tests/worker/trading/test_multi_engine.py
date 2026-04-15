@@ -1,7 +1,7 @@
 """MultiStrategyEngine 통합 테스트"""
 
 
-from app.worker.trading.multi_engine import (
+from app.worker.trading.core.multi_engine import (
     ENGINE_REGISTRY,
     TICK_BASED_STRATEGIES,
     _load_engine_class,

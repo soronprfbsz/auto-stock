@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.worker.trading.capital_manager import CapitalManager
+from app.worker.trading.executor.capital_manager import CapitalManager
 
 
 @pytest.fixture

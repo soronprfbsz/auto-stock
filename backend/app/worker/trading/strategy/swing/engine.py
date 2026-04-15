@@ -17,7 +17,7 @@ from app.domains.setting.repositories import SettingRepository
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.engine_base import EngineBase
+from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.exit import resolve_exit_config

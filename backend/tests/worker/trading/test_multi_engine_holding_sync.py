@@ -5,7 +5,7 @@ import pytest
 
 from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
-from app.worker.trading.multi_engine import MultiStrategyEngine
+from app.worker.trading.core.multi_engine import MultiStrategyEngine
 
 
 class _ScalarResult:
@@ -313,7 +313,7 @@ async def test_liquidate_inactive_holdings_skips_unknown(monkeypatch):
             _FakeExecutor.called = True
             raise AssertionError("unknown holding should not be auto-liquidated")
 
-    monkeypatch.setattr("app.worker.trading.multi_engine.get_trading_mode", _fake_mode)
+    monkeypatch.setattr("app.worker.trading.core.multi_engine.get_trading_mode", _fake_mode)
     monkeypatch.setattr("app.worker.trading.executor.base_executor.BaseOrderExecutor", _FakeExecutor)
 
     await engine._liquidate_inactive_holdings(kis_stock=None, active_types={"scalping"})

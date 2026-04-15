@@ -8,8 +8,7 @@
 - exit/       : 공통 매도 관리자
 - strategy/   : 전략별 엔진 구현
 
-외부에서는 가능하면 본 모듈의 공개 API를 통해 접근하거나, 루트 shim 파일
-(예: app.worker.trading.multi_engine)을 통해 접근한다.
+외부에서는 가능하면 본 모듈의 공개 API를 통해 접근한다.
 """
 
 from app.worker.trading.core.constants import (

@@ -17,8 +17,8 @@ from app.common.stock.resolver import ensure_stock_registered, resolve_stock_nam
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
 from app.domains.setting.repositories import SettingRepository
-from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
-from app.worker.trading.engine_base import EngineBase
+from app.worker.trading.core.defaults import DEFAULT_INITIAL_CAPITAL
+from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.pullback.scanner import PullbackScanner

@@ -19,7 +19,7 @@ async def run() -> None:
     redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
 
     async with async_session_factory() as db:
-        from app.worker.trading.multi_engine import MultiStrategyEngine
+        from app.worker.trading.core.multi_engine import MultiStrategyEngine
 
         engine = MultiStrategyEngine(db, redis_client)
         try:

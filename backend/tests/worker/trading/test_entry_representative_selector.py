@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.worker.trading.entry_representative_selector import (
+from app.worker.trading.executor.entry_selector import (
     CandidateEntry,
     GROUP_1,
     GROUP_2,
@@ -94,7 +94,7 @@ import pytest_asyncio
 from sqlalchemy import select
 
 from app.domains.disclosure.models import Disclosure
-from app.worker.trading.entry_representative_selector import (
+from app.worker.trading.executor.entry_selector import (
     EntryRepresentativeSelector,
 )
 
