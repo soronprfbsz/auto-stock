@@ -185,7 +185,7 @@ SEED_CONFIGS = [
             "engine_type": "scalping_momentum",
             "capital_allocation_pct": 0.10,
             "skip_ai": True,
-            "min_data_length": 20,
+            "min_data_length": 15,
             "volume_lookback_bars": 20,
             "position_sizing": {
                 # PM G1: 항상 max 고정 50%. min/base는 사용하지 않으나 스키마 호환 유지.

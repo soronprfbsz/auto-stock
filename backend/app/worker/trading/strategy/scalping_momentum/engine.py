@@ -104,6 +104,8 @@ class ScalpingMomentumEngine(EngineBase):
         self._prev_close_cache: dict[str, float] = {}
         self._prior_5d_high_cache: dict[str, float] = {}
         self._day_high_cache: dict[str, float] = {}
+        # 일봉 기반 MA 정배열 캐시 (스크리닝 용도 — 5분봉 MA60은 5시간 소요라 비현실적)
+        self._daily_ma_cache: dict[str, tuple[float, float, float]] = {}  # code → (ma5, ma20, ma60)
         # 종목별 진입 시점 거래량 (signal_exit 판정용)
         self._entry_volume: dict[str, int] = {}
         self._index_crash_pct: float = DEFAULT_INDEX_CRASH_PCT
@@ -225,13 +227,13 @@ class ScalpingMomentumEngine(EngineBase):
             logger.warning("scalping_momentum pre-load 전체 실패 (무시)", error=str(e))
 
     async def _preload_prior_5d_highs(self, codes: list[str]) -> None:
-        """전일까지 최근 5거래일 고가의 max + 전일 종가를 한 번의 API 호출로 캐시.
+        """전일까지 일봉 데이터로 prior_5d_high + prev_close + 일봉 MA(5/20/60) 캐시.
 
-        KIS `get_daily_price(period='D')` 는 최신→과거 순. `daily[0]` 이 당일(또는
-        가장 최근 거래일), `daily[1:6]` 이 직전 5거래일. `prior_5d_high_cache` 와
-        `prev_close_cache` 를 동시에 업데이트해 KIS 호출 횟수를 절반으로 줄인다.
+        KIS `get_daily_price(period='D')` 는 최신→과거 순으로 최대 100건 반환.
+        daily[0] = 당일(또는 최근 거래일), daily[1:] = 이전 거래일.
 
-        API 실패 시 해당 종목만 스킵 — 엔진 전체는 계속 동작.
+        일봉 MA 정배열 판정용 데이터도 여기서 함께 계산해 _daily_ma_cache에 저장.
+        (5분봉 MA60은 300분=5시간 소요라 비현실적 — 일봉 MA가 문서 스크리닝 의도에 부합)
         """
         if not self._kis_stock or not codes:
             return
@@ -242,17 +244,34 @@ class ScalpingMomentumEngine(EngineBase):
                 daily = await self._kis_stock.get_daily_price(code, period="D")
                 if not daily:
                     continue
-                # [0] 은 당일 — 제외. [1:6] = 직전 5거래일.
-                prior = daily[1:6]
+                # [0] 은 당일 — 제외. [1:] = 이전 거래일.
+                prior = daily[1:]
                 if not prior:
                     continue
-                high_max = max(float(d.high_price) for d in prior if d.high_price > 0)
+
+                # prior_5d_high: 직전 5거래일 고가 max
+                prior5 = prior[:5]
+                high_max = max(float(d.high_price) for d in prior5 if d.high_price > 0)
                 if high_max > 0:
                     self._prior_5d_high_cache[code] = high_max
-                # 전일 종가 = daily[1].close_price (직전 1거래일)
+
+                # 전일 종가
                 prev_close = float(prior[0].close_price) if prior[0].close_price > 0 else 0.0
                 if prev_close > 0:
                     self._prev_close_cache[code] = prev_close
+
+                # 일봉 MA 정배열 캐시 (MA5/MA20/MA60)
+                closes = [float(d.close_price) for d in reversed(prior) if d.close_price > 0]
+                if len(closes) >= 60:
+                    ma5 = sum(closes[-5:]) / 5
+                    ma20 = sum(closes[-20:]) / 20
+                    ma60 = sum(closes[-60:]) / 60
+                    self._daily_ma_cache[code] = (ma5, ma20, ma60)
+                elif len(closes) >= 20:
+                    ma5 = sum(closes[-5:]) / 5
+                    ma20 = sum(closes[-20:]) / 20
+                    self._daily_ma_cache[code] = (ma5, ma20, 0.0)
+
                 if high_max > 0 or prev_close > 0:
                     loaded += 1
             except Exception as e:
@@ -265,10 +284,10 @@ class ScalpingMomentumEngine(EngineBase):
             logger.info(
                 "scalping_momentum daily cache 로드 완료",
                 stocks=loaded,
+                ma_cached=len(self._daily_ma_cache),
                 sample_high={k: self._prior_5d_high_cache[k] for k in list(self._prior_5d_high_cache)[:3]},
                 sample_prev={k: self._prev_close_cache[k] for k in list(self._prev_close_cache)[:3]},
             )
-        # 현재 날짜를 로드 시점으로 기록 → 자정 롤오버 감지 기준
         self._daily_cache_date = datetime.now(KST).date()
 
     async def _maybe_rollover_daily_cache(self) -> None:
@@ -289,6 +308,7 @@ class ScalpingMomentumEngine(EngineBase):
         )
         self._prior_5d_high_cache.clear()
         self._prev_close_cache.clear()
+        self._daily_ma_cache.clear()
         self._daily_cache_date = today
         # 재로드 대상: 최근 ScanLog candidate + 현재 보유 종목
         try:
@@ -402,18 +422,15 @@ class ScalpingMomentumEngine(EngineBase):
         try:
             await self._load_config()
             await self._init_kis()
-            # 진입 가능 세션에서만 preload (장외/late_close 시작 시 API 낭비 방지)
+            # closed 세션(장 마감 후)에서만 preload 스킵. pre_open/morning 등에서는 실행.
             startup_session = self._session_classifier.classify(datetime.now(KST)) if self._session_classifier else None
-            if startup_session and startup_session.entry_allowed:
+            if startup_session and startup_session.name == "closed":
+                logger.info("scalping_momentum 장외 시작 — preload 스킵 (다음 세션에서 로드)")
+            else:
                 await self._preload_5min_history()
                 initial_codes = await self._produce_candidates_once()
                 if initial_codes:
                     await self._preload_prior_5d_highs(initial_codes)
-            else:
-                logger.info(
-                    "scalping_momentum 장외 시작 — preload 스킵 (다음 세션에서 로드)",
-                    session=startup_session.name if startup_session else "unknown",
-                )
             await self._partial_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
             await self._daily_risk.load()
         except Exception:
@@ -461,10 +478,9 @@ class ScalpingMomentumEngine(EngineBase):
                     except Exception:
                         logger.exception("scalping_momentum 보유종목 주기 체크 실패")
 
-                # candidate producer + preload — 진입 가능한 세션에서만 실행
-                # late_close/closed 세션에서는 candidate scan과 preload 모두 스킵 (API 낭비 방지)
+                # candidate producer + preload — closed 세션에서만 스킵 (pre_open에서도 준비 허용)
                 rescan_interval = self._config.screener.rescan_interval_sec if self._config else 60
-                if session.entry_allowed and now_mono - last_candidate_scan >= rescan_interval:
+                if session.name != "closed" and now_mono - last_candidate_scan >= rescan_interval:
                     last_candidate_scan = now_mono
                     try:
                         new_codes = await self._produce_candidates_once()
@@ -625,6 +641,14 @@ class ScalpingMomentumEngine(EngineBase):
         if last_candle is None:
             return
 
+        # MA 정배열: 일봉 기반 캐시 사용 (문서 §01 스크리닝 의도에 부합)
+        # 5분봉 MA60은 300분(5시간) 소요라 당일 내 계산 불가능 → 일봉 MA로 대체
+        daily_ma = self._daily_ma_cache.get(stock_code)
+        if daily_ma:
+            d_ma5, d_ma20, d_ma60 = daily_ma
+        else:
+            d_ma5, d_ma20, d_ma60 = None, None, None
+
         ctx = EntryContext(
             stock_code=stock_code,
             now=datetime.now(KST),
@@ -634,9 +658,9 @@ class ScalpingMomentumEngine(EngineBase):
             last_candle_close=last_candle.close,
             vwap=agg.intraday_vwap(),
             rsi=compute_rsi(closes, period=14),
-            ma5=sma(closes, 5),
-            ma20=sma(closes, 20),
-            ma60=sma(closes, 60),
+            ma5=d_ma5,
+            ma20=d_ma20,
+            ma60=d_ma60,
             day_high_before_last_bar=max(self._day_high_cache.get(stock_code, 0.0), last_candle.high),
             prior_5d_high=self._prior_5d_high_cache.get(stock_code, 0.0),
             volume_last_bar=last_candle.volume,
