@@ -309,7 +309,7 @@ class TradingEngine(EngineBase):
         if exit_reason in ("take_profit", "partial_take_profit", "trailing_stop"):
             return
         cfg = self._active_config
-        if exit_reason in ("fast_fail", "time_exit"):
+        if exit_reason == "time_exit":
             cooldown_min = cfg.get("fast_fail_reentry_cooldown_minutes", 3)
         else:
             # stop_loss 또는 기타 (실제 하락 추세 가능성 → 더 긴 대기)

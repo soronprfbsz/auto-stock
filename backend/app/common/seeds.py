@@ -75,7 +75,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "scalping",
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.15,
+            "capital_allocation_pct": 0.10,
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
@@ -168,6 +168,155 @@ SEED_CONFIGS = [
                     "통과 후 AI가 추세 반전 징후 없음을 확인한 종목만 진입."
                 ),
                 "sellTiming": "익절 +2% / 분할 +1% / 손절 -0.8~-1.3% / 빠른 실패 5분 / 최대 보유 12분",
+            },
+        },
+    },
+    {
+        "name": "scalping_momentum_strategy",
+        "display_name": "모멘텀 스캘핑",
+        "category": "strategy",
+        "color": "pink",
+        "sort_order": 1,
+        "scan_tag": None,
+        # PM A2: 운영자가 명시적으로 켜야 병렬 운영 시작
+        "is_active": False,
+        "config": {
+            "strategy_type": "scalping_momentum",
+            "engine_type": "scalping_momentum",
+            "capital_allocation_pct": 0.10,
+            "skip_ai": True,
+            "min_data_length": 20,
+            "volume_lookback_bars": 20,
+            "position_sizing": {
+                # PM G1: 실제 사용은 max 고정. 나머지는 호환성 유지 목적.
+                "min_ratio": 0.25,
+                "base_ratio": 0.35,
+                "max_ratio": 0.50,
+                "tier_max_threshold": 80,
+                "tier_base_threshold": 50,
+            },
+            "risk": {
+                "max_concurrent_holdings": 3,
+                # PM G3: 섹터 관련 로직 전체 비활성
+                "forbid_same_sector": False,
+            },
+            "entry": {
+                "rsi_min": 50.0,
+                "rsi_max": 70.0,
+                "prev_close_gain_min_pct": 0.005,
+                "prev_close_gain_max_pct": 0.05,
+                "require_ma_alignment": True,
+                "require_above_vwap": True,
+                "require_breakout_high": True,
+                "breakout_lookback_days": 5,
+                "candle_interval_min": 5,
+                "require_bullish_close": True,
+                # PM G3: 섹터 모멘텀 평가 비활성 (향후 섹터 ETF 매핑 추가 시 재활성)
+                "sector_momentum_min_pct": None,
+            },
+            "sessions": [
+                {
+                    "name": "pre_open",
+                    "start": "09:00",
+                    "end": "09:10",
+                    "volume_multiplier": None,
+                    "entry_allowed": False,
+                },
+                {
+                    "name": "morning",
+                    "start": "09:10",
+                    "end": "10:30",
+                    "volume_multiplier": 3.0,
+                    "entry_allowed": True,
+                },
+                {
+                    "name": "lunch",
+                    "start": "10:30",
+                    "end": "14:00",
+                    # PM E2: 4.0 → 3.5 하향
+                    "volume_multiplier": 3.5,
+                    "entry_allowed": True,
+                },
+                {
+                    "name": "afternoon",
+                    "start": "14:00",
+                    "end": "15:00",
+                    "volume_multiplier": 3.0,
+                    "entry_allowed": True,
+                },
+                {
+                    "name": "late_close",
+                    "start": "15:00",
+                    "end": "15:20",
+                    "volume_multiplier": None,
+                    "entry_allowed": False,
+                },
+            ],
+            "eod_force_exit": {"hour": 15, "minute": 20},
+            "screener": {
+                "universe_size": 300,
+                "min_avg_trading_value_krw": 10_000_000_000,
+                "exclude_flags": ["managed", "halted", "spac", "preferred"],
+                "rescan_interval_sec": 60,
+                "dynamic_filter": {
+                    "volume_ratio_min": 2.5,
+                    "price_vs_prev_close_min_pct": 0.005,
+                    "price_vs_prev_close_max_pct": 0.05,
+                    "require_ma_alignment": True,
+                    # PM G3: 섹터 모멘텀 비활성
+                    "sector_momentum_min_pct": None,
+                },
+            },
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.008},
+                "take_profit": {"is_enabled": False, "mode": "fixed", "pct": 0.0},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [
+                        {"pct": 0.008, "sell_ratio": 0.5},
+                        {"pct": 0.015, "sell_ratio": 0.3},
+                    ],
+                },
+                "trailing_stop": {
+                    "is_enabled": True,
+                    # H2 신규 필드
+                    "mode": "fixed_pct",
+                    "pct": -0.005,
+                    "activate_after_partial": True,
+                    "remaining_ratio": 0.2,
+                },
+                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 20},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": True, "hour": 15, "minute": 20},
+                "custom": {
+                    "signal_exit": {
+                        "volume_dry_up_bars": 3,
+                        "volume_dry_up_ratio": 0.5,
+                        "bearish_candle_streak": 2,
+                        "require_vwap_break": True,
+                        "rsi_drop_below": 50.0,
+                    },
+                    "index_crash_exit_pct": -0.01,
+                },
+            },
+            "daily_risk": {
+                "daily_loss_halt_pct": -0.02,
+                "consecutive_losses_for_halt": 3,
+                "next_day_size_reduction": 0.5,
+                "weekly_loss_halt_pct": -0.05,
+            },
+            "guide": {
+                "summary": (
+                    "거래량 급증과 가격 상승 추세에 편승하는 5분봉 모멘텀 스캘핑. "
+                    "분할 익절 50/30 + 고점 대비 -0.5% 트레일링 20% 로 소수익을 누적."
+                ),
+                "buyTiming": (
+                    "5분봉 양봉 종가, RSI 50~70, 전일 대비 +0.5~+5%, 정배열, VWAP 위, "
+                    "세션별 거래량(3.0x / 3.5x / 3.0x) 충족 시 AND 진입."
+                ),
+                "holdTiming": ("분할 익절 + 고점 트레일링. 20분 타임스톱 / 15:20 EOD 강제 청산."),
+                "sellTiming": ("손절 -0.8% / 1차 +0.8% 50% / 2차 +1.5% 30% / 트레일링 -0.5% 20% / 20분 / EOD 15:20"),
             },
         },
     },
@@ -432,7 +581,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "daytrading",
             "engine_type": "daytrading",
-            "capital_allocation_pct": 0.15,
+            "capital_allocation_pct": 0.10,
             "max_holdings": 6,
             "orb_candle_count": 30,
             "orb_volume_ratio": 2.0,

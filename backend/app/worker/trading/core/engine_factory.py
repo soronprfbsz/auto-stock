@@ -19,11 +19,15 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
     "breakout": ("app.worker.trading.strategy.closing_price.engine", "ClosingPriceEngine"),
     "pullback": ("app.worker.trading.strategy.pullback.engine", "PullbackEngine"),
     "scalping": ("app.worker.trading.strategy.scalping.engine", "TradingEngine"),
+    "scalping_momentum": (
+        "app.worker.trading.strategy.scalping_momentum.engine",
+        "ScalpingMomentumEngine",
+    ),
     "daytrading": ("app.worker.trading.strategy.daytrading.engine", "DayTradingEngine"),
     "default": ("app.worker.trading.strategy.scalping.engine", "TradingEngine"),
 }
 
-TICK_BASED_STRATEGIES = {"scalping", "daytrading", "default"}
+TICK_BASED_STRATEGIES = {"scalping", "scalping_momentum", "daytrading", "default"}
 
 
 def _load_engine_class(strategy_type: str):

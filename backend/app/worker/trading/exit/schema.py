@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -47,8 +49,20 @@ class TrailingStopConfig(BaseModel):
     """트레일링 스탑 설정"""
 
     is_enabled: bool = False
-    atr_multiplier: float = Field(default=2.5, description="ATR 배수")
+    mode: Literal["atr", "fixed_pct"] = Field(
+        default="atr", description="트레일 계산 모드: atr(고점-ATR×mult) 또는 fixed_pct(고점×(1+pct))"
+    )
+    atr_multiplier: float = Field(default=2.5, description="ATR 배수 (mode=atr)")
+    pct: float | None = Field(default=None, description="고점 대비 트레일 비율, 음수 (mode=fixed_pct)")
     is_activate_after_partial: bool = Field(default=True, description="분할 익절 후에만 활성화")
+    activate_after_partial: bool = Field(
+        default=False,
+        description="(scalping_momentum 전용) 분할 익절 STAGE_2 완료 후에만 트레일링 발동",
+    )
+    remaining_ratio: float = Field(
+        default=1.0,
+        description="트레일링 발동 시 청산할 잔여 비율 (원래 수량 대비, scalping_momentum 전용)",
+    )
 
 
 class MaxHoldConfig(BaseModel):

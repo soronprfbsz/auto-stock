@@ -110,8 +110,8 @@ def test_take_profit_requires_net_profit_after_costs(manager):
     assert signal is None
 
 
-def test_fast_fail_triggers_after_configured_minutes_when_net_loss():
-    fast_fail_manager = ExitManager(
+def test_fast_fail_config_is_ignored_in_scalping_exit():
+    manager = ExitManager(
         config={
             "fast_fail": {"is_enabled": True, "minutes": 3, "threshold_pct": 0.0},
             "stop_loss": {
@@ -124,13 +124,12 @@ def test_fast_fail_triggers_after_configured_minutes_when_net_loss():
             "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.02},
         }
     )
-    fast_fail_manager.record_entry("005930")
-    fast_fail_manager._entry_times["005930"] = datetime.now(timezone.utc) - timedelta(minutes=3, seconds=1)
+    manager.record_entry("005930")
+    manager._entry_times["005930"] = datetime.now(timezone.utc) - timedelta(minutes=3, seconds=1)
 
-    signal = fast_fail_manager.check_exit("005930", current_price=9990, buy_price=10000, atr=20.0, quantity=10)
+    signal = manager.check_exit("005930", current_price=9990, buy_price=10000, atr=20.0, quantity=10)
 
-    assert signal is not None
-    assert signal.reason == "fast_fail"
+    assert signal is None
 
 
 def test_clear_removes_watermark(manager):
