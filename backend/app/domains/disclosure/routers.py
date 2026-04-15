@@ -1,5 +1,7 @@
 """공시 분석 API"""
 
+from datetime import datetime
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,10 +23,12 @@ async def get_disclosures(
     scored_only: bool = Query(False, alias="scoredOnly"),
     strategy_type: str = Query(None, alias="strategyType"),
     status: str = Query(None),
+    date_from: datetime | None = Query(None, alias="from"),
+    date_to: datetime | None = Query(None, alias="to"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """매수 대상 목록 조회 (전략별, 상태별 필터 지원)"""
+    """매수 대상 목록 조회 (전략별, 상태별, 기간별 필터 지원)"""
     mode = await get_trading_mode(redis)
     service = DisclosureService(db, trading_mode=mode)
     items, total = await service.get_paginated(
@@ -34,6 +38,8 @@ async def get_disclosures(
         scored_only,
         strategy_type=strategy_type,
         status=status,
+        date_from=date_from,
+        date_to=date_to,
     )
     return PaginatedResponse[DisclosureResponse](
         items=items,

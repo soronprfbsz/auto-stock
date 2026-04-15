@@ -193,6 +193,7 @@ export function Component() {
                   <th className="text-right py-2 font-medium">수량</th>
                   <th className="text-right py-2 font-medium">가격</th>
                   <th className="text-right py-2 font-medium">금액</th>
+                  <th className="text-center py-2 font-medium">사유</th>
                   <th className="text-center py-2 font-medium">상태</th>
                 </tr>
               </thead>
@@ -211,6 +212,7 @@ export function Component() {
                     <td className="py-2 text-right num">{formatQuantity(t.quantity)}</td>
                     <td className="py-2 text-right num">{formatKrw(t.price)}</td>
                     <td className="py-2 text-right num">{formatKrw(t.totalAmount)}</td>
+                    <td className="py-2 text-center text-[10px] text-tx-3">{t.tradeReason || "-"}</td>
                     <td className="py-2 text-center">
                       <Badge variant={t.status === "filled" || t.status === "submitted" ? "success" : t.status === "rejected" ? "danger" : "default"}>
                         {t.status === "filled" ? "체결" : t.status === "submitted" ? "접수" : t.status === "rejected" ? "거부" : t.status}

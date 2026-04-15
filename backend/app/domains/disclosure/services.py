@@ -29,6 +29,8 @@ class DisclosureService:
         scored_only: bool = False,
         strategy_type: str | None = None,
         status: str | None = None,
+        date_from=None,
+        date_to=None,
     ) -> tuple[list[DisclosureResponse], int]:
         """공시 목록 페이징 조회 — 응답 DTO 변환 포함"""
         items, total = await self._repo.find_paginated(
@@ -38,6 +40,8 @@ class DisclosureService:
             scored_only,
             strategy_type=strategy_type,
             status=status,
+            date_from=date_from,
+            date_to=date_to,
         )
         responses = [
             DisclosureResponse(

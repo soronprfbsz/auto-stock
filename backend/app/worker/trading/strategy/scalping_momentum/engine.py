@@ -454,9 +454,11 @@ class ScalpingMomentumEngine(EngineBase):
                     except Exception:
                         logger.exception("scalping_momentum 보유종목 주기 체크 실패")
 
-                # candidate producer 주기 실행 (블로커 1)
+                # candidate producer 주기 실행 — 장중에만 (09:00~15:30)
                 rescan_interval = self._config.screener.rescan_interval_sec if self._config else 60
-                if now_mono - last_candidate_scan >= rescan_interval:
+                now_hour = now.hour
+                in_market_hours = (9 <= now_hour < 15) or (now_hour == 15 and now.minute < 30)
+                if in_market_hours and now_mono - last_candidate_scan >= rescan_interval:
                     last_candidate_scan = now_mono
                     try:
                         new_codes = await self._produce_candidates_once()

@@ -24,11 +24,15 @@ class DisclosureRepository:
         return row
 
     async def find_paginated(
-        self, page: int = 1, per_page: int = 20,
+        self,
+        page: int = 1,
+        per_page: int = 20,
         stock_code: str | None = None,
         scored_only: bool = False,
         strategy_type: str | None = None,
         status: str | None = None,
+        date_from=None,
+        date_to=None,
     ) -> tuple[list[Disclosure], int]:
         """공시 목록 페이징 조회"""
         from sqlalchemy import func
@@ -53,6 +57,7 @@ class DisclosureRepository:
                     config_ids.append(cid)
             if config_ids:
                 from sqlalchemy import or_
+
                 # swing이 포함된 경우: NULL(DART 공시)도 포함
                 if "swing" in types:
                     flt = or_(
@@ -63,6 +68,13 @@ class DisclosureRepository:
                     flt = Disclosure.strategy_config_id.in_(config_ids)
                 query = query.where(flt)
                 count_query = count_query.where(flt)
+
+        if date_from is not None:
+            query = query.where(Disclosure.created_at >= date_from)
+            count_query = count_query.where(Disclosure.created_at >= date_from)
+        if date_to is not None:
+            query = query.where(Disclosure.created_at <= date_to)
+            count_query = count_query.where(Disclosure.created_at <= date_to)
 
         if status == "actionable":
             query = query.where(Disclosure.is_actionable == True, Disclosure.entered_at.is_(None))  # noqa: E712
@@ -75,10 +87,14 @@ class DisclosureRepository:
             count_query = count_query.where(Disclosure.is_actionable == False)  # noqa: E712
 
         total = (await self._db.execute(count_query)).scalar() or 0
-        items = (await self._db.execute(
-            query.order_by(Disclosure.created_at.desc())
-            .offset((page - 1) * per_page)
-            .limit(per_page)
-        )).scalars().all()
+        items = (
+            (
+                await self._db.execute(
+                    query.order_by(Disclosure.created_at.desc()).offset((page - 1) * per_page).limit(per_page)
+                )
+            )
+            .scalars()
+            .all()
+        )
 
         return list(items), total
