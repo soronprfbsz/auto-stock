@@ -3,43 +3,57 @@
 import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from typing import Any
 
 import structlog
 
+from app.worker.trading.ai_advisor.prompts import get_prompt
+
 logger = structlog.get_logger()
+
+
+def _clamp_int(value: Any, *, low: int = 1, high: int = 5, default: int = 3) -> int:
+    try:
+        return min(high, max(low, int(value)))
+    except (TypeError, ValueError):
+        return default
 
 
 @dataclass
 class ClosingPriceAssessment:
     """종가베팅 전략용 AI 평가 결과"""
-    verdict: str            # "buy_ok" | "skip"
+
+    verdict: str  # "buy_ok" | "skip"
     reason: str
-    confidence: float       # 0.0 ~ 1.0
+    confidence: float  # 0.0 ~ 1.0
     gap_up_probability: str  # "high" | "medium" | "low"
 
 
 @dataclass
 class RsiMomentumAssessment:
     """RSI 모멘텀 전략용 AI 평가 결과"""
-    market_regime: str      # "normal" | "elevated" | "crisis"
+
+    market_regime: str  # "normal" | "elevated" | "crisis"
     regime_reason: str
-    stock_verdict: str      # "buy_ok" | "caution" | "skip"
+    stock_verdict: str  # "buy_ok" | "caution" | "skip"
     stock_reason: str
-    confidence: float       # 0.0 ~ 1.0
+    confidence: float  # 0.0 ~ 1.0
 
 
 @dataclass
 class PullbackAssessment:
     """눌림목 반등 전략용 AI 평가 결과"""
-    verdict: str            # "buy_ok" | "skip"
+
+    verdict: str  # "buy_ok" | "skip"
     reason: str
-    bounce_score: int       # 0~100 반등 확률 점수
-    confidence: float       # 0.0 ~ 1.0
+    bounce_score: int  # 0~100 반등 확률 점수
+    confidence: float  # 0.0 ~ 1.0
 
 
 @dataclass
 class AiDecisionResult:
     """스캘핑용 AI 판단 결과"""
+
     decision: str  # buy | sell | hold
     confidence: float  # 0.0 ~ 1.0
     reasoning: str
@@ -48,18 +62,19 @@ class AiDecisionResult:
 @dataclass
 class SwingScoreResult:
     """스윙용 AI 공시 분석 결과 — 5항목 개별 점수 + 이벤트 분류 + 정량 수치"""
-    positivity: int = 3       # 긍부정 (1~5)
-    persistence: int = 3      # 반복가능성 (1~5)
+
+    positivity: int = 3  # 긍부정 (1~5)
+    persistence: int = 3  # 반복가능성 (1~5)
     earnings_impact: int = 3  # 이익기여도 (1~5)
-    surprise: int = 3         # 시장기대대비 (1~5)
-    sector_impact: int = 3    # 업종파급력 (1~5)
+    surprise: int = 3  # 시장기대대비 (1~5)
+    sector_impact: int = 3  # 업종파급력 (1~5)
     event_type: str = "other"  # earnings|contract|buyback|approval|other
     risk_flags: list[str] = field(default_factory=list)  # ["overpriced","one_off","already_priced"]
     reasoning: str = ""
     # 정량 수치 (AI 추출, None = 본문에서 확인 불가)
-    contract_ratio: float | None = None   # 계약금액/연매출 비율 (0.1 = 10%)
-    yoy_growth: float | None = None       # YoY 영업이익 증감률 (0.3 = +30%, -0.5 = -50%)
-    buyback_ratio: float | None = None    # 자사주 금액/시총 비율 (0.03 = 3%)
+    contract_ratio: float | None = None  # 계약금액/연매출 비율 (0.1 = 10%)
+    yoy_growth: float | None = None  # YoY 영업이익 증감률 (0.3 = +30%, -0.5 = -50%)
+    buyback_ratio: float | None = None  # 자사주 금액/시총 비율 (0.03 = 3%)
 
     @property
     def total_score(self) -> int:
@@ -115,47 +130,139 @@ class SwingScoreResult:
             "other": 5,
         }.get(self.event_type, 10)
 
-class AiAdvisorBase(ABC):
-    """AI 판단 추상 클래스"""
 
+class AiAdvisorBase(ABC):
+    """AI 판단 추상 클래스 — SDK별 _invoke_* 훅만 구현하면 된다."""
+
+    _system_prompt: str = ""
+
+    # ---- 서브클래스 구현 훅 ----
     @abstractmethod
-    async def advise(
-        self, stock_code: str, indicators: dict,
-        recent_trades: list[dict] | None = None,
-    ) -> AiDecisionResult:
-        """스캘핑용 매매 판단"""
+    async def _invoke_decision_raw(self, prompt: str, *, stock_code: str) -> dict:
+        """스캘핑/전략 공통 의사결정 LLM 호출 → {'decision','confidence','reasoning'} dict.
+
+        SDK별 구조화 응답 API를 사용해 dict를 반환. 재시도/파싱 실패 처리는
+        서브클래스 재량 (기본 예외 발생 시 safe_advise에서 hold로 fallback).
+        """
         ...
 
+    @abstractmethod
+    async def _invoke_swing_raw(self, prompt: str, *, stock_code: str) -> dict:
+        """공시 스윙 분석 LLM 호출 → 11필드 dict 반환."""
+        ...
+
+    # ---- 템플릿 메서드 ----
+    async def advise(
+        self,
+        stock_code: str,
+        indicators: dict,
+        recent_trades: list[dict] | None = None,
+    ) -> AiDecisionResult:
+        """스캘핑용 매매 판단 — 공통 템플릿 구현."""
+        user_message = self.build_prompt(stock_code, indicators, recent_trades)
+        raw = await self._invoke_decision_raw(user_message, stock_code=stock_code)
+        return self._normalize_decision(raw)
+
     async def score_disclosure(
-        self, stock_code: str, corp_name: str, report_nm: str,
-        corp_cls: str, rcept_dt: str, body_summary: str = "",
+        self,
+        stock_code: str,
+        corp_name: str,
+        report_nm: str,
+        corp_cls: str,
+        rcept_dt: str,
+        body_summary: str = "",
     ) -> SwingScoreResult:
-        """스윙용 공시 분석 — 5항목 점수. 프로바이더별 오버라이드 권장."""
-        indicators = {
-            "분석_유형": "공시_스윙_평가",
-            "공시_제목": report_nm,
-            "기업명": corp_name,
-            "시장": "코스피" if corp_cls == "Y" else "코스닥",
-            "공시일": rcept_dt,
-        }
-        if body_summary:
-            indicators["공시_본문_요약"] = body_summary[:1500]
-        else:
+        """스윙용 공시 분석 — 공통 템플릿 구현."""
+        if not body_summary:
             logger.warning("공시 본문 없음 — 제목 기반 분석", stock_code=stock_code, report_nm=report_nm)
-            indicators["참고"] = (
-                "공시 본문이 제공되지 않았습니다. 제목에서 최대한 정보를 추출하여 "
-                "해당 이벤트의 일반적 시장 영향을 기반으로 평가하세요. "
-                "자기주식취득=긍정적, 유상증자=부정적 등 공시 유형별 통상적 영향을 반영하세요."
-            )
-        result = await self.safe_advise(stock_code, indicators)
-        base = min(5, max(1, round(result.confidence * 5)))
+        prompt = self._build_disclosure_prompt(
+            stock_code=stock_code,
+            corp_name=corp_name,
+            report_nm=report_nm,
+            corp_cls=corp_cls,
+            rcept_dt=rcept_dt,
+            body_summary=body_summary,
+        )
+        raw = await self._invoke_swing_raw(prompt, stock_code=stock_code)
+        return self._normalize_swing(raw)
+
+    # ---- dict → dataclass 변환 ----
+    @staticmethod
+    def _normalize_decision(raw: dict) -> AiDecisionResult:
+        decision = str(raw.get("decision", "hold")).lower().strip()
+        if decision in ("매수", "buy"):
+            decision = "buy"
+        elif decision in ("매도", "sell"):
+            decision = "sell"
+        elif decision not in ("buy", "sell", "hold"):
+            decision = "hold"
+        try:
+            confidence = float(raw.get("confidence", 0.0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        confidence = max(0.0, min(1.0, confidence))
+        reasoning = (raw.get("reasoning") or "").strip()
+        if len(reasoning) > 300:
+            reasoning = f"{reasoning[:297]}..."
+        return AiDecisionResult(decision=decision, confidence=confidence, reasoning=reasoning)
+
+    @staticmethod
+    def _normalize_swing(raw: dict) -> SwingScoreResult:
+        event_type = raw.get("event_type", "other")
+        if event_type not in ("earnings", "contract", "buyback", "approval", "other"):
+            event_type = "other"
         return SwingScoreResult(
-            positivity=base, persistence=base, earnings_impact=base,
-            surprise=base, sector_impact=base, reasoning=result.reasoning,
+            positivity=_clamp_int(raw.get("positivity", 3)),
+            persistence=_clamp_int(raw.get("persistence", 3)),
+            earnings_impact=_clamp_int(raw.get("earnings_impact", 3)),
+            surprise=_clamp_int(raw.get("surprise", 3)),
+            sector_impact=_clamp_int(raw.get("sector_impact", 3)),
+            event_type=event_type,
+            risk_flags=list(raw.get("risk_flags") or []),
+            reasoning=raw.get("reasoning", "") or "",
+            contract_ratio=raw.get("contract_ratio"),
+            yoy_growth=raw.get("yoy_growth"),
+            buyback_ratio=raw.get("buyback_ratio"),
         )
 
+    # ---- 공통 프롬프트 빌더 ----
+    @staticmethod
+    def _build_disclosure_prompt(
+        *,
+        stock_code: str,
+        corp_name: str,
+        report_nm: str,
+        corp_cls: str,
+        rcept_dt: str,
+        body_summary: str = "",
+    ) -> str:
+        parts = [
+            "## 공시 정보",
+            f"- 기업명: {corp_name}",
+            f"- 종목코드: {stock_code}",
+            f"- 시장: {'코스피' if corp_cls == 'Y' else '코스닥'}",
+            f"- 공시일: {rcept_dt}",
+            f"- 공시 제목: {report_nm}",
+        ]
+        if body_summary:
+            parts.append(f"\n## 공시 본문 요약\n{body_summary[:1500]}")
+        else:
+            parts.append(
+                "\n## 참고\n공시 본문이 제공되지 않았습니다. 제목에서 최대한 정보를 "
+                "추출하여 해당 이벤트의 일반적 시장 영향을 기반으로 평가하세요. "
+                "자기주식취득=긍정적, 유상증자=부정적 등 공시 유형별 통상적 영향을 반영하세요."
+            )
+        parts.append("\n각 항목을 1~5점으로 평가해주세요.")
+        return "\n".join(parts)
+
+    @staticmethod
+    def _swing_system_prompt() -> str:
+        return get_prompt("swing")
+
     async def safe_advise(
-        self, stock_code: str, indicators: dict,
+        self,
+        stock_code: str,
+        indicators: dict,
         recent_trades: list[dict] | None = None,
     ) -> AiDecisionResult:
         """장애 시 hold를 반환하는 안전한 판단"""
@@ -226,8 +333,13 @@ class AiAdvisorBase(ABC):
         """장애 시 normal/buy_ok 반환 (기술적 시그널 우선)"""
         try:
             return await self.assess_rsi_momentum(
-                stock_code, corp_name, rsi, momentum_score,
-                vkospi, index_trend, recent_disclosure_summary,
+                stock_code,
+                corp_name,
+                rsi,
+                momentum_score,
+                vkospi,
+                index_trend,
+                recent_disclosure_summary,
             )
         except Exception as e:
             logger.error("RSI 모멘텀 AI 평가 실패", error=str(e), stock_code=stock_code)
@@ -240,8 +352,13 @@ class AiAdvisorBase(ABC):
             )
 
     async def safe_score_disclosure(
-        self, stock_code: str, corp_name: str, report_nm: str,
-        corp_cls: str, rcept_dt: str, body_summary: str = "",
+        self,
+        stock_code: str,
+        corp_name: str,
+        report_nm: str,
+        corp_cls: str,
+        rcept_dt: str,
+        body_summary: str = "",
     ) -> SwingScoreResult:
         """장애 시 중립 점수를 반환하는 안전한 공시 분석"""
         try:
@@ -341,7 +458,8 @@ class AiAdvisorBase(ABC):
 
     @staticmethod
     def build_prompt(
-        stock_code: str, indicators: dict,
+        stock_code: str,
+        indicators: dict,
         recent_trades: list[dict] | None = None,
     ) -> str:
         """전략 공통 프롬프트 빌더"""
@@ -350,6 +468,8 @@ class AiAdvisorBase(ABC):
             f"\n## 기술적 지표\n```json\n{json.dumps(indicators, ensure_ascii=False, indent=2)}\n```",
         ]
         if recent_trades:
-            parts.append(f"\n## 최근 거래 이력\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```")
+            parts.append(
+                f"\n## 최근 거래 이력\n```json\n{json.dumps(recent_trades[:5], ensure_ascii=False, indent=2)}\n```"
+            )
         parts.append("\n위 정보를 바탕으로 매매 판단을 해주세요.")
         return "\n".join(parts)
