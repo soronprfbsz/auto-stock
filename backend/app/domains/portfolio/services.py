@@ -534,8 +534,26 @@ class PortfolioService:
             tp_pct = tp.get("pct") or cfg.get("take_profit_pct", 0.10)
             strategy_exit_map[st] = (float(sl_pct), float(tp_pct))
 
-        # 종목별 공시 조회
+        # 종목별 최근 매수 사유 조회
+        from app.domains.trade.models import Trade
+
         stock_codes = [item.stock_code for item in balance.items]
+        trade_result = await db.execute(
+            select(Trade.stock_code, Trade.trade_reason)
+            .where(
+                Trade.stock_code.in_(stock_codes),
+                Trade.side == "buy",
+                Trade.trading_mode == mode,
+                Trade.trade_reason.isnot(None),
+            )
+            .order_by(Trade.created_at.desc())
+        )
+        reason_map: dict[str, str] = {}
+        for r in trade_result.all():
+            if r.stock_code not in reason_map and r.trade_reason:
+                reason_map[r.stock_code] = r.trade_reason
+
+        # 종목별 공시 조회
         disclosures_result = await db.execute(
             select(Disclosure)
             .where(
@@ -568,6 +586,7 @@ class PortfolioService:
                     stock_code=item.stock_code,
                     stock_name=item.stock_name,
                     strategy_type=holding_strategy_map.get(item.stock_code),
+                    trade_reason=reason_map.get(item.stock_code),
                     quantity=item.quantity,
                     average_price=item.average_price,
                     current_price=item.current_price,

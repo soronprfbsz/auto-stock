@@ -34,6 +34,7 @@ class HoldingDetailResponse(CamelModel):
     stock_code: str
     stock_name: str
     strategy_type: str | None = None
+    trade_reason: str | None = None
     quantity: int
     average_price: int
     current_price: int

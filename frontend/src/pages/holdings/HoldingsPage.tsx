@@ -12,6 +12,7 @@ interface HoldingDetail {
   stockCode: string;
   stockName: string;
   strategyType: string | null;
+  tradeReason: string | null;
   quantity: number;
   averagePrice: number;
   currentPrice: number;
@@ -79,6 +80,7 @@ export function Component() {
                         <span className="text-[10px] text-tx-3">{h.quantity.toLocaleString()}주</span>
                         {h.enteredAt && <span className="text-[10px] text-tx-3">{formatDateTime(h.enteredAt)}</span>}
                       </div>
+                      {h.tradeReason && <p className="text-[10px] text-tx-3 mt-1 line-clamp-1">{h.tradeReason}</p>}
                     </div>
                     <div className={`num text-sm font-semibold shrink-0 ${plColor}`}>
                       {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
@@ -113,6 +115,7 @@ export function Component() {
                   <th>매수일</th>
                   <th>종목</th>
                   <th className="text-center">전략</th>
+                  <th>사유</th>
                   <th className="text-right">수량</th>
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
@@ -145,6 +148,9 @@ export function Component() {
                       </td>
                       <td className="text-center">
                         {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
+                      </td>
+                      <td className="text-xs text-tx-3 max-w-[160px]">
+                        {h.tradeReason && <span className="line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}
                       </td>
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>
