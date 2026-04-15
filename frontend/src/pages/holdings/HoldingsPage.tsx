@@ -149,8 +149,8 @@ export function Component() {
                       <td className="text-center">
                         {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
                       </td>
-                      <td className="text-xs text-tx-3 max-w-[160px]">
-                        {h.tradeReason && <span className="line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}
+                      <td className="max-w-[160px]">
+                        {h.tradeReason && <span className="text-[10px] text-tx-3 line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}
                       </td>
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>
