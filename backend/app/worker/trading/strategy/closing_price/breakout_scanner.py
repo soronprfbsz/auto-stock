@@ -1,5 +1,6 @@
 """돌파 추격 종목 스캐너 — 전고점 돌파 + 강한 종가 + 거래량 급증"""
 
+import asyncio
 from dataclasses import dataclass
 
 import structlog
@@ -101,9 +102,11 @@ class BreakoutScanner:
 
         candidates: list[BreakoutCandidate] = []
 
-        for item in universe:
+        for idx, item in enumerate(universe):
             stock_code = item["code"]
             stock_name = item.get("name") or stock_code
+            if idx > 0:
+                await asyncio.sleep(0.5)
             try:
                 candidate = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:

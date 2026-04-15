@@ -341,7 +341,7 @@ SEED_CONFIGS = [
                 "rsi_threshold": 32.0,
                 "min_3m_performance": 0.0,
             },
-            "scan_universe_limit": 300,
+            "scan_universe_limit": 60,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.03},
@@ -414,7 +414,7 @@ SEED_CONFIGS = [
                 "bb_period": 20,
                 "bb_num_std": 2.0,
                 "max_candidates": 10,
-                "scan_universe_limit": 120,
+                "scan_universe_limit": 60,
             },
             "position_sizing": {
                 "min_ratio": 0.20,
@@ -475,7 +475,7 @@ SEED_CONFIGS = [
                 "high_lookback": 20,
                 "min_trading_value": 500000000,
                 "max_candidates": 10,
-                "scan_universe_limit": 120,
+                "scan_universe_limit": 60,
             },
             "position_sizing": {
                 "min_ratio": 0.20,
@@ -545,7 +545,7 @@ SEED_CONFIGS = [
                 "max_bearish_candles": 3,
                 "min_score": 50,
                 "max_candidates": 10,
-                "scan_universe_limit": 120,
+                "scan_universe_limit": 60,
             },
             "position_sizing": {
                 "min_ratio": 0.20,

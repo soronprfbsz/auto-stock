@@ -1,5 +1,6 @@
 """종가베팅 종목 스캐너 — 단테 Core 전략 조건 필터"""
 
+import asyncio
 import math
 from dataclasses import dataclass
 
@@ -97,9 +98,11 @@ class ClosingPriceScanner:
 
         candidates: list[ClosingPriceCandidate] = []
 
-        for item in universe:
+        for idx, item in enumerate(universe):
             stock_code = item["code"]
             stock_name = item.get("name") or stock_code
+            if idx > 0:
+                await asyncio.sleep(0.5)
             try:
                 candidate = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:

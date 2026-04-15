@@ -140,12 +140,15 @@ class RsiMomentumScanService:
         candidates: list[RsiScanCandidate] = []
         today_str = datetime.now(KST).strftime("%Y%m%d")
 
-        # Phase 1: KIS 데이터 조회 + 스코어링 (순차 — KIS rate limit)
+        # Phase 1: KIS 데이터 조회 + 스코어링 (순차 — KIS rate limit, 종목 간 딜레이)
         pre_assessed: list[dict] = []
         filter_stats = {"data_fail": 0, "score_none": 0, "score_low": 0, "pass": 0}
-        for item in universe:
+        for idx, item in enumerate(universe):
             stock_code = item["code"]
             stock_name = item.get("name") or stock_code
+            # KIS rate limit 경합 방지: 종목 간 0.5초 딜레이
+            if idx > 0:
+                await asyncio.sleep(0.5)
             try:
                 daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
                 if not daily_prices or len(daily_prices) < 20:
