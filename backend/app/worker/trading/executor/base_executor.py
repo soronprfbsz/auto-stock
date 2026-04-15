@@ -10,7 +10,7 @@ from app.common.market.timezone import KST
 from app.common.stock.code import normalize_stock_code
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.trade.models import Trade
-from app.worker.trading.defaults import IS_DEV
+from app.worker.trading.core.defaults import IS_DEV
 
 logger = structlog.get_logger()
 

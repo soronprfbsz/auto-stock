@@ -1,0 +1,198 @@
+"""주기적 배치 task 모음 — KIS 동기화, 가격 백필, 체결 보정, 대표 선정.
+
+multi_engine.py에서 분리. 각 함수는 asyncio task로 create_task 되어 실행된다.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import structlog
+
+from app.external.kis.auth import get_trading_mode
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.trading.executor.entry_selector import (
+    EntryRepresentativeSelector,
+    GROUP_1,
+    GROUP_2,
+)
+from app.worker.trading.executor.holding_sync import HoldingSync
+
+logger = structlog.get_logger()
+
+
+def is_engine_active_hours() -> bool:
+    """엔진 인프라(KIS 동기화, 백필)가 활성화되어야 하는 시간인지 확인.
+
+    PRE_MARKET(08:30) ~ MARKET_CLOSE+60분(16:30) 범위.
+    """
+    from app.common.market.timezone import now_kst as _now_kst
+    from app.external.kis.constants import (
+        MARKET_CLOSE_HOUR,
+        MARKET_CLOSE_MINUTE,
+        PRE_MARKET_HOUR,
+        PRE_MARKET_MINUTE,
+    )
+
+    now = _now_kst()
+    t = now.hour * 60 + now.minute
+    start = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE  # 08:30
+    end = MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE + 60  # 16:30
+    return start <= t <= end
+
+
+def seconds_until_engine_active() -> int:
+    """다음 엔진 활성 시간(PRE_MARKET)까지 남은 초를 계산한다."""
+    from datetime import timedelta
+
+    from app.common.market.timezone import now_kst as _now_kst
+    from app.external.kis.constants import PRE_MARKET_HOUR, PRE_MARKET_MINUTE
+
+    now = _now_kst()
+    target = now.replace(hour=PRE_MARKET_HOUR, minute=PRE_MARKET_MINUTE, second=0, microsecond=0)
+    if now >= target:
+        target += timedelta(days=1)
+    delta = int((target - now).total_seconds())
+    return max(60, min(delta, 86400))
+
+
+async def periodic_kis_sync(
+    holding_sync: HoldingSync,
+    kis_stock: KisDomesticStock,
+    is_mock: bool = False,
+) -> None:
+    """장중 주기적으로 KIS 잔고와 DB Holding을 동기화."""
+    from app.worker.trading.core.defaults import KIS_SYNC_INTERVAL_SEC
+
+    while True:
+        if not is_engine_active_hours():
+            wait_sec = seconds_until_engine_active()
+            logger.info("KIS 동기화: 장외 시간, 대기", wait_minutes=round(wait_sec / 60))
+            await asyncio.sleep(wait_sec)
+            continue
+        await asyncio.sleep(KIS_SYNC_INTERVAL_SEC)
+        try:
+            changed = await holding_sync.sync_with_kis(kis_stock, is_mock=is_mock)
+            if changed:
+                logger.info("KIS 주기 동기화 완료", changed=changed)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.debug("KIS 주기 동기화 실패", error=str(e))
+
+
+async def periodic_price_backfill(db) -> None:
+    """5분마다 scan_detail의 price_after_5m/10m을 백필."""
+    from app.worker.trading.jobs.price_backfill import backfill_prices
+
+    while True:
+        if not is_engine_active_hours():
+            wait_sec = seconds_until_engine_active()
+            await asyncio.sleep(wait_sec)
+            continue
+        await asyncio.sleep(300)  # 5분
+        try:
+            updated = await backfill_prices(db, batch_size=50)
+            if updated:
+                logger.info("가격 백필 완료", updated=updated)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.debug("가격 백필 실패", error=str(e))
+
+
+async def periodic_trade_reconciliation(
+    db,
+    redis_client,
+    kis_stock: KisDomesticStock,
+    *,
+    is_mock: bool = False,
+) -> None:
+    """장중 60초마다 KIS 체결 내역으로 DB Trade 가격/수량 보정."""
+    from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades
+
+    while True:
+        if not is_engine_active_hours():
+            wait_sec = seconds_until_engine_active()
+            logger.info("체결가 보정: 장외 시간, 대기", wait_minutes=round(wait_sec / 60))
+            await asyncio.sleep(wait_sec)
+            continue
+        await asyncio.sleep(60)
+        try:
+            mode = await get_trading_mode(redis_client)
+            updated = await reconcile_today_trades(db, kis_stock, mode)
+            if updated:
+                logger.info("체결가 보정 완료", updated=updated)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.debug("체결가 보정 실패", error=str(e))
+
+
+async def run_representative_selector(
+    session_factory,
+    engine_sessions: list,
+    capital_manager,
+) -> None:
+    """15:19/16:10에 그룹별 대표 선정 실행 + 재시작 catchup."""
+    from app.common.market.timezone import now_kst
+
+    db = session_factory()
+    engine_sessions.append(db)
+    selector = EntryRepresentativeSelector(db=db, allocations=capital_manager._allocations)
+
+    await _catchup_selection(selector)
+
+    last_group1_date = ""
+    last_group2_date = ""
+    while True:
+        try:
+            now = now_kst()
+            today = now.strftime("%Y%m%d")
+            hhmm = now.hour * 100 + now.minute
+
+            if hhmm == 1519 and last_group1_date != today:
+                if not await selector.already_selected(GROUP_1, today):
+                    count = await selector.select_for_group(GROUP_1, today)
+                    logger.info("그룹1 대표 선정 완료", count=count, date=today)
+                last_group1_date = today
+
+            if hhmm == 1610 and last_group2_date != today:
+                if not await selector.already_selected(GROUP_2, today):
+                    count = await selector.select_for_group(GROUP_2, today)
+                    logger.info("그룹2 대표 선정 완료", count=count, date=today)
+                last_group2_date = today
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.error("대표 선정 배치 오류", error=str(e))
+        await asyncio.sleep(30)
+
+
+async def _catchup_selection(selector: EntryRepresentativeSelector) -> None:
+    """재시작 시 놓친 배치 보정."""
+    from app.common.market.timezone import now_kst
+
+    now = now_kst()
+    today = now.strftime("%Y%m%d")
+    hhmm = now.hour * 100 + now.minute
+
+    try:
+        if 1519 <= hhmm <= 1530:
+            if not await selector.already_selected(GROUP_1, today):
+                count = await selector.select_for_group(GROUP_1, today)
+                logger.warning(
+                    "catchup 그룹1 대표 선정",
+                    count=count,
+                    hhmm=hhmm,
+                )
+        if 1610 <= hhmm <= 2359:
+            if not await selector.already_selected(GROUP_2, today):
+                count = await selector.select_for_group(GROUP_2, today)
+                logger.warning(
+                    "catchup 그룹2 대표 선정",
+                    count=count,
+                    hhmm=hhmm,
+                )
+    except Exception as e:
+        logger.error("catchup 대표 선정 오류", error=str(e))

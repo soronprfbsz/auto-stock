@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .claude/hooks/pre_write.py"
+            "command": "python3 /mnt/c/Soronprfbs/project/auto-stock/.claude/hooks/pre_write.py"
           }
         ]
       }

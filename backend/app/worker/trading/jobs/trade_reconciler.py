@@ -1,0 +1,102 @@
+"""체결가 보정 — KIS 당일 체결 내역으로 DB Trade 가격/수량 보정"""
+
+from datetime import datetime, timezone
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.market.timezone import KST
+from app.domains.trade.models import Trade
+from app.external.kis.domestic_stock import KisDomesticStock
+
+logger = structlog.get_logger()
+
+
+async def reconcile_today_trades(
+    db: AsyncSession,
+    kis_stock: KisDomesticStock,
+    trading_mode: str,
+) -> int:
+    """당일 filled Trade 중 KIS 체결가와 다른 건을 보정. 보정 건수 반환."""
+
+    # 1. KIS 당일 체결 내역 조회
+    try:
+        executions = await kis_stock.get_executions()
+    except Exception as e:
+        logger.warning("체결 내역 조회 실패", strategy="reconciler", error=str(e))
+        return 0
+
+    if not executions:
+        return 0
+
+    # 2. order_no → (price, quantity, total_amount) 매핑
+    #    같은 order_no의 부분체결은 가중평균: sum(total_amount) / sum(quantity)
+    kis_map: dict[str, tuple[int, int, int]] = {}
+    for e in executions:
+        if not e.order_no or e.quantity <= 0:
+            continue
+        if e.order_no in kis_map:
+            prev_price, prev_qty, prev_amt = kis_map[e.order_no]
+            kis_map[e.order_no] = (0, prev_qty + e.quantity, prev_amt + e.total_amount)
+        else:
+            kis_map[e.order_no] = (e.price, e.quantity, e.total_amount)
+
+    # 가중평균가 재계산
+    for order_no, (_, qty, amt) in kis_map.items():
+        avg_price = int(amt / qty) if qty > 0 and amt > 0 else 0
+        kis_map[order_no] = (avg_price, qty, amt)
+
+    # 3. 당일 filled Trade with kis_order_no 조회
+    today_start = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    result = await db.execute(
+        select(Trade).where(
+            Trade.status.in_(["filled", "simulated"]),
+            Trade.kis_order_no.isnot(None),
+            Trade.created_at >= today_start,
+            Trade.trading_mode == trading_mode,
+        )
+    )
+    trades = result.scalars().all()
+
+    # 4. 매칭 + 보정
+    updated = 0
+    for trade in trades:
+        kis_data = kis_map.get(trade.kis_order_no)
+        if not kis_data:
+            continue
+
+        kis_price, kis_qty, kis_amt = kis_data
+        if kis_price <= 0:
+            continue
+
+        needs_update = False
+        old_price = trade.price
+        old_qty = trade.quantity
+
+        if trade.price != kis_price:
+            trade.price = kis_price
+            needs_update = True
+        if trade.quantity != kis_qty and kis_qty > 0:
+            trade.quantity = kis_qty
+            needs_update = True
+
+        if needs_update:
+            trade.total_amount = trade.price * trade.quantity
+            updated += 1
+            logger.info(
+                "체결가 보정",
+                strategy="reconciler",
+                stock_code=trade.stock_code,
+                old_price=old_price,
+                new_price=trade.price,
+                old_qty=old_qty,
+                new_qty=trade.quantity,
+                kis_order_no=trade.kis_order_no,
+            )
+
+    if updated:
+        await db.commit()
+
+    return updated

@@ -1,0 +1,239 @@
+"""멀티 전략 오케스트레이터 — 복수 전략을 asyncio task로 동시 실행 + 핫 리로드.
+
+이 파일은 오케스트레이션만 담당한다. 세부 책임은 다음 컴포넌트로 분리되어 있다:
+
+- engine_factory.py   : 엔진 라우팅 + 생성 (ENGINE_REGISTRY, _load_engine_class)
+- strategy_loader.py  : 활성 전략 config 로드 + reload watcher
+- holding_sync.py     : KIS ↔ DB holding 동기화 + 비활성 전략 청산
+- scheduler.py        : 주기 배치 task (KIS 동기화, 백필, 보정, 대표 선정)
+"""
+
+import asyncio
+
+import redis.asyncio as aioredis
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.common.database import async_session_factory
+from app.external.kis.auth import KisAuth, get_trading_mode
+from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.rest_client import KisRestClient
+from app.worker.trading.core.engine_factory import (
+    ENGINE_REGISTRY,
+    TICK_BASED_STRATEGIES,
+    _load_engine_class,
+    create_engine,
+)
+from app.worker.trading.core.strategy_loader import RELOAD_CHANNEL, StrategyLoader
+from app.worker.trading.executor.capital_manager import CapitalManager
+from app.worker.trading.executor.holding_sync import HoldingSync
+from app.worker.trading.executor.order_gateway import SharedOrderGateway
+from app.worker.trading.jobs.scheduler import (
+    periodic_kis_sync,
+    periodic_price_backfill,
+    periodic_trade_reconciliation,
+    run_representative_selector,
+)
+
+logger = structlog.get_logger()
+
+# engine_factory에서 re-export (외부 테스트/모듈 호환을 위해 유지)
+__all__ = [
+    "ENGINE_REGISTRY",
+    "TICK_BASED_STRATEGIES",
+    "_load_engine_class",
+    "RELOAD_CHANNEL",
+    "MultiStrategyEngine",
+    "get_trading_mode",
+]
+
+
+class MultiStrategyEngine:
+    """멀티 전략 오케스트레이터 — 핫 리로드 지원"""
+
+    def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
+        self._db = db
+        self._redis = redis_client
+        self._tasks: list[asyncio.Task] = []
+        self._reload_requested = False
+        self._engine_sessions: list[AsyncSession] = []
+        # 컴포넌트 (기본 DB를 사용하는 것은 여기에 바인딩)
+        self._holding_sync = HoldingSync(db, redis_client)
+
+    async def start(self) -> None:
+        while True:
+            self._reload_requested = False
+            await self._run_cycle()
+            if not self._reload_requested:
+                break
+            logger.info("전략 설정 변경 감지 — 엔진 재로드 시작")
+
+    async def _run_cycle(self) -> None:
+        """활성 전략을 로드하고 실행. reload 신호 시 전부 중지 후 반환."""
+        # 1. 활성 전략 목록 로드
+        loader = StrategyLoader(self._db, self._redis)
+        active_configs = await loader.load_active_configs()
+
+        if not active_configs:
+            logger.warning("활성 전략 없음, reload 대기")
+            await loader.watch_reload()
+            self._reload_requested = loader.reload_requested
+            return
+
+        # 2. 자금 배분 계산
+        allocations = StrategyLoader.compute_allocations(active_configs)
+
+        # 3. KIS 클라이언트 초기화
+        mode = await get_trading_mode(self._redis)
+        auth = KisAuth(redis_client=self._redis, mode=mode)
+        kis_stock = KisDomesticStock(KisRestClient(auth))
+        is_mock = mode == "mock"
+
+        # 4. 전체 holding을 KIS 잔고와 동기화 (유령 holding 정리)
+        await self._holding_sync.global_sync(kis_stock, is_mock=is_mock)
+
+        # 4.5. 비활성 전략의 보유 종목 자동 청산
+        active_types = {cfg.config.get("strategy_type") for cfg in active_configs}
+        await self._liquidate_inactive_holdings(kis_stock, active_types)
+
+        # 5. 공유 인프라 생성
+        self._tasks = []
+        self._engine_sessions = []
+
+        gateway_db = async_session_factory()
+        self._engine_sessions.append(gateway_db)
+        order_gateway = SharedOrderGateway(kis_stock, gateway_db, trading_mode=mode)
+
+        # 5-1. CapitalManager 생성 + KIS 예수금 초기화
+        capital_manager = CapitalManager(kis_client=kis_stock, allocations=allocations)
+        try:
+            await capital_manager.initialize()
+        except Exception:
+            logger.exception("CapitalManager 초기화 실패 — 이번 사이클 스킵")
+            return
+
+        # 6. 엔진 상태를 running으로 복원 (reload 후 자동 재개)
+        await self._redis.set("engine:status", "running")
+
+        # 7. 전략별 엔진 인스턴스 생성 + asyncio task 실행
+        # 익절 기대값이 높은 전략을 먼저 실행 (KIS API 우선권 + 더 짧은 delay)
+        active_configs_ordered = sorted(
+            active_configs,
+            key=lambda c: c.config.get("take_profit_pct") or 0,
+            reverse=True,
+        )
+        logger.info(
+            "멀티 전략 엔진 시작",
+            strategies=[cfg.config.get("strategy_type") for cfg in active_configs_ordered],
+            allocations=allocations,
+        )
+        for i, cfg in enumerate(active_configs_ordered):
+            strategy_type = cfg.config.get("strategy_type", "swing")
+            # 각 엔진에 독립 DB 세션 할당 (AsyncSession 동시 사용 불가)
+            engine_db = async_session_factory()
+            self._engine_sessions.append(engine_db)
+            engine = create_engine(
+                strategy_type,
+                engine_db,
+                self._redis,
+                strategy_config=cfg.config,
+                order_gateway=order_gateway,
+                capital_manager=capital_manager,
+            )
+            task = asyncio.create_task(
+                self._run_engine_with_delay(engine, strategy_type, delay=i * 2),
+                name=f"engine-{strategy_type}",
+            )
+            self._tasks.append(task)
+
+        # reload 감시 + 주기적 배치 task 추가
+        reload_task = asyncio.create_task(loader.watch_reload(), name="reload-watcher")
+        sync_task = asyncio.create_task(
+            periodic_kis_sync(self._holding_sync, kis_stock, is_mock=is_mock),
+            name="kis-sync",
+        )
+        backfill_task = asyncio.create_task(
+            periodic_price_backfill(self._db),
+            name="price-backfill",
+        )
+        reconcile_task = asyncio.create_task(
+            periodic_trade_reconciliation(self._db, self._redis, kis_stock, is_mock=is_mock),
+            name="trade-reconcile",
+        )
+        selector_task = asyncio.create_task(
+            run_representative_selector(async_session_factory, self._engine_sessions, capital_manager),
+            name="representative-selector",
+        )
+
+        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector 동시 실행
+        all_tasks = self._tasks + [reload_task, sync_task, backfill_task, reconcile_task, selector_task]
+        done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
+
+        # loader가 reload를 감지했으면 오케스트레이터 상태에 반영
+        if loader.reload_requested:
+            self._reload_requested = True
+
+        # reload가 트리거됐으면 모든 엔진 정지
+        if self._reload_requested:
+            logger.info("전략 엔진 전부 중지 중...")
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        else:
+            # 엔진 하나가 비정상 종료한 경우
+            reload_task.cancel()
+            for t in pending:
+                await t
+
+        # 엔진별 독립 세션 정리
+        for session in self._engine_sessions:
+            try:
+                await session.close()
+            except Exception:
+                pass
+        self._engine_sessions.clear()
+
+    # ----- 테스트 호환용 thin wrapper -----
+
+    async def _sync_holdings_with_kis(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> int:
+        """KIS 잔고와 DB Holding 동기화. 변경 건수 반환.
+
+        테스트 호환을 위해 wrapper로 유지. 실제 로직은 HoldingSync에 있다.
+        """
+        return await self._holding_sync.sync_with_kis(kis_stock, is_mock=is_mock)
+
+    async def _liquidate_inactive_holdings(
+        self,
+        kis_stock: KisDomesticStock,
+        active_types: set[str],
+    ) -> None:
+        """비활성 전략의 보유 종목을 자동 청산.
+
+        테스트 호환을 위해 wrapper로 유지. get_trading_mode는 여기서 호출해야
+        multi_engine.get_trading_mode monkeypatch가 동작한다.
+        """
+        mode = await get_trading_mode(self._redis)
+        await self._holding_sync.liquidate_inactive(kis_stock, active_types, mode=mode)
+
+    # ----- 엔진 실행 루프 -----
+
+    async def _run_engine_with_delay(self, engine, strategy_type: str, delay: int = 0) -> None:
+        """KIS API 초당 제한 회피를 위해 엔진 시작을 순차 딜레이"""
+        structlog.contextvars.bind_contextvars(strategy=strategy_type)
+        if delay > 0:
+            logger.info("엔진 시작 대기", strategy_type=strategy_type, delay_sec=delay)
+            await asyncio.sleep(delay)
+        await self._run_engine(engine, strategy_type)
+
+    async def _run_engine(self, engine, strategy_type: str) -> None:
+        try:
+            await engine.start()
+        except asyncio.CancelledError:
+            if hasattr(engine, "stop"):
+                await engine.stop()
+        except Exception as e:
+            logger.error("전략 엔진 비정상 종료", strategy_type=strategy_type, error=str(e))
+
+    async def stop(self) -> None:
+        for task in self._tasks:
+            task.cancel()
