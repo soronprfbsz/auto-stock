@@ -6,26 +6,127 @@ variables:
   COMPOSE_PROJECT_NAME: auto-stock
   ENV_FILE_PATH: /data/auto-stock/.env
 
-build:
-  stage: build
-  tags:
-    - shared
-  before_script:
-    - cp "$ENV_FILE_PATH" .env
-  script:
-    - docker compose build
+# ── Build 검증 (모든 브랜치, 변경된 부분만) ──────────────────
 
-deploy:
-  stage: deploy
-  tags:
-    - shared
+build-frontend:
+  stage: build
+  tags: [shared]
   before_script:
     - cp "$ENV_FILE_PATH" .env
   script:
-    - docker compose down --remove-orphans
+    - docker compose build frontend
+  rules:
+    - changes:
+        - frontend/**/*
+
+build-backend:
+  stage: build
+  tags: [shared]
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose build api-server
+  rules:
+    - changes:
+        - backend/**/*
+
+# ── 선택적 배포 (main 브랜치만) ──────────────────────────────
+#
+#   frontend/ 변경          → frontend만 재시작
+#   worker/trading/ 전용    → trading-engine만 재시작
+#   worker/collector/ 전용  → data-collector만 재시작
+#   backend/ 공유 코드 변경 → 백엔드 3개 모두 재시작
+#   resource_group: deploy  → 동시 배포 충돌 방지 (순차 실행)
+
+deploy-frontend:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose up -d --build --no-deps frontend
+    - docker image prune -f
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - frontend/**/*
+  environment:
+    name: production
+
+deploy-trading:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose up -d --build --no-deps trading-engine
+    - docker image prune -f
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - backend/app/worker/trading/**/*
+  environment:
+    name: production
+
+deploy-collector:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose up -d --build --no-deps data-collector
+    - docker image prune -f
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - backend/app/worker/collector/**/*
+  environment:
+    name: production
+
+deploy-backend-shared:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose up -d --build --no-deps api-server trading-engine data-collector
+    - docker image prune -f
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - backend/app/common/**/*
+        - backend/app/domains/**/*
+        - backend/app/external/**/*
+        - backend/app/config.py
+        - backend/app/bootstrap.py
+        - backend/app/main.py
+        - backend/pyproject.toml
+        - backend/uv.lock
+        - backend/Dockerfile
+        - backend/alembic/**/*
+        - backend/alembic.ini
+  environment:
+    name: production
+
+deploy-all:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
     - docker compose up -d --build
     - docker image prune -f
-  only:
-    - main
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - docker-compose.yml
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+      allow_failure: true
   environment:
     name: production
