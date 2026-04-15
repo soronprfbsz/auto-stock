@@ -180,16 +180,26 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, onB
     ? PHASE_CONFIG[lastEntry.phase] ?? { label: lastEntry.phase, variant: "default" as const }
     : null;
 
-  // disclosure 결합 — by-pipeline 응답에 이미 평탄화되어 있음 (중복 제거)
+  // disclosure 결합 — by-pipeline 응답에 이미 평탄화되어 있음 (swing 계열)
   const disclosure = items.find(
     (it) => it.aiReasoning != null || it.aiScore != null || it.excludeReason != null || it.entryScore != null,
   ) ?? null;
+
+  // 폴백: disclosure 매칭 실패 시 (scalping 등 비공시 전략) scan_detail 자체 필드 사용
+  // ai_* phase 엔트리의 detail(AI 추론)과 score를 사용
+  const AI_PHASES = new Set(["ai_pass", "ai_block", "ai_buy", "ai_sell", "ai_hold"]);
+  const aiEntry = items.find((it) => AI_PHASES.has(it.phase));
+  const entryEntry = items.find((it) => it.phase === "entry" || it.phase === "entry_approved");
+
+  const effAiReasoning = disclosure?.aiReasoning ?? aiEntry?.detail ?? null;
+  const effAiScore = disclosure?.aiScore ?? aiEntry?.score ?? null;
+  const effEntryScore = disclosure?.entryScore ?? entryEntry?.score ?? null;
 
   // 미달/차단 사유 — block_reason 우선, 없으면 disclosure.excludeReason
   const blockedStep = items.find((it) => it.blockReason != null);
   const blockReason = blockedStep?.blockReason ?? null;
   const excludeReason = disclosure?.excludeReason ?? null;
-  const displayScore = disclosure?.entryScore ?? disclosure?.aiScore ?? null;
+  const displayScore = effEntryScore ?? effAiScore ?? null;
 
   return (
     <div className="space-y-4">
@@ -230,17 +240,17 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, onB
           <PipelineTimeline items={items} pipelinesPerPage={1} strategyColor={strategyColor} />
 
           {/* AI 분석 */}
-          {(disclosure?.aiReasoning || disclosure?.aiScore != null) && (
+          {(effAiReasoning || effAiScore != null) && (
             <div className="ui-card p-4 space-y-2">
               <div className="flex items-center gap-2">
                 <p className="text-[10px] text-tx-3 uppercase tracking-wider">AI 분석</p>
-                {disclosure?.aiScore != null && (
-                  <span className="text-xs num text-tx-2">점수 {disclosure.aiScore.toFixed(0)}/100</span>
+                {effAiScore != null && (
+                  <span className="text-xs num text-tx-2">점수 {effAiScore.toFixed(0)}/100</span>
                 )}
               </div>
-              {disclosure?.aiReasoning && (
+              {effAiReasoning && (
                 <p className="text-xs text-tx-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">
-                  {disclosure.aiReasoning}
+                  {effAiReasoning}
                 </p>
               )}
             </div>
