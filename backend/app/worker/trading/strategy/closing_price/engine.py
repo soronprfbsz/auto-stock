@@ -4,7 +4,6 @@
 """
 
 import asyncio
-import time
 from datetime import datetime
 
 import redis.asyncio as aioredis
@@ -19,12 +18,8 @@ from app.common.stock.resolver import ensure_stock_registered, resolve_stock_nam
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
 from app.domains.setting.repositories import SettingRepository
-from app.external.kis.auth import KisAuth, get_trading_mode
-from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
-from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, KIS_SELL_PENDING_TIMEOUT_SEC
-from app.worker.trading.executor.order_manager import OrderManager
-from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL
+from app.worker.trading.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
@@ -41,7 +36,7 @@ _DEFAULTS = {
 }
 
 
-class ClosingPriceEngine:
+class ClosingPriceEngine(EngineBase):
     """종가베팅 엔진 (단테 Core)"""
 
     def __init__(
@@ -52,20 +47,17 @@ class ClosingPriceEngine:
         order_gateway=None,
         capital_manager=None,
     ) -> None:
-        self._capital_manager = capital_manager
-        self._db = db
-        self._redis = redis_client
-        self._is_running = False
-        self._injected_config = strategy_config
-        self._order_gateway = order_gateway
-        self._strategy_type = (strategy_config or {}).get("strategy_type", "closing_price")
-
-        self._portfolio = PortfolioManager(db, strategy_type=self._strategy_type)
-        self._order_manager: OrderManager | None = None
+        super().__init__(
+            db,
+            redis_client,
+            strategy_config,
+            order_gateway=order_gateway,
+            capital_manager=capital_manager,
+            default_strategy_type="closing_price",
+        )
         self._risk_manager: RiskManager | None = None
 
         self._cfg = dict(_DEFAULTS)
-        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._scan_done_today: str = ""
         self._entry_done_today: str = ""
         self._exit_done_today: str = ""
@@ -73,11 +65,14 @@ class ClosingPriceEngine:
         self._candidates: list = []
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
-        self._ps_min_ratio: float = 0.20
-        self._ps_base_ratio: float = 0.30
-        self._ps_max_ratio: float = 0.45
-        self._ps_tier_max_threshold: int = 80
-        self._ps_tier_base_threshold: int = 50
+        self._parse_common_position_sizing(
+            None,
+            default_min=0.20,
+            default_base=0.30,
+            default_max=0.45,
+            default_tier_max=80,
+            default_tier_base=50,
+        )
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
@@ -103,54 +98,16 @@ class ClosingPriceEngine:
         self._risk_manager = RiskManager(risk_config)
 
         # position_sizing 설정 로드 (없으면 기본값 유지)
-        ps = (config or {}).get("position_sizing", {})
-        if ps:
-            self._ps_min_ratio = ps.get("min_ratio", self._ps_min_ratio)
-            self._ps_base_ratio = ps.get("base_ratio", self._ps_base_ratio)
-            self._ps_max_ratio = ps.get("max_ratio", self._ps_max_ratio)
-            self._ps_tier_max_threshold = ps.get("tier_max_threshold", self._ps_tier_max_threshold)
-            self._ps_tier_base_threshold = ps.get("tier_base_threshold", self._ps_tier_base_threshold)
-        logger.info("종가베팅 설정 로드", config=self._cfg, strategy=self._strategy_type)
-
-    async def _init_kis(self) -> None:
-        mode = await get_trading_mode(self._redis)
-        self._trading_mode = mode
-        self._portfolio._trading_mode = mode
-        auth = KisAuth(redis_client=self._redis, mode=mode)
-        kis_stock = KisDomesticStock(KisRestClient(auth))
-        if not self._order_gateway:
-            self._order_manager = OrderManager(
-                kis_stock,
-                self._db,
-                strategy_type=self._strategy_type,
-                trading_mode=mode,
+        if (config or {}).get("position_sizing"):
+            self._parse_common_position_sizing(
+                config,
+                default_min=self._ps_min_ratio,
+                default_base=self._ps_base_ratio,
+                default_max=self._ps_max_ratio,
+                default_tier_max=self._ps_tier_max_threshold,
+                default_tier_base=self._ps_tier_base_threshold,
             )
-
-    async def _get_kis_stock(self) -> KisDomesticStock:
-        auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
-        return KisDomesticStock(KisRestClient(auth))
-
-    async def _execute_buy(self, stock_code, quantity, price, **kwargs):
-        if self._order_gateway:
-            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
-
-    async def _execute_sell(self, stock_code, quantity, price, **kwargs):
-        if self._order_gateway:
-            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
-
-    def _is_sell_pending(self, stock_code: str) -> bool:
-        ts = self._sell_pending.get(stock_code)
-        if ts is None:
-            return False
-        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
-            self._sell_pending.pop(stock_code, None)
-            return False
-        return True
-
-    def _mark_sell_pending(self, stock_code: str) -> None:
-        self._sell_pending[stock_code] = time.monotonic()
+        logger.info("종가베팅 설정 로드", config=self._cfg, strategy=self._strategy_type)
 
     async def start(self) -> None:
         self._is_running = True
@@ -237,9 +194,6 @@ class ClosingPriceEngine:
             except Exception as e:
                 logger.error("종가베팅 엔진 오류", error=str(e), strategy=self._strategy_type)
                 await asyncio.sleep(60)
-
-    async def stop(self) -> None:
-        self._is_running = False
 
     # ── 스캔 ─────────────────────────────────────────────
 

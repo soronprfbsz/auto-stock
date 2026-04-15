@@ -24,12 +24,9 @@ from app.common.logging.scan_logger import record_scan
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
-from app.external.kis.auth import KisAuth, get_trading_mode
-from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, KIS_SELL_PENDING_TIMEOUT_SEC, STREAM_KEY
-from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.defaults import DEFAULT_INITIAL_CAPITAL, STREAM_KEY
+from app.worker.trading.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
@@ -47,7 +44,7 @@ CONSUMER_NAME = "daytrading-1"
 HOLDING_CHECK_INTERVAL_SEC = 30
 
 
-class DayTradingEngine:
+class DayTradingEngine(EngineBase):
     """데이트레이딩 엔진 — ORB 중심 장중 모멘텀 매매"""
 
     def __init__(
@@ -58,17 +55,15 @@ class DayTradingEngine:
         order_gateway=None,
         capital_manager=None,
     ) -> None:
-        self._capital_manager = capital_manager
-        self._db = db
-        self._redis = redis_client
-        self._is_running = False
+        super().__init__(
+            db,
+            redis_client,
+            strategy_config,
+            order_gateway=order_gateway,
+            capital_manager=capital_manager,
+            default_strategy_type="daytrading",
+        )
         self._cfg = strategy_config or {}
-        self._order_gateway = order_gateway
-        self._strategy_type = "daytrading"
-
-        self._kis_stock: KisDomesticStock | None = None
-        self._trading_mode: str = "mock"
-        self._portfolio = PortfolioManager(db, strategy_type=self._strategy_type)
 
         # 설정 파싱
         screening_cfg = self._cfg.get("screening", {})
@@ -127,7 +122,10 @@ class DayTradingEngine:
         self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
         self._pipeline_ids: dict[str, str] = {}  # stock_code -> pipeline_id
-        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
+
+    async def _load_config(self) -> None:
+        # daytrading 은 __init__ 에서 이미 전체 설정을 파싱한다.
+        pass
 
     @staticmethod
     def _parse_time(s: str) -> tuple[int, int]:
@@ -136,25 +134,6 @@ class DayTradingEngine:
 
     def _to_minutes(self, h: int, m: int) -> int:
         return h * 60 + m
-
-    def _is_sell_pending(self, stock_code: str) -> bool:
-        ts = self._sell_pending.get(stock_code)
-        if ts is None:
-            return False
-        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
-            self._sell_pending.pop(stock_code, None)
-            return False
-        return True
-
-    def _mark_sell_pending(self, stock_code: str) -> None:
-        self._sell_pending[stock_code] = time.monotonic()
-
-    async def _init_kis(self) -> None:
-        mode = await get_trading_mode(self._redis)
-        self._trading_mode = mode
-        self._portfolio._trading_mode = mode
-        auth = KisAuth(redis_client=self._redis, mode=mode)
-        self._kis_stock = KisDomesticStock(KisRestClient(auth))
 
     def _maybe_reset_daily(self, now: datetime) -> None:
         today = now.strftime("%Y-%m-%d")
@@ -333,9 +312,6 @@ class DayTradingEngine:
                 await asyncio.sleep(1)
 
         logger.info("엔진 종료", strategy_type=self._strategy_type)
-
-    async def stop(self) -> None:
-        self._is_running = False
 
     # ─── 스캔 ─────────────────────────────────────────────
 

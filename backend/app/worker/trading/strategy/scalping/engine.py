@@ -19,9 +19,6 @@ from app.domains.ai_log.models import AiDecision
 from app.domains.scan_log.models import ScanLog
 from app.domains.setting.repositories import SettingRepository
 from app.domains.trade.models import Trade as TradeModel
-from app.external.kis.auth import KisAuth, get_trading_mode
-from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
 from app.worker.trading.constants import (
     AI_BLOCK_MIN_CONFIDENCE,
@@ -34,13 +31,11 @@ from app.worker.trading.defaults import (
     ATR_PERIOD,
     DEFAULT_INITIAL_CAPITAL,
     HOLDING_CHECK_INTERVAL_SEC,
-    KIS_SELL_PENDING_TIMEOUT_SEC,
     MAX_CANDLES_TRACKED,
     MIN_CANDLES_FOR_EVAL,
     STREAM_KEY,
 )
-from app.worker.trading.executor.order_manager import OrderManager
-from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy.scalping.candle import CandleAggregator
@@ -57,7 +52,7 @@ MARKET_OPEN_MIN = 0
 EXIT_RETRY_COOLDOWN_SEC = 180
 
 
-class TradingEngine:
+class TradingEngine(EngineBase):
     """매매 판단 + 주문 실행 엔진"""
 
     def __init__(
@@ -68,21 +63,14 @@ class TradingEngine:
         order_gateway=None,
         capital_manager=None,
     ) -> None:
-        self._capital_manager = capital_manager
-        self._db = db
-        self._redis = redis_client
-        self._is_running = False
-
-        # 외부 주입 (MultiStrategyEngine에서 사용)
-        self._injected_config = strategy_config
-        self._order_gateway = order_gateway
-
-        # KIS 클라이언트 (start에서 모드 기반으로 초기화)
-        self._kis_stock: KisDomesticStock | None = None
-        self._order_manager: OrderManager | None = None
-        strategy_type = (strategy_config or {}).get("strategy_type", "scalping")
-        self._strategy_type = strategy_type
-        self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
+        super().__init__(
+            db,
+            redis_client,
+            strategy_config=strategy_config,
+            order_gateway=order_gateway,
+            capital_manager=capital_manager,
+            default_strategy_type="scalping",
+        )
 
         # AI
         self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
@@ -113,7 +101,7 @@ class TradingEngine:
         self._entry_blocked_stocks: dict[str, str] = {}
         self._exit_retry_after: dict[str, float] = {}
         self._exit_in_progress: set[str] = set()
-        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
+        # _sell_pending 은 EngineBase 에서 초기화
         self._gap_down_blocked_stocks: set[str] = set()  # 갭하락 억제 종목 (일별 초기화)
         self._state_date: str = ""
         self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
@@ -123,9 +111,7 @@ class TradingEngine:
         self._db_lock = asyncio.Lock()
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
-        self._ps_min_ratio: float = 0.25
-        self._ps_base_ratio: float = 0.35
-        self._ps_max_ratio: float = 0.50
+        self._parse_common_position_sizing(None)
 
     async def _safe_commit(self) -> None:
         """DB commit을 락으로 보호 — 종목별 병렬 처리 시 세션 안전 보장"""
@@ -195,23 +181,6 @@ class TradingEngine:
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}
 
-    async def _init_kis_client(self) -> None:
-        """Redis에서 거래 모드를 읽어 KIS 클라이언트 초기화"""
-        mode = await get_trading_mode(self._redis)
-        self._trading_mode = mode
-        self._portfolio._trading_mode = mode
-        auth = KisAuth(redis_client=self._redis, mode=mode)
-        rest_client = KisRestClient(auth)
-        self._kis_stock = KisDomesticStock(rest_client)
-        if not self._order_gateway:
-            self._order_manager = OrderManager(
-                self._kis_stock,
-                self._db,
-                strategy_type=self._strategy_type,
-                trading_mode=mode,
-            )
-        logger.info("KIS 클라이언트 초기화", mode=mode, strategy=self._strategy_type)
-
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> bool:
         """청산 실행. 성공 시 True 반환."""
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
@@ -278,19 +247,6 @@ class TradingEngine:
 
     def _end_exit_processing(self, stock_code: str) -> None:
         self._exit_in_progress.discard(stock_code)
-
-    def _is_sell_pending(self, stock_code: str) -> bool:
-        """매도 주문이 KIS 확인 대기 중이면 True — 중복 매도 방지"""
-        ts = self._sell_pending.get(stock_code)
-        if ts is None:
-            return False
-        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
-            self._sell_pending.pop(stock_code, None)
-            return False
-        return True
-
-    def _mark_sell_pending(self, stock_code: str) -> None:
-        self._sell_pending[stock_code] = time.monotonic()
 
     def _reset_intraday_state_if_needed(self) -> None:
         today = datetime.now(KST).strftime("%Y-%m-%d")
@@ -571,18 +527,6 @@ class TradingEngine:
 
         return True, ""
 
-    async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
-        """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
-        if self._order_gateway:
-            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
-
-    async def _execute_sell(self, stock_code: str, quantity: int, price: int, **kwargs) -> "TradeModel":
-        """매도 주문 실행 (gateway 또는 직접 OrderManager)"""
-        if self._order_gateway:
-            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
-
     async def _preload_candles(self) -> None:
         """엔진 시작 시 구독 종목의 과거 분봉을 KIS API로 사전 로드."""
         if not self._kis_stock:
@@ -736,7 +680,7 @@ class TradingEngine:
         self._is_running = True
         logger.info("엔진 시작", strategy_type=self._strategy_type, label="스캘핑")
 
-        await self._init_kis_client()
+        await self._init_kis()
         await self._load_config()
         try:
             await verify_today_trades(self._db, self._kis_stock, self._trading_mode)
@@ -833,9 +777,6 @@ class TradingEngine:
                 await asyncio.sleep(1)
 
         logger.info("엔진 종료", strategy_type=self._strategy_type, label="스캘핑")
-
-    async def stop(self) -> None:
-        self._is_running = False
 
     async def _check_held_positions(self) -> None:
         """보유 종목의 청산 조건을 틱 없이도 주기적으로 체크.

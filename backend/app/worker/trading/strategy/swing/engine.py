@@ -1,7 +1,6 @@
 """스윙 매매 엔진 — 공시 기반 / RSI 모멘텀 전략 공용"""
 
 import asyncio
-import time
 from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
@@ -16,13 +15,9 @@ from app.config import settings
 from app.domains.disclosure.models import Disclosure
 from app.domains.setting.repositories import SettingRepository
 from app.domains.trade.models import Trade
-from app.external.kis.auth import KisAuth, get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
-from app.external.kis.rest_client import KisRestClient
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.defaults import KIS_SELL_PENDING_TIMEOUT_SEC
-from app.worker.trading.executor.order_manager import OrderManager
-from app.worker.trading.executor.portfolio import PortfolioManager
+from app.worker.trading.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.exit import resolve_exit_config
@@ -86,7 +81,7 @@ def _business_days_between(start: datetime, end: datetime) -> int:
     return days
 
 
-class SwingEngine:
+class SwingEngine(EngineBase):
     """스윙 매매 엔진 (공시 기반 / RSI 모멘텀)"""
 
     def __init__(
@@ -97,21 +92,19 @@ class SwingEngine:
         order_gateway=None,
         capital_manager=None,
     ) -> None:
-        self._capital_manager = capital_manager
-        self._db = db
-        self._redis = redis_client
-        self._is_running = False
-
-        # 외부 주입 (MultiStrategyEngine에서 사용)
-        self._injected_config = strategy_config
-        self._order_gateway = order_gateway
+        super().__init__(
+            db,
+            redis_client,
+            strategy_config=strategy_config,
+            order_gateway=order_gateway,
+            capital_manager=capital_manager,
+            default_strategy_type="swing",
+        )
 
         self._collector = SwingDisclosureCollector(db)
         self._analyzer = SwingAnalyzer()
-        strategy_type = (strategy_config or {}).get("strategy_type", "swing")
-        self._strategy_type = strategy_type
 
-        if strategy_type == "swing_rsi_momentum":
+        if self._strategy_type == "swing_rsi_momentum":
             from app.worker.trading.strategy.swing.rsi_momentum_scorer import RsiMomentumScorer
 
             rsi_cfg = (strategy_config or {}).get("rsi_momentum", {})
@@ -125,33 +118,18 @@ class SwingEngine:
         else:
             self._is_rsi_momentum = False
 
-        self._portfolio = PortfolioManager(db, strategy_type=strategy_type)
-        self._order_manager: OrderManager | None = None
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
         self._pm_entry_attempted_today: str = ""
         self._non_business_day_logged: str = ""
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
-        self._sell_pending: dict[str, float] = {}  # 매도 KIS 확인 대기: stock_code → monotonic ts
         self._cfg = dict(_DEFAULTS)
         self._rsi_exit_threshold: float = 70
         self._bollinger_upper_exit: bool = True
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
-        # swing: 공시 기반 (min=0.06, base=0.10, max=0.15)
-        # swing_rsi_momentum: RSI 기반 (min=0.05, base=0.08, max=0.12)
-        if strategy_type == "swing_rsi_momentum":
-            self._ps_min_ratio: float = 0.25
-            self._ps_base_ratio: float = 0.35
-            self._ps_max_ratio: float = 0.50
-        else:
-            self._ps_min_ratio: float = 0.25
-            self._ps_base_ratio: float = 0.35
-            self._ps_max_ratio: float = 0.50
-        # tier 경계값 (entry_score 0~100 정규화 기준)
-        self._ps_tier_max_threshold: int = 80
-        self._ps_tier_base_threshold: int = 50
+        self._parse_common_position_sizing(None)
 
     async def _load_config(self) -> None:
         repo = SettingRepository(self._db)
@@ -208,47 +186,10 @@ class SwingEngine:
             self._ps_tier_base_threshold = ps.get("tier_base_threshold", self._ps_tier_base_threshold)
 
     async def _init_kis(self) -> None:
-        mode = await get_trading_mode(self._redis)
-        self._trading_mode = mode
-        self._portfolio._trading_mode = mode
-        self._collector._trading_mode = mode
-        auth = KisAuth(redis_client=self._redis, mode=mode)
-        kis_stock = KisDomesticStock(KisRestClient(auth))
-        if not self._order_gateway:
-            self._order_manager = OrderManager(
-                kis_stock,
-                self._db,
-                strategy_type=self._strategy_type,
-                trading_mode=mode,
-            )
-
-    async def _execute_buy(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
-        """매수 주문 실행 (gateway 또는 직접 OrderManager)"""
-        if self._order_gateway:
-            return await self._order_gateway.execute_buy(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_buy(stock_code, quantity, price, **kwargs)
-
-    async def _execute_sell(self, stock_code: str, quantity: int, price: int, **kwargs) -> "Trade":
-        """매도 주문 실행 (gateway 또는 직접 OrderManager)"""
-        if self._order_gateway:
-            return await self._order_gateway.execute_sell(self._strategy_type, stock_code, quantity, price, **kwargs)
-        return await self._order_manager.execute_sell(stock_code, quantity, price, **kwargs)
-
-    def _is_sell_pending(self, stock_code: str) -> bool:
-        ts = self._sell_pending.get(stock_code)
-        if ts is None:
-            return False
-        if time.monotonic() - ts > KIS_SELL_PENDING_TIMEOUT_SEC:
-            self._sell_pending.pop(stock_code, None)
-            return False
-        return True
-
-    def _mark_sell_pending(self, stock_code: str) -> None:
-        self._sell_pending[stock_code] = time.monotonic()
-
-    async def _get_kis_stock(self) -> KisDomesticStock:
-        auth = KisAuth(redis_client=self._redis, mode=self._trading_mode)
-        return KisDomesticStock(KisRestClient(auth))
+        await super()._init_kis()
+        # swing 고유: collector 에도 거래 모드 전파
+        if self._collector is not None:
+            self._collector._trading_mode = self._trading_mode
 
     async def _restore_partial_done(self) -> None:
         """재시작 시 분할 익절 완료 상태 복구 (현재 포지션 매수 시점 기준)"""
