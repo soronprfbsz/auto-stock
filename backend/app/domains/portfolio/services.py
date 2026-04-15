@@ -333,7 +333,9 @@ class PortfolioService:
                     Trade.trading_mode == mode,
                 )
             )
-            order_trade_map = {r.kis_order_no: (r.strategy_type, r.trade_reason) for r in result.all() if r.kis_order_no}
+            order_trade_map = {
+                r.kis_order_no: (r.strategy_type, r.trade_reason) for r in result.all() if r.kis_order_no
+            }
 
         # stock_code → (strategy_type, trade_reason) 폴백 (order_no 매칭 실패 시)
         stock_trade_map: dict[str, tuple[str | None, str | None]] = {}
@@ -509,13 +511,6 @@ class PortfolioService:
         if not balance.items:
             return []
 
-        # 전략 설정에서 손절/익절 비율 로드
-        repo = SettingRepository(db)
-        strategy_cfg = await repo.find_active_strategy_config("strategy")
-        cfg = strategy_cfg.config if strategy_cfg else {}
-        stop_loss_pct = cfg.get("stop_loss_pct", -0.05)
-        take_profit_pct = cfg.get("take_profit_pct", 0.10)
-
         # Holding 테이블에서 전략/매수일 매핑
         mode = await get_trading_mode(redis_client)
         holding_strategy_map: dict[str, str] = {}
@@ -524,6 +519,20 @@ class PortfolioService:
         for h in holdings_result.scalars().all():
             holding_strategy_map[h.stock_code] = h.strategy_type
             holding_created_map[h.stock_code] = h.created_at
+
+        # 전략별 exit_rules에서 손절/익절 비율 로드
+        repo = SettingRepository(db)
+        all_configs = await repo.find_all_strategy_configs()
+        strategy_exit_map: dict[str, tuple[float, float]] = {}  # strategy_type → (sl_pct, tp_pct)
+        for sc in all_configs:
+            cfg = sc.config or {}
+            st = cfg.get("strategy_type", "")
+            er = cfg.get("exit_rules", {})
+            sl = er.get("stop_loss", {})
+            tp = er.get("take_profit", {})
+            sl_pct = sl.get("pct") or sl.get("min_pct") or cfg.get("stop_loss_pct", -0.05)
+            tp_pct = tp.get("pct") or cfg.get("take_profit_pct", 0.10)
+            strategy_exit_map[st] = (float(sl_pct), float(tp_pct))
 
         # 종목별 공시 조회
         stock_codes = [item.stock_code for item in balance.items]
@@ -549,8 +558,10 @@ class PortfolioService:
             buy_dt = (disc.entered_at if disc and disc.entered_at else None) or holding_created_map.get(item.stock_code)
             days_held = (now - buy_dt).days if buy_dt else 0
 
-            stop_price = int(item.average_price * (1 + stop_loss_pct))
-            tp_price = int(item.average_price * (1 + take_profit_pct))
+            st = holding_strategy_map.get(item.stock_code, "")
+            sl_pct, tp_pct = strategy_exit_map.get(st, (-0.05, 0.10))
+            stop_price = int(item.average_price * (1 + sl_pct))
+            tp_price = int(item.average_price * (1 + tp_pct))
 
             result.append(
                 HoldingDetailResponse(

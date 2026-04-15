@@ -326,8 +326,12 @@ class PullbackEngine(EngineBase):
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        self._pipeline_ids: dict[str, str] = {}
         for c in raw_candidates:
             is_passed = c in self._candidates
+            pipe_id = str(uuid4())
+            if is_passed:
+                self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
@@ -337,7 +341,7 @@ class PullbackEngine(EngineBase):
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
-                pipeline_id=str(uuid4()),
+                pipeline_id=pipe_id,
             )
         await self._db.commit()
 
@@ -370,6 +374,7 @@ class PullbackEngine(EngineBase):
             trading_mode=self._trading_mode,
             price_at_event=price_at_event,
             strategy_type=self._strategy_type,
+            pipeline_id=getattr(self, "_pipeline_ids", {}).get(candidate.stock_code),
         )
         await self._db.commit()
 

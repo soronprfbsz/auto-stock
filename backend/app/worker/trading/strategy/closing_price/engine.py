@@ -337,8 +337,12 @@ class ClosingPriceEngine(EngineBase):
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        self._pipeline_ids: dict[str, str] = {}
         for c in raw_candidates:
             is_passed = c in self._candidates
+            pipe_id = str(uuid4())
+            if is_passed:
+                self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
@@ -348,7 +352,7 @@ class ClosingPriceEngine(EngineBase):
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
-                pipeline_id=str(uuid4()),
+                pipeline_id=pipe_id,
             )
         await self._db.commit()
 
