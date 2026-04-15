@@ -35,7 +35,8 @@ build-backend:
 #   frontend/ 변경          → frontend만 재시작
 #   worker/trading/ 전용    → trading-engine만 재시작
 #   worker/collector/ 전용  → data-collector만 재시작
-#   backend/ 공유 코드 변경 → 백엔드 3개 모두 재시작
+#   domains/, main.py 변경  → api-server만 재시작
+#   공유 코드 변경 (common, external, Dockerfile 등) → 백엔드 3개 모두 재시작
 #   resource_group: deploy  → 동시 배포 충돌 방지 (순차 실행)
 
 deploy-frontend:
@@ -86,6 +87,23 @@ deploy-collector:
   environment:
     name: production
 
+deploy-api:
+  stage: deploy
+  tags: [shared]
+  resource_group: deploy
+  before_script:
+    - cp "$ENV_FILE_PATH" .env
+  script:
+    - docker compose up -d --build --no-deps api-server
+    - docker image prune -f
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      changes:
+        - backend/app/domains/**/*
+        - backend/app/main.py
+  environment:
+    name: production
+
 deploy-backend-shared:
   stage: deploy
   tags: [shared]
@@ -99,11 +117,9 @@ deploy-backend-shared:
     - if: $CI_COMMIT_BRANCH == "main"
       changes:
         - backend/app/common/**/*
-        - backend/app/domains/**/*
         - backend/app/external/**/*
         - backend/app/config.py
         - backend/app/bootstrap.py
-        - backend/app/main.py
         - backend/pyproject.toml
         - backend/uv.lock
         - backend/Dockerfile
