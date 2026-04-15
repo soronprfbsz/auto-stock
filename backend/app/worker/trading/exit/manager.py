@@ -44,6 +44,17 @@ def has_net_profit(buy_price: float, sell_price: float, quantity: int = 1) -> bo
     return calculate_net_profit(buy_price, sell_price, max(1, quantity)) > 0
 
 
+def compute_breakeven_price(buy_price: float) -> float:
+    """수수료+세금을 포함한 손익분기 매도가.
+
+    매수 비용 = buy_price × (1 + COMMISSION_RATE)
+    매도 수취 = sell_price × (1 - COMMISSION_RATE - TAX_RATE)
+    손익분기: 매도 수취 ≥ 매수 비용
+    → sell_price ≥ buy_price × (1 + COMMISSION_RATE) / (1 - COMMISSION_RATE - TAX_RATE)
+    """
+    return buy_price * (1 + COMMISSION_RATE) / (1 - COMMISSION_RATE - TAX_RATE)
+
+
 def compute_fixed_stop_price(buy_price: float, stop_loss_pct: float) -> float:
     """고정 % 손절가."""
     return buy_price * (1 + stop_loss_pct)

@@ -116,6 +116,12 @@ const EXIT_RULE_SECTIONS: {
     ],
   },
   {
+    key: "breakeven_exit", label: "손익분기 매도", desc: "일정 시간 경과 후 수수료·세금 포함 본전 이상이면 청산",
+    fields: [
+      { key: "trigger_minutes", label: "발동 시간(분)", type: "int", min: 1, max: 60, step: 1 },
+    ],
+  },
+  {
     key: "fast_fail", label: "빠른 실패", desc: "진입 후 단기간 내 모멘텀 실패 시 청산",
     fields: [
       { key: "minutes", label: "판정 시간(분)", type: "int", min: 1, max: 30, step: 1 },

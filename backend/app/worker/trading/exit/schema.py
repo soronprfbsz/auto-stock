@@ -89,6 +89,17 @@ class FastFailConfig(BaseModel):
     threshold_pct: float = Field(default=0.0, description="이 수익률 이하면 실패 (0 = 매수가)")
 
 
+class BreakevenExitConfig(BaseModel):
+    """손익분기 매도 설정 (스캘핑 전용)
+
+    보유 시간이 trigger_minutes를 초과하면 목표가를
+    손익분기점(수수료+세금 포함)으로 하향하여 손해 없이 청산한다.
+    """
+
+    is_enabled: bool = False
+    trigger_minutes: int = Field(default=10, description="발동까지 경과 시간 (분)")
+
+
 class ForceExitConfig(BaseModel):
     """시간 강제 청산 설정 (종가/돌파/눌림목 전용)"""
 
@@ -111,5 +122,6 @@ class ExitRulesConfig(BaseModel):
     max_hold: MaxHoldConfig = Field(default_factory=MaxHoldConfig)
     no_reaction: NoReactionConfig = Field(default_factory=NoReactionConfig)
     fast_fail: FastFailConfig = Field(default_factory=FastFailConfig)
+    breakeven_exit: BreakevenExitConfig = Field(default_factory=BreakevenExitConfig)
     force_exit: ForceExitConfig = Field(default_factory=ForceExitConfig)
     custom: dict = Field(default_factory=dict)

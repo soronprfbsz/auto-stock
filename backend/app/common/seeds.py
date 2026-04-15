@@ -129,6 +129,7 @@ SEED_CONFIGS = [
                     "is_activate_after_partial": True,
                 },
                 "max_hold": {"is_enabled": True, "mode": "minutes", "value": 20},
+                "breakeven_exit": {"is_enabled": True, "trigger_minutes": 10},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": True, "minutes": 5, "threshold_pct": 0.0},
                 "force_exit": {"is_enabled": False},

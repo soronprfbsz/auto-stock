@@ -17,6 +17,7 @@ from app.worker.trading.exit import (
     ExitStateMixin,
     compute_atr_stop_price_clamped,
     compute_atr_take_profit_price,
+    compute_breakeven_price,
     compute_take_profit_price,
     has_net_profit,
     is_minutes_elapsed,
@@ -62,6 +63,9 @@ class ExitManager(ExitStateMixin):
         self._max_hold_minutes: int = (
             ec.max_hold.value if ec.max_hold.is_enabled and ec.max_hold.mode == "minutes" else 0
         )
+        # 손익분기 매도 (breakeven_exit)
+        self._breakeven_enabled: bool = ec.breakeven_exit.is_enabled
+        self._breakeven_trigger_minutes: int = ec.breakeven_exit.trigger_minutes
 
         # 스캘핑 고유 상태
         self._high_watermarks: dict[str, float] = {}
@@ -83,7 +87,28 @@ class ExitManager(ExitStateMixin):
 
         entry_time = self._get_entry_time(stock_code)
 
-        # 1. 시간 초과 강제 청산 (ATR 무관)
+        # 1. 손익분기 매도: trigger_minutes 경과 + 현재가 ≥ 손익분기가
+        if self._breakeven_enabled and entry_time is not None:
+            elapsed_sec = seconds_since(entry_time) or 0.0
+            if elapsed_sec >= self._breakeven_trigger_minutes * 60:
+                breakeven_price = compute_breakeven_price(buy_price)
+                if current_price >= breakeven_price:
+                    logger.info(
+                        "손익분기 매도",
+                        stock_code=stock_code,
+                        minutes=round(elapsed_sec / 60, 1),
+                        breakeven=round(breakeven_price),
+                        price=current_price,
+                        strategy="scalping",
+                    )
+                    return ExitSignal(
+                        stock_code=stock_code,
+                        reason="breakeven_exit",
+                        current_price=current_price,
+                        target_price=breakeven_price,
+                    )
+
+        # 2. 시간 초과 강제 청산 (ATR 무관)
         if is_minutes_elapsed(entry_time, self._max_hold_minutes):
             elapsed = seconds_since(entry_time) or 0.0
             logger.info(
@@ -99,7 +124,7 @@ class ExitManager(ExitStateMixin):
                 target_price=current_price,
             )
 
-        # 2. Stop loss
+        # 3. Stop loss
         # ATR 기반 손절은 너무 촘촘해지지 않도록 최소/최대 손절 폭 사이로 clamp 한다.
         stop_loss_price = compute_atr_stop_price_clamped(
             buy_price=buy_price,
@@ -123,7 +148,7 @@ class ExitManager(ExitStateMixin):
                 target_price=stop_loss_price,
             )
 
-        # 3. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
+        # 4. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
         if self._partial_tp_pct > 0 and not self._is_partial_done(stock_code):
             partial_target = compute_take_profit_price(buy_price, self._partial_tp_pct)
             if current_price >= partial_target and has_net_profit(buy_price, current_price, quantity):
@@ -144,7 +169,7 @@ class ExitManager(ExitStateMixin):
                     sell_ratio=self._partial_tp_ratio,
                 )
 
-        # 4. 전량 익절
+        # 5. 전량 익절
         if self._tp_pct > 0:
             pct_target = compute_take_profit_price(buy_price, self._tp_pct)
             if current_price >= pct_target and has_net_profit(buy_price, current_price, quantity):
@@ -178,7 +203,7 @@ class ExitManager(ExitStateMixin):
                     target_price=take_profit_price,
                 )
 
-        # 5. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
+        # 6. Trailing stop (ATR 필요, 분할 익절 후 나머지에 적용)
         if (
             self._trailing_enabled
             and atr > 0
