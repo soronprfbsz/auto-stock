@@ -51,20 +51,45 @@ class GeminiAdvisor(AiAdvisorBase):
     ) -> AiDecisionResult:
         """스캘핑용 판단"""
         user_message = self.build_prompt(stock_code, indicators, recent_trades)
+        user_message += "\n\n응답 규칙: reasoning은 반드시 200자 이내의 단문으로 작성하세요."
 
-        response = await self._client.aio.models.generate_content(
-            model=self._model,
-            contents=user_message,
-            config=types.GenerateContentConfig(
-                system_instruction=self._system_prompt,
-                max_output_tokens=4096,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
-                response_mime_type="application/json",
-                response_schema=_DecisionSchema,
-            ),
-        )
+        try:
+            response = await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=user_message,
+                config=types.GenerateContentConfig(
+                    system_instruction=self._system_prompt,
+                    max_output_tokens=512,
+                    thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    response_mime_type="application/json",
+                    response_schema=_DecisionSchema,
+                ),
+            )
+            result = self._parse(response, _DecisionSchema)
+        except Exception as e:
+            logger.warning(
+                "Gemini JSON 파싱 실패, 짧은 응답으로 재시도",
+                stock_code=stock_code,
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            retry_message = (
+                f"{user_message}\n"
+                "JSON 형식을 절대 깨지 말고, reasoning은 120자 이내 한 줄로만 작성하세요."
+            )
+            response = await self._client.aio.models.generate_content(
+                model=self._model,
+                contents=retry_message,
+                config=types.GenerateContentConfig(
+                    system_instruction=self._system_prompt,
+                    max_output_tokens=256,
+                    thinking_config=types.ThinkingConfig(thinking_budget=0),
+                    response_mime_type="application/json",
+                    response_schema=_DecisionSchema,
+                ),
+            )
+            result = self._parse(response, _DecisionSchema)
 
-        result = self._parse(response, _DecisionSchema)
         decision = result.decision.lower().strip()
         if decision in ("매수", "buy"):
             decision = "buy"
@@ -72,7 +97,10 @@ class GeminiAdvisor(AiAdvisorBase):
             decision = "sell"
         else:
             decision = "hold"
-        return AiDecisionResult(decision=decision, confidence=result.confidence, reasoning=result.reasoning)
+        reasoning = (result.reasoning or "").strip()
+        if len(reasoning) > 300:
+            reasoning = f"{reasoning[:297]}..."
+        return AiDecisionResult(decision=decision, confidence=result.confidence, reasoning=reasoning)
 
     async def score_disclosure(
         self, stock_code: str, corp_name: str, report_nm: str,
