@@ -34,23 +34,29 @@ export interface PipelineEntry {
 }
 
 // ── 상수 ──
-const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default"; order: number }> = {
-  candidate: { label: "후보 감지", variant: "default", order: 0 },
-  regime_blocked: { label: "횡보 차단", variant: "danger", order: 1 },
-  signal: { label: "신호 감지", variant: "info", order: 2 },
-  ai_block: { label: "AI 차단", variant: "warning", order: 3 },
-  ai_pass: { label: "AI 승인", variant: "success", order: 3 },
-  ai_buy: { label: "AI 승인", variant: "success", order: 3 },
-  ai_sell: { label: "AI 차단", variant: "warning", order: 3 },
-  ai_hold: { label: "AI 보류", variant: "default", order: 3 },
-  quality_block: { label: "품질 차단", variant: "danger", order: 4 },
-  quality_pass: { label: "품질 통과", variant: "success", order: 4 },
-  risk_block: { label: "리스크 차단", variant: "danger", order: 5 },
-  max_holdings_block: { label: "보유한도 차단", variant: "danger", order: 5 },
-  already_holding: { label: "이미 보유", variant: "default", order: 5 },
-  price_block: { label: "가격조회 차단", variant: "danger", order: 5 },
-  order_failed: { label: "주문 실패", variant: "danger", order: 6 },
-  entry: { label: "진입", variant: "success", order: 6 },
+const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default" }> = {
+  candidate: { label: "후보 감지", variant: "default" },
+  regime_blocked: { label: "횡보 차단", variant: "danger" },
+  signal: { label: "신호 감지", variant: "info" },
+  ai_block: { label: "AI 차단", variant: "warning" },
+  ai_pass: { label: "AI 승인", variant: "success" },
+  ai_buy: { label: "AI 승인", variant: "success" },
+  ai_sell: { label: "AI 차단", variant: "warning" },
+  ai_hold: { label: "AI 보류", variant: "default" },
+  quality_block: { label: "품질 차단", variant: "danger" },
+  quality_pass: { label: "품질 통과", variant: "success" },
+  risk_block: { label: "리스크 차단", variant: "danger" },
+  max_holdings_block: { label: "보유한도 차단", variant: "danger" },
+  already_holding: { label: "이미 보유", variant: "default" },
+  price_block: { label: "가격조회 차단", variant: "danger" },
+  order_failed: { label: "주문 실패", variant: "danger" },
+  entry: { label: "진입", variant: "success" },
+  entry_approved: { label: "진입 승인", variant: "success" },
+  entry_rejected: { label: "진입 거부", variant: "danger" },
+  daily_halt_block: { label: "일일 한도 차단", variant: "danger" },
+  cooldown_block: { label: "쿨다운 차단", variant: "danger" },
+  capital_block: { label: "자금 부족", variant: "danger" },
+  breakeven_exit: { label: "손익분기 매도", variant: "info" },
 };
 
 const TERMINAL_PHASES = new Set([
@@ -62,8 +68,12 @@ const TERMINAL_PHASES = new Set([
   "price_block",
   "order_failed",
   "regime_blocked",
-  "quality_pass",
   "entry",
+  "entry_approved",
+  "entry_rejected",
+  "daily_halt_block",
+  "cooldown_block",
+  "capital_block",
   "ai_sell",
 ]);
 
@@ -122,7 +132,12 @@ export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
 }
 
 function buildPipeline(steps: PipelineEntry[]): Pipeline {
-  steps.sort((a, b) => (PHASE_CONFIG[a.phase]?.order ?? 99) - (PHASE_CONFIG[b.phase]?.order ?? 99));
+  // 실제 실행 순서(createdAt)를 우선하고, 동일 시각이면 DB ID 순서(삽입 순)로 정렬
+  steps.sort((a, b) => {
+    const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return a.id.localeCompare(b.id);
+  });
   const endPhase = steps[steps.length - 1].phase;
   return {
     id: steps[0].id,
@@ -183,8 +198,8 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
   const endTime = dayjs(pipeline.endTime).format(timeFmt);
   const endInfo = PHASE_CONFIG[pipeline.endPhase] ?? { label: pipeline.endPhase, variant: "default" as const };
   const stepCount = pipeline.steps.length;
-  const maxOrder = Math.max(...pipeline.steps.map((s) => PHASE_CONFIG[s.phase]?.order ?? 0));
-  const progressPct = Math.min(100, (maxOrder / 5) * 100);
+  const isComplete = pipeline.endPhase === "entry" || pipeline.endPhase === "entry_approved";
+  const progressPct = isComplete ? 100 : Math.min(90, (stepCount / 6) * 100);
 
   return (
     <div
