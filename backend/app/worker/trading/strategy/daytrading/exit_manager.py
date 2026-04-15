@@ -55,6 +55,8 @@ class DayTradingExitManager(ExitStateMixin):
         # 데이트레이딩 고유 상태
         self._entry_prices: dict[str, float] = {}
         self._recent_lows: dict[str, float] = {}  # 최근 3봉 저점 추적
+        self._vwap_exit_confirm_count: dict[str, int] = {}  # VWAP 이탈 확인봉 카운터
+        self._vwap_exit_confirm_required: int = 2  # 연속 N회 확인 후 발동
 
     def record_entry(self, stock_code: str, buy_price: float) -> None:
         self._record_entry_time(stock_code)
@@ -95,24 +97,34 @@ class DayTradingExitManager(ExitStateMixin):
 
         # fast_fail 미사용: ORB retest는 정상 패턴. 하방은 stop_loss/VWAP으로 통제.
 
-        # 3. VWAP 이탈 손절 (VWAP 아래 + 직전 저점 이탈)
+        # 3. VWAP 이탈 손절 (VWAP 아래 + 직전 저점 이탈 + 확인봉 2회 연속)
         if intraday_vwap > 0 and current_price < intraday_vwap:
             recent_low = self._recent_lows.get(stock_code)
             if recent_low and current_price < recent_low:
-                logger.info(
-                    "데이트레이딩 VWAP+저점 이탈",
-                    stock_code=stock_code,
-                    price=current_price,
-                    vwap=intraday_vwap,
-                    low=recent_low,
-                    strategy="daytrading",
-                )
-                return DayExitSignal(
-                    stock_code=stock_code,
-                    reason="vwap_exit",
-                    current_price=current_price,
-                    target_price=intraday_vwap,
-                )
+                count = self._vwap_exit_confirm_count.get(stock_code, 0) + 1
+                self._vwap_exit_confirm_count[stock_code] = count
+                if count >= self._vwap_exit_confirm_required:
+                    logger.info(
+                        "데이트레이딩 VWAP+저점 이탈 (확인봉 충족)",
+                        stock_code=stock_code,
+                        price=current_price,
+                        vwap=intraday_vwap,
+                        low=recent_low,
+                        confirm_count=count,
+                        strategy="daytrading",
+                    )
+                    return DayExitSignal(
+                        stock_code=stock_code,
+                        reason="vwap_exit",
+                        current_price=current_price,
+                        target_price=intraday_vwap,
+                    )
+            else:
+                # 저점 위로 복귀 → 카운트 리셋
+                self._vwap_exit_confirm_count[stock_code] = 0
+        else:
+            # VWAP 위로 복귀 → 카운트 리셋
+            self._vwap_exit_confirm_count[stock_code] = 0
 
         # 4. 1차 분할 익절 (+2.5% → 50%)
         if not self._is_partial_done(stock_code) and pnl_pct >= self._tp1_pct:
@@ -164,9 +176,11 @@ class DayTradingExitManager(ExitStateMixin):
         self._clear_state(stock_code)
         self._entry_prices.pop(stock_code, None)
         self._recent_lows.pop(stock_code, None)
+        self._vwap_exit_confirm_count.pop(stock_code, None)
 
     def reset_daily(self) -> None:
         self._entry_times.clear()
         self._entry_prices.clear()
         self._partial_done.clear()
         self._recent_lows.clear()
+        self._vwap_exit_confirm_count.clear()
