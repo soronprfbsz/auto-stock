@@ -34,6 +34,28 @@ async def send_telegram(message: str) -> None:
         logger.warning("텔레그램 알림 전송 실패", exc_info=True)
 
 
+async def notify_buy_complete(
+    stock_name: str,
+    stock_code: str,
+    price: int,
+    quantity: int,
+    strategy_type: str = "",
+    trade_reason: str | None = None,
+) -> None:
+    """매수 체결 시 알림"""
+    total = price * quantity
+    reason_line = f"\n사유  {trade_reason}" if trade_reason else ""
+    strategy_label = f" [{strategy_type}]" if strategy_type else ""
+
+    msg = (
+        f"🔵 <b>매수 체결</b>{strategy_label} — {stock_name} ({stock_code})\n"
+        f"\n"
+        f"매수  {price:,}원 × {quantity:,}주 (총 {total:,}원)"
+        f"{reason_line}"
+    )
+    await send_telegram(msg)
+
+
 async def notify_trade_complete(
     stock_name: str,
     stock_code: str,
@@ -41,6 +63,8 @@ async def notify_trade_complete(
     buy_quantity: int,
     sell_price: int,
     sell_quantity: int,
+    strategy_type: str = "",
+    trade_reason: str | None = None,
 ) -> None:
     """매도 체결 시 거래 요약 알림 (수수료·세금 반영)"""
     quantity = sell_quantity
@@ -52,12 +76,15 @@ async def notify_trade_complete(
 
     emoji = "🟢" if net_profit >= 0 else "🔴"
     sign = "+" if net_profit >= 0 else ""
+    reason_line = f"\n사유  {trade_reason}" if trade_reason else ""
+    strategy_label = f" [{strategy_type}]" if strategy_type else ""
 
     msg = (
-        f"{emoji} <b>매도 체결</b> — {stock_name} ({stock_code})\n"
+        f"{emoji} <b>매도 체결</b>{strategy_label} — {stock_name} ({stock_code})\n"
         f"\n"
         f"매수  {buy_price:,}원 × {buy_quantity:,}주\n"
         f"매도  {sell_price:,}원 × {sell_quantity:,}주\n"
         f"손익  <b>{sign}{net_profit:,}원 ({sign}{profit_rate:.2f}%)</b>"
+        f"{reason_line}"
     )
     await send_telegram(msg)
