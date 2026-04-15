@@ -75,11 +75,12 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
       ) : (
         <div className="space-y-1.5">
           {logs.map((log) => {
-            const hasCandidates = log.candidatesPassed > 0;
-            const statusColor = log.status === "no_data" ? "text-tx-3" : log.status === "error" ? "text-red-400" : hasCandidates ? "text-gold" : "text-tx-2";
+            const hasPassed = log.candidatesPassed > 0;
+            const canDrilldown = log.candidatesFound > 0;
+            const statusColor = log.status === "no_data" ? "text-tx-3" : log.status === "error" ? "text-red-400" : hasPassed ? "text-gold" : "text-tx-2";
 
             const content = (
-              <div className={`ui-card overflow-hidden ${hasCandidates ? "border-gold/20 cursor-pointer hover:bg-elevated" : ""}`}>
+              <div className={`ui-card overflow-hidden ${canDrilldown ? `cursor-pointer hover:bg-elevated ${hasPassed ? "border-gold/20" : ""}` : ""}`}>
                 <div className="p-3 md:p-4">
                   {/* 모바일: 세로 스택 / 데스크톱: 가로 */}
                   <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
@@ -93,16 +94,16 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
                     <div className="flex items-center justify-between md:justify-end gap-3">
                       <div className="flex items-center gap-3 text-[11px] num">
                         <span className="text-tx-3">스캔 <span className="text-tx-2 font-medium">{log.totalChecked}</span></span>
-                        <span className="text-tx-3">후보 <span className={`font-medium ${hasCandidates ? "text-gold" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
+                        <span className="text-tx-3">후보 <span className={`font-medium ${hasPassed ? "text-gold" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
                       </div>
-                      {hasCandidates && <ChevronRight size={14} className="text-tx-3 shrink-0" />}
+                      {canDrilldown && <ChevronRight size={14} className="text-tx-3 shrink-0" />}
                     </div>
                   </div>
                 </div>
               </div>
             );
 
-            if (hasCandidates && onDrilldown) {
+            if (canDrilldown && onDrilldown) {
               const summary = `${formatDateTime(log.scannedAt)}  ${log.strategyLabel || log.strategyType}  ${log.message || ""}`;
               return (
                 <div key={log.id} onClick={() => onDrilldown(log.id, summary)} className="cursor-pointer">
@@ -110,7 +111,7 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
                 </div>
               );
             }
-            if (hasCandidates) {
+            if (canDrilldown) {
               return (
                 <Link key={log.id} to={`/analysis?tab=screening-log&scanLogId=${log.id}`} className="block">
                   {content}
