@@ -402,11 +402,18 @@ class ScalpingMomentumEngine(EngineBase):
         try:
             await self._load_config()
             await self._init_kis()
-            await self._preload_5min_history()
-            # 최초 사이클에서 즉시 candidate 1회 생산 → 이후 prior_5d_high 로드
-            initial_codes = await self._produce_candidates_once()
-            if initial_codes:
-                await self._preload_prior_5d_highs(initial_codes)
+            # 진입 가능 세션에서만 preload (장외/late_close 시작 시 API 낭비 방지)
+            startup_session = self._session_classifier.classify(datetime.now(KST)) if self._session_classifier else None
+            if startup_session and startup_session.entry_allowed:
+                await self._preload_5min_history()
+                initial_codes = await self._produce_candidates_once()
+                if initial_codes:
+                    await self._preload_prior_5d_highs(initial_codes)
+            else:
+                logger.info(
+                    "scalping_momentum 장외 시작 — preload 스킵 (다음 세션에서 로드)",
+                    session=startup_session.name if startup_session else "unknown",
+                )
             await self._partial_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
             await self._daily_risk.load()
         except Exception:
@@ -454,11 +461,10 @@ class ScalpingMomentumEngine(EngineBase):
                     except Exception:
                         logger.exception("scalping_momentum 보유종목 주기 체크 실패")
 
-                # candidate producer 주기 실행 — 장중에만 (09:00~15:30)
+                # candidate producer + preload — 진입 가능한 세션에서만 실행
+                # late_close/closed 세션에서는 candidate scan과 preload 모두 스킵 (API 낭비 방지)
                 rescan_interval = self._config.screener.rescan_interval_sec if self._config else 60
-                now_hour = now.hour
-                in_market_hours = (9 <= now_hour < 15) or (now_hour == 15 and now.minute < 30)
-                if in_market_hours and now_mono - last_candidate_scan >= rescan_interval:
+                if session.entry_allowed and now_mono - last_candidate_scan >= rescan_interval:
                     last_candidate_scan = now_mono
                     try:
                         new_codes = await self._produce_candidates_once()
