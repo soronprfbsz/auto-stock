@@ -22,6 +22,39 @@ class BaseOrderExecutor:
         self._kis = kis_stock
         self._db = db
 
+    @staticmethod
+    def _krx_tick_size(price: int) -> int:
+        """KRX 호가단위(국내주식 일반 구간)."""
+        if price < 2_000:
+            return 1
+        if price < 5_000:
+            return 5
+        if price < 20_000:
+            return 10
+        if price < 50_000:
+            return 50
+        if price < 200_000:
+            return 100
+        if price < 500_000:
+            return 500
+        return 1_000
+
+    def _normalize_limit_price(self, side: str, price: int) -> int:
+        """지정가 주문가격을 호가단위에 맞게 보정한다.
+
+        - buy: 체결 가능성 확보를 위해 올림 보정
+        - sell: 체결 가능성 확보를 위해 내림 보정
+        """
+        if price <= 0:
+            return 0
+        tick = self._krx_tick_size(price)
+        remainder = price % tick
+        if remainder == 0:
+            return price
+        if side == "buy":
+            return price + (tick - remainder)
+        return price - remainder
+
     async def _resolve_execution_fill(
         self,
         order_no: str,
@@ -88,7 +121,8 @@ class BaseOrderExecutor:
         trading_mode: str = "mock",
         trade_reason: str | None = None,
     ) -> Trade:
-        record_price = estimated_price if estimated_price > 0 else price
+        order_price = self._normalize_limit_price(side, price)
+        record_price = estimated_price if estimated_price > 0 else order_price
 
         if IS_DEV:
             logger.info(
@@ -96,6 +130,7 @@ class BaseOrderExecutor:
                 stock_code=stock_code,
                 quantity=quantity,
                 price=record_price,
+                order_price=order_price,
             )
             trade = self._build_trade(
                 strategy_type,
@@ -115,12 +150,12 @@ class BaseOrderExecutor:
                 f"{side} 주문 실행",
                 stock_code=stock_code,
                 quantity=quantity,
-                price=price,
+                price=order_price,
             )
             if side == "buy":
-                result = await self._kis.buy_order(stock_code, quantity, price)
+                result = await self._kis.buy_order(stock_code, quantity, order_price)
             else:
-                result = await self._kis.sell_order(stock_code, quantity, price)
+                result = await self._kis.sell_order(stock_code, quantity, order_price)
             fill_price = record_price
             fill_quantity = quantity
             executed_at = datetime.now(timezone.utc)
