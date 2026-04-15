@@ -139,11 +139,13 @@ export function StrategyCard({
   const maxHoldings = risk.max_concurrent_holdings ?? cfg.max_holdings ?? cfg.maxHoldings ?? "-";
   const strategySummary = `${guide.buyTiming} / ${guide.sellTiming}`;
   const sizing = cfg.position_sizing ?? {};
-  const positionSizingText = [
-    formatSizingValue(sizing.min_ratio),
-    formatSizingValue(sizing.base_ratio),
-    formatSizingValue(sizing.max_ratio),
-  ].join(" / ");
+  const positionSizingText = sizing.min_ratio === sizing.max_ratio
+    ? formatSizingValue(sizing.max_ratio)
+    : [
+        formatSizingValue(sizing.min_ratio),
+        formatSizingValue(sizing.base_ratio),
+        formatSizingValue(sizing.max_ratio),
+      ].join(" / ");
 
   return (
     <div className={`ui-card overflow-hidden ${borderColor}`} style={cardBorderStyle}>
@@ -196,7 +198,7 @@ export function StrategyCard({
           <CompactMetric label="진입 윈도우" value={schedule.entryWindow} />
           <CompactMetric label="청산 기준" value={schedule.exitTime} />
           <CompactMetric label="예산 비중" value={`${capitalAllocationPct.toFixed(0)}%`} emphasize />
-          <CompactMetric label="포지션 Min/Base/Max" value={positionSizingText} />
+          <CompactMetric label={sizing.min_ratio === sizing.max_ratio ? "포지션 비율" : "포지션 Min/Base/Max"} value={positionSizingText} />
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-[1.4fr,1fr]">

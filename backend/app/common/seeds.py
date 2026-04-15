@@ -175,7 +175,7 @@ SEED_CONFIGS = [
         "name": "scalping_momentum_strategy",
         "display_name": "모멘텀 스캘핑",
         "category": "strategy",
-        "color": "pink",
+        "color": "red",
         "sort_order": 1,
         "scan_tag": None,
         "is_active": True,
@@ -187,15 +187,15 @@ SEED_CONFIGS = [
             "min_data_length": 20,
             "volume_lookback_bars": 20,
             "position_sizing": {
-                # PM G1: 실제 사용은 max 고정. 나머지는 호환성 유지 목적.
-                "min_ratio": 0.25,
-                "base_ratio": 0.35,
+                # PM G1: 항상 max 고정 50%. min/base는 사용하지 않으나 스키마 호환 유지.
+                "min_ratio": 0.50,
+                "base_ratio": 0.50,
                 "max_ratio": 0.50,
                 "tier_max_threshold": 80,
                 "tier_base_threshold": 50,
             },
             "risk": {
-                "max_concurrent_holdings": 3,
+                "max_concurrent_holdings": 6,
                 # PM G3: 섹터 관련 로직 전체 비활성
                 "forbid_same_sector": False,
             },

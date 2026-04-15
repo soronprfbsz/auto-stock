@@ -482,7 +482,9 @@ class ScalpingMomentumEngine(EngineBase):
             except asyncio.CancelledError:
                 break
             except Exception:
-                logger.exception("scalping_momentum tick 루프 에러")
+                import traceback as _tb
+
+                logger.error("scalping_momentum tick 루프 에러", traceback=_tb.format_exc())
                 await asyncio.sleep(1)
 
         logger.info("scalping_momentum 엔진 정지")

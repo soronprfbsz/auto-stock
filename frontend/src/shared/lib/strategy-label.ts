@@ -22,7 +22,7 @@ const DEFAULT_COLORS: Record<string, string> = {
   closing_price: "orange",
   breakout: "emerald",
   scalping: "fuchsia",
-  scalping_momentum: "pink",
+  scalping_momentum: "red",
   pullback: "cyan",
   daytrading: "amber",
   default: "gray",
