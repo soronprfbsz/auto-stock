@@ -69,6 +69,7 @@ class ExecutionResponse(CamelModel):
     stock_code: str
     stock_name: str
     strategy_type: str | None = None
+    trade_reason: str | None = None
     side: str
     quantity: int
     price: int

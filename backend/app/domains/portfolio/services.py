@@ -323,42 +323,40 @@ class PortfolioService:
                 return await PortfolioService._recent_executions_from_db(db, mode)
             return items
 
-        # DB Trade에서 kis_order_no → strategy_type 매핑
+        # DB Trade에서 kis_order_no → (strategy_type, trade_reason) 매핑
         order_nos = [e.order_no for e in executions if e.order_no]
-        strategy_map: dict[str, str] = {}
+        order_trade_map: dict[str, tuple[str | None, str | None]] = {}
         if order_nos and db:
             result = await db.execute(
-                select(Trade.kis_order_no, Trade.strategy_type).where(
+                select(Trade.kis_order_no, Trade.strategy_type, Trade.trade_reason).where(
                     Trade.kis_order_no.in_(order_nos),
-                    Trade.strategy_type.isnot(None),
                     Trade.trading_mode == mode,
                 )
             )
-            strategy_map = {r.kis_order_no: r.strategy_type for r in result.all()}
+            order_trade_map = {r.kis_order_no: (r.strategy_type, r.trade_reason) for r in result.all() if r.kis_order_no}
 
-        # stock_code → strategy_type 폴백 (order_no 매칭 실패 시)
-        stock_strategy_map: dict[str, str] = {}
+        # stock_code → (strategy_type, trade_reason) 폴백 (order_no 매칭 실패 시)
+        stock_trade_map: dict[str, tuple[str | None, str | None]] = {}
         if db:
             stock_codes = {e.stock_code for e in executions}
             result = await db.execute(
-                select(Trade.stock_code, Trade.strategy_type)
+                select(Trade.stock_code, Trade.strategy_type, Trade.trade_reason)
                 .where(
                     Trade.stock_code.in_(stock_codes),
-                    Trade.strategy_type.isnot(None),
                     Trade.trading_mode == mode,
                 )
                 .order_by(Trade.created_at.desc())
             )
             for r in result.all():
-                if r.stock_code not in stock_strategy_map:
-                    stock_strategy_map[r.stock_code] = r.strategy_type
+                if r.stock_code not in stock_trade_map:
+                    stock_trade_map[r.stock_code] = (r.strategy_type, r.trade_reason)
 
         from app.common.market.timezone import KST as _KST
 
         today_kst = datetime.now(_KST).strftime("%Y-%m-%d")
 
         for e in executions:
-            st = strategy_map.get(e.order_no) or stock_strategy_map.get(e.stock_code)
+            st, reason = order_trade_map.get(e.order_no) or stock_trade_map.get(e.stock_code) or (None, None)
             executed_at_str = ""
             if e.order_time and len(e.order_time) >= 6:
                 try:
@@ -374,6 +372,7 @@ class PortfolioService:
                     stock_code=e.stock_code,
                     stock_name=e.stock_name,
                     strategy_type=st,
+                    trade_reason=reason,
                     side=e.side,
                     quantity=e.quantity,
                     price=e.price,
@@ -410,6 +409,7 @@ class PortfolioService:
                     stock_code=t.stock_code,
                     stock_name=t.stock_name,
                     strategy_type=t.strategy_type,
+                    trade_reason=t.trade_reason,
                     side=t.side,
                     quantity=t.quantity,
                     price=t.price,
