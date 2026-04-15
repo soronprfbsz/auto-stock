@@ -5,7 +5,7 @@ import asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.notification.telegram import notify_buy_complete, notify_trade_complete
+from app.common.notification.telegram import notify_trade_complete
 from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
@@ -42,7 +42,7 @@ class SharedOrderGateway:
         async with self._get_lock(stock_code):
             stock_name = await self._executor.resolve_name(stock_code, stock_name)
             await self._executor.register_stock(stock_code, stock_name)
-            trade = await self._executor.execute_order(
+            return await self._executor.execute_order(
                 strategy_type,
                 stock_code,
                 stock_name,
@@ -54,17 +54,6 @@ class SharedOrderGateway:
                 trading_mode=self._trading_mode,
                 trade_reason=trade_reason,
             )
-
-            if trade.status in ("filled", "simulated"):
-                await notify_buy_complete(
-                    stock_name,
-                    stock_code,
-                    price=trade.price,
-                    quantity=trade.quantity,
-                    strategy_type=strategy_type,
-                    trade_reason=trade_reason,
-                )
-            return trade
 
     async def execute_sell(
         self,
