@@ -421,11 +421,10 @@ class ScalpingMomentumEngine(EngineBase):
         last_candidate_scan: float = time.monotonic()
         while self._is_running:
             try:
-                if not is_kr_business_day():
+                now = datetime.now(KST)
+                if not is_kr_business_day(now):
                     await asyncio.sleep(60)
                     continue
-
-                now = datetime.now(KST)
                 # 자정 롤오버 감지 → daily cache 재로드
                 await self._maybe_rollover_daily_cache()
                 session = self._session_classifier.classify(now)
