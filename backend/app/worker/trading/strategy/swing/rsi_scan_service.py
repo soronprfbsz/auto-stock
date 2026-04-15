@@ -371,7 +371,11 @@ class RsiMomentumScanService:
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        self._pipeline_ids: dict[str, str] = {}
         for c in candidates:
+            pipe_id = str(uuid4())
+            if c.ai_verdict not in ("already_registered", "skip"):
+                self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
@@ -381,7 +385,7 @@ class RsiMomentumScanService:
                 score=c.momentum_score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
-                pipeline_id=str(uuid4()),
+                pipeline_id=pipe_id,
             )
         await self._db.commit()
 

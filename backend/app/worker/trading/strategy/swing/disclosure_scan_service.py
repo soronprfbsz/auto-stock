@@ -179,7 +179,11 @@ class DisclosureScanService:
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        self._pipeline_ids: dict[str, str] = {}
         for c in candidates:
+            pipe_id = str(uuid4())
+            if c.is_actionable:
+                self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
@@ -189,7 +193,7 @@ class DisclosureScanService:
                 score=c.ai_score,
                 detail=c.report_nm[:200],
                 trading_mode=self._trading_mode,
-                pipeline_id=str(uuid4()),
+                pipeline_id=pipe_id,
             )
         await self._db.commit()
 
