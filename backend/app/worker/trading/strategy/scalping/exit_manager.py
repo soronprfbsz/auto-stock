@@ -1,14 +1,28 @@
-"""청산 관리 (ATR 기반 동적 손절/분할익절/트레일링 스탑/시간 초과) - AI 호출 없이 규칙 기반"""
+"""청산 관리 (ATR 기반 동적 손절/분할익절/트레일링 스탑/시간 초과) - AI 호출 없이 규칙 기반
+
+Phase 5 리팩토링: 손절가 계산, net profit 판정, 경과 시간 판정,
+상태 딕셔너리 관리 등 공통 로직은 ``app.worker.trading.exit.manager`` 로
+이동했다. 이 파일에는 스캘핑 고유 로직(fast_fail, max_hold_minutes,
+high_watermark 기반 trailing stop, DB 상태 복구)만 남아 있다.
+"""
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.worker.trading.executor.risk_manager import calculate_net_profit
-from app.worker.trading.exit import resolve_exit_config
+from app.worker.trading.exit import (
+    ExitStateMixin,
+    compute_atr_stop_price_clamped,
+    compute_atr_take_profit_price,
+    compute_take_profit_price,
+    has_net_profit,
+    is_minutes_elapsed,
+    load_exit_rules,
+    seconds_since,
+)
 
 logger = structlog.get_logger()
 
@@ -24,14 +38,12 @@ class ExitSignal:
     sell_ratio: float = 1.0  # 매도 비율 (0.5 = 50%)
 
 
-class ExitManager:
-    """규칙 기반 청산 관리"""
+class ExitManager(ExitStateMixin):
+    """규칙 기반 청산 관리 (스캘핑 전용)"""
 
     def __init__(self, config: dict | None = None) -> None:
-        ec = resolve_exit_config(
-            {"exit_rules": config} if config else None,
-            strategy_type="scalping",
-        )
+        super().__init__()
+        ec = load_exit_rules(config, strategy_type="scalping")
 
         self._sl_atr_mult: float = ec.stop_loss.atr_multiplier
         self._tp_atr_mult: float = ec.take_profit.atr_multiplier
@@ -53,14 +65,12 @@ class ExitManager:
             ec.max_hold.value if ec.max_hold.is_enabled and ec.max_hold.mode == "minutes" else 0
         )
 
+        # 스캘핑 고유 상태
         self._high_watermarks: dict[str, float] = {}
-        self._entry_times: dict[str, datetime] = {}
-        self._partial_done: set[str] = set()  # 분할 익절 완료 종목
 
     def record_entry(self, stock_code: str) -> None:
         """매수 시점 기록"""
-        self._entry_times[stock_code] = datetime.now(timezone.utc)
-        self._partial_done.discard(stock_code)
+        self._record_entry_time(stock_code)
 
     def check_exit(
         self,
@@ -74,14 +84,15 @@ class ExitManager:
             return None
 
         pnl_pct = (current_price - buy_price) / buy_price
+        entry_time = self._get_entry_time(stock_code)
 
         # 1. 빠른 실패: 진입 후 지정 시간까지 비용 차감 기준 수익 전환이 안 되면 정리
-        if self._fast_fail_minutes > 0 and stock_code in self._entry_times:
-            elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
+        if self._fast_fail_minutes > 0 and entry_time is not None:
+            elapsed = seconds_since(entry_time) or 0.0
             if (
                 elapsed >= self._fast_fail_minutes * 60
                 and pnl_pct <= self._fast_fail_threshold_pct
-                and not self._has_net_profit(buy_price, current_price, quantity)
+                and not has_net_profit(buy_price, current_price, quantity)
             ):
                 logger.info(
                     "빠른 실패 청산",
@@ -98,30 +109,30 @@ class ExitManager:
                 )
 
         # 2. 시간 초과 강제 청산 (ATR 무관)
-        if self._max_hold_minutes > 0 and stock_code in self._entry_times:
-            elapsed = (datetime.now(timezone.utc) - self._entry_times[stock_code]).total_seconds()
-            if elapsed >= self._max_hold_minutes * 60:
-                logger.info(
-                    "시간 초과 강제 청산",
-                    stock_code=stock_code,
-                    minutes=round(elapsed / 60, 1),
-                    strategy="scalping",
-                )
-                return ExitSignal(
-                    stock_code=stock_code,
-                    reason="time_exit",
-                    current_price=current_price,
-                    target_price=current_price,
-                )
+        if is_minutes_elapsed(entry_time, self._max_hold_minutes):
+            elapsed = seconds_since(entry_time) or 0.0
+            logger.info(
+                "시간 초과 강제 청산",
+                stock_code=stock_code,
+                minutes=round(elapsed / 60, 1),
+                strategy="scalping",
+            )
+            return ExitSignal(
+                stock_code=stock_code,
+                reason="time_exit",
+                current_price=current_price,
+                target_price=current_price,
+            )
 
         # 3. Stop loss
         # ATR 기반 손절은 너무 촘촘해지지 않도록 최소/최대 손절 폭 사이로 clamp 한다.
-        if atr > 0:
-            atr_stop_pct = -((atr * self._sl_atr_mult) / buy_price)
-            bounded_stop_pct = min(self._min_sl_pct, max(self._max_sl_pct, atr_stop_pct))
-            stop_loss_price = buy_price * (1 + bounded_stop_pct)
-        else:
-            stop_loss_price = buy_price * (1 + self._min_sl_pct)
+        stop_loss_price = compute_atr_stop_price_clamped(
+            buy_price=buy_price,
+            atr=atr,
+            atr_multiplier=self._sl_atr_mult,
+            min_pct=self._min_sl_pct,
+            max_pct=self._max_sl_pct,
+        )
         if current_price <= stop_loss_price:
             logger.info(
                 "손절",
@@ -138,10 +149,10 @@ class ExitManager:
             )
 
         # 4. 분할 익절 (첫 번째 목표 도달 시 50% 청산)
-        if self._partial_tp_pct > 0 and stock_code not in self._partial_done:
-            partial_target = buy_price * (1 + self._partial_tp_pct)
-            if current_price >= partial_target and self._has_net_profit(buy_price, current_price, quantity):
-                self._partial_done.add(stock_code)
+        if self._partial_tp_pct > 0 and not self._is_partial_done(stock_code):
+            partial_target = compute_take_profit_price(buy_price, self._partial_tp_pct)
+            if current_price >= partial_target and has_net_profit(buy_price, current_price, quantity):
+                self._mark_partial_done(stock_code)
                 logger.info(
                     "분할 익절",
                     stock_code=stock_code,
@@ -160,8 +171,8 @@ class ExitManager:
 
         # 5. 전량 익절
         if self._tp_pct > 0:
-            pct_target = buy_price * (1 + self._tp_pct)
-            if current_price >= pct_target and self._has_net_profit(buy_price, current_price, quantity):
+            pct_target = compute_take_profit_price(buy_price, self._tp_pct)
+            if current_price >= pct_target and has_net_profit(buy_price, current_price, quantity):
                 logger.info(
                     "익절",
                     stock_code=stock_code,
@@ -176,7 +187,7 @@ class ExitManager:
                     target_price=pct_target,
                 )
         elif atr > 0:
-            take_profit_price = buy_price + (atr * self._tp_atr_mult)
+            take_profit_price = compute_atr_take_profit_price(buy_price, atr, self._tp_atr_mult)
             if current_price >= take_profit_price:
                 logger.info(
                     "ATR 익절",
@@ -197,11 +208,11 @@ class ExitManager:
             self._trailing_enabled
             and atr > 0
             and stock_code in self._high_watermarks
-            and stock_code in self._partial_done
+            and self._is_partial_done(stock_code)
         ):
             high = self._high_watermarks[stock_code]
             trailing_stop_price = high - (atr * self._trailing_atr_mult)
-            if current_price <= trailing_stop_price and self._has_net_profit(buy_price, current_price, quantity):
+            if current_price <= trailing_stop_price and has_net_profit(buy_price, current_price, quantity):
                 logger.info(
                     "트레일링 스탑",
                     stock_code=stock_code,
@@ -225,12 +236,7 @@ class ExitManager:
 
     def clear(self, stock_code: str) -> None:
         self._high_watermarks.pop(stock_code, None)
-        self._entry_times.pop(stock_code, None)
-        self._partial_done.discard(stock_code)
-
-    @staticmethod
-    def _has_net_profit(buy_price: float, sell_price: float, quantity: int) -> bool:
-        return calculate_net_profit(buy_price, sell_price, max(1, quantity)) > 0
+        self._clear_state(stock_code)
 
     async def restore_state(self, db: AsyncSession, strategy_type: str, trading_mode: str = "mock") -> None:
         """재시작 시 보유 종목의 진입 시점/분할 익절 상태를 DB에서 복구"""
@@ -271,7 +277,7 @@ class ExitManager:
             ).scalar_one_or_none()
 
             if latest_buy:
-                entry_time = latest_buy.executed_at or latest_buy.created_at
+                entry_time: datetime = latest_buy.executed_at or latest_buy.created_at
                 self._entry_times[h.stock_code] = entry_time
                 # high watermark: 매수가로 초기화 (틱 수신하면 갱신됨)
                 self._high_watermarks[h.stock_code] = float(h.average_buy_price)
@@ -292,12 +298,12 @@ class ExitManager:
                     )
                 ).scalar() or 0
                 if sell_count > 0:
-                    self._partial_done.add(h.stock_code)
+                    self._mark_partial_done(h.stock_code)
 
                 logger.info(
                     "청산 상태 복구",
                     stock_code=h.stock_code,
                     entry_time=entry_time.isoformat(),
-                    partial_done=h.stock_code in self._partial_done,
+                    partial_done=self._is_partial_done(h.stock_code),
                     strategy="scalping",
                 )
