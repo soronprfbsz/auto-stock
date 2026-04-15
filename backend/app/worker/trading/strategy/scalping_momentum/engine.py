@@ -106,6 +106,8 @@ class ScalpingMomentumEngine(EngineBase):
         self._day_high_cache: dict[str, float] = {}
         # 일봉 기반 MA 정배열 캐시 (스크리닝 용도 — 5분봉 MA60은 5시간 소요라 비현실적)
         self._daily_ma_cache: dict[str, tuple[float, float, float]] = {}  # code → (ma5, ma20, ma60)
+        # 파이프라인 연결: candidate → 이후 단계 그룹핑을 위한 pipeline_id 매핑
+        self._pipeline_ids: dict[str, str] = {}  # stock_code → pipeline_id
         # 종목별 진입 시점 거래량 (signal_exit 판정용)
         self._entry_volume: dict[str, int] = {}
         self._index_crash_pct: float = DEFAULT_INDEX_CRASH_PCT
@@ -414,6 +416,8 @@ class ScalpingMomentumEngine(EngineBase):
             self._config.screener,
             self._trading_mode,
         )
+        # candidate → 이후 단계 파이프라인 연결용 pipeline_id 저장
+        self._pipeline_ids.update(result.pipeline_ids)
         return result.codes
 
     # ── 메인 루프 ──
@@ -818,6 +822,7 @@ class ScalpingMomentumEngine(EngineBase):
                 context=context,
                 strategy_type=self._strategy_type,
                 trading_mode=self._trading_mode,
+                pipeline_id=self._pipeline_ids.get(stock_code),
             )
             await self._db.commit()
         except Exception:

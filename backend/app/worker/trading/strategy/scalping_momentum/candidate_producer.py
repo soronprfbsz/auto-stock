@@ -21,7 +21,7 @@ buffer 기반으로 판정하는 것이 기존 아키텍처와 일관적이다.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -62,6 +62,7 @@ class CandidateResult:
     total_checked: int
     passed: int
     codes: list[str]
+    pipeline_ids: dict[str, str] = field(default_factory=dict)  # stock_code → pipeline_id
 
 
 def filter_candidates(rank_items: list[RankItem], screener_config: ScreenerConfig) -> list[RankItem]:
@@ -149,10 +150,12 @@ async def produce_candidates(
             message=f"{total}종목 스캔 → {len(candidates)}건 모멘텀 후보",
             trading_mode=trading_mode,
         )
+        pipe_map: dict[str, str] = {}
         if candidates and scan_log:
             for c in candidates:
                 await ensure_stock_registered(db, c.stock_code, c.stock_name)
                 pipe_id = str(uuid4())
+                pipe_map[c.stock_code] = pipe_id
                 await record_scan_detail(
                     db,
                     scan_log_id=scan_log.id,
@@ -194,4 +197,4 @@ async def produce_candidates(
         passed=len(candidates),
         sample=result_codes[:5],
     )
-    return CandidateResult(total_checked=total, passed=len(candidates), codes=result_codes)
+    return CandidateResult(total_checked=total, passed=len(candidates), codes=result_codes, pipeline_ids=pipe_map)
