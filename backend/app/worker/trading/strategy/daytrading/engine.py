@@ -628,6 +628,19 @@ class DayTradingEngine(EngineBase):
 
         # 동시 보유 한도
         if len(holdings) >= self._max_holdings:
+            if self._scan_log_id:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=self._scan_log_id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="risk_block",
+                    block_reason=f"동시 보유 한도 초과 ({len(holdings)}/{self._max_holdings})",
+                    price_at_event=current_price,
+                    strategy_type="daytrading",
+                    trading_mode=self._trading_mode,
+                    pipeline_id=self._pipeline_ids.get(stock_code),
+                )
             return
 
         # 일일 손실 한도
@@ -636,7 +649,21 @@ class DayTradingEngine(EngineBase):
             risk_total_asset = self._capital_manager.get_allocated_capital(self._strategy_type)
         else:
             risk_total_asset = total_asset
-        if not self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))[0]:
+        can_trade, risk_reason = self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))
+        if not can_trade:
+            if self._scan_log_id:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=self._scan_log_id,
+                    stock_code=stock_code,
+                    stock_name="",
+                    phase="risk_block",
+                    block_reason=risk_reason or "리스크 한도 초과",
+                    price_at_event=current_price,
+                    strategy_type="daytrading",
+                    trading_mode=self._trading_mode,
+                    pipeline_id=self._pipeline_ids.get(stock_code),
+                )
             return
 
         # OR 수집 (09:00~09:30: 첫 30개 1분봉으로 오프닝 레인지 확정)
@@ -822,15 +849,31 @@ class DayTradingEngine(EngineBase):
                 await self._db.commit()
             return
 
-        # scan_detail: AI+품질 통과
+        # scan_detail: 품질 통과
         if self._scan_log_id:
             await record_scan_detail(
                 self._db,
                 scan_log_id=self._scan_log_id,
                 stock_code=stock_code,
                 stock_name="",
-                phase="ai_pass",
+                phase="quality_pass",
                 detail=signal_detail[:200],
+                price_at_event=current_price,
+                context=ctx,
+                strategy_type="daytrading",
+                trading_mode=self._trading_mode,
+                pipeline_id=self._pipeline_ids.get(stock_code),
+            )
+
+        # scan_detail: 전체 필터 통과 → 진입 승인
+        if self._scan_log_id:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=self._scan_log_id,
+                stock_code=stock_code,
+                stock_name="",
+                phase="entry_approved",
+                detail=f"{signal_type} 진입 승인",
                 price_at_event=current_price,
                 context=ctx,
                 strategy_type="daytrading",

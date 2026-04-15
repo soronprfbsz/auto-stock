@@ -564,20 +564,35 @@ class ScalpingMomentumEngine(EngineBase):
         can_enter, halt_reason = await self._daily_risk.can_enter()
         if not can_enter:
             logger.debug("scalping_momentum 진입 차단 (halt)", reason=halt_reason)
+            await self._log_scan_phase(
+                stock_code,
+                "daily_halt_block",
+                block_reason=halt_reason,
+                price_at_event=int(current_price),
+            )
             return
 
         # 종목별 재진입 쿨다운 체크
         allowed, cd_reason = self._can_open_position(stock_code)
         if not allowed:
-            logger.debug(
-                "scalping_momentum 재진입 쿨다운",
-                stock_code=stock_code,
-                reason=cd_reason,
+            logger.debug("scalping_momentum 재진입 쿨다운", stock_code=stock_code, reason=cd_reason)
+            await self._log_scan_phase(
+                stock_code,
+                "cooldown_block",
+                block_reason=cd_reason,
+                price_at_event=int(current_price),
             )
             return
 
         holdings_count = await self._portfolio.get_holdings_count()
-        if holdings_count >= self._config.risk.max_concurrent_holdings:
+        max_h = self._config.risk.max_concurrent_holdings
+        if holdings_count >= max_h:
+            await self._log_scan_phase(
+                stock_code,
+                "risk_block",
+                block_reason=f"동시 보유 한도 초과 ({holdings_count}/{max_h})",
+                price_at_event=int(current_price),
+            )
             return
 
         # 전일 종가 확보 — 캐시 우선, 없으면 KIS price
@@ -614,13 +629,27 @@ class ScalpingMomentumEngine(EngineBase):
         decision = self._entry_evaluator.evaluate(ctx)
 
         if not decision.approved:
-            # 실패 사유 기록 (스팸 방지 위해 debug)
             logger.debug(
                 "scalping_momentum 진입 실패",
                 stock_code=stock_code,
                 reason=decision.reason,
             )
+            await self._log_scan_phase(
+                stock_code,
+                "entry_rejected",
+                block_reason=decision.reason,
+                price_at_event=int(current_price),
+            )
             return
+
+        # scan_detail: 8 AND 조건 통과
+        await self._log_scan_phase(
+            stock_code,
+            "signal",
+            detail=f"8AND 통과: {','.join(decision.matched_signals)}",
+            signals=decision.matched_signals,
+            price_at_event=int(current_price),
+        )
 
         # 수량 계산
         ratio = self._entry_position_ratio()
@@ -634,6 +663,12 @@ class ScalpingMomentumEngine(EngineBase):
             quantity = max(0, budget // int(current_price))
         if quantity <= 0:
             logger.info("scalping_momentum 가용자금 부족 — 진입 스킵", stock_code=stock_code)
+            await self._log_scan_phase(
+                stock_code,
+                "capital_block",
+                block_reason="가용자금 부족 (수량 0)",
+                price_at_event=int(current_price),
+            )
             return
 
         # 주문 실행
@@ -699,13 +734,7 @@ class ScalpingMomentumEngine(EngineBase):
             return 0.0
         return 0.0
 
-    async def _record_entry_detail(
-        self,
-        stock_code: str,
-        stock_name: str,
-        price: float,
-        signals: list[str],
-    ) -> None:
+    async def _get_recent_scan_log_id(self) -> str | None:
         recent = (
             await self._db.execute(
                 select(ScanLog)
@@ -717,21 +746,55 @@ class ScalpingMomentumEngine(EngineBase):
                 .limit(1)
             )
         ).scalar_one_or_none()
-        if not recent:
-            return
-        await record_scan_detail(
-            self._db,
-            scan_log_id=recent.id,
-            stock_code=stock_code,
-            stock_name=stock_name,
-            phase="entry_approved",
+        return recent.id if recent else None
+
+    async def _log_scan_phase(
+        self,
+        stock_code: str,
+        phase: str,
+        *,
+        block_reason: str | None = None,
+        detail: str | None = None,
+        signals: list[str] | None = None,
+        price_at_event: int = 0,
+        context: dict | None = None,
+    ) -> None:
+        try:
+            scan_log_id = await self._get_recent_scan_log_id()
+            if not scan_log_id:
+                return
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log_id,
+                stock_code=stock_code,
+                stock_name="",
+                phase=phase,
+                block_reason=block_reason,
+                detail=detail,
+                signals=signals,
+                price_at_event=price_at_event,
+                context=context,
+                strategy_type=self._strategy_type,
+                trading_mode=self._trading_mode,
+            )
+            await self._db.commit()
+        except Exception:
+            pass
+
+    async def _record_entry_detail(
+        self,
+        stock_code: str,
+        stock_name: str,
+        price: float,
+        signals: list[str],
+    ) -> None:
+        await self._log_scan_phase(
+            stock_code,
+            "entry_approved",
             signals=signals,
             detail="8AND_pass",
             price_at_event=int(price),
-            strategy_type=self._strategy_type,
-            trading_mode=self._trading_mode,
         )
-        await self._db.commit()
 
     # ── exit 판정 + 실행 ──
 
