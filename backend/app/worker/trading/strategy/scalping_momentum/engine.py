@@ -467,15 +467,18 @@ class ScalpingMomentumEngine(EngineBase):
                     await asyncio.sleep(TICK_INTERVAL_SEC)
                     continue
 
-                # 지수 급락 감지 (보유 종목 있을 때만 의미있음)
-                if await self._is_index_crashing():
+                # 보유 종목 유무 — 지수급락/보유폴링 게이팅용 (COUNT 1회)
+                has_holdings = (await self._portfolio.get_holdings_count()) > 0
+
+                # 지수 급락 감지 (보유 종목 있을 때만 의미있음 — 없으면 KIS 호출 자체 스킵)
+                if has_holdings and await self._is_index_crashing():
                     await self._force_close_all(reason="index_crash")
                     await asyncio.sleep(TICK_INTERVAL_SEC)
                     continue
 
-                # 보유 종목 주기 체크 (틱 미수신 종목 대비)
+                # 보유 종목 주기 체크 (틱 미수신 종목 대비) — 보유 없으면 스킵
                 now_mono = time.monotonic()
-                if now_mono - last_holding_check >= HOLDING_CHECK_INTERVAL_SEC:
+                if has_holdings and now_mono - last_holding_check >= HOLDING_CHECK_INTERVAL_SEC:
                     last_holding_check = now_mono
                     try:
                         await self._check_held_positions()
