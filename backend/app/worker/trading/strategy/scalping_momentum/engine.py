@@ -173,29 +173,33 @@ class ScalpingMomentumEngine(EngineBase):
 
     # ── pre-load (PM G4) ──
 
-    async def _preload_5min_history(self) -> None:
-        """PM G4: 최근 scalping_momentum ScanLog 의 candidate 종목에 대해
-        전일 분봉을 5분봉으로 집계해 buffer 에 seed.
+    async def _preload_5min_history(self, codes: list[str] | None = None) -> None:
+        """당일 전체 1분봉을 KIS API로 수집 → 5분봉으로 집계해 buffer에 seed.
 
-        KIS `get_minute_chart` 는 당일 분봉만 반환하므로, 그 결과를 5분 단위로
-        다운샘플링해 아침 세션 진입 기회를 확보한다. 분봉 API 가 없거나 실패해도
-        엔진은 정상 기동한다.
+        엔진 시작 시, 또는 장중 신규 candidate 발견 시 호출.
+        `get_today_full_minutes` 가 페이지네이션으로 당일 전체 분봉을 가져오므로
+        min_data_length 충족이 가능하다. 실패해도 엔진은 계속 동작.
         """
         if not self._kis_stock:
             return
         try:
-            candidates = await self._load_candidate_codes()
-            if not candidates:
+            if codes is None:
+                codes = await self._load_candidate_codes()
+            if not codes:
                 return
 
             loaded = 0
-            for code in candidates:
+            for code in codes:
+                if code in self._candles and self._candles[code].candle_count >= (
+                    self._config.min_data_length if self._config else 20
+                ):
+                    continue  # 이미 충분한 buffer 보유 — 재로드 불필요
                 try:
-                    minutes = await self._kis_stock.get_minute_chart(code)
+                    minutes = await self._kis_stock.get_today_full_minutes(code)
                     if not minutes:
                         continue
-                    # KIS 는 최신→과거 순. 과거순으로 변환.
-                    ordered = [m for m in reversed(minutes) if len(m.time) >= 4]
+                    # get_today_full_minutes 는 이미 시간순(오래된→최신) 정렬됨
+                    ordered = [m for m in minutes if len(m.time) >= 4]
                     if not ordered:
                         continue
                     candles_5m = _bucket_minutes_into_5min(ordered)
@@ -215,7 +219,7 @@ class ScalpingMomentumEngine(EngineBase):
                 logger.info(
                     "scalping_momentum 5분봉 pre-load 완료",
                     stocks=loaded,
-                    bars={k: v.candle_count for k, v in self._candles.items()},
+                    bars={k: v.candle_count for k, v in list(self._candles.items())[:5]},
                 )
         except Exception as e:
             logger.warning("scalping_momentum pre-load 전체 실패 (무시)", error=str(e))
@@ -456,10 +460,16 @@ class ScalpingMomentumEngine(EngineBase):
                     last_candidate_scan = now_mono
                     try:
                         new_codes = await self._produce_candidates_once()
-                        # 신규 추가된 종목에 대해서만 prior_5d_high 로드
-                        missing = [c for c in new_codes if c not in self._prior_5d_high_cache]
-                        if missing:
-                            await self._preload_prior_5d_highs(missing)
+                        # 신규 종목: prior_5d_high + 5분봉 history 동시 로드
+                        missing_high = [c for c in new_codes if c not in self._prior_5d_high_cache]
+                        min_len = self._config.min_data_length if self._config else 20
+                        missing_candle = [
+                            c for c in new_codes if c not in self._candles or self._candles[c].candle_count < min_len
+                        ]
+                        if missing_high:
+                            await self._preload_prior_5d_highs(missing_high)
+                        if missing_candle:
+                            await self._preload_5min_history(missing_candle)
                     except Exception:
                         logger.exception("scalping_momentum candidate 생산 실패")
 
