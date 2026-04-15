@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
 from app.domains.scan_detail.repositories import ScanDetailRepository
-from app.domains.scan_detail.schemas import ScanDetailResponse
+from app.domains.scan_detail.schemas import PipelineEntryResponse, ScanDetailResponse
+from app.domains.scan_detail.services import ScanDetailService
 from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
@@ -107,3 +108,16 @@ async def get_scan_details_by_stock(
             total_pages=(total + per_page - 1) // per_page if total > 0 else 0,
         ),
     )
+
+
+@router.get("/by-pipeline/{pipeline_id}", response_model=ListResponse[PipelineEntryResponse])
+async def get_scan_details_by_pipeline(
+    pipeline_id: str,
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """단일 pipeline_id에 속한 모든 PipelineEntry + 결합된 Disclosure 필드 반환"""
+    mode = await get_trading_mode(redis)
+    service = ScanDetailService(db, trading_mode=mode)
+    items = await service.get_pipeline_entries(pipeline_id)
+    return ListResponse(items=items)

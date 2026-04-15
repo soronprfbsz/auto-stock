@@ -34,7 +34,10 @@ export interface PipelineEntry {
 }
 
 // ── 상수 ──
-const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default" }> = {
+export type PhaseVariant = "success" | "danger" | "warning" | "info" | "default";
+export interface PhaseInfo { label: string; variant: PhaseVariant }
+
+export const PHASE_CONFIG: Record<string, PhaseInfo> = {
   candidate: { label: "후보 감지", variant: "default" },
   regime_blocked: { label: "횡보 차단", variant: "danger" },
   signal: { label: "신호 감지", variant: "info" },

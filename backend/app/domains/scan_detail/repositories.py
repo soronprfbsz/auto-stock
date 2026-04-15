@@ -121,3 +121,15 @@ class ScanDetailRepository:
         ).all()
 
         return results, total
+
+    async def find_by_pipeline(self, pipeline_id: str) -> list[ScanDetail]:
+        """pipeline_id에 속한 모든 ScanDetail 조회 (시간 오름차순)"""
+        query = (
+            select(ScanDetail)
+            .where(
+                ScanDetail.pipeline_id == pipeline_id,
+                ScanDetail.trading_mode == self._trading_mode,
+            )
+            .order_by(ScanDetail.created_at.asc())
+        )
+        return list((await self._db.execute(query)).scalars().all())

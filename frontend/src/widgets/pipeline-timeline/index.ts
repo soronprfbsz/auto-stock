@@ -1,3 +1,2 @@
-export { PipelineTimeline } from "./PipelineTimeline";
-export { groupIntoPipelines } from "./PipelineTimeline";
-export type { PipelineEntry, PipelineTimelineProps } from "./PipelineTimeline";
+export { PipelineTimeline, PHASE_CONFIG, groupIntoPipelines } from "./PipelineTimeline";
+export type { PipelineEntry, PipelineTimelineProps, PhaseInfo, PhaseVariant } from "./PipelineTimeline";

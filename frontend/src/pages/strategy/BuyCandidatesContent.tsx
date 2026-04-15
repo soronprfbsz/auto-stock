@@ -22,13 +22,12 @@ interface Disclosure {
   enteredPrice: number | null; enteredAt: string | null; exitDueAt: string | null; createdAt: string;
 }
 
-type StatusFilter = "all" | "actionable" | "entered" | "excluded";
+type StatusFilter = "default" | "actionable" | "entered";
 
 const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
-  { key: "all", label: "전체" },
+  { key: "default", label: "대기 + 오늘 진입" },
   { key: "actionable", label: "대기" },
   { key: "entered", label: "진입" },
-  { key: "excluded", label: "미달/제외" },
 ];
 
 const EVENT_LABELS: Record<string, string> = { earnings: "실적", contract: "수주", buyback: "자사주", approval: "승인", other: "기타" };
@@ -62,7 +61,7 @@ const REALTIME_STRATEGIES = new Set(["scalping", "daytrading"]);
 export function BuyCandidatesContent() {
   const { strategies: allStrategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const strategies = allStrategies.filter((s) => !REALTIME_STRATEGIES.has(s.key));
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("default");
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
@@ -76,7 +75,7 @@ export function BuyCandidatesContent() {
           params: {
             page, perPage, scoredOnly: true,
             ...(strategyTypeParam && { strategyType: strategyTypeParam }),
-            ...(statusFilter !== "all" && { status: statusFilter }),
+            ...(statusFilter !== "default" && { status: statusFilter }),
             from: dtParams.from,
             to: dtParams.to,
           },
@@ -95,7 +94,10 @@ export function BuyCandidatesContent() {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-tx-3">AI가 분석하여 선정한 매수 후보 종목입니다. 전략 설정에서 스캔 버튼으로 수동 실행도 가능합니다.</p>
+      <p className="text-xs text-tx-3">
+        AI가 분석하여 선정한 매수 후보 종목입니다. 전략 설정에서 스캔 버튼으로 수동 실행도 가능합니다.
+        {" "}미달/제외된 종목은 <Link to="/analysis?tab=screening-log" className="text-gold hover:underline">스크리닝</Link>에서 확인할 수 있습니다.
+      </p>
 
       {/* 필터 바 */}
       <div className="flex flex-wrap items-center gap-3">

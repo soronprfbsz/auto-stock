@@ -1,5 +1,7 @@
 """공시 DB 접근"""
 
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,6 +89,18 @@ class DisclosureRepository:
         elif status == "excluded":
             query = query.where(Disclosure.is_actionable == False)  # noqa: E712
             count_query = count_query.where(Disclosure.is_actionable == False)  # noqa: E712
+        elif status is None:
+            from datetime import datetime, time
+
+            from sqlalchemy import or_
+
+            today_start = datetime.combine(datetime.now().date(), time.min)
+            default_filter = or_(
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.entered_at >= today_start,
+            )
+            query = query.where(default_filter)
+            count_query = count_query.where(default_filter)
 
         total = (await self._db.execute(count_query)).scalar() or 0
         items = (
@@ -100,3 +114,30 @@ class DisclosureRepository:
         )
 
         return list(items), total
+
+    async def find_latest_by_stock_codes(
+        self,
+        stock_codes: set[str],
+        before: datetime | None = None,
+    ) -> dict[str, Disclosure]:
+        """종목코드 셋에 대해 가장 최근 Disclosure 1건씩 반환 (stock_code → Disclosure)."""
+        if not stock_codes:
+            return {}
+
+        query = (
+            select(Disclosure)
+            .where(
+                Disclosure.stock_code.in_(stock_codes),
+                Disclosure.trading_mode == self._trading_mode,
+            )
+            .order_by(Disclosure.created_at.desc())
+        )
+        if before is not None:
+            query = query.where(Disclosure.created_at <= before)
+
+        rows = (await self._db.execute(query)).scalars().all()
+        latest: dict[str, Disclosure] = {}
+        for d in rows:
+            if d.stock_code not in latest:
+                latest[d.stock_code] = d
+        return latest

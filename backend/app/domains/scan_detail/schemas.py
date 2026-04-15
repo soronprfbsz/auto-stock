@@ -23,3 +23,32 @@ class ScanDetailResponse(CamelModel):
     strategy_type: str | None = None
     pipeline_id: str | None = None
     created_at: datetime
+
+
+class PipelineEntryResponse(CamelModel):
+    """파이프라인 단일 엔트리 + 매칭된 Disclosure 결합 응답"""
+
+    id: str
+    scan_log_id: str
+    stock_code: str
+    stock_name: str
+    phase: str
+    signals: list[str] | None = None
+    block_reason: str | None = None
+    score: float | None = None
+    detail: str = ""
+    ai_decision_id: str | None = None
+    price_at_event: int | None = None
+    price_after_5m: int | None = None
+    price_after_10m: int | None = None
+    context: dict | None = None
+    strategy_type: str | None = None
+    pipeline_id: str | None = None
+    created_at: datetime
+
+    # 결합된 Disclosure 필드 (매칭 실패 시 None)
+    disclosure_id: str | None = None
+    ai_score: float | None = None
+    ai_reasoning: str | None = None
+    exclude_reason: str | None = None
+    entry_score: float | None = None

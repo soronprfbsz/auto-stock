@@ -7,25 +7,17 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
-import { PipelineTimeline, type PipelineEntry } from "@/widgets/pipeline-timeline";
-import dayjs from "dayjs";
+import { PipelineTimeline, PHASE_CONFIG, type PipelineEntry } from "@/widgets/pipeline-timeline";
 
-// ── Phase 설정 (종목 목록용) ──
-const PHASE_CONFIG: Record<string, { label: string; variant: "success" | "danger" | "warning" | "info" | "default" }> = {
-  candidate: { label: "후보 감지", variant: "default" },
-  regime_blocked: { label: "횡보 차단", variant: "danger" },
-  signal: { label: "신호 감지", variant: "info" },
-  ai_block: { label: "AI 차단", variant: "warning" },
-  ai_pass: { label: "AI 승인", variant: "success" },
-  quality_block: { label: "품질 차단", variant: "danger" },
-  quality_pass: { label: "품질 통과", variant: "success" },
-  risk_block: { label: "리스크 차단", variant: "danger" },
-  max_holdings_block: { label: "보유한도 차단", variant: "danger" },
-  already_holding: { label: "이미 보유", variant: "default" },
-  price_block: { label: "가격조회 차단", variant: "danger" },
-  order_failed: { label: "주문 실패", variant: "danger" },
-  entry: { label: "진입", variant: "success" },
-};
+
+// ── scan-details/by-pipeline 응답 엔트리 (PipelineEntry + disclosure 결합 필드) ──
+interface PipelineDetailEntry extends PipelineEntry {
+  disclosureId: string | null;
+  aiScore: number | null;
+  aiReasoning: string | null;
+  excludeReason: string | null;
+  entryScore: number | null;
+}
 
 // ── 종목 목록 빌더 ──
 interface StockSummary {
@@ -33,6 +25,7 @@ interface StockSummary {
   stockName: string;
   strategyType: string | null;
   latestPhase: string;
+  latestPipelineId: string | null;
   count: number;
 }
 
@@ -51,6 +44,7 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
         stockName: details.find((d) => d.stockName)?.stockName ?? stockCode,
         strategyType: latest.strategyType,
         latestPhase: latest.phase,
+        latestPipelineId: latest.pipelineId,
         count: details.length,
       };
     })
@@ -75,8 +69,15 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
 }
 
 // ── 메인 컴포넌트 ──
+interface SelectedStock {
+  code: string;
+  name: string;
+  pipelineId: string | null;
+  strategyType: string | null;
+}
+
 export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: string; summary?: string; onBack: () => void }) {
-  const [selectedStock, setSelectedStock] = useState<{ code: string; name: string } | null>(null);
+  const [selectedStock, setSelectedStock] = useState<SelectedStock | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["scan-details", scanLogId],
@@ -95,7 +96,8 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
       <StockPipelineView
         stockCode={selectedStock.code}
         stockName={selectedStock.name}
-        strategyType={strategyType}
+        strategyType={selectedStock.strategyType ?? strategyType}
+        pipelineId={selectedStock.pipelineId}
         onBack={() => setSelectedStock(null)}
       />
     );
@@ -127,7 +129,7 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
             return (
               <button
                 key={s.stockCode}
-                onClick={() => setSelectedStock({ code: s.stockCode, name: s.stockName })}
+                onClick={() => setSelectedStock({ code: s.stockCode, name: s.stockName, pipelineId: s.latestPipelineId, strategyType: s.strategyType })}
                 className="ui-card w-full text-left px-4 py-3 flex items-center justify-between hover:bg-elevated/50 transition-colors"
                 style={sColor ? { borderLeftWidth: 2, borderLeftColor: `${sColor}60` } : undefined}
               >
@@ -149,33 +151,49 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
   );
 }
 
-// ── 종목 파이프라인 뷰 (2단계) — 공통 PipelineTimeline 사용 ──
-function StockPipelineView({ stockCode, stockName, strategyType, onBack }: {
-  stockCode: string; stockName: string; strategyType: string | null; onBack: () => void;
-}) {
-  const today = dayjs().format("YYYY-MM-DD");
+// ── Level 3: 종목 상세 뷰 — pipeline_id 기반 ──
+interface StockPipelineViewProps {
+  stockCode: string;
+  stockName: string;
+  strategyType: string | null;
+  pipelineId: string | null;
+  onBack: () => void;
+}
+
+function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, onBack }: StockPipelineViewProps) {
   const strategyColor = strategyType ? getStrategyColorValue(strategyType) : undefined;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["scan-details-by-stock", stockCode, strategyType, today],
+    queryKey: ["scan-details-by-pipeline", pipelineId],
     queryFn: () =>
-      apiClient.get<{ items: PipelineEntry[] }>("/scan-details/by-stock", {
-        params: {
-          stockCode,
-          ...(strategyType && { strategyType }),
-          from: `${today}T00:00:00+09:00`,
-          to: `${today}T23:59:59.999+09:00`,
-          perPage: 200,
-        },
-      }).then((r) => r.data),
+      apiClient
+        .get<{ items: PipelineDetailEntry[] }>(`/scan-details/by-pipeline/${pipelineId}`)
+        .then((r) => r.data),
+    enabled: !!pipelineId,
   });
 
   const items = data?.items ?? [];
 
-  if (isLoading) return <Spinner />;
+  // 종목 상태 판정: 터미널 phase 우선, 없으면 마지막 phase
+  const lastEntry = items.length ? items[items.length - 1] : null;
+  const phaseInfo = lastEntry
+    ? PHASE_CONFIG[lastEntry.phase] ?? { label: lastEntry.phase, variant: "default" as const }
+    : null;
+
+  // disclosure 결합 — by-pipeline 응답에 이미 평탄화되어 있음 (중복 제거)
+  const disclosure = items.find(
+    (it) => it.aiReasoning != null || it.aiScore != null || it.excludeReason != null || it.entryScore != null,
+  ) ?? null;
+
+  // 미달/차단 사유 — block_reason 우선, 없으면 disclosure.excludeReason
+  const blockedStep = items.find((it) => it.blockReason != null);
+  const blockReason = blockedStep?.blockReason ?? null;
+  const excludeReason = disclosure?.excludeReason ?? null;
+  const displayScore = disclosure?.entryScore ?? disclosure?.aiScore ?? null;
 
   return (
     <div className="space-y-4">
+      {/* 헤더 */}
       <div className="flex items-center gap-3">
         <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors shrink-0">
           <ArrowLeft size={14} />종목 목록
@@ -188,13 +206,65 @@ function StockPipelineView({ stockCode, stockName, strategyType, onBack }: {
               {getStrategyLabel(strategyType)}
             </span>
           )}
+          {phaseInfo && <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>}
+          {displayScore != null && (
+            <span className="text-xs text-tx-3">
+              점수 <span className="num font-medium text-tx-2">{displayScore.toFixed(0)}</span>
+              <span className="text-tx-4">/100</span>
+            </span>
+          )}
         </div>
       </div>
 
-      {!items.length ? (
-        <div className="ui-card"><EmptyState icon="🔍" message="당일 파이프라인 기록이 없습니다" /></div>
+      {!pipelineId ? (
+        <div className="ui-card">
+          <EmptyState icon="⚠️" message="파이프라인 ID가 없어 상세를 조회할 수 없습니다" description="구(舊) 데이터일 수 있습니다" />
+        </div>
+      ) : isLoading ? (
+        <Spinner />
+      ) : !items.length ? (
+        <div className="ui-card"><EmptyState icon="🔍" message="파이프라인 기록이 없습니다" /></div>
       ) : (
-        <PipelineTimeline items={items} pipelinesPerPage={8} strategyColor={strategyColor} />
+        <>
+          {/* 파이프라인 타임라인 */}
+          <PipelineTimeline items={items} pipelinesPerPage={1} strategyColor={strategyColor} />
+
+          {/* AI 분석 */}
+          {(disclosure?.aiReasoning || disclosure?.aiScore != null) && (
+            <div className="ui-card p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <p className="text-[10px] text-tx-3 uppercase tracking-wider">AI 분석</p>
+                {disclosure?.aiScore != null && (
+                  <span className="text-xs num text-tx-2">점수 {disclosure.aiScore.toFixed(0)}/100</span>
+                )}
+              </div>
+              {disclosure?.aiReasoning && (
+                <p className="text-xs text-tx-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">
+                  {disclosure.aiReasoning}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* 미달/차단 사유 */}
+          {(blockReason || excludeReason) && (
+            <div className="ui-card p-4 space-y-2">
+              <p className="text-[10px] text-tx-3 uppercase tracking-wider">미달/차단 사유</p>
+              {blockReason && (
+                <div className="text-xs">
+                  <span className="text-tx-3">파이프라인: </span>
+                  <span className="text-red-400">{blockReason}</span>
+                </div>
+              )}
+              {excludeReason && (
+                <div className="text-xs">
+                  <span className="text-tx-3">공시 스코어: </span>
+                  <span className="text-red-400">{excludeReason}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
