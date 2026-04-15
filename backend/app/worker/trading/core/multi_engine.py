@@ -28,6 +28,7 @@ from app.worker.trading.core.strategy_loader import RELOAD_CHANNEL, StrategyLoad
 from app.worker.trading.executor.capital_manager import CapitalManager
 from app.worker.trading.executor.holding_sync import HoldingSync
 from app.worker.trading.executor.order_gateway import SharedOrderGateway
+from app.worker.trading.jobs.scan_worker import scan_request_listener
 from app.worker.trading.jobs.scheduler import (
     periodic_kis_sync,
     periodic_price_backfill,
@@ -170,9 +171,20 @@ class MultiStrategyEngine:
             run_representative_selector(async_session_factory, self._engine_sessions, capital_manager),
             name="representative-selector",
         )
+        scan_listener_task = asyncio.create_task(
+            scan_request_listener(self._redis, async_session_factory),
+            name="scan-listener",
+        )
 
-        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector 동시 실행
-        all_tasks = self._tasks + [reload_task, sync_task, backfill_task, reconcile_task, selector_task]
+        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector + scan listener 동시 실행
+        all_tasks = self._tasks + [
+            reload_task,
+            sync_task,
+            backfill_task,
+            reconcile_task,
+            selector_task,
+            scan_listener_task,
+        ]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
         # loader가 reload를 감지했으면 오케스트레이터 상태에 반영

@@ -54,3 +54,19 @@ class EngineParamsResponse(CamelModel):
     market_close_exit_time: str
     min_confidence: float
     market_hours: dict | None = None
+
+
+class ScanTaskCreatedResponse(CamelModel):
+    """수동 스캔 비동기 요청 접수 응답"""
+
+    task_id: str
+    status: str = "pending"
+
+
+class ScanTaskResponse(CamelModel):
+    """수동 스캔 태스크 상태/결과 조회 응답"""
+
+    task_id: str
+    status: str  # pending / running / completed / failed
+    result: ScanResponse | None = None
+    error: str | None = None

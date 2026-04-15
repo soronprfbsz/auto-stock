@@ -1,3 +1,6 @@
+import json
+import uuid
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +14,8 @@ from app.domains.setting.schemas import (
     EngineParamsResponse,
     ScanCandidateResponse,
     ScanResponse,
+    ScanTaskCreatedResponse,
+    ScanTaskResponse,
     StrategyConfigCreateRequest,
     StrategyConfigResponse,
     StrategyConfigUpdateRequest,
@@ -26,6 +31,11 @@ from app.worker.trading.core.constants import (
 from app.worker.trading.executor.risk_manager import (
     COMMISSION_RATE,
     TAX_RATE,
+)
+from app.worker.trading.jobs.scan_worker import (
+    SCAN_REQUEST_CHANNEL,
+    SCAN_TASK_KEY_PREFIX,
+    SCAN_TASK_TTL,
 )
 
 router = APIRouter()
@@ -156,17 +166,19 @@ async def reset_settings_to_defaults(
 
 @router.post(
     "/strategy-configs/{config_id}/scan",
-    response_model=ScanResponse,
-    summary="전략 종목 스캔 수동 실행",
+    response_model=ScanTaskCreatedResponse,
+    status_code=202,
+    summary="전략 종목 스캔 비동기 실행",
 )
 async def run_strategy_scan(
     config_id: str,
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """전략의 종목 선정 스캔을 수동으로 실행합니다.
-    장 마감 후 언제든 실행 가능하며, 결과는 공시 분석 목록에 저장됩니다.
-    strategy_type에 따라 공시 스캔 또는 RSI 모멘텀 스캔이 실행됩니다.
+    """전략의 종목 선정 스캔을 비동기로 요청합니다.
+
+    Redis Pub/Sub을 통해 trading-engine 프로세스에서 스캔이 실행되며,
+    결과는 GET /scan-tasks/{task_id}로 폴링하여 조회합니다.
     """
     from app.domains.setting.repositories import SettingRepository
 
@@ -175,17 +187,48 @@ async def run_strategy_scan(
         raise NotFoundError("Strategy config not found")
 
     strategy_type = config.config.get("strategy_type", "")
-
-    if strategy_type == "swing_rsi_momentum":
-        return await _run_rsi_scan(db, redis, config.config)
-    elif strategy_type == "swing":
-        return await _run_disclosure_scan(db, redis, config.config)
-    elif strategy_type in ("closing_price", "breakout"):
-        return await _run_closing_scan(db, redis, config.config, strategy_type)
-    elif strategy_type == "pullback":
-        return await _run_pullback_scan(db, redis, config.config)
-    else:
+    supported = {"swing_rsi_momentum", "swing", "closing_price", "breakout", "pullback"}
+    if strategy_type not in supported:
         raise ValidationError(f"스캔을 지원하지 않는 전략입니다: {strategy_type}")
+
+    task_id = str(uuid.uuid4())
+    task_data = {
+        "task_id": task_id,
+        "config_id": config_id,
+        "strategy_type": strategy_type,
+        "config": config.config,
+        "status": "pending",
+    }
+    await redis.setex(f"{SCAN_TASK_KEY_PREFIX}{task_id}", SCAN_TASK_TTL, json.dumps(task_data))
+    await redis.publish(SCAN_REQUEST_CHANNEL, task_id)
+
+    return ScanTaskCreatedResponse(task_id=task_id, status="pending")
+
+
+@router.get(
+    "/scan-tasks/{task_id}",
+    response_model=ScanTaskResponse,
+    summary="스캔 태스크 상태 조회",
+)
+async def get_scan_task(
+    task_id: str,
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """비동기 스캔 태스크의 현재 상태와 결과를 조회합니다."""
+    raw = await redis.get(f"{SCAN_TASK_KEY_PREFIX}{task_id}")
+    if not raw:
+        raise NotFoundError("Scan task not found or expired")
+
+    task_data = json.loads(raw)
+    result = task_data.get("result")
+    scan_result = ScanResponse(**result) if result else None
+
+    return ScanTaskResponse(
+        task_id=task_data["task_id"],
+        status=task_data["status"],
+        result=scan_result,
+        error=task_data.get("error"),
+    )
 
 
 async def _run_rsi_scan(
