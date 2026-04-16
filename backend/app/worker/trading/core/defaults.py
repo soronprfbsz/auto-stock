@@ -29,6 +29,3 @@ IS_DEV = settings.app_env == "development"
 TICK_CB_MAX_DAILY_LOSSES = 9999
 TICK_CB_MAX_DAILY_ENTRIES = 9999
 TICK_CB_REENTRY_COOLDOWN_SEC = 300
-
-# 틱 진입 포지션 비율 (전체 자본 대비)
-TICK_POSITION_RATIO = 0.06

@@ -91,7 +91,6 @@ class TradingEngine(EngineBase):
             TICK_CB_MAX_DAILY_ENTRIES,
             TICK_CB_MAX_DAILY_LOSSES,
             TICK_CB_REENTRY_COOLDOWN_SEC,
-            TICK_POSITION_RATIO,
         )
 
         self._tick_signal_count: int = 0
@@ -105,7 +104,9 @@ class TradingEngine(EngineBase):
         self._tick_entry_executor = TickEntryExecutor(
             exit_rules=self._tick_exit_rules,
             circuit_breaker=self._tick_circuit_breaker,
-            position_ratio=TICK_POSITION_RATIO,
+            min_ratio=self._ps_min_ratio,
+            base_ratio=self._ps_base_ratio,
+            max_ratio=self._ps_max_ratio,
         )
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
