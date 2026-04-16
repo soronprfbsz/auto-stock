@@ -148,6 +148,7 @@ async def produce_candidates(
             total_checked=total,
             candidates_found=len(candidates),
             candidates_passed=len(candidates),
+            filter_passed=len(candidates),
             message=f"{total}종목 스캔 → {len(candidates)}건 모멘텀 후보",
             trading_mode=trading_mode,
         )

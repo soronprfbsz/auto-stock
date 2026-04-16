@@ -357,6 +357,7 @@ class DayTradingEngine(EngineBase):
             total_checked=100,
             candidates_found=len(candidates),
             candidates_passed=0 if is_regime_blocked else len(candidates),
+            filter_passed=0 if is_regime_blocked else len(candidates),
             status=status,
             message=msg,
             trading_mode=self._trading_mode,
