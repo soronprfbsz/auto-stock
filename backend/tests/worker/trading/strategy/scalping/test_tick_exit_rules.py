@@ -19,7 +19,8 @@ class TestTickExitRules:
     def test_stop_loss_triggers(self):
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        signal = self.rules.check_exit("005930", 9960, now + timedelta(seconds=10))
+        # tick_impulse sl=-0.5% → 9950 이하에서 발동
+        signal = self.rules.check_exit("005930", 9940, now + timedelta(seconds=10))
         assert signal is not None
         assert signal.reason == "tick_stop_loss"
         assert signal.sell_ratio == 1.0
@@ -27,7 +28,8 @@ class TestTickExitRules:
     def test_take_profit_triggers(self):
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        signal = self.rules.check_exit("005930", 10060, now + timedelta(seconds=30))
+        # tick_impulse tp=+1.0% → 10100 초과에서 발동
+        signal = self.rules.check_exit("005930", 10110, now + timedelta(seconds=30))
         assert signal is not None
         assert signal.reason == "tick_take_profit"
 
@@ -38,10 +40,11 @@ class TestTickExitRules:
         assert signal is not None
         assert signal.reason == "tick_time_exit"
 
-    def test_orderbook_imbalance_tighter_stops(self):
+    def test_orderbook_imbalance_stops(self):
         now = datetime.now(KST)
         self.rules.register_entry("005930", "orderbook_imbalance", 10000, now)
-        signal = self.rules.check_exit("005930", 9975, now + timedelta(seconds=5))
+        # imbalance sl=-0.5% → 9950 이하에서 발동
+        signal = self.rules.check_exit("005930", 9940, now + timedelta(seconds=5))
         assert signal is not None
         assert signal.reason == "tick_stop_loss"
 
