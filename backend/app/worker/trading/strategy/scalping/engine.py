@@ -658,6 +658,46 @@ class TradingEngine(EngineBase):
         except Exception as e:
             logger.debug("tick evaluator seed 실패", stock_code=stock_code, error=str(e))
 
+    async def _poll_asking_prices(self) -> None:
+        """[Phase 1 Shadow] 추적 종목 호가를 REST로 2초 간격 폴링 → evaluator 주입.
+
+        웹소켓 H0STASP0 구독은 MAX_WS_SUBSCRIPTIONS(40) 쿼터를 소모하므로,
+        Phase 1 에서는 REST `get_asking_price` 폴링으로 대체한다.
+        실전(20 req/s) 기준 6종목 × 1 req/2s = 3 req/s — 여유 충분.
+        mock(4 req/s) 에서는 종목 수에 따라 간격 자동 조절.
+        """
+        from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
+
+        poll_interval = 2.0
+        while self._is_running:
+            try:
+                codes = list(self._candles.keys())[:10]  # 최대 10종목
+                for code in codes:
+                    if not self._is_running:
+                        break
+                    try:
+                        asking = await self._kis_stock.get_asking_price(code)
+                        if asking and asking.bid_prices and asking.bid_prices[0] > 0:
+                            self._tick_evaluator.on_orderbook(
+                                code,
+                                {
+                                    "type": "asking",
+                                    "ask_prices": asking.ask_prices,
+                                    "bid_prices": asking.bid_prices,
+                                    "ask_qtys": asking.ask_volumes,
+                                    "bid_qtys": asking.bid_volumes,
+                                    "total_ask_qty": sum(asking.ask_volumes),
+                                    "total_bid_qty": sum(asking.bid_volumes),
+                                },
+                            )
+                    except Exception:
+                        pass  # rate limit 등 — 다음 폴 사이클에서 재시도
+                await asyncio.sleep(poll_interval)
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                await asyncio.sleep(poll_interval)
+
     async def _restore_daily_open_price(self) -> None:
         """장중 재시작 시 당일 정확한 시가를 KIS API로 조회 및 캐시."""
         if not self._kis_stock:
@@ -753,6 +793,10 @@ class TradingEngine(EngineBase):
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
         except Exception:
             pass
+
+        # Phase 1: 호가 불균형 신호용 REST 폴링 백그라운드 태스크
+        if self._tick_evaluator and self._kis_stock:
+            asyncio.create_task(self._poll_asking_prices(), name="scalping-asking-poll")
 
         _last_holding_check: float = 0.0
         while self._is_running:

@@ -37,6 +37,7 @@ VOLUME_SPIKE_RATIO = 0.02  # 일평균 거래량의 2%
 VOLUME_SPIKE_WINDOW_SEC = 1.0
 BREAKOUT_CHANGE_PCT = 0.8  # 전일 종가 대비 +0.8%
 SIGNAL_COOLDOWN_SEC = 30.0  # 동일 종목 재신호 쿨다운
+WARMUP_MIN_TICKS = 10  # baseline 윈도우에 최소 N틱 쌓여야 impulse 판정 허용
 
 
 @dataclass(slots=True)
@@ -141,11 +142,11 @@ class TickEventEvaluator:
         )
         details["tick_rate_now"] = recent_count
         details["tick_rate_baseline"] = round(baseline_per_sec, 2)
-        if baseline_per_sec > 0 and recent_count >= baseline_per_sec * IMPULSE_MULTIPLIER:
-            matched.append("tick_impulse")
-        elif baseline_per_sec == 0 and recent_count >= 5:
-            # 초기 구간에서 체결 버스트 단독 감지
-            matched.append("tick_impulse")
+        # 워밍업 안전장치: baseline 윈도우에 충분한 틱이 쌓이기 전에는
+        # impulse 판정을 하지 않는다 (엔진 시작 직후 가짜 burst 방지).
+        if baseline_count >= WARMUP_MIN_TICKS:
+            if baseline_per_sec > 0 and recent_count >= baseline_per_sec * IMPULSE_MULTIPLIER:
+                matched.append("tick_impulse")
 
         # 3. 거래량 스파이크 ---------------------------------------
         day_avg = self._day_avg_volume.get(stock_code, 0)
