@@ -236,13 +236,19 @@ class TickEventEvaluator:
         ):
             matched.append("strength_surge")
 
-        # 5. 레인지 하단 진입 (한봉호 스타일) ──────────────────
-        # 변동 구간이 충분히 넓고, 현재가가 하단 30% 이내이면 매수 기회
+        # 5. 레인지 하단 진입 — 급등 후 눌림목 (마하세븐 핵심)
+        # 조건: 구간 폭 충분 + 현재가 하단 30% + 고가가 현재가보다 확실히 위
+        # (= 한번 올랐다가 내려온 "눌림" 상태여야 함. 단순 횡보 제외)
         range_width = window.range_width_pct()
         position = window.price_position_in_range()
+        range_high = window.range_high()
         details["range_width_pct"] = round(range_width, 3)
         details["range_position"] = round(position, 3)
-        if range_width >= RANGE_MIN_WIDTH_PCT and position <= RANGE_BOTTOM_THRESHOLD:
+        if (
+            range_width >= RANGE_MIN_WIDTH_PCT
+            and position <= RANGE_BOTTOM_THRESHOLD
+            and range_high > current_price * 1.002  # 고가가 현재가보다 0.2% 이상 위
+        ):
             matched.append("range_bottom_entry")
 
         if len(matched) < self._min_signals:

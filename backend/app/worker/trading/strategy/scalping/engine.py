@@ -88,6 +88,8 @@ class TradingEngine(EngineBase):
             max_daily_losses=TICK_CB_MAX_DAILY_LOSSES,
             max_daily_entries=TICK_CB_MAX_DAILY_ENTRIES,
             reentry_cooldown_sec=TICK_CB_REENTRY_COOLDOWN_SEC,
+            max_daily_loss_pct=-0.99,
+            max_daily_profit_pct=0.99,
         )
         self._tick_entry_executor = TickEntryExecutor(
             exit_rules=self._tick_exit_rules,
@@ -197,6 +199,9 @@ class TradingEngine(EngineBase):
             total_asset = await self._portfolio.get_total_asset()
             self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
             self._record_exit_result(holding.stock_code, profit, exit_reason=exit_signal.reason)
+            # 마하세븐 원칙: 일일 PnL 누적 (회로차단기에 기록)
+            if self._tick_circuit_breaker:
+                self._tick_circuit_breaker.record_pnl(profit)
             return True
         elif trade.status == "rejected":
             self._schedule_exit_retry(holding.stock_code, trade.error_message or "order_rejected")
@@ -771,6 +776,11 @@ class TradingEngine(EngineBase):
         # 전일 이전 매수 잔여분(intraday carry-over) 강제 청산
         await self._force_close_carryover_holdings()
 
+        # 회로차단기 자본 기준 설정 (PnL% 계산용)
+        if self._tick_circuit_breaker and self._capital_manager:
+            cap = self._capital_manager.get_remaining_capital(self._strategy_type)
+            self._tick_circuit_breaker.set_capital_base(float(cap))
+
         # 엔진 재시작 시 기존 보유 종목을 TickExitRules에 등록 (미등록 시 exit 작동 안 함)
         try:
             existing_holdings = await self._portfolio.get_holdings()
@@ -1145,6 +1155,9 @@ class TradingEngine(EngineBase):
                 tick_signals=self._tick_signal_count,
                 tick_daily_entries=self._tick_circuit_breaker.daily_entries if self._tick_circuit_breaker else None,
                 tick_daily_losses=self._tick_circuit_breaker.daily_losses if self._tick_circuit_breaker else None,
+                tick_daily_pnl_pct=f"{self._tick_circuit_breaker.daily_pnl_pct:.2%}"
+                if self._tick_circuit_breaker
+                else None,
                 strategy=self._strategy_type,
             )
             self._last_status_log = now_mono
