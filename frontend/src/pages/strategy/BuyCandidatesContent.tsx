@@ -56,7 +56,7 @@ function getStatusInfo(d: Disclosure): { label: string; variant: "success" | "wa
   return { label: "미달", variant: "default" };
 }
 
-const REALTIME_STRATEGIES = new Set(["scalping", "daytrading"]);
+const REALTIME_STRATEGIES = new Set(["scalping", "scalping_momentum", "daytrading"]);
 
 export function BuyCandidatesContent() {
   const { strategies: allStrategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
