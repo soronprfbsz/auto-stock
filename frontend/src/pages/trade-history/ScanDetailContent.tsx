@@ -241,11 +241,11 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, onB
           {/* 파이프라인 타임라인 */}
           <PipelineTimeline items={items} pipelinesPerPage={1} strategyColor={strategyColor} />
 
-          {/* AI 분석 */}
+          {/* 분석 근거 */}
           {(effAiReasoning || effAiScore != null) && (
             <div className="ui-card p-4 space-y-2">
               <div className="flex items-center gap-2">
-                <p className="text-[10px] text-tx-3 uppercase tracking-wider">AI 분석</p>
+                <p className="text-[10px] text-tx-3 uppercase tracking-wider">분석 근거</p>
                 {effAiScore != null && (
                   <span className="text-xs num text-tx-2">점수 {effAiScore.toFixed(0)}/100</span>
                 )}

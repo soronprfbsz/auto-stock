@@ -108,8 +108,8 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
       buyTiming: isRsi
         ? `RSI ${rsiThr} 이하 + 모멘텀 점수 ${score != null ? `${score}/100` : "기준"} 이상 종목을 익일 매수`
         : (score != null
-            ? `AI 점수 ${score}/100 이상 통과 종목만 다음 거래일에 매수`
-            : "AI 점수 기준 통과 종목만 다음 거래일에 매수"),
+            ? `점수 ${score}/100 이상 통과 종목만 다음 거래일에 매수`
+            : "점수 기준 통과 종목만 다음 거래일에 매수"),
       holdTiming: "매일 보유 종목의 손절, 익절, 기간만료 조건을 점검",
       sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`,
     };

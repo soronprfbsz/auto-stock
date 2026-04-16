@@ -39,7 +39,7 @@ export function DisclosureContent() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-xs text-tx-3">DART 공시 수집 및 AI 점수 분석 결과 (스윙 전략)</p>
+        <p className="text-xs text-tx-3">DART 공시 수집 및 점수 분석 결과 (스윙 전략)</p>
         <Button size="sm" variant="primary" disabled={collectMutation.isPending} onClick={() => collectMutation.mutate()}>
           <RefreshCw size={13} className={collectMutation.isPending ? "animate-spin" : ""} />
           {collectMutation.isPending ? "수집 중..." : "공시 수집"}
@@ -96,7 +96,7 @@ export function DisclosureContent() {
             </div>
 
             <div className="px-4 md:px-5 py-3 space-y-3 border-t border-border">
-              <p className="text-xs font-semibold text-tx-3">최근 AI 분석 근거</p>
+              <p className="text-xs font-semibold text-tx-3">최근 분석 근거</p>
               {data.items.filter((d) => d.aiReasoning).slice(0, 3).map((d) => {
                 const displayScore = getDisplayScore(d.entryScore, d.aiScore);
                 const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);

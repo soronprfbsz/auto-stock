@@ -53,7 +53,7 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 AI 분석 결과를 확인할 수 있습니다.</p>
+      <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 상세 분석 결과를 확인할 수 있습니다.</p>
 
       {/* 필터 영역 */}
       <div className="flex flex-wrap items-center gap-3">

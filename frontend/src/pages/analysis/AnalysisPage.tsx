@@ -39,7 +39,7 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">분석</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">전략별 스크리닝 결과, AI 판단 이력, 매수 대상 관리</p>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">전략별 스크리닝 결과, 매수 대상 관리</p>
       </div>
 
       <div className="flex gap-1 bg-bg rounded-lg p-1 animate-in delay-1">

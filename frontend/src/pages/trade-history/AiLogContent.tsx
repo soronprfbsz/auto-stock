@@ -110,7 +110,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
             <div className="ui-card">
               <div className="px-4 md:px-5 py-3 border-b border-border">
                 <span className="text-sm font-semibold text-tx-2">매매 판단</span>
-                <span className="text-[11px] text-tx-3 ml-2">스캘핑 최종 AI 판단 로그 · 품질 필터 통과 건 저장</span>
+                <span className="text-[11px] text-tx-3 ml-2">스캘핑 최종 매매 판단 로그</span>
               </div>
               {!tradeData?.items?.length ? (
                 <EmptyState icon="🤖" message="매매 판단 이력이 없습니다" />
@@ -156,23 +156,23 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
             </div>
           )}
 
-          {/* 전략 스크리닝 AI 분석 (disclosure) */}
+          {/* 전략 스크리닝 점수 분석 */}
           {showDisclosure && (
             <div className="ui-card">
               <div className="px-4 md:px-5 py-3 border-b border-border">
-                <span className="text-sm font-semibold text-tx-2">전략 스크리닝 AI 분석</span>
-                <span className="text-[11px] text-tx-3 ml-2">공시/RSI/종가베팅/돌파추격 AI 분석 결과</span>
+                <span className="text-sm font-semibold text-tx-2">전략 스크리닝 점수 분석</span>
+                <span className="text-[11px] text-tx-3 ml-2">공시/RSI/종가베팅/돌파추격 지표 점수 결과</span>
               </div>
               {!disclosureData?.items?.length ? (
-                <EmptyState icon="📰" message="AI 분석 이력이 없습니다" />
+                <EmptyState icon="📰" message="분석 이력이 없습니다" />
               ) : (
                 <div>
                   <div className="overflow-x-auto">
                     <table className="ui-table">
                       <thead><tr>
                         <th className="text-center">수집일</th><th>종목</th><th className="text-center">전략</th><th>제목/상세</th>
-                        <th className="text-center">유형</th><th className="text-right">AI 점수</th>
-                        <th className="text-center">판정</th><th className="hidden md:table-cell">AI 근거</th>
+                        <th className="text-center">유형</th><th className="text-right">점수</th>
+                        <th className="text-center">판정</th><th className="hidden md:table-cell">분석 근거</th>
                       </tr></thead>
                       <tbody>
                         {disclosureData.items.map((d) => {

@@ -95,7 +95,7 @@ export function BuyCandidatesContent() {
   return (
     <div className="space-y-4">
       <p className="text-xs text-tx-3">
-        AI가 분석하여 선정한 매수 후보 종목입니다. 전략 설정에서 스캔 버튼으로 수동 실행도 가능합니다.
+        스크리닝 조건을 충족하여 선정된 매수 후보 종목입니다. 전략 설정에서 스캔 버튼으로 수동 실행도 가능합니다.
         {" "}미달/제외된 종목은 <Link to="/analysis?tab=screening-log" className="text-gold hover:underline">스크리닝</Link>에서 확인할 수 있습니다.
       </p>
 
@@ -223,7 +223,7 @@ export function BuyCandidatesContent() {
                     </div>
                   )}
 
-                  {/* 확장: AI 분석 상세 */}
+                  {/* 확장: 분석 상세 */}
                   {isExpanded && (
                     <div className="mt-3 pt-3 border-t border-border space-y-2">
                       {d.excludeReason && (
@@ -234,7 +234,7 @@ export function BuyCandidatesContent() {
                       )}
                       {d.aiReasoning && (
                         <div>
-                          <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-1">AI 분석</p>
+                          <p className="text-[10px] text-tx-3 uppercase tracking-wider mb-1">분석 근거</p>
                           <p className="text-xs text-tx-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">{d.aiReasoning}</p>
                         </div>
                       )}
