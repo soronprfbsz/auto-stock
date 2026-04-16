@@ -170,8 +170,9 @@ class DisclosureScanService:
             "swing",
             total_checked=len(new_disclosures),
             candidates_found=len(positive),
+            filter_passed=len(actionable),
             candidates_passed=len(actionable),
-            message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 분석 → {len(actionable)}건 매수 후보",
+            message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 긍정 공시 → {len(candidates)}건 AI 분석 → {len(actionable)}건 매수 후보",
             trading_mode=self._trading_mode,
         )
 
@@ -179,9 +180,27 @@ class DisclosureScanService:
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        # ── candidate phase 기록 (긍정 공시 = 후보 선정) ──
+        candidate_pipe_ids: dict[str, str] = {}
+        for disc in positive:
+            pipe_id = str(uuid4())
+            candidate_pipe_ids[disc.stock_code] = pipe_id
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=disc.stock_code,
+                stock_name=disc.corp_name,
+                phase="candidate",
+                detail=disc.report_nm[:200],
+                trading_mode=self._trading_mode,
+                strategy_type="swing",
+                pipeline_id=pipe_id,
+            )
+
+        # ── ai_pass / ai_block phase 기록 ──
         self._pipeline_ids: dict[str, str] = {}
         for c in candidates:
-            pipe_id = str(uuid4())
+            pipe_id = candidate_pipe_ids.get(c.stock_code, str(uuid4()))
             if c.is_actionable:
                 self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
@@ -193,6 +212,7 @@ class DisclosureScanService:
                 score=c.ai_score,
                 detail=c.report_nm[:200],
                 trading_mode=self._trading_mode,
+                strategy_type="swing",
                 pipeline_id=pipe_id,
             )
         await self._db.commit()
