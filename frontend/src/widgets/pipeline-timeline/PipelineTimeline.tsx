@@ -157,7 +157,7 @@ function buildPipeline(steps: PipelineEntry[]): Pipeline {
     const phaseA = PHASE_ORDER[a.phase] ?? 50;
     const phaseB = PHASE_ORDER[b.phase] ?? 50;
     if (phaseA !== phaseB) return phaseA - phaseB;
-    const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     if (timeDiff !== 0) return timeDiff;
     return a.id.localeCompare(b.id);
   });
