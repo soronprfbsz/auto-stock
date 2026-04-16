@@ -354,15 +354,17 @@ class RsiMomentumScanService:
 
         logger.info("RSI 모멘텀 스캔 완료", strategy="swing_rsi_momentum", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
+        rsi_passed_count = filter_stats["pass"]  # RSI 스코어링 통과 (AI 이전)
         from app.common.logging.scan_logger import record_scan
 
         scan_log = await record_scan(
             self._db,
             "swing_rsi_momentum",
             total_checked=len(universe),
-            candidates_found=len(candidates),
+            candidates_found=rsi_passed_count,
+            filter_passed=len(candidates),
             candidates_passed=len(new_candidates),
-            message=f"{len(universe)}종목 스캔 → {len(candidates)}건 필터 통과 → {len(new_candidates)}건 매수 후보",
+            message=f"{len(universe)}종목 스캔 → {rsi_passed_count}건 RSI통과 → {len(candidates)}건 AI평가 → {len(new_candidates)}건 매수 후보",
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
@@ -371,9 +373,46 @@ class RsiMomentumScanService:
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        # ── candidate phase 기록 (RSI 통과 = 후보 선정) ──
+        candidate_pipe_ids: dict[str, str] = {}
+        # already_registered 항목 (RSI 통과했으나 이미 등록됨)
+        already_registered = [c for c in candidates if c.ai_verdict == "already_registered"]
+        for c in already_registered:
+            pipe_id = str(uuid4())
+            candidate_pipe_ids[c.stock_code] = pipe_id
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.corp_name,
+                phase="candidate",
+                score=c.momentum_score,
+                detail=f"RSI={c.rsi:.1f} score={c.momentum_score:.0f}",
+                trading_mode=self._trading_mode,
+                strategy_type="swing_rsi_momentum",
+                pipeline_id=pipe_id,
+            )
+        # pre_assessed 항목 (RSI 통과 → AI 평가 대상)
+        for p in pre_assessed:
+            pipe_id = str(uuid4())
+            candidate_pipe_ids[p["stock_code"]] = pipe_id
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=p["stock_code"],
+                stock_name=p["corp_name"],
+                phase="candidate",
+                score=p["result"].momentum_score,
+                detail=f"RSI={p['result'].rsi_current:.1f} score={p['result'].momentum_score:.0f}",
+                trading_mode=self._trading_mode,
+                strategy_type="swing_rsi_momentum",
+                pipeline_id=pipe_id,
+            )
+
+        # ── ai_pass / ai_block phase 기록 ──
         self._pipeline_ids: dict[str, str] = {}
         for c in candidates:
-            pipe_id = str(uuid4())
+            pipe_id = candidate_pipe_ids.get(c.stock_code, str(uuid4()))
             if c.ai_verdict not in ("already_registered", "skip"):
                 self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
@@ -385,6 +424,7 @@ class RsiMomentumScanService:
                 score=c.momentum_score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
+                strategy_type="swing_rsi_momentum",
                 pipeline_id=pipe_id,
             )
         await self._db.commit()

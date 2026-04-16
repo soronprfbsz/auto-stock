@@ -203,7 +203,9 @@ class PullbackEngine(EngineBase):
         def _format_rejection_summary(rejection_counts: dict[str, int], top_k: int = 3) -> str:
             if not rejection_counts:
                 return ""
-            parts = [f"{k}:{v}" for k, v in sorted(rejection_counts.items(), key=lambda kv: kv[1], reverse=True)[:top_k]]
+            parts = [
+                f"{k}:{v}" for k, v in sorted(rejection_counts.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
+            ]
             return f" | 탈락상위[{', '.join(parts)}]"
 
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
@@ -312,6 +314,7 @@ class PullbackEngine(EngineBase):
             total_checked=diagnostics.total_checked,
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
+            filter_passed=len(self._candidates),
             status=status,
             message=f"{base_message}{_format_rejection_summary(diagnostics.rejection_counts)}",
             strategy_config_id=strategy_config_id,
@@ -323,10 +326,28 @@ class PullbackEngine(EngineBase):
 
         from app.common.logging.scan_detail_logger import record_scan_detail
 
+        # ── candidate phase 기록 (품질 필터 통과 = 후보 선정) ──
+        candidate_pipe_ids: dict[str, str] = {}
+        for c in raw_candidates:
+            pipe_id = str(uuid4())
+            candidate_pipe_ids[c.stock_code] = pipe_id
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=c.stock_code,
+                stock_name=c.stock_name,
+                phase="candidate",
+                score=c.score,
+                detail=c.detail[:200],
+                trading_mode=self._trading_mode,
+                strategy_type=self._strategy_type,
+                pipeline_id=pipe_id,
+            )
+
         self._pipeline_ids: dict[str, str] = {}
         for c in raw_candidates:
             is_passed = c in self._candidates
-            pipe_id = str(uuid4())
+            pipe_id = candidate_pipe_ids.get(c.stock_code, str(uuid4()))
             if is_passed:
                 self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(

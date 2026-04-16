@@ -180,6 +180,7 @@ class DataCollector:
                         "scalping",
                         total_checked=total,
                         candidates_passed=passed,
+                        filter_passed=passed,
                         message=f"{total}종목 스캔 → {passed}건 매수 후보",
                         trading_mode=self._trading_mode,
                     )
@@ -199,13 +200,17 @@ class DataCollector:
                                 stock_code=c.stock_code,
                                 stock_name=c.stock_name,
                                 phase="candidate",
-                                score=c.volume_change_rate,
+                                score=None,
                                 detail=(
                                     f"등락률={c.change_rate:+.1%} "
                                     f"거래량변화={c.volume_change_rate:.0f}% "
                                     f"| 틱 감시 등록 — 지표 신호 대기 중"
                                 ),
                                 price_at_event=c.current_price,
+                                context={
+                                    "volume_change_rate": c.volume_change_rate,
+                                    "change_rate": c.change_rate,
+                                },
                                 strategy_type="scalping",
                                 trading_mode=self._trading_mode,
                                 pipeline_id=pipe_id,

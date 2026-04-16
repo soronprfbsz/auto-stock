@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
 from app.domains.scan_detail.repositories import ScanDetailRepository
-from app.domains.scan_detail.schemas import PipelineEntryResponse, ScanDetailResponse
+from app.domains.scan_detail.schemas import CandidateSummaryResponse, PipelineEntryResponse, ScanDetailResponse
 from app.domains.scan_detail.services import ScanDetailService
 from app.external.kis.auth import get_trading_mode
 
@@ -69,6 +69,59 @@ async def get_scan_details(
         items.extend(_to_response(r) for r in cross_results)
 
     return ListResponse(items=items)
+
+
+@router.get("/candidates", response_model=PaginatedResponse[CandidateSummaryResponse])
+async def get_candidates(
+    strategy_type: str | None = Query(None, alias="strategyType"),
+    phase: str | None = Query(None, description="comma-separated phase filter"),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, alias="perPage", ge=1, le=100),
+    from_dt: datetime | None = Query(None, alias="from"),
+    to_dt: datetime | None = Query(None, alias="to"),
+    db: AsyncSession = Depends(get_db),
+    redis: aioredis.Redis = Depends(get_redis),
+):
+    """후보 종목 통합 조회 — pipeline_id별 최심 phase 기준"""
+    mode = await get_trading_mode(redis)
+    repo = ScanDetailRepository(db, trading_mode=mode)
+    phase_filter = [p.strip() for p in phase.split(",")] if phase else None
+
+    rows, total = await repo.find_candidates_paginated(
+        strategy_type=strategy_type,
+        phase_filter=phase_filter,
+        from_dt=from_dt,
+        to_dt=to_dt,
+        page=page,
+        per_page=per_page,
+    )
+
+    items = [
+        CandidateSummaryResponse(
+            stock_code=r.stock_code,
+            stock_name=r.stock_name,
+            strategy_type=r.strategy_type or "",
+            latest_phase=r.phase,
+            latest_score=r.score,
+            latest_block_reason=r.block_reason,
+            pipeline_id=str(r.pipeline_id) if r.pipeline_id else None,
+            price_at_event=r.price_at_event,
+            latest_detail=r.detail or "",
+            latest_created_at=r.created_at,
+            phase_count=r.phase_count,
+        )
+        for r in rows
+    ]
+
+    return PaginatedResponse(
+        items=items,
+        pagination=Pagination(
+            page=page,
+            per_page=per_page,
+            total_count=total,
+            total_pages=-(-total // per_page) if total > 0 else 0,
+        ),
+    )
 
 
 @router.get("/by-stock", response_model=PaginatedResponse[ScanDetailResponse])

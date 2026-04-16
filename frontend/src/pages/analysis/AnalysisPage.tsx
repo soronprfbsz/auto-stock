@@ -1,75 +1,85 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BuyCandidatesContent } from "../strategy/BuyCandidatesContent";
-import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
+import { ScheduledFunnelCards } from "./ScheduledFunnelCards";
+import { RealtimeFunnelCards } from "./RealtimeFunnelCards";
+import { CandidateListContent } from "./CandidateListContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
 const TABS = [
-  { key: "screening-log", label: "스크리닝" },
-  { key: "candidates", label: "매수 후보" },
+  { key: "scheduled", label: "예약형" },
+  { key: "realtime", label: "실시간" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
-
 const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
+
+type Depth =
+  | { level: "funnel" }
+  | { level: "candidates"; strategyType: string }
+  | { level: "pipeline"; stockCode: string; stockName: string; pipelineId: string | null; strategyType: string };
 
 export function Component() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [drilldown, setDrilldown] = useState<{ scanLogId: string; summary: string } | null>(null);
+  const [depth, setDepth] = useState<Depth>({ level: "funnel" });
 
   const tabParam = searchParams.get("tab");
-  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "screening-log";
-
-  // URL에서 직접 scanLogId가 올 경우 (기존 링크 호환)
-  const urlScanLogId = searchParams.get("scanLogId");
-  if (urlScanLogId && !drilldown) {
-    setDrilldown({ scanLogId: urlScanLogId, summary: "" });
-    setSearchParams({ tab: "screening-log" }, { replace: true });
-  }
+  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "scheduled";
 
   const handleTabChange = (key: TabKey) => {
-    setDrilldown(null);
+    setDepth({ level: "funnel" });
     setSearchParams({ tab: key }, { replace: true });
-  };
-
-  const handleDrilldown = (scanLogId: string, summary: string) => {
-    setDrilldown({ scanLogId, summary });
   };
 
   return (
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
-        <h1 className="text-lg md:text-xl font-bold">분석</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">전략별 스크리닝 결과, 매수 대상 관리</p>
+        <h1 className="text-lg md:text-xl font-bold">분석 — 스크리닝</h1>
+        <p className="text-xs md:text-sm text-tx-3 mt-0.5">전략별 스크리닝 퍼널 · 후보 종목 · 파이프라인 분석</p>
       </div>
 
-      <div className="flex gap-1 bg-bg rounded-lg p-1 animate-in delay-1">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            onClick={() => handleTabChange(t.key)}
-            className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
-              tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {depth.level === "funnel" && (
+        <div className="flex gap-1 bg-bg rounded-lg p-1 animate-in delay-1">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => handleTabChange(t.key)}
+              className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
+                tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="animate-in delay-2">
-        {tab === "candidates" && <BuyCandidatesContent />}
-
-        {tab === "screening-log" && !drilldown && (
-          <ScreeningLogContent onDrilldown={handleDrilldown} />
+        {depth.level === "funnel" && tab === "scheduled" && (
+          <ScheduledFunnelCards onSelectStrategy={(st) => setDepth({ level: "candidates", strategyType: st })} />
         )}
-        {tab === "screening-log" && drilldown && (
-          <ScanDetailContent
-            scanLogId={drilldown.scanLogId}
-            summary={drilldown.summary}
-            onBack={() => setDrilldown(null)}
+        {depth.level === "funnel" && tab === "realtime" && (
+          <RealtimeFunnelCards onSelectStrategy={(st) => setDepth({ level: "candidates", strategyType: st })} />
+        )}
+
+        {depth.level === "candidates" && (
+          <CandidateListContent
+            strategyType={depth.strategyType}
+            onBack={() => setDepth({ level: "funnel" })}
+            onSelectStock={(code, name, pipeId, st) =>
+              setDepth({ level: "pipeline", stockCode: code, stockName: name, pipelineId: pipeId, strategyType: st })
+            }
           />
         )}
 
+        {depth.level === "pipeline" && (
+          <ScanDetailContent
+            scanLogId=""
+            pipelineId={depth.pipelineId}
+            stockCode={depth.stockCode}
+            stockName={depth.stockName}
+            strategyType={depth.strategyType}
+            onBack={() => setDepth({ level: "candidates", strategyType: depth.strategyType })}
+          />
+        )}
       </div>
     </div>
   );

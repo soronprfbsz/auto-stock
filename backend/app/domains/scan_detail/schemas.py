@@ -25,6 +25,22 @@ class ScanDetailResponse(CamelModel):
     created_at: datetime
 
 
+class CandidateSummaryResponse(CamelModel):
+    """후보 종목 통합 요약 (pipeline_id별 최심 phase)"""
+
+    stock_code: str
+    stock_name: str
+    strategy_type: str
+    latest_phase: str
+    latest_score: float | None = None
+    latest_block_reason: str | None = None
+    pipeline_id: str | None = None
+    price_at_event: int | None = None
+    latest_detail: str = ""
+    latest_created_at: datetime
+    phase_count: int = 0
+
+
 class PipelineEntryResponse(CamelModel):
     """파이프라인 단일 엔트리 + 매칭된 Disclosure 결합 응답"""
 
