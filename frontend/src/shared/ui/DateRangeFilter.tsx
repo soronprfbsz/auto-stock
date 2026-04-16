@@ -89,9 +89,9 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
   );
 }
 
-/** 기본값: 최근 1주일 */
+/** 기본값: 오늘 */
 export function getDefaultDateRange(): DateRange {
-  return getPresetRange(7);
+  return getPresetRange(0);
 }
 
 /** DateRange → API 파라미터 변환 (KST 기준 00:00:00 ~ 23:59:59) */
