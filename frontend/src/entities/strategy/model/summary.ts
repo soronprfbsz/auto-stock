@@ -202,8 +202,19 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   const cfg = config.config as Record<string, any>;
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
 
-  if (st.includes("scalp")) {
-    return { scanTime: "상시", entryWindow: "09:30 ~ 15:20", exitTime: "15:20 ~ 15:30 강제청산", mode: "realtime" };
+  if (st === "scalping") {
+    const ew = cfg.screener?.entry_window;
+    const lunch = ew?.lunch_break;
+    const lunchStr = lunch ? ` (점심 ${lunch.start}~${lunch.end} 제외)` : "";
+    return {
+      scanTime: "상시",
+      entryWindow: `${ew?.start ?? "09:00"} ~ ${ew?.end ?? "15:20"}${lunchStr}`,
+      exitTime: "15:20 ~ 15:30 강제청산",
+      mode: "realtime",
+    };
+  }
+  if (st === "scalping_momentum") {
+    return { scanTime: "상시", entryWindow: "09:00 ~ 15:20", exitTime: "15:20 강제청산", mode: "realtime" };
   }
   if (st === "daytrading") {
     const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};

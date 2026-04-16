@@ -59,6 +59,9 @@ export const SCAN_SECTION_LABELS: Record<string, string> = {
   indicators: "기술 지표",
   entry_filters: "진입 필터",
   trading_windows: "거래 시간대",
+  tick_screening: "틱 스크리닝 (사전 게이트)",
+  tick_signals: "틱 진입 신호",
+  tick_exit: "틱 청산 규칙",
 };
 
 export const CUSTOM_SECTION_LABELS: Record<string, string> = {
