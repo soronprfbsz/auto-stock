@@ -117,7 +117,6 @@ class TradingEngine(EngineBase):
         # _sell_pending 은 EngineBase 에서 초기화
         self._gap_down_blocked_stocks: set[str] = set()  # 갭하락 억제 종목 (일별 초기화)
         self._state_date: str = ""
-        self._entry_min_candles: int = MIN_CANDLES_FOR_EVAL
 
         # 종목별 병렬 틱 처리를 위한 락
         self._stock_locks: dict[str, asyncio.Lock] = {}
