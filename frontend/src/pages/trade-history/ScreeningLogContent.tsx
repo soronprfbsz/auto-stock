@@ -76,7 +76,10 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
         <div className="space-y-1.5">
           {logs.map((log) => {
             const hasPassed = log.candidatesPassed > 0;
-            const canDrilldown = log.candidatesFound > 0;
+            // 드릴다운 허용 조건: 1차 후보(found)가 있거나 최종 통과(passed)가 있을 때.
+            // 일부 전략(scalping_momentum 등)은 candidates_found 를 기록하지 않아
+            // passed 만으로 판정해야 하는 경우가 있음.
+            const canDrilldown = log.candidatesFound > 0 || log.candidatesPassed > 0;
             const statusColor = log.status === "no_data" ? "text-tx-3" : log.status === "error" ? "text-red-400" : hasPassed ? "text-gold" : "text-tx-2";
 
             const content = (

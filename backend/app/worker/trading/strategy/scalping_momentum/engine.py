@@ -437,6 +437,8 @@ class ScalpingMomentumEngine(EngineBase):
                     await self._preload_prior_5d_highs(initial_codes)
             await self._partial_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
             await self._daily_risk.load()
+            # 전일 이전 매수 잔여분(intraday carry-over) 강제 청산 — 엔진 시작 직후
+            await self._force_close_carryover_holdings()
         except Exception:
             logger.exception("scalping_momentum 초기화 실패 — 엔진 중단")
             return
@@ -974,6 +976,33 @@ class ScalpingMomentumEngine(EngineBase):
         await self.on_exit_filled(exit_signal, pnl_pct, full_close=is_full_close)
 
     # ── 강제 청산 ──
+
+    async def _force_close_carryover_holdings(self) -> None:
+        """엔진 시작 시 어제 이전 매수 잔여분 강제 청산.
+
+        scalping_momentum 은 당일 EOD(15:20) 청산이 원칙. created_at.date() < today
+        인 보유는 비정상 carry-over 로 간주하고 즉시 정리한다.
+        """
+        try:
+            holdings = await self._portfolio.get_holdings()
+            today = datetime.now(KST).date()
+            carryover = [
+                h
+                for h in holdings
+                if h.strategy_type == self._strategy_type
+                and h.created_at
+                and h.created_at.astimezone(KST).date() < today
+            ]
+            if not carryover:
+                return
+            logger.warning(
+                "scalping_momentum 전일 잔여 보유 감지 — 강제 청산",
+                stocks=[h.stock_code for h in carryover],
+                count=len(carryover),
+            )
+            await self._force_close_all(reason="carryover")
+        except Exception:
+            logger.exception("scalping_momentum 전일 잔여 보유 강제 청산 실패")
 
     async def _force_close_all(self, reason: str) -> None:
         holdings = await self._portfolio.get_holdings()

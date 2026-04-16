@@ -157,6 +157,29 @@ class DayTradingEngine(EngineBase):
     def _in_window(self, now_min: int, start: tuple[int, int], end: tuple[int, int]) -> bool:
         return self._to_minutes(*start) <= now_min < self._to_minutes(*end)
 
+    async def _force_close_carryover_holdings(self, now: datetime) -> None:
+        """엔진 시작 시 어제 이전 매수 잔여분(intraday 규칙 위반) 강제 시장가 청산.
+
+        daytrading 은 당일 EOD 청산이 원칙이므로 created_at.date() < today 인 보유는
+        비정상 carry-over 로 간주하고 즉시 정리한다. 장 외 시각이면 `_force_exit_all`
+        내부 로직이 '장종료' 거절을 받고 다음 거래 시점에 재시도한다.
+        """
+        try:
+            holdings = await self._portfolio.get_holdings()
+            today = now.date()
+            carryover = [h for h in holdings if h.created_at and h.created_at.astimezone(KST).date() < today]
+            if not carryover:
+                return
+            logger.warning(
+                "데이트레이딩 전일 잔여 보유 감지 — 강제 청산 시도",
+                stocks=[h.stock_code for h in carryover],
+                count=len(carryover),
+                strategy="daytrading",
+            )
+            await self._force_exit_all()
+        except Exception as e:
+            logger.error("전일 잔여 보유 강제 청산 실패", error=str(e), strategy="daytrading")
+
     async def _restore_holding_stocks_orb(self, now: datetime) -> None:
         """장중 재시작 시 보유 종목의 ORB를 즉시 복원 + 구독 요청."""
         if now.hour < 9:
@@ -231,6 +254,8 @@ class DayTradingEngine(EngineBase):
         from app.common.market.timezone import now_kst
 
         now = now_kst()
+        # 전일 이전 매수 잔여분(intraday carry-over) 우선 청산 — ORB 복원 전에 실행
+        await self._force_close_carryover_holdings(now)
         if now.hour >= 9:
             await self._restore_holding_stocks_orb(now)
 
@@ -443,15 +468,19 @@ class DayTradingEngine(EngineBase):
         if now.hour < 9:
             return
 
-        # 개선: 재시도 쿨다운을 초기화 (강제 복원)
-        # 첫 등장 시 또는 엔진 시작 직후(1분 이내)면 강제 시도
-        last_attempt = self._preload_attempts.get(stock_code, 0)
-        is_forced_retry = stock_code not in self._preload_attempts or time.monotonic() - last_attempt < 60
-        if not is_forced_retry and time.monotonic() - last_attempt < 300:
+        orb_count = self._cfg.get("orb_candle_count", 5)
+        # ORB 형성 구간(09:00 ~ 09:{orb_count}) 내에서는 캔들이 물리적으로 부족해
+        # KIS API 를 호출해도 항상 실패 → 호출 자체를 스킵. orb_count 분 경과 후 재시도.
+        orb_end_min = 9 * 60 + orb_count
+        cur_min = now.hour * 60 + now.minute
+        if cur_min < orb_end_min:
+            return
+
+        # 재시도 쿨다운: 마지막 시도 후 최소 60초 경과한 경우에만 재시도
+        last_attempt = self._preload_attempts.get(stock_code, 0.0)
+        if last_attempt and time.monotonic() - last_attempt < 60:
             return
         self._preload_attempts[stock_code] = time.monotonic()
-
-        orb_count = self._cfg.get("orb_candle_count", 5)
 
         # 개선: 재시도 로직 추가 (최대 3회, 1초 간격)
         minutes = None

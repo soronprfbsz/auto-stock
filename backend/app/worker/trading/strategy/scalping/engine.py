@@ -695,6 +695,9 @@ class TradingEngine(EngineBase):
         # 장중 재시작 시 당일 시가 복원 (시가 하회 필터 정상화)
         await self._restore_daily_open_price()
 
+        # 전일 이전 매수 잔여분(intraday carry-over) 강제 청산
+        await self._force_close_carryover_holdings()
+
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
         except Exception:
@@ -711,6 +714,12 @@ class TradingEngine(EngineBase):
                 _market_open = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
                 _market_close = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
                 if not is_kr_business_day(_now) or _now_min < _market_open or _now_min >= _market_close:
+                    # 장 외 진입 직전 — 잔여 보유 종목 강제 청산 (어제 종가 근처 매수분 포함)
+                    try:
+                        await self._force_close_all_if_market_closed()
+                    except Exception as e:
+                        logger.error("장외 강제 청산 실패", error=str(e), strategy=self._strategy_type)
+
                     from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(MARKET_OPEN_HOUR, MARKET_OPEN_MIN)
@@ -848,13 +857,43 @@ class TradingEngine(EngineBase):
             finally:
                 self._end_exit_processing(h.stock_code)
 
+    async def _force_close_carryover_holdings(self) -> None:
+        """엔진 시작 시 어제 이전 매수 잔여분 강제 청산.
+
+        scalping 은 당일 청산이 원칙. created_at.date() < today 인 보유는 비정상
+        carry-over 로 간주하고 `_force_close_all_if_market_closed` 경로를 통해 정리.
+        장 시작 전 호출되면 `_schedule_exit_retry` 가 다음 거래 시점까지 대기.
+        """
+        try:
+            holdings = await self._portfolio.get_holdings()
+            today = datetime.now(KST).date()
+            carryover = [h for h in holdings if h.created_at and h.created_at.astimezone(KST).date() < today]
+            if not carryover:
+                return
+            logger.warning(
+                "스캘핑 전일 잔여 보유 감지 — 강제 청산",
+                stocks=[h.stock_code for h in carryover],
+                count=len(carryover),
+                strategy=self._strategy_type,
+            )
+            await self._force_close_all_if_market_closed()
+        except Exception as e:
+            logger.error("전일 잔여 보유 강제 청산 실패", error=str(e), strategy=self._strategy_type)
+
     async def _force_close_all_if_market_closed(self) -> None:
-        """장마감 후 보유 종목이 있으면 전량 시장가 청산"""
+        """장 외(장마감 후 / 장시작 전 / 휴장) 에 보유 종목이 있으면 전량 시장가 청산.
+
+        장중(09:00~15:20)에 호출되면 no-op. 장외에서는 어제 매수 후 청산 못 한
+        잔여분까지 포함해 정리를 시도한다. 장 시작 전에는 `_execute_sell` 이
+        '장종료' 거절을 받으면 `_schedule_exit_retry` 로 다음 장 시작까지 대기.
+        """
         now_kst = datetime.now(KST)
+        open_time = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
         close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
 
-        if current_time < close_time:
+        # 장중(09:00 ~ 15:20) 에는 개별 exit 규칙이 처리 — force close 건너뜀
+        if is_kr_business_day(now_kst) and open_time <= current_time < close_time:
             return
 
         holdings = await self._portfolio.get_holdings()
