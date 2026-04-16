@@ -110,6 +110,8 @@ class ScalpingMomentumEngine(EngineBase):
         self._pipeline_ids: dict[str, str] = {}  # stock_code → pipeline_id
         # 종목별 진입 시점 거래량 (signal_exit 판정용)
         self._entry_volume: dict[str, int] = {}
+        # 진입 거부 반복 로그 방지 — {stock_code:reason} → last_candle_timestamp
+        self._entry_reject_cache: dict[str, object] = {}
         self._index_crash_pct: float = DEFAULT_INDEX_CRASH_PCT
 
         # 자정 롤오버 감지용 — daily cache (prior_5d_high + prev_close) 가 로드된 날짜
@@ -680,6 +682,14 @@ class ScalpingMomentumEngine(EngineBase):
         decision = self._entry_evaluator.evaluate(ctx)
 
         if not decision.approved:
+            # 같은 사유 반복 로그 방지 — 5분봉 바뀌기 전까지 스킵
+            cache_key = f"{stock_code}:{decision.reason}"
+            last_candle_ts = getattr(last_candle, "timestamp", None)
+            prev_reject = self._entry_reject_cache.get(cache_key)
+            if prev_reject and prev_reject == last_candle_ts:
+                return  # 이미 같은 캔들에서 같은 사유로 기록함
+            self._entry_reject_cache[cache_key] = last_candle_ts
+
             logger.debug(
                 "scalping_momentum 진입 실패",
                 stock_code=stock_code,
