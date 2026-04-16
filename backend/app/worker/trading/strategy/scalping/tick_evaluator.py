@@ -39,6 +39,14 @@ BREAKOUT_CHANGE_PCT = 0.8  # 전일 종가 대비 +0.8%
 SIGNAL_COOLDOWN_SEC = 30.0  # 동일 종목 재신호 쿨다운
 WARMUP_MIN_TICKS = 10  # baseline 윈도우에 최소 N틱 쌓여야 impulse 판정 허용
 
+# ── 스크리닝 사전 게이트 (3대 원칙) ────────────────────
+# 1. 우상향 추세: 전일 대비 최소 상승률
+SCREENING_MIN_CHANGE_PCT = 0.3  # +0.3% 이상 상승 중
+# 2. 추적 매수세: 체결강도 임계 (100 초과 = 매수 체결 우위)
+SCREENING_MIN_EXEC_STRENGTH = 100.0
+# 3. 거래량 급증: 일평균 대비 최소 비율 (5초 윈도우 기준)
+SCREENING_MIN_VOLUME_RATIO = 0.005  # 5초간 일평균의 0.5% 이상
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -130,8 +138,35 @@ class TickEventEvaluator:
         if current_price <= 0:
             return None
 
+        # ── 스크리닝 사전 게이트 (3대 원칙) ──────────────────
+        # 3가지 모두 통과해야 4대 신호 평가로 진행
+
+        # 1. 우상향 추세 — 전일 대비 최소 상승률
+        prev_close = self._prev_close.get(stock_code, 0.0)
+        if prev_close > 0:
+            change_pct = (current_price - prev_close) / prev_close * 100.0
+            if change_pct < SCREENING_MIN_CHANGE_PCT:
+                return None
+        else:
+            return None  # 전일 종가 미확보 시 진입 불가
+
+        # 2. 추적 매수세 — 최근 5초 평균 체결강도 > 100 (매수 체결 우위)
+        avg_strength = window.avg_exec_strength()
+        if avg_strength < SCREENING_MIN_EXEC_STRENGTH:
+            return None
+
+        # 3. 거래량 급증 — 5초 윈도우 체결량이 일평균의 0.5% 이상
+        day_avg = self._day_avg_volume.get(stock_code, 0)
+        if day_avg > 0:
+            window_vol = window.volume_sum()
+            if window_vol < day_avg * SCREENING_MIN_VOLUME_RATIO:
+                return None
+
         matched: list[str] = []
-        details: dict = {}
+        details: dict = {
+            "change_pct": round(change_pct, 3),
+            "exec_strength": round(avg_strength, 1),
+        }
 
         # 1. 호가 불균형 ------------------------------------------
         ob = self._orderbooks.get(stock_code)
@@ -162,14 +197,10 @@ class TickEventEvaluator:
         if day_avg > 0 and recent_vol >= day_avg * VOLUME_SPIKE_RATIO:
             matched.append("volume_spike")
 
-        # 4. 모멘텀 돌파 -------------------------------------------
-        prev_close = self._prev_close.get(stock_code, 0.0)
+        # 4. 모멘텀 돌파 — change_pct는 사전 게이트에서 이미 계산됨
         day_high = self._day_high.get(stock_code, 0)
-        if prev_close > 0:
-            change_pct = (current_price - prev_close) / prev_close * 100.0
-            details["change_pct"] = round(change_pct, 3)
-            if change_pct >= BREAKOUT_CHANGE_PCT and current_price >= day_high:
-                matched.append("momentum_breakout")
+        if change_pct >= BREAKOUT_CHANGE_PCT and current_price >= day_high:
+            matched.append("momentum_breakout")
 
         if len(matched) < self._min_signals:
             return None
