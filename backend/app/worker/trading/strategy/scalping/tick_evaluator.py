@@ -107,6 +107,9 @@ class TickEventEvaluator:
         self._day_avg_volume: dict[str, int] = {}
         self._day_high: dict[str, int] = {}
         self._last_signal_ts: dict[str, datetime] = {}
+        # 가망 없는 종목 블랙리스트: stock_code → 해제 시각
+        # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
+        self._blacklist: dict[str, datetime] = {}
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -150,6 +153,11 @@ class TickEventEvaluator:
         """신호 평가 + 탈락 사유 반환. (SignalEvent|None, reason_str)."""
         now = datetime.now(KST)
 
+        # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
+        bl_until = self._blacklist.get(stock_code)
+        if bl_until and now < bl_until:
+            return None, "blacklisted"
+
         # 시간대 필터 — 점심시간 변동성 감소 구간 진입 억제
         now_min = now.hour * 60 + now.minute
         if LUNCH_BREAK_START_MIN <= now_min <= LUNCH_BREAK_END_MIN:
@@ -176,11 +184,17 @@ class TickEventEvaluator:
             return None, "no_prev_close"
         change_pct = (current_price - prev_close) / prev_close * 100.0
         if change_pct < SCREENING_MIN_CHANGE_PCT:
+            # 하락 중이거나 기준 대비 큰 차이 → 5분 블랙리스트
+            if change_pct < 0:
+                self._blacklist[stock_code] = now + timedelta(minutes=5)
             return None, f"change_low({change_pct:+.1f}%<{SCREENING_MIN_CHANGE_PCT}%)"
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
         if avg_strength < SCREENING_MIN_EXEC_STRENGTH:
+            # 기준 대비 크게 미달 → 3분 블랙리스트
+            if avg_strength < SCREENING_MIN_EXEC_STRENGTH * 0.7:
+                self._blacklist[stock_code] = now + timedelta(minutes=3)
             return None, f"strength_low({avg_strength:.0f}<{SCREENING_MIN_EXEC_STRENGTH:.0f})"
 
         # 3. 거래량 급증
