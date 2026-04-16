@@ -1239,9 +1239,10 @@ class TradingEngine(EngineBase):
             return
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵 (exit은 틱 평가 블록에서 처리)
-        if holding:
-            return
+        # 미보유 종목도 여기서 종료 — 진입은 위의 틱 평가 블록이 담당
+        return
 
+        # ── 이하 기존 1분봉 진입 경로 (dead code) ──
         # 2. 장 운영 시간 외 신규 진입 차단
         market_open_time = 9 * 60 + MARKET_OPEN_BUFFER_MIN  # 09:30
         market_close_time_min = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN  # 15:20
