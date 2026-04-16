@@ -12,6 +12,7 @@ class ScanLogResponse(CamelModel):
     scanned_at: datetime
     total_checked: int = 0
     candidates_found: int = 0
+    filter_passed: int = 0
     candidates_passed: int = 0
     status: str = "success"
     message: str = ""

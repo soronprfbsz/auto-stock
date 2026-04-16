@@ -42,6 +42,7 @@ async def get_scan_logs(
             scanned_at=log.scanned_at,
             total_checked=log.total_checked,
             candidates_found=log.candidates_found,
+            filter_passed=log.filter_passed,
             candidates_passed=log.candidates_passed,
             status=log.status,
             message=log.message,
