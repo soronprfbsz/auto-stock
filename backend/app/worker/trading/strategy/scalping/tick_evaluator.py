@@ -1,0 +1,194 @@
+"""틱 기반 스캘핑 신호 평가기 (Shadow Mode).
+
+4대 신호 (stock-expert 제안):
+    1. 호가 불균형  — bid/ask 1~2단 비율 ≥ 1.3
+    2. 체결 임펄스  — 1초 체결 건수가 직전 5초 평균의 3배 이상
+    3. 거래량 스파이크 — 1초 체결량이 일평균 거래량의 2% 이상
+    4. 모멘텀 돌파 — 전일 종가 +0.8% 이상 + 당일 고가 돌파
+
+**Shadow Mode**: 이 클래스는 실제 매수 주문을 발행하지 않는다. 신호 감지
+시점에 구조화된 로그만 남겨 Phase 1 에서 신호 품질/빈도를 측정한다.
+
+4개 신호 중 `min_signals` 개 이상 동시 만족 시 신호 기록. Phase 2 에서
+이 임계와 조합 규칙을 튜닝한 뒤 실거래로 전환한다.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+import structlog
+
+from app.common.market.timezone import KST
+from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
+from app.worker.trading.strategy.scalping.tick_window import TickWindow
+
+logger = structlog.get_logger().bind(component="scalping_tick_evaluator")
+
+
+# ── 임계값 (Phase 1 관측 기본값 — stock-expert 제안) ────────────
+IMBALANCE_RATIO_THRESHOLD = 1.3
+IMBALANCE_DEPTH = 2  # 1~2단
+IMPULSE_TICK_WINDOW_SEC = 1.0
+IMPULSE_BASELINE_WINDOW_SEC = 5.0
+IMPULSE_MULTIPLIER = 3.0
+VOLUME_SPIKE_RATIO = 0.02  # 일평균 거래량의 2%
+VOLUME_SPIKE_WINDOW_SEC = 1.0
+BREAKOUT_CHANGE_PCT = 0.8  # 전일 종가 대비 +0.8%
+SIGNAL_COOLDOWN_SEC = 30.0  # 동일 종목 재신호 쿨다운
+
+
+@dataclass(slots=True)
+class SignalEvent:
+    """감지된 진입 신호 1건."""
+
+    ts: datetime
+    stock_code: str
+    signals: list[str]  # 발동된 신호 이름 목록
+    score: float  # 0.0 ~ 1.0 — 만족한 신호 / 4
+    price: int
+    details: dict = field(default_factory=dict)
+
+
+class TickEventEvaluator:
+    """틱·호가 이벤트를 받아 4대 신호를 평가한다 (종목 단위 상태 보관).
+
+    사용법:
+        evaluator = TickEventEvaluator()
+        evaluator.update_prev_close(code, prev_close)   # 개장 전 1회
+        evaluator.update_day_avg_volume(code, avg_vol)  # 개장 전 1회
+        evaluator.on_tick(code, parsed_tick)
+        evaluator.on_orderbook(code, parsed_asking)
+        signal = evaluator.evaluate(code)  # None 또는 SignalEvent
+    """
+
+    def __init__(self, min_signals: int = 2) -> None:
+        self._min_signals = min_signals
+        self._tick_windows: dict[str, TickWindow] = {}
+        self._orderbooks: dict[str, OrderbookSnapshot] = {}
+        self._prev_close: dict[str, float] = {}
+        self._day_avg_volume: dict[str, int] = {}
+        self._day_high: dict[str, int] = {}
+        self._last_signal_ts: dict[str, datetime] = {}
+
+    # ── 외부 데이터 주입 ─────────────────────────────
+
+    def update_prev_close(self, stock_code: str, prev_close: float) -> None:
+        if prev_close > 0:
+            self._prev_close[stock_code] = float(prev_close)
+
+    def update_day_avg_volume(self, stock_code: str, avg_volume: int) -> None:
+        if avg_volume > 0:
+            self._day_avg_volume[stock_code] = int(avg_volume)
+
+    # ── 이벤트 주입 ───────────────────────────────────
+
+    def on_tick(self, stock_code: str, parsed: dict) -> None:
+        window = self._tick_windows.setdefault(stock_code, TickWindow(window_sec=5.0))
+        tick = window.add_tick(parsed)
+        if tick and tick.price > self._day_high.get(stock_code, 0):
+            self._day_high[stock_code] = tick.price
+
+    def on_orderbook(self, stock_code: str, parsed: dict) -> None:
+        from app.worker.trading.strategy.scalping.orderbook import parse_orderbook
+
+        snapshot = parse_orderbook(parsed)
+        if snapshot is not None:
+            self._orderbooks[stock_code] = snapshot
+
+    def reset(self, stock_code: str) -> None:
+        """웹소켓 재연결 시 호출 — 해당 종목 상태 플러시."""
+        if stock_code in self._tick_windows:
+            self._tick_windows[stock_code].clear()
+        self._orderbooks.pop(stock_code, None)
+
+    # ── 평가 ──────────────────────────────────────────
+
+    def evaluate(self, stock_code: str) -> SignalEvent | None:
+        """현재 상태를 기준으로 신호 평가. 기록은 `record_shadow_signal` 이 담당."""
+        now = datetime.now(KST)
+
+        # 쿨다운 체크
+        last = self._last_signal_ts.get(stock_code)
+        if last and now - last < timedelta(seconds=SIGNAL_COOLDOWN_SEC):
+            return None
+
+        window = self._tick_windows.get(stock_code)
+        if not window or window.tick_count == 0:
+            return None
+
+        current_price = window.latest_price()
+        if current_price <= 0:
+            return None
+
+        matched: list[str] = []
+        details: dict = {}
+
+        # 1. 호가 불균형 ------------------------------------------
+        ob = self._orderbooks.get(stock_code)
+        if ob and (now - ob.ts) < timedelta(seconds=2.0):
+            ratio = ob.imbalance_ratio(depth=IMBALANCE_DEPTH)
+            details["imbalance_ratio"] = round(ratio, 3)
+            if ratio >= IMBALANCE_RATIO_THRESHOLD:
+                matched.append("orderbook_imbalance")
+
+        # 2. 체결 임펄스 -------------------------------------------
+        recent_count = window.tick_count_last(IMPULSE_TICK_WINDOW_SEC)
+        baseline_count = window.tick_count_last(IMPULSE_BASELINE_WINDOW_SEC)
+        baseline_per_sec = (baseline_count - recent_count) / max(
+            IMPULSE_BASELINE_WINDOW_SEC - IMPULSE_TICK_WINDOW_SEC, 0.1
+        )
+        details["tick_rate_now"] = recent_count
+        details["tick_rate_baseline"] = round(baseline_per_sec, 2)
+        if baseline_per_sec > 0 and recent_count >= baseline_per_sec * IMPULSE_MULTIPLIER:
+            matched.append("tick_impulse")
+        elif baseline_per_sec == 0 and recent_count >= 5:
+            # 초기 구간에서 체결 버스트 단독 감지
+            matched.append("tick_impulse")
+
+        # 3. 거래량 스파이크 ---------------------------------------
+        day_avg = self._day_avg_volume.get(stock_code, 0)
+        recent_vol = window.volume_sum(VOLUME_SPIKE_WINDOW_SEC)
+        details["volume_1s"] = recent_vol
+        if day_avg > 0 and recent_vol >= day_avg * VOLUME_SPIKE_RATIO:
+            matched.append("volume_spike")
+
+        # 4. 모멘텀 돌파 -------------------------------------------
+        prev_close = self._prev_close.get(stock_code, 0.0)
+        day_high = self._day_high.get(stock_code, 0)
+        if prev_close > 0:
+            change_pct = (current_price - prev_close) / prev_close * 100.0
+            details["change_pct"] = round(change_pct, 3)
+            if change_pct >= BREAKOUT_CHANGE_PCT and current_price >= day_high:
+                matched.append("momentum_breakout")
+
+        if len(matched) < self._min_signals:
+            return None
+
+        self._last_signal_ts[stock_code] = now
+        return SignalEvent(
+            ts=now,
+            stock_code=stock_code,
+            signals=matched,
+            score=len(matched) / 4.0,
+            price=current_price,
+            details=details,
+        )
+
+    # ── Shadow 로깅 ───────────────────────────────────
+
+    @staticmethod
+    def record_shadow_signal(event: SignalEvent) -> None:
+        """Phase 1 신호 기록 — 실주문 없이 구조화 로그만 남긴다.
+
+        Phase 2 에서 이 로그를 분석해 임계값/조합 규칙을 튜닝한다.
+        """
+        logger.info(
+            "scalping_tick_shadow_signal",
+            stock_code=event.stock_code,
+            signals=event.signals,
+            score=event.score,
+            price=event.price,
+            **event.details,
+        )

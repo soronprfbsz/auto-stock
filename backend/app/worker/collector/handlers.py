@@ -24,7 +24,7 @@ class MessageHandler:
 
         if msg_type == "tick":
             current_price = parsed["current_price"]
-            # Redis Streams에 발행
+            # Redis Streams에 발행 (틱 기반 스캘핑 신호용 확장 필드 포함)
             await self._redis.xadd(
                 STREAM_KEY,
                 {
@@ -32,9 +32,18 @@ class MessageHandler:
                     "current_price": str(current_price),
                     "volume": str(parsed.get("volume", 0)),
                     "accumulated_volume": str(parsed.get("accumulated_volume", 0)),
+                    "accumulated_trade_value": str(parsed.get("accumulated_trade_value", 0)),
                     "time": parsed.get("time", ""),
+                    "open_price": str(parsed.get("open_price", current_price)),
                     "high_price": str(parsed.get("high_price", current_price)),
                     "low_price": str(parsed.get("low_price", current_price)),
+                    "execution_strength": str(parsed.get("execution_strength", 0.0)),
+                    "buy_count": str(parsed.get("buy_count", 0)),
+                    "sell_count": str(parsed.get("sell_count", 0)),
+                    "net_buy_count": str(parsed.get("net_buy_count", 0)),
+                    "total_buy_qty": str(parsed.get("total_buy_qty", 0)),
+                    "total_sell_qty": str(parsed.get("total_sell_qty", 0)),
+                    "trade_sign": parsed.get("trade_sign", ""),
                 },
                 maxlen=STREAM_MAXLEN,
             )

@@ -1,6 +1,7 @@
 """Trading Engine 메인 루프"""
 
 import asyncio
+import os
 import json
 import time
 from datetime import datetime, timedelta, timezone
@@ -83,6 +84,18 @@ class TradingEngine(EngineBase):
 
         # 종목별 1분봉 캔들 어그리게이터
         self._candles: dict[str, CandleAggregator] = {}
+
+        # Phase 1 — 틱 기반 스캘핑 재설계 (shadow mode)
+        # 환경변수 SCALPING_TICK_SHADOW=true 일 때만 활성화. 실주문에 영향 없음,
+        # 신호 감지 로그만 남긴다 (`scalping_tick_shadow_signal`).
+        self._tick_shadow_enabled: bool = os.environ.get("SCALPING_TICK_SHADOW", "").lower() in ("1", "true", "yes")
+        self._tick_evaluator = None
+        if self._tick_shadow_enabled:
+            from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
+
+            self._tick_evaluator = TickEventEvaluator(min_signals=2)
+            self._tick_shadow_signal_count: int = 0
+            logger.info("스캘핑 tick shadow mode 활성화", strategy=self._strategy_type)
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
         self._prev_acc_volume: dict[str, int] = {}
@@ -979,6 +992,28 @@ class TradingEngine(EngineBase):
         if not stock_code or current_price <= 0:
             return
 
+        # Phase 1 — 틱 기반 shadow 평가 (기존 흐름과 독립, 로그만)
+        if self._tick_evaluator is not None:
+            try:
+                self._tick_evaluator.on_tick(
+                    stock_code,
+                    {
+                        "type": "tick",
+                        "current_price": current_price,
+                        "accumulated_volume": accumulated_volume,
+                        "accumulated_trade_value": int(data.get("accumulated_trade_value", 0) or 0),
+                        "volume": int(data.get("volume", 0) or 0),
+                        "execution_strength": float(data.get("execution_strength", 0.0) or 0.0),
+                        "trade_sign": data.get("trade_sign", "") or "",
+                    },
+                )
+                event = self._tick_evaluator.evaluate(stock_code)
+                if event is not None:
+                    self._tick_evaluator.record_shadow_signal(event)
+                    self._tick_shadow_signal_count += 1
+            except Exception as e:
+                logger.debug("tick shadow 평가 실패", stock_code=stock_code, error=str(e))
+
         # 주기적 상태 로그 (60초마다)
         self._tick_count += 1
         now_mono = time.monotonic()
@@ -994,6 +1029,9 @@ class TradingEngine(EngineBase):
                 signals=self._signal_count,
                 quality_blocked=self._quality_block_count,
                 block_reasons=self._quality_block_reasons or None,
+                tick_shadow_signals=getattr(self, "_tick_shadow_signal_count", 0)
+                if self._tick_shadow_enabled
+                else None,
                 strategy=self._strategy_type,
             )
             self._last_status_log = now_mono

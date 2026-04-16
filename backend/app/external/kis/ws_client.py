@@ -168,32 +168,73 @@ class KisWebSocketClient:
             await self._on_message_callback(parsed)
 
     def _parse_tick_data(self, tr_id: str, body: str) -> dict | None:
-        """체결가 데이터 파싱"""
+        """체결가 / 호가 데이터 파싱.
+
+        H0STCNT0 (체결) 필드 매핑 (KIS 공식):
+            0: 종목코드, 1: 체결시각, 2: 현재가, 3: 전일대비부호, 4: 전일대비, 5: 등락률,
+            6: VWAP, 7: 시가, 8: 고가, 9: 저가, 10: 매도호가1, 11: 매수호가1,
+            12: 체결거래량, 13: 누적거래량, 14: 누적거래대금,
+            15: 매도체결건수, 16: 매수체결건수, 17: 순매수체결건수,
+            18: 체결강도, 19: 총매도수량, 20: 총매수수량, 21: 체결구분(1매수/5매도)
+
+        H0STASP0 (호가) 필드 매핑 (KIS 공식):
+            0: 종목코드, 1: 영업시간, 2: 시간구분,
+            3~12: 매도호가 1~10, 13~22: 매수호가 1~10,
+            23~32: 매도호가잔량 1~10, 33~42: 매수호가잔량 1~10,
+            43: 총매도잔량, 44: 총매수잔량
+        """
         fields = body.split("^")
 
-        if tr_id == WS_TR_ID["tick"] and len(fields) >= 20:
+        if tr_id == WS_TR_ID["tick"] and len(fields) >= 22:
             current_price = int(fields[2])
+
+            def _int(i: int) -> int:
+                return int(fields[i]) if i < len(fields) and fields[i] else 0
+
+            def _float(i: int) -> float:
+                return float(fields[i]) if i < len(fields) and fields[i] else 0.0
+
             return {
                 "type": "tick",
                 "stock_code": fields[0],
                 "time": fields[1],
                 "current_price": current_price,
                 "change_sign": fields[3],
-                "change_price": int(fields[4]),
-                "change_rate": float(fields[5]),
-                "high_price": int(fields[8]) if fields[8] else current_price,
-                "low_price": int(fields[9]) if fields[9] else current_price,
-                "volume": int(fields[12]),
-                "accumulated_volume": int(fields[13]),
+                "change_price": _int(4),
+                "change_rate": _float(5),
+                "open_price": _int(7) or current_price,
+                "high_price": _int(8) or current_price,
+                "low_price": _int(9) or current_price,
+                "volume": _int(12),
+                "accumulated_volume": _int(13),
+                "accumulated_trade_value": _int(14),
+                "sell_count": _int(15),
+                "buy_count": _int(16),
+                "net_buy_count": _int(17),
+                "execution_strength": _float(18),
+                "total_sell_qty": _int(19),
+                "total_buy_qty": _int(20),
+                "trade_sign": fields[21] if len(fields) > 21 else "",
             }
 
-        if tr_id == WS_TR_ID["asking"] and len(fields) >= 40:
+        if tr_id == WS_TR_ID["asking"] and len(fields) >= 45:
+
+            def _a(i: int) -> int:
+                return int(fields[i]) if fields[i] else 0
+
             return {
                 "type": "asking",
                 "stock_code": fields[0],
                 "time": fields[1],
-                "ask_price_1": int(fields[3]),
-                "bid_price_1": int(fields[13]),
+                "ask_prices": [_a(3 + k) for k in range(10)],
+                "bid_prices": [_a(13 + k) for k in range(10)],
+                "ask_qtys": [_a(23 + k) for k in range(10)],
+                "bid_qtys": [_a(33 + k) for k in range(10)],
+                "total_ask_qty": _a(43),
+                "total_bid_qty": _a(44),
+                # 하위 호환용 (기존 소비자)
+                "ask_price_1": _a(3),
+                "bid_price_1": _a(13),
             }
 
         return None
