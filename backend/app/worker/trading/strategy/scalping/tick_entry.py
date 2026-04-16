@@ -28,15 +28,11 @@ class TickEntryExecutor:
         exit_rules: TickExitRules,
         circuit_breaker: TickCircuitBreaker,
         *,
-        min_ratio: float = 0.25,
-        base_ratio: float = 0.35,
-        max_ratio: float = 0.50,
+        position_ratio: float = 0.33,
     ) -> None:
         self._exit_rules = exit_rules
         self._cb = circuit_breaker
-        self._min_ratio = min_ratio
-        self._base_ratio = base_ratio
-        self._max_ratio = max_ratio
+        self._position_ratio = position_ratio
 
     async def try_enter(
         self,
@@ -67,20 +63,12 @@ class TickEntryExecutor:
             logger.debug("tick entry blocked (already holding)", stock_code=stock_code)
             return False
 
-        # 3. 포지션 사이징 — 신호 수 기반 3-tier (UI 설정의 min/base/max 비율)
-        signal_count = len(event.signals)
-        if signal_count >= 4:
-            position_ratio = self._max_ratio
-        elif signal_count >= 3:
-            position_ratio = self._base_ratio
-        else:
-            position_ratio = self._min_ratio
-
+        # 3. 포지션 사이징 — 고정 비율 (레인지 매매: 빈도로 수익, 배팅은 일정)
         if capital_manager:
             quantity = capital_manager.calculate_quantity(
                 strategy_type,
                 event.price,
-                position_ratio,
+                self._position_ratio,
             )
         else:
             quantity = 1
@@ -98,7 +86,6 @@ class TickEntryExecutor:
             "orderbook_imbalance": "호가",
             "tick_impulse": "체결",
             "volume_spike": "거래량",
-            "momentum_breakout": "돌파",
             "range_bottom_entry": "구간하단",
             "strength_surge": "수급급변",
         }

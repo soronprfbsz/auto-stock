@@ -35,7 +35,6 @@ IMPULSE_BASELINE_WINDOW_SEC = 5.0
 IMPULSE_MULTIPLIER = 3.0
 VOLUME_SPIKE_RATIO = 0.02  # 일평균 거래량의 2%
 VOLUME_SPIKE_WINDOW_SEC = 1.0
-BREAKOUT_CHANGE_PCT = 0.8  # 전일 종가 대비 +0.8%
 SIGNAL_COOLDOWN_SEC = 10.0  # 동일 종목 재신호 쿨다운 (반복 매매 → 단축)
 WARMUP_MIN_TICKS = 10  # baseline 윈도우에 최소 N틱 쌓여야 impulse 판정 허용
 
@@ -81,7 +80,6 @@ class SignalEvent:
             "orderbook_imbalance",
             "tick_impulse",
             "volume_spike",
-            "momentum_breakout",
         ]
         for p in priority:
             if p in self.signals:
@@ -236,22 +234,25 @@ class TickEventEvaluator:
         ):
             matched.append("strength_surge")
 
-        # 5. 레인지 하단 진입 — 급등 후 눌림목 (마하세븐 핵심)
-        # 조건: 구간 폭 충분 + 현재가 하단 30% + 고가가 현재가보다 확실히 위
-        # (= 한번 올랐다가 내려온 "눌림" 상태여야 함. 단순 횡보 제외)
+        # ── 필수 신호: 레인지 하단 진입 — 급등 후 눌림목 (마하세븐 핵심)
         range_width = window.range_width_pct()
         position = window.price_position_in_range()
         range_high = window.range_high()
         details["range_width_pct"] = round(range_width, 3)
         details["range_position"] = round(position, 3)
-        if (
+        is_range_bottom = (
             range_width >= RANGE_MIN_WIDTH_PCT
             and position <= RANGE_BOTTOM_THRESHOLD
-            and range_high > current_price * 1.002  # 고가가 현재가보다 0.2% 이상 위
-        ):
+            and range_high > current_price * 1.002
+        )
+        if is_range_bottom:
             matched.append("range_bottom_entry")
 
-        if len(matched) < self._min_signals:
+        # 진입 조건: range_bottom_entry(필수) + 확인 신호 1개 이상
+        if "range_bottom_entry" not in matched:
+            return None
+        confirm_signals = [s for s in matched if s != "range_bottom_entry"]
+        if not confirm_signals:
             return None
 
         self._last_signal_ts[stock_code] = now

@@ -29,7 +29,6 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.008, "sl_pct": -0.005},
     "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},
     "volume_spike": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},
-    "momentum_breakout": {"timeout_sec": 600, "tp_pct": 0.015, "sl_pct": -0.008},
     # 한봉호 스타일: 구간 하단 매수 → 상단 매도. TP 넓게, 타임아웃 짧게 (반복 매매)
     "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.006, "sl_pct": -0.004},
     # 수급 급변: 체결강도 급등 순간 진입 → 빠른 익절

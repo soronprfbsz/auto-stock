@@ -94,9 +94,7 @@ class TradingEngine(EngineBase):
         self._tick_entry_executor = TickEntryExecutor(
             exit_rules=self._tick_exit_rules,
             circuit_breaker=self._tick_circuit_breaker,
-            min_ratio=self._ps_min_ratio,
-            base_ratio=self._ps_base_ratio,
-            max_ratio=self._ps_max_ratio,
+            position_ratio=0.33,
         )
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
