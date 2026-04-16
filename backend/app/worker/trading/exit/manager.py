@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.worker.trading.executor.risk_manager import calculate_net_profit
+from app.worker.trading.executor.risk_manager import COMMISSION_RATE, TAX_RATE, calculate_net_profit
 from app.worker.trading.exit.parser import resolve_exit_config
 from app.worker.trading.exit.schema import ExitRulesConfig
 
