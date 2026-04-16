@@ -26,12 +26,12 @@ class _EntryState:
 
 
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
-    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.003, "sl_pct": -0.002},
-    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.005, "sl_pct": -0.003},
-    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.005, "sl_pct": -0.003},
-    "momentum_breakout": {"timeout_sec": 600, "tp_pct": 0.010, "sl_pct": -0.005},
+    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.008, "sl_pct": -0.005},
+    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},
+    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},
+    "momentum_breakout": {"timeout_sec": 600, "tp_pct": 0.015, "sl_pct": -0.008},
 }
-_DEFAULT_PARAMS = {"timeout_sec": 180, "tp_pct": 0.005, "sl_pct": -0.003}
+_DEFAULT_PARAMS = {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005}
 
 
 class TickExitRules:
