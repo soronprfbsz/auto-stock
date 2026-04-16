@@ -76,7 +76,32 @@ interface SelectedStock {
   strategyType: string | null;
 }
 
-export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: string; summary?: string; onBack: () => void }) {
+interface ScanDetailContentProps {
+  scanLogId: string;
+  summary?: string;
+  onBack: () => void;
+  // Direct pipeline access (from 2depth)
+  pipelineId?: string | null;
+  stockCode?: string;
+  stockName?: string;
+  strategyType?: string;
+}
+
+export function ScanDetailContent(props: ScanDetailContentProps) {
+  // Direct pipeline access mode — skip stock list, go straight to pipeline view
+  if (props.pipelineId && props.stockCode) {
+    return (
+      <StockPipelineView
+        stockCode={props.stockCode}
+        stockName={props.stockName || props.stockCode}
+        strategyType={props.strategyType || null}
+        pipelineId={props.pipelineId}
+        onBack={props.onBack}
+      />
+    );
+  }
+
+  const { scanLogId, summary, onBack } = props;
   const [selectedStock, setSelectedStock] = useState<SelectedStock | null>(null);
 
   const { data, isLoading } = useQuery({
