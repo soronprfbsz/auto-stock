@@ -625,6 +625,39 @@ class TradingEngine(EngineBase):
         except Exception as e:
             logger.warning("분봉 사전 로드 전체 실패 (무시)", error=str(e), strategy=self._strategy_type)
 
+    async def _seed_tick_evaluator(self, stock_code: str) -> None:
+        """TickEventEvaluator 에 전일 종가 + 20일 평균 거래량을 주입한다.
+
+        Shadow mode 에서 모멘텀 돌파(#4) / 거래량 스파이크(#3) 신호가 정상 동작하려면
+        각 종목의 전일 종가와 일평균 거래량이 필요하다. 신규 종목 첫 틱 시 1회 호출.
+        get_daily_price(period='D') 로 최근 20영업일 일봉을 조회해 캐시한다.
+        """
+        if self._tick_evaluator is None or not self._kis_stock:
+            return
+        try:
+            daily = await self._kis_stock.get_daily_price(stock_code, period="D")
+            if not daily or len(daily) < 2:
+                return
+            # daily[0] = 당일(또는 최근 거래일), daily[1:] = 이전 거래일
+            prev_close = float(daily[1].close_price) if daily[1].close_price > 0 else 0.0
+            recent = daily[1:21]
+            volumes = [int(d.volume) for d in recent if d.volume > 0]
+            avg_vol = sum(volumes) // len(volumes) if volumes else 0
+
+            if prev_close > 0:
+                self._tick_evaluator.update_prev_close(stock_code, prev_close)
+            if avg_vol > 0:
+                self._tick_evaluator.update_day_avg_volume(stock_code, avg_vol)
+            logger.debug(
+                "tick evaluator seed",
+                stock_code=stock_code,
+                prev_close=prev_close,
+                avg_vol=avg_vol,
+                strategy=self._strategy_type,
+            )
+        except Exception as e:
+            logger.debug("tick evaluator seed 실패", stock_code=stock_code, error=str(e))
+
     async def _restore_daily_open_price(self) -> None:
         """장중 재시작 시 당일 정확한 시가를 KIS API로 조회 및 캐시."""
         if not self._kis_stock:
@@ -710,6 +743,11 @@ class TradingEngine(EngineBase):
 
         # 전일 이전 매수 잔여분(intraday carry-over) 강제 청산
         await self._force_close_carryover_holdings()
+
+        # Phase 1: tick evaluator 전일 종가/일평균 거래량 seed (기존 candidate)
+        if self._tick_evaluator and self._candles:
+            for code in list(self._candles.keys()):
+                await self._seed_tick_evaluator(code)
 
         try:
             await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
@@ -1092,6 +1130,8 @@ class TradingEngine(EngineBase):
                         error=str(e),
                         strategy=self._strategy_type,
                     )
+            # Phase 1: 신규 종목 → tick evaluator에 전일 종가 + 일평균 거래량 seed
+            await self._seed_tick_evaluator(stock_code)
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
 
