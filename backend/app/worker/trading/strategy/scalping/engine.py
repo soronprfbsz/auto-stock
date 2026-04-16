@@ -678,6 +678,9 @@ class TradingEngine(EngineBase):
                 for code in codes:
                     if not self._is_running:
                         break
+                    # 블랙리스트 종목은 해제 시각 전까지 호가 REST 요청 자체를 건너뛴다.
+                    if self._tick_evaluator and self._tick_evaluator.is_blacklisted(code, _now):
+                        continue
                     try:
                         asking = await self._kis_stock.get_asking_price(code)
                         if asking and asking.bid_prices and asking.bid_prices[0] > 0:

@@ -142,6 +142,12 @@ class TickEventEvaluator:
             self._tick_windows[stock_code].clear()
         self._orderbooks.pop(stock_code, None)
 
+    def is_blacklisted(self, stock_code: str, now: datetime | None = None) -> bool:
+        """현재 시점 기준 블랙리스트 활성 여부."""
+        now = now or datetime.now(KST)
+        bl_until = self._blacklist.get(stock_code)
+        return bl_until is not None and now < bl_until
+
     # ── 평가 ──────────────────────────────────────────
 
     def evaluate(self, stock_code: str) -> SignalEvent | None:
