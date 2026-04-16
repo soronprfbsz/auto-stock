@@ -136,6 +136,35 @@ class TickWindow:
             return 0.0
         return (window[-1].price - window[0].price) / window[0].price * 100.0
 
+    def range_high(self) -> int:
+        """윈도우 내 최고가."""
+        return max((t.price for t in self._ticks), default=0)
+
+    def range_low(self) -> int:
+        """윈도우 내 최저가."""
+        return min((t.price for t in self._ticks), default=0)
+
+    def price_position_in_range(self) -> float:
+        """현재가가 윈도우 구간 내 어디에 있는지. 0.0=최저, 1.0=최고.
+
+        변동 구간이 0이면 0.5 반환 (판정 불가).
+        """
+        if not self._ticks:
+            return 0.5
+        high = self.range_high()
+        low = self.range_low()
+        if high <= low:
+            return 0.5
+        return (self._ticks[-1].price - low) / (high - low)
+
+    def range_width_pct(self) -> float:
+        """변동 구간 폭 (%). low 대비 high 변화율."""
+        low = self.range_low()
+        high = self.range_high()
+        if low <= 0:
+            return 0.0
+        return (high - low) / low * 100.0
+
     def clear(self) -> None:
         """웹소켓 재연결 등 상태 오염 시 플러시."""
         self._ticks.clear()

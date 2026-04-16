@@ -99,6 +99,7 @@ class TickEntryExecutor:
             "tick_impulse": "체결",
             "volume_spike": "거래량",
             "momentum_breakout": "돌파",
+            "range_bottom_entry": "구간하단",
         }
         trade_reason = "+".join(_abbr.get(s, s) for s in event.signals)
         try:

@@ -36,8 +36,13 @@ IMPULSE_MULTIPLIER = 3.0
 VOLUME_SPIKE_RATIO = 0.02  # 일평균 거래량의 2%
 VOLUME_SPIKE_WINDOW_SEC = 1.0
 BREAKOUT_CHANGE_PCT = 0.8  # 전일 종가 대비 +0.8%
-SIGNAL_COOLDOWN_SEC = 30.0  # 동일 종목 재신호 쿨다운
+SIGNAL_COOLDOWN_SEC = 10.0  # 동일 종목 재신호 쿨다운 (반복 매매 → 단축)
 WARMUP_MIN_TICKS = 10  # baseline 윈도우에 최소 N틱 쌓여야 impulse 판정 허용
+
+# ── 한봉호 스타일 레인지 매매 ────────────────────────────
+RANGE_MIN_WIDTH_PCT = 0.3  # 최소 변동 구간 폭 (너무 좁으면 의미 없음)
+RANGE_BOTTOM_THRESHOLD = 0.3  # 하단 30% 이내에서 매수 (0.0=바닥, 1.0=천장)
+RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 
 # ── 스크리닝 사전 게이트 (3대 원칙) ────────────────────
 # 1. 우상향 추세: 전일 대비 최소 상승률
@@ -60,7 +65,7 @@ class SignalEvent:
     details: dict = field(default_factory=dict)
 
     def primary_signal(self) -> str:
-        priority = ["orderbook_imbalance", "tick_impulse", "volume_spike", "momentum_breakout"]
+        priority = ["range_bottom_entry", "orderbook_imbalance", "tick_impulse", "volume_spike", "momentum_breakout"]
         for p in priority:
             if p in self.signals:
                 return p
@@ -197,10 +202,14 @@ class TickEventEvaluator:
         if day_avg > 0 and recent_vol >= day_avg * VOLUME_SPIKE_RATIO:
             matched.append("volume_spike")
 
-        # 4. 모멘텀 돌파 — change_pct는 사전 게이트에서 이미 계산됨
-        day_high = self._day_high.get(stock_code, 0)
-        if change_pct >= BREAKOUT_CHANGE_PCT and current_price >= day_high:
-            matched.append("momentum_breakout")
+        # 4. 레인지 하단 진입 (한봉호 스타일) ──────────────────
+        # 변동 구간이 충분히 넓고, 현재가가 하단 30% 이내이면 매수 기회
+        range_width = window.range_width_pct()
+        position = window.price_position_in_range()
+        details["range_width_pct"] = round(range_width, 3)
+        details["range_position"] = round(position, 3)
+        if range_width >= RANGE_MIN_WIDTH_PCT and position <= RANGE_BOTTOM_THRESHOLD:
+            matched.append("range_bottom_entry")
 
         if len(matched) < self._min_signals:
             return None

@@ -28,4 +28,4 @@ IS_DEV = settings.app_env == "development"
 # 틱 기반 스캘핑 회로차단기 기본값
 TICK_CB_MAX_DAILY_LOSSES = 9999
 TICK_CB_MAX_DAILY_ENTRIES = 9999
-TICK_CB_REENTRY_COOLDOWN_SEC = 300
+TICK_CB_REENTRY_COOLDOWN_SEC = 30  # 한봉호 스타일: 반복 매매 허용, 30초 쿨다운
