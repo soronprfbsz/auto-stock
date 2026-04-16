@@ -202,7 +202,12 @@ class TradingEngine(EngineBase):
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
                 self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
-            # holding은 건드리지 않음 — KIS sync가 실제 잔고 기반으로 갱신
+            # 전량 매도 시 DB holding 즉시 제거 (KIS sync 60초 대기 없이)
+            if sell_qty >= holding.quantity:
+                try:
+                    await self._portfolio.update_after_sell(holding.stock_code, sell_qty, trade.price)
+                except Exception:
+                    pass  # KIS sync가 나중에 정리
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             self._risk_manager.record_trade(holding.stock_code, trade.total_amount, profit, total_asset)
