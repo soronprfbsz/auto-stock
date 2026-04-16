@@ -164,11 +164,15 @@ async def produce_candidates(
                     stock_code=c.stock_code,
                     stock_name=c.stock_name,
                     phase="candidate",
-                    score=c.volume_change_rate,
+                    score=None,
                     detail=(
                         f"change={c.change_rate:+.2f}% vol_ratio={c.volume_change_rate:.0f}% | scalping_momentum 후보"
                     ),
                     price_at_event=c.current_price,
+                    context={
+                        "volume_change_rate": c.volume_change_rate,
+                        "change_rate": c.change_rate,
+                    },
                     strategy_type=STRATEGY_TYPE,
                     trading_mode=trading_mode,
                     pipeline_id=pipe_id,
