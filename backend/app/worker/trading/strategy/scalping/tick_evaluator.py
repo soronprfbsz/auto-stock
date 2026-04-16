@@ -44,12 +44,12 @@ RANGE_BOTTOM_THRESHOLD = 0.3  # 하단 30% 이내에서 매수 (0.0=바닥, 1.0=
 RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 
 # ── 스크리닝 사전 게이트 (3대 원칙) — 확실한 종목만 진입 ──
-# 1. 우상향 추세: 전일 대비 최소 상승률 (강화)
+# 1. 우상향 추세: 전일 대비 최소 상승률
 SCREENING_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
-# 2. 추적 매수세: 체결강도 임계 (150 이상 = 매수 체결 확실 우위)
-SCREENING_MIN_EXEC_STRENGTH = 150.0
-# 3. 거래량 급증: 일평균 대비 최소 비율 (5초 윈도우 기준, 강화)
-SCREENING_MIN_VOLUME_RATIO = 0.01  # 5초간 일평균의 1.0% 이상
+# 2. 추적 매수세: 체결강도 임계 (120 이상 = 매수 체결 우위)
+SCREENING_MIN_EXEC_STRENGTH = 120.0
+# 3. 거래량 급증: 일평균 대비 최소 비율 (60초 윈도우 기준)
+SCREENING_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 
 # ── 체결강도 급등 감지 (수급 급변) ──────────────────────
 # 최근 1초 체결강도가 직전 5초 평균 대비 이 비율 이상이면 "수급 급변"
@@ -121,7 +121,7 @@ class TickEventEvaluator:
     # ── 이벤트 주입 ───────────────────────────────────
 
     def on_tick(self, stock_code: str, parsed: dict) -> None:
-        window = self._tick_windows.setdefault(stock_code, TickWindow(window_sec=5.0))
+        window = self._tick_windows.setdefault(stock_code, TickWindow(window_sec=60.0))
         tick = window.add_tick(parsed)
         if tick and tick.price > self._day_high.get(stock_code, 0):
             self._day_high[stock_code] = tick.price
@@ -142,50 +142,53 @@ class TickEventEvaluator:
     # ── 평가 ──────────────────────────────────────────
 
     def evaluate(self, stock_code: str) -> SignalEvent | None:
-        """현재 상태를 기준으로 신호 평가."""
+        """신호 평가. 통과 시 SignalEvent, 탈락 시 None."""
+        result, _ = self.evaluate_with_reason(stock_code)
+        return result
+
+    def evaluate_with_reason(self, stock_code: str) -> tuple[SignalEvent | None, str]:
+        """신호 평가 + 탈락 사유 반환. (SignalEvent|None, reason_str)."""
         now = datetime.now(KST)
 
         # 시간대 필터 — 점심시간 변동성 감소 구간 진입 억제
         now_min = now.hour * 60 + now.minute
         if LUNCH_BREAK_START_MIN <= now_min <= LUNCH_BREAK_END_MIN:
-            return None
+            return None, "lunch_break"
 
         # 쿨다운 체크
         last = self._last_signal_ts.get(stock_code)
         if last and now - last < timedelta(seconds=SIGNAL_COOLDOWN_SEC):
-            return None
+            return None, "cooldown"
 
         window = self._tick_windows.get(stock_code)
         if not window or window.tick_count == 0:
-            return None
+            return None, "no_ticks"
 
         current_price = window.latest_price()
         if current_price <= 0:
-            return None
+            return None, "invalid_price"
 
         # ── 스크리닝 사전 게이트 (3대 원칙) ──────────────────
-        # 3가지 모두 통과해야 4대 신호 평가로 진행
 
         # 1. 우상향 추세 — 전일 대비 최소 상승률
         prev_close = self._prev_close.get(stock_code, 0.0)
-        if prev_close > 0:
-            change_pct = (current_price - prev_close) / prev_close * 100.0
-            if change_pct < SCREENING_MIN_CHANGE_PCT:
-                return None
-        else:
-            return None  # 전일 종가 미확보 시 진입 불가
+        if prev_close <= 0:
+            return None, "no_prev_close"
+        change_pct = (current_price - prev_close) / prev_close * 100.0
+        if change_pct < SCREENING_MIN_CHANGE_PCT:
+            return None, f"change_low({change_pct:+.1f}%<{SCREENING_MIN_CHANGE_PCT}%)"
 
-        # 2. 추적 매수세 — 최근 5초 평균 체결강도 > 100 (매수 체결 우위)
+        # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
         if avg_strength < SCREENING_MIN_EXEC_STRENGTH:
-            return None
+            return None, f"strength_low({avg_strength:.0f}<{SCREENING_MIN_EXEC_STRENGTH:.0f})"
 
-        # 3. 거래량 급증 — 5초 윈도우 체결량이 일평균의 0.5% 이상
+        # 3. 거래량 급증
         day_avg = self._day_avg_volume.get(stock_code, 0)
         if day_avg > 0:
             window_vol = window.volume_sum()
             if window_vol < day_avg * SCREENING_MIN_VOLUME_RATIO:
-                return None
+                return None, f"volume_low({window_vol}<{int(day_avg * SCREENING_MIN_VOLUME_RATIO)})"
 
         matched: list[str] = []
         details: dict = {
@@ -250,10 +253,10 @@ class TickEventEvaluator:
 
         # 진입 조건: range_bottom_entry(필수) + 확인 신호 1개 이상
         if "range_bottom_entry" not in matched:
-            return None
+            return None, f"no_range_bottom(width={range_width:.2f}%,pos={position:.2f})"
         confirm_signals = [s for s in matched if s != "range_bottom_entry"]
         if not confirm_signals:
-            return None
+            return None, "no_confirm_signal"
 
         self._last_signal_ts[stock_code] = now
         return SignalEvent(
@@ -263,4 +266,4 @@ class TickEventEvaluator:
             score=len(matched) / 4.0,
             price=current_price,
             details=details,
-        )
+        ), "approved"

@@ -82,6 +82,7 @@ class TradingEngine(EngineBase):
         )
 
         self._tick_signal_count: int = 0
+        self._tick_reject_cache: dict[str, int] = {}  # 파이프라인 기록 반복 방지
         self._tick_evaluator = TickEventEvaluator(min_signals=2)
         self._tick_exit_rules = TickExitRules()
         self._tick_circuit_breaker = TickCircuitBreaker(
@@ -1112,8 +1113,51 @@ class TradingEngine(EngineBase):
                             if "stop_loss" in tick_exit.reason:
                                 self._tick_circuit_breaker.record_loss()
 
-                # 신호 평가 → 매수
-                event = self._tick_evaluator.evaluate(stock_code)
+                # 신호 평가 → 파이프라인 기록 → 매수
+                event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)
+
+                # 파이프라인 추적: 같은 종목+같은 사유 반복 기록 방지 (5분봉 단위 쿨다운)
+                if reason != "cooldown" and reason != "no_ticks":
+                    reject_key = f"{stock_code}:{reason}"
+                    prev = self._tick_reject_cache.get(reject_key)
+                    now_sec = int(time.monotonic())
+                    if prev is None or now_sec - prev >= 30:  # 30초마다 1회 기록
+                        self._tick_reject_cache[reject_key] = now_sec
+                        try:
+                            scan_log = await self._get_latest_scan_log()
+                            if scan_log:
+                                from app.common.logging.scan_detail_logger import record_scan_detail
+
+                                if event is not None:
+                                    await record_scan_detail(
+                                        self._db,
+                                        scan_log_id=scan_log.id,
+                                        stock_code=stock_code,
+                                        stock_name="",
+                                        phase="signal",
+                                        signals=event.signals,
+                                        score=event.score * 100,
+                                        detail=f"tick:{','.join(event.signals)}",
+                                        price_at_event=current_price,
+                                        strategy_type=self._strategy_type,
+                                        trading_mode=self._trading_mode,
+                                    )
+                                else:
+                                    await record_scan_detail(
+                                        self._db,
+                                        scan_log_id=scan_log.id,
+                                        stock_code=stock_code,
+                                        stock_name="",
+                                        phase="entry_rejected",
+                                        block_reason=reason,
+                                        price_at_event=current_price,
+                                        strategy_type=self._strategy_type,
+                                        trading_mode=self._trading_mode,
+                                    )
+                                await self._safe_commit()
+                        except Exception:
+                            await self._safe_rollback()
+
                 if event is not None:
                     self._tick_signal_count += 1
                     logger.info(
