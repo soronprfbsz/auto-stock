@@ -154,17 +154,29 @@ class MultiStrategyEngine:
             self._tasks.append(task)
 
         # reload 감시 + 주기적 배치 task 추가
+        # 백그라운드 태스크마다 별도 DB 세션 — 동일 세션 공유 시 asyncpg
+        # "another operation is in progress" 에러 발생 방지
+        sync_db = async_session_factory()
+        self._engine_sessions.append(sync_db)
+        sync_holding = HoldingSync(sync_db, self._redis)
+
+        backfill_db = async_session_factory()
+        self._engine_sessions.append(backfill_db)
+
+        reconcile_db = async_session_factory()
+        self._engine_sessions.append(reconcile_db)
+
         reload_task = asyncio.create_task(loader.watch_reload(), name="reload-watcher")
         sync_task = asyncio.create_task(
-            periodic_kis_sync(self._holding_sync, kis_stock, is_mock=is_mock),
+            periodic_kis_sync(sync_holding, kis_stock, is_mock=is_mock),
             name="kis-sync",
         )
         backfill_task = asyncio.create_task(
-            periodic_price_backfill(self._db),
+            periodic_price_backfill(backfill_db),
             name="price-backfill",
         )
         reconcile_task = asyncio.create_task(
-            periodic_trade_reconciliation(self._db, self._redis, kis_stock, is_mock=is_mock),
+            periodic_trade_reconciliation(reconcile_db, self._redis, kis_stock, is_mock=is_mock),
             name="trade-reconcile",
         )
         selector_task = asyncio.create_task(
