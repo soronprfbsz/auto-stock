@@ -100,6 +100,7 @@ class TickEntryExecutor:
             "volume_spike": "거래량",
             "momentum_breakout": "돌파",
             "range_bottom_entry": "구간하단",
+            "strength_surge": "수급급변",
         }
         trade_reason = "+".join(_abbr.get(s, s) for s in event.signals)
         try:

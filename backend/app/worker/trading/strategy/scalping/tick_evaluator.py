@@ -47,10 +47,20 @@ RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 # ── 스크리닝 사전 게이트 (3대 원칙) ────────────────────
 # 1. 우상향 추세: 전일 대비 최소 상승률
 SCREENING_MIN_CHANGE_PCT = 0.3  # +0.3% 이상 상승 중
-# 2. 추적 매수세: 체결강도 임계 (100 초과 = 매수 체결 우위)
-SCREENING_MIN_EXEC_STRENGTH = 100.0
+# 2. 추적 매수세: 체결강도 임계 (120 이상 = 매수 체결 확실 우위)
+SCREENING_MIN_EXEC_STRENGTH = 120.0
 # 3. 거래량 급증: 일평균 대비 최소 비율 (5초 윈도우 기준)
 SCREENING_MIN_VOLUME_RATIO = 0.005  # 5초간 일평균의 0.5% 이상
+
+# ── 체결강도 급등 감지 (수급 급변) ──────────────────────
+# 최근 1초 체결강도가 직전 5초 평균 대비 이 비율 이상이면 "수급 급변"
+STRENGTH_SURGE_RATIO = 1.5  # 1.5배 급등
+STRENGTH_SURGE_MIN = 150.0  # 급등 시 절대값도 150 이상이어야
+
+# ── 시간대 필터 ─────────────────────────────────────────
+# 점심시간(11:20~12:30) 변동성 감소 구간 → 진입 억제
+LUNCH_BREAK_START_MIN = 11 * 60 + 20  # 11:20
+LUNCH_BREAK_END_MIN = 12 * 60 + 30  # 12:30
 
 
 @dataclass(slots=True)
@@ -65,7 +75,14 @@ class SignalEvent:
     details: dict = field(default_factory=dict)
 
     def primary_signal(self) -> str:
-        priority = ["range_bottom_entry", "orderbook_imbalance", "tick_impulse", "volume_spike", "momentum_breakout"]
+        priority = [
+            "range_bottom_entry",
+            "strength_surge",
+            "orderbook_imbalance",
+            "tick_impulse",
+            "volume_spike",
+            "momentum_breakout",
+        ]
         for p in priority:
             if p in self.signals:
                 return p
@@ -127,8 +144,13 @@ class TickEventEvaluator:
     # ── 평가 ──────────────────────────────────────────
 
     def evaluate(self, stock_code: str) -> SignalEvent | None:
-        """현재 상태를 기준으로 신호 평가. 기록은 `record_shadow_signal` 이 담당."""
+        """현재 상태를 기준으로 신호 평가."""
         now = datetime.now(KST)
+
+        # 시간대 필터 — 점심시간 변동성 감소 구간 진입 억제
+        now_min = now.hour * 60 + now.minute
+        if LUNCH_BREAK_START_MIN <= now_min <= LUNCH_BREAK_END_MIN:
+            return None
 
         # 쿨다운 체크
         last = self._last_signal_ts.get(stock_code)
@@ -202,7 +224,19 @@ class TickEventEvaluator:
         if day_avg > 0 and recent_vol >= day_avg * VOLUME_SPIKE_RATIO:
             matched.append("volume_spike")
 
-        # 4. 레인지 하단 진입 (한봉호 스타일) ──────────────────
+        # 4. 체결강도 급등 (수급 급변 감지) ────────────────────
+        # 최근 1초 체결강도가 직전 5초 평균 대비 1.5배 이상 급등 + 절대값 150+
+        strength_now = window.avg_exec_strength(1.0)
+        strength_base = window.avg_exec_strength(5.0)
+        details["strength_now"] = round(strength_now, 1)
+        if (
+            strength_base > 0
+            and strength_now >= strength_base * STRENGTH_SURGE_RATIO
+            and strength_now >= STRENGTH_SURGE_MIN
+        ):
+            matched.append("strength_surge")
+
+        # 5. 레인지 하단 진입 (한봉호 스타일) ──────────────────
         # 변동 구간이 충분히 넓고, 현재가가 하단 30% 이내이면 매수 기회
         range_width = window.range_width_pct()
         position = window.price_position_in_range()
