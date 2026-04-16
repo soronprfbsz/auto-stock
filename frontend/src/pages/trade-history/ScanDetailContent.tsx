@@ -26,7 +26,7 @@ interface StockSummary {
   strategyType: string | null;
   latestPhase: string;
   latestPipelineId: string | null;
-  count: number;
+  latestBlockReason: string | null;
 }
 
 function buildStockList(items: PipelineEntry[]): StockSummary[] {
@@ -45,7 +45,7 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
         strategyType: latest.strategyType,
         latestPhase: latest.phase,
         latestPipelineId: latest.pipelineId,
-        count: details.length,
+        latestBlockReason: latest.blockReason || latest.detail || null,
       };
     })
     .sort((a, b) => {
@@ -136,9 +136,11 @@ export function ScanDetailContent({ scanLogId, summary, onBack }: { scanLogId: s
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="font-semibold text-sm">{s.stockName || s.stockCode}</span>
                   <span className="text-tx-3 text-xs num">{s.stockCode}</span>
-                  <span className="text-tx-4 text-[10px]">{s.count}건</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  {s.latestBlockReason && (
+                    <span className="text-tx-3 text-[10px] max-w-[200px] truncate">{s.latestBlockReason}</span>
+                  )}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
                   <ChevronRight size={14} className="text-tx-4" />
                 </div>
