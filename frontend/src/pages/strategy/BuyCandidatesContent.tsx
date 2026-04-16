@@ -197,14 +197,20 @@ export function BuyCandidatesContent() {
                       </div>
                     </div>
 
-                    {/* 점수 + 토글 */}
+                    {/* 점수 + 포지션 등급 색상 */}
                     <div className="flex items-center gap-2 shrink-0">
-                      {displayScore != null && scoreScale != null && (
-                        <div className="text-right">
-                          <p className={`text-lg font-bold num leading-tight ${scorePassed ? "text-gold" : "text-tx-3"}`}>{displayScore.toFixed(0)}</p>
-                          <p className="text-[9px] text-tx-3">/{scoreScale}점</p>
-                        </div>
-                      )}
+                      {displayScore != null && scoreScale != null && (() => {
+                        // 포지션 등급별 색상: max(≥80) 녹색, base(≥50) 금색, min(<50) 회색
+                        const normalized = scoreScale !== 100 ? (displayScore / scoreScale) * 100 : displayScore;
+                        const tierColor = normalized >= 80 ? "text-emerald-400" : normalized >= 50 ? "text-gold" : "text-tx-3";
+                        const tierLabel = normalized >= 80 ? "MAX" : normalized >= 50 ? "BASE" : "MIN";
+                        return (
+                          <div className="text-right">
+                            <p className={`text-lg font-bold num leading-tight ${tierColor}`}>{displayScore.toFixed(0)}</p>
+                            <p className={`text-[9px] ${tierColor} opacity-70`}>/{scoreScale}점 · {tierLabel}</p>
+                          </div>
+                        );
+                      })()}
                       <button
                         onClick={() => setExpandedId(isExpanded ? null : d.id)}
                         className="p-1 text-tx-3 hover:text-tx rounded transition-colors"

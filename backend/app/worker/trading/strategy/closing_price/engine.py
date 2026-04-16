@@ -201,6 +201,12 @@ class ClosingPriceEngine(EngineBase):
         """14:30 종목 스캔 — AI 필터 포함"""
         from app.common.logging.scan_logger import record_scan
 
+        def _format_rejection_summary(rejection_counts: dict[str, int], top_k: int = 3) -> str:
+            if not rejection_counts:
+                return ""
+            parts = [f"{k}:{v}" for k, v in sorted(rejection_counts.items(), key=lambda kv: kv[1], reverse=True)[:top_k]]
+            return f" | 탈락상위[{', '.join(parts)}]"
+
         label = "종가돌파추격" if self._strategy_type == "breakout" else "Dante(Core)"
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
 
@@ -211,21 +217,7 @@ class ClosingPriceEngine(EngineBase):
             scanner = BreakoutScanner(scanner_cfg)
         else:
             scanner = ClosingPriceScanner(scanner_cfg)
-        raw_candidates = await scanner.scan(kis_stock)
-
-        if not raw_candidates:
-            logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
-            self._candidates = []
-            await record_scan(
-                self._db,
-                self._strategy_type,
-                total_checked=50,
-                status="no_data",
-                message=f"{label}: 조건 충족 종목 없음",
-                strategy_config_id=strategy_config_id,
-                trading_mode=self._trading_mode,
-            )
-            return
+        raw_candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
 
         # AI 필터 — 병렬 처리
         from app.common.logging.ai_decision_logger import save_ai_decision
@@ -315,20 +307,25 @@ class ClosingPriceEngine(EngineBase):
             for c in self._candidates:
                 msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
             await send_telegram(msg)
+        elif not raw_candidates:
+            logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
 
         logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
         from app.common.logging.scan_logger import record_scan
 
+        status = "no_data" if not raw_candidates else "success"
+        base_message = (
+            f"{label}: {diagnostics.total_checked}건 스캔 → "
+            f"{len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보"
+        )
         scan_log = await record_scan(
             self._db,
             self._strategy_type,
-            total_checked=len(raw_candidates) + 50,  # scanner에서 필터 전 대략 50
+            total_checked=diagnostics.total_checked,
             candidates_found=len(raw_candidates),
             candidates_passed=len(self._candidates),
-            message=(
-                f"{label}: {len(raw_candidates) + 50}건 스캔 → "
-                f"{len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보"
-            ),
+            status=status,
+            message=f"{base_message}{_format_rejection_summary(diagnostics.rejection_counts)}",
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
@@ -352,7 +349,22 @@ class ClosingPriceEngine(EngineBase):
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
+                strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
+            )
+        for r in diagnostics.rejected:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=r.stock_code,
+                stock_name=r.stock_name,
+                phase="quality_block",
+                block_reason=r.reason,
+                detail=(r.detail or r.reason)[:200],
+                price_at_event=r.current_price,
+                trading_mode=self._trading_mode,
+                strategy_type=self._strategy_type,
+                pipeline_id=str(uuid4()),
             )
         await self._db.commit()
 
