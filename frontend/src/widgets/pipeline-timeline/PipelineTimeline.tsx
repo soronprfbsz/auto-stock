@@ -41,6 +41,8 @@ export const PHASE_CONFIG: Record<string, PhaseInfo> = {
   candidate: { label: "후보 감지", variant: "default" },
   regime_blocked: { label: "횡보 차단", variant: "danger" },
   signal: { label: "신호 감지", variant: "info" },
+  score_pass: { label: "스코어 통과", variant: "success" },
+  score_block: { label: "스코어 차단", variant: "danger" },
   ai_block: { label: "AI 차단", variant: "warning" },
   ai_pass: { label: "AI 승인", variant: "success" },
   ai_buy: { label: "AI 승인", variant: "success" },
