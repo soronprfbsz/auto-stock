@@ -5,6 +5,18 @@ from datetime import datetime
 from app.common.schema import CamelModel
 
 
+class StrategyFunnelResponse(CamelModel):
+    strategy_type: str
+    strategy_label: str | None = None
+    strategy_color: str | None = None
+    total_scanned: int = 0
+    candidates_found: int = 0
+    filter_passed: int = 0
+    candidates_passed: int = 0
+    scan_count: int = 0
+    latest_scanned_at: datetime | None = None
+
+
 class ScanLogResponse(CamelModel):
     id: str
     strategy_config_id: str | None = None
