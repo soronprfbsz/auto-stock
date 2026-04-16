@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
@@ -734,7 +735,9 @@ class TradingEngine(EngineBase):
         except Exception as e:
             logger.error("시가 복구 루틴 실패 (무시)", error=str(e), strategy=self._strategy_type)
 
-    async def _get_latest_scan_log(self) -> ScanLog | None:
+    async def _get_latest_scan_log(self):
+        from app.domains.scan_log.models import ScanLog
+
         return (
             await self._db.execute(
                 select(ScanLog)
