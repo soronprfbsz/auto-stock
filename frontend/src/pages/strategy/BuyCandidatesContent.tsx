@@ -49,11 +49,14 @@ function parseRsiMeta(reportNm: string): { rsi?: string; bb?: string; crossType?
   return { rsi: rsiMatch?.[1], bb: bbMatch?.[1], crossType: cross };
 }
 
-function getStatusInfo(d: Disclosure): { label: string; variant: "success" | "warning" | "default" | "info" } {
-  if (d.enteredAt) return { label: "진입", variant: "success" };
-  if (d.excludeReason) return { label: "제외", variant: "default" };
-  if (d.isActionable) return { label: "대기", variant: "warning" };
-  return { label: "미달", variant: "default" };
+type Tier = "max" | "base" | "min";
+
+function getPositionTier(displayScore: number | null, scoreScale: number | null): Tier | null {
+  if (displayScore == null || scoreScale == null || scoreScale <= 0) return null;
+  const normalized = scoreScale !== 100 ? (displayScore / scoreScale) * 100 : displayScore;
+  if (normalized >= 80) return "max";
+  if (normalized >= 50) return "base";
+  return "min";
 }
 
 const REALTIME_STRATEGIES = new Set(["scalping", "scalping_momentum", "daytrading"]);
@@ -87,8 +90,9 @@ export function BuyCandidatesContent() {
   const summary = data?.items
     ? {
         total: data.pagination.totalCount,
-        actionable: data.items.filter((d) => d.isActionable && !d.enteredAt).length,
-        entered: data.items.filter((d) => d.enteredAt).length,
+        max: data.items.filter((d) => getPositionTier(getDisplayScore(d.entryScore, d.aiScore), getDisplayScoreScale(d.entryScore, d.aiScore)) === "max").length,
+        base: data.items.filter((d) => getPositionTier(getDisplayScore(d.entryScore, d.aiScore), getDisplayScoreScale(d.entryScore, d.aiScore)) === "base").length,
+        min: data.items.filter((d) => getPositionTier(getDisplayScore(d.entryScore, d.aiScore), getDisplayScoreScale(d.entryScore, d.aiScore)) === "min").length,
       }
     : null;
 
@@ -129,12 +133,16 @@ export function BuyCandidatesContent() {
             <span className="ml-2 text-sm font-bold num">{summary.total}</span>
           </div>
           <div className="py-1.5 px-3 rounded-md bg-bg">
-            <span className="text-[10px] text-gold">대기</span>
-            <span className="ml-2 text-sm font-bold num text-gold">{summary.actionable}</span>
+            <span className="text-[10px] text-emerald-400">MAX</span>
+            <span className="ml-2 text-sm font-bold num text-emerald-400">{summary.max}</span>
           </div>
           <div className="py-1.5 px-3 rounded-md bg-bg">
-            <span className="text-[10px] text-green-500">진입</span>
-            <span className="ml-2 text-sm font-bold num text-green-500">{summary.entered}</span>
+            <span className="text-[10px] text-gold">BASE</span>
+            <span className="ml-2 text-sm font-bold num text-gold">{summary.base}</span>
+          </div>
+          <div className="py-1.5 px-3 rounded-md bg-bg">
+            <span className="text-[10px] text-tx-3">MIN</span>
+            <span className="ml-2 text-sm font-bold num text-tx-2">{summary.min}</span>
           </div>
         </div>
       )}
@@ -151,10 +159,18 @@ export function BuyCandidatesContent() {
           {data.items.map((d) => {
             const strategyType = getStrategyTypeFromReport(d.reportNm);
             const rsiMeta = parseRsiMeta(d.reportNm);
-            const status = getStatusInfo(d);
             const isExpanded = expandedId === d.id;
             const displayScore = getDisplayScore(d.entryScore, d.aiScore);
             const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);
+            const tier = getPositionTier(displayScore, scoreScale);
+            const tierStyle =
+              tier === "max"
+                ? { label: "MAX", variant: "success" as const }
+                : tier === "base"
+                  ? { label: "BASE", variant: "warning" as const }
+                  : tier === "min"
+                    ? { label: "MIN", variant: "default" as const }
+                    : null;
 
             return (
               <div key={d.id} className={`ui-card overflow-hidden ${d.isActionable && !d.enteredAt ? "border-gold/20" : ""}`}>
@@ -168,7 +184,7 @@ export function BuyCandidatesContent() {
                           <span className="text-sm font-semibold">{d.corpName}</span>
                           <span className="text-xs text-tx-3 num ml-1.5">{d.stockCode}</span>
                         </Link>
-                        <Badge variant={status.variant}>{status.label}</Badge>
+                        {tierStyle && <Badge variant={tierStyle.variant}>{tierStyle.label}</Badge>}
                         <span className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
                       </div>
 
@@ -202,11 +218,10 @@ export function BuyCandidatesContent() {
                         // 포지션 등급별 색상: max(≥80) 녹색, base(≥50) 금색, min(<50) 회색
                         const normalized = scoreScale !== 100 ? (displayScore / scoreScale) * 100 : displayScore;
                         const tierColor = normalized >= 80 ? "text-emerald-400" : normalized >= 50 ? "text-gold" : "text-tx-3";
-                        const tierLabel = normalized >= 80 ? "MAX" : normalized >= 50 ? "BASE" : "MIN";
                         return (
                           <div className="text-right">
                             <p className={`text-lg font-bold num leading-tight ${tierColor}`}>{displayScore.toFixed(0)}</p>
-                            <p className={`text-[9px] ${tierColor} opacity-70`}>/{scoreScale}점 · {tierLabel}</p>
+                            <p className={`text-[9px] ${tierColor} opacity-70`}>/{scoreScale}점</p>
                           </div>
                         );
                       })()}
