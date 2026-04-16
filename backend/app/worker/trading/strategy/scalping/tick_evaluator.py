@@ -156,7 +156,7 @@ class TickEventEvaluator:
         # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
         bl_until = self._blacklist.get(stock_code)
         if bl_until and now < bl_until:
-            return None, "blacklisted"
+            return None, f"blacklisted({bl_until.strftime('%H:%M:%S')} 해제)"
 
         # 시간대 필터 — 점심시간 변동성 감소 구간 진입 억제
         now_min = now.hour * 60 + now.minute
