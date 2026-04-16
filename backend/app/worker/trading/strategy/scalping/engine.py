@@ -661,7 +661,20 @@ class TradingEngine(EngineBase):
         poll_interval = 5.0  # mock 4req/s 공유 환경 → 5초 간격 (다른 전략과 경쟁 완화)
         while self._is_running:
             try:
-                codes = list(self._candles.keys())[:5]  # 최대 5종목 (1req/s 이하)
+                # 장외 시간에는 폴링 중지 — API 낭비 방지
+                from app.common.market.timezone import now_kst as _now_kst
+
+                _now = _now_kst()
+                _now_min = _now.hour * 60 + _now.minute
+                if (
+                    not is_kr_business_day(_now)
+                    or _now_min < MARKET_OPEN_HOUR * 60
+                    or _now_min >= MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+                ):
+                    await asyncio.sleep(60)
+                    continue
+
+                codes = list(self._candles.keys())[:5]
                 for code in codes:
                     if not self._is_running:
                         break
