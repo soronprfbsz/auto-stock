@@ -42,7 +42,61 @@ from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.rest_client import KisRestClient
 
 
-async def _run(stock_code: str, quantity: int, iterations: int = 10) -> None:
+def _kr_tick_size(price: int) -> int:
+    """한국 주식 호가단위 (일반 종목 기준).
+
+    2,000 미만: 1
+    2,000~5,000: 5
+    5,000~20,000: 10
+    20,000~50,000: 50
+    50,000~200,000: 100
+    200,000~500,000: 500
+    500,000 이상: 1000
+    """
+    if price < 2_000:
+        return 1
+    if price < 5_000:
+        return 5
+    if price < 20_000:
+        return 10
+    if price < 50_000:
+        return 50
+    if price < 200_000:
+        return 100
+    if price < 500_000:
+        return 500
+    return 1_000
+
+
+def _round_to_tick(price: int, tick: int) -> int:
+    return (price // tick) * tick
+
+
+async def _raw_post(client, path: str, tr_id_name: str, body: dict, max_retries: int = 8) -> tuple[dict, float]:
+    """KisRestClient dispatcher 우회 POST.
+
+    서버측 rate limit(EGW00201) 은 여전히 응답되므로 수동 backoff 재시도.
+    Returns:
+        (data, latency_ms) — **성공한 마지막 시도의 _request_once 호출 시간만** 반환.
+        rate limit 재시도로 인한 sleep 시간은 제외된다.
+    """
+    from app.external.kis.exceptions import KisRateLimitedError
+
+    delay = 0.8
+    for attempt in range(max_retries):
+        t0 = time.monotonic()
+        try:
+            data = await client._request_once("POST", path, tr_id_name, body=body)
+            return data, (time.monotonic() - t0) * 1000
+        except KisRateLimitedError:
+            if attempt == max_retries - 1:
+                raise
+            await asyncio.sleep(delay)
+            delay = min(delay * 1.5, 4.0)
+    raise RuntimeError("unreachable")
+
+
+async def _run(stock_code: str, quantity: int, iterations: int = 10, raw: bool = False) -> None:
     redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
     redis_client = aioredis.from_url(redis_url, decode_responses=True)
     try:
@@ -52,7 +106,9 @@ async def _run(stock_code: str, quantity: int, iterations: int = 10) -> None:
             sys.exit(2)
 
         auth = KisAuth(redis_client=redis_client, mode=mode)
-        stock = KisDomesticStock(KisRestClient(auth))
+        rest_client = KisRestClient(auth)
+        stock = KisDomesticStock(rest_client)
+        print(f"[mode] {'RAW (dispatcher 우회)' if raw else 'dispatched (기본)'}")
 
         # 1) 현재가 조회 → 체결 안 될 가격(현재가 -10%) 계산
         price_data = await stock.get_price(stock_code)
@@ -61,42 +117,130 @@ async def _run(stock_code: str, quantity: int, iterations: int = 10) -> None:
             print("[abort] 현재가 조회 실패")
             sys.exit(3)
 
-        floor_price = int(current_price * 0.90 // 10 * 10)  # 10원 단위 내림
-        print(f"[info] {stock_code} 현재가={current_price:,} → 주문가={floor_price:,} (체결 안 될 가격)")
+        tick = _kr_tick_size(current_price)
+        floor_price = _round_to_tick(int(current_price * 0.90), tick)
+        print(f"[info] {stock_code} 현재가={current_price:,} tick={tick} → 원주문가={floor_price:,} (체결 안 될 가격)")
+        print("[note] KIS 정정은 1회당 원주문이 소멸되는 구조라 iteration 별로 buy→modify→cancel 사이클을 돈다.")
 
-        # 2) 지정가 매수 주문 접수
-        t0 = time.monotonic()
-        buy_resp = await stock.buy_order(stock_code, quantity, price=floor_price)
-        buy_latency = (time.monotonic() - t0) * 1000
-        if not buy_resp.is_success:
-            print(f"[abort] 매수 주문 실패: {buy_resp.message}")
-            sys.exit(4)
-        order_no = buy_resp.order_no
-        print(f"[ok] 원주문 접수 order_no={order_no} latency={buy_latency:.1f}ms")
-
-        # 3) N회 정정주문 호출 (가격을 -10.1%, -10.2%, ... 로 조금씩 변경)
+        # N회: buy → modify(측정) → cancel 사이클
         latencies: list[float] = []
+        buy_latencies: list[float] = []
+
+        # 주문 body 공통 필드 (raw 모드에서 _raw_post 에 그대로 전달)
+        cano = stock._cano  # type: ignore[attr-defined]
+        acnt_prdt_cd = stock._acnt_prdt_cd  # type: ignore[attr-defined]
+
+        def _buy_body(price: int) -> dict:
+            return {
+                "CANO": cano,
+                "ACNT_PRDT_CD": acnt_prdt_cd,
+                "PDNO": stock_code,
+                "ORD_DVSN": "00",
+                "ORD_QTY": str(quantity),
+                "ORD_UNPR": str(price),
+            }
+
+        def _modify_body(order_no: str, price: int) -> dict:
+            return {
+                "CANO": cano,
+                "ACNT_PRDT_CD": acnt_prdt_cd,
+                "KRX_FWDG_ORD_ORGNO": "",
+                "ORGN_ODNO": order_no,
+                "ORD_DVSN": "00",
+                "RVSE_CNCL_DVSN_CD": "01",
+                "ORD_QTY": str(quantity),
+                "ORD_UNPR": str(price),
+                "QTY_ALL_ORD_YN": "Y",
+            }
+
+        def _cancel_body(order_no: str) -> dict:
+            return {
+                "CANO": cano,
+                "ACNT_PRDT_CD": acnt_prdt_cd,
+                "KRX_FWDG_ORD_ORGNO": "",
+                "ORGN_ODNO": order_no,
+                "ORD_DVSN": "00",
+                "RVSE_CNCL_DVSN_CD": "02",
+                "ORD_QTY": str(quantity),
+                "ORD_UNPR": "0",
+                "QTY_ALL_ORD_YN": "Y",
+            }
+
+        from app.external.kis.constants import API_PATHS
+
         for i in range(1, iterations + 1):
-            new_price = floor_price - (10 * i)  # 10원씩 내림 (여전히 체결 안 됨)
-            t0 = time.monotonic()
-            resp = await stock.modify_order(order_no, stock_code, quantity, new_price)
-            lat = (time.monotonic() - t0) * 1000
-            latencies.append(lat)
-            status = "ok" if resp.is_success else f"FAIL: {resp.message}"
-            print(f"[#{i:02d}] modify → {new_price:,}원  latency={lat:6.1f}ms  {status}")
-            if not resp.is_success:
-                # 정정 거부되면 이후 반복 의미 없음
-                break
-            await asyncio.sleep(0.1)  # 호출 간 100ms 간격
+            # (a) 원주문 접수
+            try:
+                if raw:
+                    buy_data, buy_lat = await _raw_post(
+                        rest_client, API_PATHS["order_cash"], "buy", _buy_body(floor_price)
+                    )
+                    order_no = (buy_data.get("output") or {}).get("ODNO", "")
+                    buy_ok = bool(order_no)
+                    buy_msg = buy_data.get("msg1", "")
+                else:
+                    t0 = time.monotonic()
+                    buy_resp = await stock.buy_order(stock_code, quantity, price=floor_price)
+                    buy_lat = (time.monotonic() - t0) * 1000
+                    order_no = buy_resp.order_no
+                    buy_ok = buy_resp.is_success
+                    buy_msg = buy_resp.message
+            except Exception as e:
+                print(f"[#{i:02d}] buy 예외 — {e}")
+                await asyncio.sleep(1.5 if raw else 0.5)
+                continue
+            buy_latencies.append(buy_lat)
+            if not buy_ok:
+                print(f"[#{i:02d}] buy FAIL: {buy_msg}")
+                await asyncio.sleep(1.5 if raw else 0.5)
+                continue
 
-        # 4) 주문 취소 (정리)
-        try:
-            cancel_resp = await stock.cancel_order(order_no, stock_code, quantity)
-            print(f"[cleanup] 주문 취소 success={cancel_resp.is_success} msg={cancel_resp.message}")
-        except Exception as e:
-            print(f"[cleanup-warn] 취소 실패: {e}")
+            # (b) 정정 (가격 -tick 내림) — 레이턴시 측정 대상
+            new_price = floor_price - tick
+            try:
+                if raw:
+                    mod_data, mod_lat = await _raw_post(
+                        rest_client, API_PATHS["order_cancel"], "modify", _modify_body(order_no, new_price)
+                    )
+                    mod_ok = mod_data.get("rt_cd", "") == "0"
+                    mod_msg = mod_data.get("msg1", "")
+                    new_order_no = (mod_data.get("output") or {}).get("ODNO", "") or order_no
+                else:
+                    t1 = time.monotonic()
+                    mod_resp = await stock.modify_order(order_no, stock_code, quantity, new_price)
+                    mod_lat = (time.monotonic() - t1) * 1000
+                    mod_ok = mod_resp.is_success
+                    mod_msg = mod_resp.message
+                    new_order_no = mod_resp.order_no or order_no
+            except Exception as e:
+                print(f"[#{i:02d}] modify 예외 — {e}")
+                try:
+                    if raw:
+                        await _raw_post(rest_client, API_PATHS["order_cancel"], "cancel", _cancel_body(order_no))
+                    else:
+                        await stock.cancel_order(order_no, stock_code, quantity)
+                except Exception:
+                    pass
+                await asyncio.sleep(1.5 if raw else 0.5)
+                continue
+            latencies.append(mod_lat)
+            status = "ok" if mod_ok else f"FAIL:{mod_msg}"
 
-        # 5) 통계
+            # (c) 취소
+            try:
+                if raw:
+                    await _raw_post(rest_client, API_PATHS["order_cancel"], "cancel", _cancel_body(new_order_no))
+                else:
+                    await stock.cancel_order(new_order_no, stock_code, quantity)
+            except Exception:
+                pass
+
+            print(f"[#{i:02d}] buy={buy_lat:6.1f}ms  modify={mod_lat:6.1f}ms  {status}")
+            # raw 모드: 모의 4 req/s 제한 + dispatcher 우회로 자체 재시도가 없으므로
+            # iteration 간 충분한 간격이 필요 (1 iter = 3 call = 0.75초 이상).
+            await asyncio.sleep(2.5 if raw else 0.5)
+
+        # 통계
         if latencies:
             print()
             print("=== 정정주문 레이턴시 통계 ===")
@@ -123,10 +267,12 @@ def main() -> None:
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(1)
-    stock_code = sys.argv[1]
-    quantity = int(sys.argv[2]) if len(sys.argv) >= 3 else 1
-    iterations = int(sys.argv[3]) if len(sys.argv) >= 4 else 10
-    asyncio.run(_run(stock_code, quantity, iterations))
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    raw = "--raw" in sys.argv
+    stock_code = args[0]
+    quantity = int(args[1]) if len(args) >= 2 else 1
+    iterations = int(args[2]) if len(args) >= 3 else 10
+    asyncio.run(_run(stock_code, quantity, iterations, raw=raw))
 
 
 if __name__ == "__main__":
