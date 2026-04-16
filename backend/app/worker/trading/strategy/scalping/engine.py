@@ -659,10 +659,10 @@ class TradingEngine(EngineBase):
         """
         from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
 
-        poll_interval = 2.0
+        poll_interval = 5.0  # mock 4req/s 공유 환경 → 5초 간격 (다른 전략과 경쟁 완화)
         while self._is_running:
             try:
-                codes = list(self._candles.keys())[:10]  # 최대 10종목
+                codes = list(self._candles.keys())[:5]  # 최대 5종목 (1req/s 이하)
                 for code in codes:
                     if not self._is_running:
                         break

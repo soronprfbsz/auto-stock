@@ -80,8 +80,8 @@ class TickExitRules:
             )
 
         # 모멘텀 소멸 조기 탈출 (마하세븐: 1~2분 상승 못하면 손절)
-        # 60초 경과 + 수익 0% 이하 = 상승 모멘텀 없음 → 현재가에 청산
-        if elapsed >= 60 and pnl_pct <= 0:
+        # 90초 경과 + 수익 0% 이하 = 상승 모멘텀 없음 → 현재가에 청산
+        if elapsed >= 90 and pnl_pct <= 0:
             return TickExitSignal(
                 stock_code=stock_code,
                 reason="tick_no_momentum",
