@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import func as sa_func
+from sqlalchemy import case, func as sa_func
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,6 +121,86 @@ class ScanDetailRepository:
         ).all()
 
         return results, total
+
+    async def find_candidates_paginated(
+        self,
+        strategy_type: str | None = None,
+        phase_filter: list[str] | None = None,
+        from_dt: datetime | None = None,
+        to_dt: datetime | None = None,
+        page: int = 1,
+        per_page: int = 20,
+    ) -> tuple[list, int]:
+        """pipeline_id별 최심 phase 기준 후보 종목 통합 조회"""
+        # Phase 깊이 순서 (높을수록 파이프라인 진행이 깊음)
+        phase_order = case(
+            (ScanDetail.phase == "entry", 10),
+            (ScanDetail.phase == "entry_approved", 10),
+            (ScanDetail.phase == "ai_pass", 7),
+            (ScanDetail.phase == "score_pass", 7),
+            (ScanDetail.phase == "quality_pass", 6),
+            (ScanDetail.phase == "ai_block", 5),
+            (ScanDetail.phase == "score_block", 5),
+            (ScanDetail.phase == "quality_block", 4),
+            (ScanDetail.phase == "signal", 3),
+            (ScanDetail.phase == "candidate", 1),
+            else_=2,
+        )
+
+        # 기본 필터
+        base = [
+            ScanDetail.trading_mode == self._trading_mode,
+            ScanDetail.pipeline_id.isnot(None),
+        ]
+        if strategy_type:
+            types = parse_strategy_types(strategy_type)
+            if types:
+                base.append(ScanDetail.strategy_type.in_(types))
+        if from_dt:
+            base.append(ScanDetail.created_at >= from_dt)
+        if to_dt:
+            base.append(ScanDetail.created_at <= to_dt)
+
+        # 서브쿼리: pipeline_id 내에서 phase 깊이 + 시간순 정렬
+        sub = (
+            select(
+                ScanDetail.stock_code,
+                ScanDetail.stock_name,
+                ScanDetail.strategy_type,
+                ScanDetail.pipeline_id,
+                ScanDetail.phase,
+                ScanDetail.score,
+                ScanDetail.block_reason,
+                ScanDetail.detail,
+                ScanDetail.price_at_event,
+                ScanDetail.created_at,
+                sa_func.count().over(partition_by=ScanDetail.pipeline_id).label("phase_count"),
+                sa_func.row_number()
+                .over(
+                    partition_by=ScanDetail.pipeline_id,
+                    order_by=(phase_order.desc(), ScanDetail.created_at.desc()),
+                )
+                .label("rn"),
+            ).where(*base)
+        ).subquery()
+
+        # pipeline별 최상위 1건 선택
+        query = select(sub).where(sub.c.rn == 1)
+
+        # 결과에 대한 phase 필터
+        if phase_filter:
+            query = query.where(sub.c.phase.in_(phase_filter))
+
+        query = query.order_by(sub.c.created_at.desc())
+
+        # 총 건수
+        count_q = select(sa_func.count()).select_from(query.subquery())
+        total = (await self._db.execute(count_q)).scalar() or 0
+
+        # 페이징
+        query = query.offset((page - 1) * per_page).limit(per_page)
+        result = await self._db.execute(query)
+        return result.all(), total
 
     async def find_by_pipeline(self, pipeline_id: str) -> list[ScanDetail]:
         """pipeline_id에 속한 모든 ScanDetail 조회 (시간 오름차순)"""
