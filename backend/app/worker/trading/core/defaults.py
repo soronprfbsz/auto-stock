@@ -24,3 +24,14 @@ SUBSCRIBE_REQUEST_CHANNEL = "collector:subscribe_request"
 
 # 환경
 IS_DEV = settings.app_env == "development"
+
+# Phase 2: 틱 기반 스캘핑 모드
+SCALPING_TICK_MODE_OPTIONS = ("off", "shadow", "paper", "live")
+
+# 틱 진입 회로차단기 기본값
+TICK_CB_MAX_DAILY_LOSSES = 99
+TICK_CB_MAX_DAILY_ENTRIES = 9999
+TICK_CB_REENTRY_COOLDOWN_SEC = 300
+
+# 틱 진입 포지션 비율 (전체 자본 대비)
+TICK_POSITION_RATIO = 0.02

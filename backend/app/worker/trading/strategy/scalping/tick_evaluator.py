@@ -51,6 +51,13 @@ class SignalEvent:
     price: int
     details: dict = field(default_factory=dict)
 
+    def primary_signal(self) -> str:
+        priority = ["orderbook_imbalance", "tick_impulse", "volume_spike", "momentum_breakout"]
+        for p in priority:
+            if p in self.signals:
+                return p
+        return self.signals[0] if self.signals else "unknown"
+
 
 class TickEventEvaluator:
     """틱·호가 이벤트를 받아 4대 신호를 평가한다 (종목 단위 상태 보관).
