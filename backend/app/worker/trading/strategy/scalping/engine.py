@@ -85,17 +85,48 @@ class TradingEngine(EngineBase):
         # 종목별 1분봉 캔들 어그리게이터
         self._candles: dict[str, CandleAggregator] = {}
 
-        # Phase 1 — 틱 기반 스캘핑 재설계 (shadow mode)
-        # 환경변수 SCALPING_TICK_SHADOW=true 일 때만 활성화. 실주문에 영향 없음,
-        # 신호 감지 로그만 남긴다 (`scalping_tick_shadow_signal`).
-        self._tick_shadow_enabled: bool = os.environ.get("SCALPING_TICK_SHADOW", "").lower() in ("1", "true", "yes")
+        # Phase 2: SCALPING_TICK_MODE = off | shadow | paper | live
+        _mode_raw = os.environ.get("SCALPING_TICK_MODE", os.environ.get("SCALPING_TICK_SHADOW", "")).lower()
+        if _mode_raw in ("1", "true", "yes"):
+            _mode_raw = "shadow"
+        self._tick_mode: str = _mode_raw if _mode_raw in ("shadow", "paper", "live") else "off"
+        self._tick_shadow_enabled: bool = self._tick_mode != "off"
+
         self._tick_evaluator = None
-        if self._tick_shadow_enabled:
+        self._tick_entry_executor = None
+        self._tick_exit_rules = None
+        self._tick_circuit_breaker = None
+        self._tick_shadow_signal_count: int = 0
+
+        if self._tick_mode != "off":
             from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
 
             self._tick_evaluator = TickEventEvaluator(min_signals=2)
-            self._tick_shadow_signal_count: int = 0
-            logger.info("스캘핑 tick shadow mode 활성화", strategy=self._strategy_type)
+            logger.info("스캘핑 tick mode 활성화", mode=self._tick_mode, strategy=self._strategy_type)
+
+        if self._tick_mode in ("paper", "live"):
+            from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
+            from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
+            from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
+            from app.worker.trading.core.defaults import (
+                TICK_CB_MAX_DAILY_ENTRIES,
+                TICK_CB_MAX_DAILY_LOSSES,
+                TICK_CB_REENTRY_COOLDOWN_SEC,
+                TICK_POSITION_RATIO,
+            )
+
+            self._tick_exit_rules = TickExitRules()
+            self._tick_circuit_breaker = TickCircuitBreaker(
+                max_daily_losses=TICK_CB_MAX_DAILY_LOSSES,
+                max_daily_entries=TICK_CB_MAX_DAILY_ENTRIES,
+                reentry_cooldown_sec=TICK_CB_REENTRY_COOLDOWN_SEC,
+            )
+            self._tick_entry_executor = TickEntryExecutor(
+                exit_rules=self._tick_exit_rules,
+                circuit_breaker=self._tick_circuit_breaker,
+                position_ratio=TICK_POSITION_RATIO,
+            )
+            logger.info("스캘핑 tick paper trading 활성화", strategy=self._strategy_type)
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
         self._prev_acc_volume: dict[str, int] = {}
@@ -270,6 +301,10 @@ class TradingEngine(EngineBase):
         self._reentry_block_until.clear()
         self._entry_blocked_stocks.clear()
         self._gap_down_blocked_stocks.clear()
+        if self._tick_exit_rules:
+            self._tick_exit_rules.reset_daily()
+        if self._tick_circuit_breaker:
+            self._tick_circuit_breaker.reset_daily()
 
     @staticmethod
     def _is_non_tradable_order_error(message: str) -> bool:
@@ -1074,7 +1109,7 @@ class TradingEngine(EngineBase):
         if not stock_code or current_price <= 0:
             return
 
-        # Phase 1 — 틱 기반 shadow 평가 (기존 흐름과 독립, 로그만)
+        # Phase 2 — 틱 기반 평가 + paper/live 진입/청산
         if self._tick_evaluator is not None:
             try:
                 self._tick_evaluator.on_tick(
@@ -1089,12 +1124,45 @@ class TradingEngine(EngineBase):
                         "trade_sign": data.get("trade_sign", "") or "",
                     },
                 )
+
+                # 틱 진입 보유 종목 exit 체크 (paper/live 모드)
+                if self._tick_exit_rules is not None:
+                    tick_exit = self._tick_exit_rules.check_exit(stock_code, float(current_price))
+                    if tick_exit is not None:
+                        holding = await self._portfolio.get_holding(stock_code)
+                        if holding and not self._is_sell_pending(stock_code):
+                            from app.worker.trading.strategy.scalping.exit_manager import ExitSignal
+
+                            exit_signal = ExitSignal(
+                                stock_code=stock_code,
+                                reason=tick_exit.reason,
+                                sell_ratio=tick_exit.sell_ratio,
+                                current_price=tick_exit.current_price,
+                                target_price=tick_exit.target_price,
+                            )
+                            await self._execute_exit(holding, float(current_price), exit_signal)
+                            self._tick_exit_rules.unregister(stock_code)
+                            if "stop_loss" in tick_exit.reason:
+                                self._tick_circuit_breaker.record_loss()
+
+                # 신호 평가
                 event = self._tick_evaluator.evaluate(stock_code)
                 if event is not None:
-                    self._tick_evaluator.record_shadow_signal(event)
                     self._tick_shadow_signal_count += 1
+                    self._tick_evaluator.record_shadow_signal(event)
+
+                    # paper/live 모드: 실제 매수
+                    if self._tick_entry_executor is not None:
+                        await self._tick_entry_executor.try_enter(
+                            event,
+                            portfolio=self._portfolio,
+                            order_gateway=self._order_gateway,
+                            capital_manager=self._capital_manager,
+                            strategy_type=self._strategy_type,
+                            db=self._db,
+                        )
             except Exception as e:
-                logger.debug("tick shadow 평가 실패", stock_code=stock_code, error=str(e))
+                logger.debug("tick 평가/진입 실패", stock_code=stock_code, error=str(e))
 
         # 주기적 상태 로그 (60초마다)
         self._tick_count += 1
@@ -1111,9 +1179,10 @@ class TradingEngine(EngineBase):
                 signals=self._signal_count,
                 quality_blocked=self._quality_block_count,
                 block_reasons=self._quality_block_reasons or None,
-                tick_shadow_signals=getattr(self, "_tick_shadow_signal_count", 0)
-                if self._tick_shadow_enabled
-                else None,
+                tick_mode=self._tick_mode if self._tick_mode != "off" else None,
+                tick_shadow_signals=self._tick_shadow_signal_count if self._tick_mode != "off" else None,
+                tick_daily_entries=self._tick_circuit_breaker.daily_entries if self._tick_circuit_breaker else None,
+                tick_daily_losses=self._tick_circuit_breaker.daily_losses if self._tick_circuit_breaker else None,
                 strategy=self._strategy_type,
             )
             self._last_status_log = now_mono
@@ -1257,6 +1326,10 @@ class TradingEngine(EngineBase):
 
         # 이미 보유 중인 종목은 신규 진입 평가 스킵
         if holding:
+            return
+
+        # paper/live tick 모드에서는 기존 1분봉 진입 비활성화 — 틱 신호만 사용
+        if self._tick_mode in ("paper", "live"):
             return
 
         # 2. 장 운영 시간 외 신규 진입 차단

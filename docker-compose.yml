@@ -85,7 +85,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+asyncpg://${DB_USER}:${DB_PASSWORD}@postgres:5432/auto_stock
       - REDIS_URL=redis://redis:6379/0
-      - SCALPING_TICK_SHADOW=true
+      - SCALPING_TICK_MODE=paper
     depends_on:
       api-server:
         condition: service_healthy
