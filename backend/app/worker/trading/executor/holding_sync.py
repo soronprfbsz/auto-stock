@@ -97,7 +97,7 @@ class HoldingSync:
         today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         now_kst = _now_kst()
         now_min = now_kst.hour * 60 + now_kst.minute
-        is_during_market = 9 * 60 <= now_min <= 16 * 60  # 09:00~16:00 (장 마감 후 정산 버퍼 포함)
+        is_during_market = 9 * 60 <= now_min <= 18 * 60  # 09:00~18:00 (동시호가 매수 정산 지연 보호)
         for code, holdings in db_map.items():
             if code not in kis_map:
                 for h in holdings:

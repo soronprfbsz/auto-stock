@@ -2,7 +2,7 @@
 
 import asyncio
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import structlog
 
@@ -30,6 +30,23 @@ class ClosingPriceCandidate:
     detail: str = ""
 
 
+@dataclass
+class ClosingPriceRejected:
+    stock_code: str
+    stock_name: str
+    reason: str
+    detail: str = ""
+    current_price: int | None = None
+
+
+@dataclass
+class ClosingPriceScanDiagnostics:
+    total_checked: int = 0
+    passed: int = 0
+    rejected: list[ClosingPriceRejected] = field(default_factory=list)
+    rejection_counts: dict[str, int] = field(default_factory=dict)
+
+
 class ClosingPriceScanner:
     """종가베팅 종목 스캔
 
@@ -53,7 +70,14 @@ class ClosingPriceScanner:
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[ClosingPriceCandidate]:
-        """종가베팅 후보 스캔"""
+        """종가베팅 후보 스캔 (기존 호환용)."""
+        candidates, _ = await self.scan_with_diagnostics(kis_stock)
+        return candidates
+
+    async def scan_with_diagnostics(
+        self, kis_stock: KisDomesticStock
+    ) -> tuple[list[ClosingPriceCandidate], ClosingPriceScanDiagnostics]:
+        """종가베팅 후보 스캔 + 탈락 사유 집계."""
         logger.info(
             "종가베팅 스캔 시작",
             strategy="closing_price",
@@ -94,9 +118,10 @@ class ClosingPriceScanner:
             universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
 
         if not universe:
-            return []
+            return [], ClosingPriceScanDiagnostics(total_checked=0, passed=0)
 
         candidates: list[ClosingPriceCandidate] = []
+        diagnostics = ClosingPriceScanDiagnostics(total_checked=len(universe))
 
         for idx, item in enumerate(universe):
             stock_code = item["code"]
@@ -104,34 +129,53 @@ class ClosingPriceScanner:
             if idx > 0:
                 await asyncio.sleep(0.5)
             try:
-                candidate = await self._evaluate(kis_stock, stock_code, stock_name)
+                candidate, rejected = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:
                     candidates.append(candidate)
+                elif rejected:
+                    diagnostics.rejected.append(rejected)
+                    diagnostics.rejection_counts[rejected.reason] = diagnostics.rejection_counts.get(rejected.reason, 0) + 1
             except Exception as e:
                 logger.debug("종가베팅 개별 평가 실패", stock_code=stock_code, error=str(e))
+                diagnostics.rejected.append(
+                    ClosingPriceRejected(
+                        stock_code=stock_code,
+                        stock_name=stock_name,
+                        reason="evaluation_error",
+                        detail=str(e)[:200],
+                    )
+                )
+                diagnostics.rejection_counts["evaluation_error"] = diagnostics.rejection_counts.get("evaluation_error", 0) + 1
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
+        diagnostics.passed = len(result)
 
         logger.info(
             "종가베팅 스캔 완료",
             total_checked=len(universe),
             passed=len(result),
             strategy="closing_price",
+            rejection_counts=diagnostics.rejection_counts,
         )
-        return result
+        return result, diagnostics
 
     async def _evaluate(
         self,
         kis_stock: KisDomesticStock,
         stock_code: str,
         stock_name: str,
-    ) -> ClosingPriceCandidate | None:
+    ) -> tuple[ClosingPriceCandidate | None, ClosingPriceRejected | None]:
         """단일 종목 평가"""
         # 일봉 데이터 (120일선 계산에 최소 120개 필요)
         daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
         if not daily_prices or len(daily_prices) < self._ma_period + 1:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="insufficient_daily_history",
+                detail=f"need={self._ma_period + 1} got={len(daily_prices) if daily_prices else 0}",
+            )
 
         # 현재가 조회
         price_data = await kis_stock.get_price(stock_code)
@@ -141,7 +185,12 @@ class ClosingPriceScanner:
         trading_value = price_data.trading_value
 
         if current_price <= 0:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="invalid_current_price",
+                detail=f"current_price={current_price}",
+            )
 
         # 일봉은 최신→과거 순서. 0번은 당일일 수 있으므로 전일은 1번 사용.
         prev = daily_prices[1]
@@ -149,34 +198,70 @@ class ClosingPriceScanner:
         prev_volume = prev.volume
 
         if prev_close <= 0 or prev_volume <= 0:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="invalid_prev_day_data",
+                detail=f"prev_close={prev_close} prev_volume={prev_volume}",
+                current_price=current_price,
+            )
 
         # === 필터 조건 ===
 
         # 1. 거래대금 ≥ 5억
         if trading_value < self._min_trading_value:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="low_trading_value",
+                detail=f"{trading_value} < {self._min_trading_value}",
+                current_price=current_price,
+            )
 
         # 2. 거래량 비율: 당일/전일 ≤ 50%
         volume_ratio = today_volume / prev_volume
         if volume_ratio > self._volume_ratio_max:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="volume_not_dry",
+                detail=f"volume_ratio={volume_ratio:.3f} > {self._volume_ratio_max:.3f}",
+                current_price=current_price,
+            )
 
         # 3. 당일 고가 ≥ 전일종가 +10%
         high_change_pct = (today_high - prev_close) / prev_close
         if high_change_pct < self._high_change_min:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="insufficient_high_change",
+                detail=f"high_change={high_change_pct:.4f} < {self._high_change_min:.4f}",
+                current_price=current_price,
+            )
 
         # 4. 120일 이평선 위
         closes = [p.close_price for p in daily_prices[1 : self._ma_period + 1]]
         ma120 = sum(closes) / len(closes)
         if current_price <= ma120:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="below_ma",
+                detail=f"current={current_price} ma={ma120:.1f}",
+                current_price=current_price,
+            )
 
         # 5. 볼린저 밴드 하단 근접 (20일 기준)
         bb_closes = [p.close_price for p in daily_prices[1 : self._bb_period + 1]]
         if len(bb_closes) < self._bb_period:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="insufficient_bb_history",
+                detail=f"need={self._bb_period} got={len(bb_closes)}",
+                current_price=current_price,
+            )
         bb_middle = sum(bb_closes) / self._bb_period
         bb_std = math.sqrt(sum((c - bb_middle) ** 2 for c in bb_closes) / self._bb_period)
         bb_lower = bb_middle - self._bb_num_std * bb_std
@@ -188,7 +273,13 @@ class ClosingPriceScanner:
         # === 제외 조건 ===
         # 과도한 급등 (당일 변동률 +25% 이상)
         if high_change_pct >= 0.25:
-            return None
+            return None, ClosingPriceRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="excessive_spike",
+                detail=f"high_change={high_change_pct:.4f} >= 0.2500",
+                current_price=current_price,
+            )
 
         # === 점수 계산 ===
         # 거래량 감소가 클수록 좋음 (0.5→50점, 0.1→90점)
@@ -205,19 +296,22 @@ class ClosingPriceScanner:
             f"MA120={ma120:,.0f} BB하단={bb_lower:,.0f} 거래대금={trading_value / 1e8:.1f}억"
         )
 
-        return ClosingPriceCandidate(
-            stock_code=stock_code,
-            stock_name=stock_name,
-            current_price=current_price,
-            prev_close=prev_close,
-            today_high=today_high,
-            today_volume=today_volume,
-            prev_volume=prev_volume,
-            volume_ratio=volume_ratio,
-            high_change_pct=high_change_pct,
-            ma120=ma120,
-            bb_lower=bb_lower,
-            trading_value=trading_value,
-            score=score,
-            detail=detail,
+        return (
+            ClosingPriceCandidate(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                current_price=current_price,
+                prev_close=prev_close,
+                today_high=today_high,
+                today_volume=today_volume,
+                prev_volume=prev_volume,
+                volume_ratio=volume_ratio,
+                high_change_pct=high_change_pct,
+                ma120=ma120,
+                bb_lower=bb_lower,
+                trading_value=trading_value,
+                score=score,
+                detail=detail,
+            ),
+            None,
         )

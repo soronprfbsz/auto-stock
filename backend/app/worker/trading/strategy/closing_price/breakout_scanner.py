@@ -1,7 +1,7 @@
 """돌파 추격 종목 스캐너 — 전고점 돌파 + 강한 종가 + 거래량 급증"""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import structlog
 
@@ -27,6 +27,23 @@ class BreakoutCandidate:
     trading_value: int
     score: float = 0.0
     detail: str = ""
+
+
+@dataclass
+class BreakoutRejected:
+    stock_code: str
+    stock_name: str
+    reason: str
+    detail: str = ""
+    current_price: int | None = None
+
+
+@dataclass
+class BreakoutScanDiagnostics:
+    total_checked: int = 0
+    passed: int = 0
+    rejected: list[BreakoutRejected] = field(default_factory=list)
+    rejection_counts: dict[str, int] = field(default_factory=dict)
 
 
 class BreakoutScanner:
@@ -57,7 +74,14 @@ class BreakoutScanner:
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[BreakoutCandidate]:
-        """돌파 추격 후보 스캔"""
+        """돌파 추격 후보 스캔 (기존 호환용)."""
+        candidates, _ = await self.scan_with_diagnostics(kis_stock)
+        return candidates
+
+    async def scan_with_diagnostics(
+        self, kis_stock: KisDomesticStock
+    ) -> tuple[list[BreakoutCandidate], BreakoutScanDiagnostics]:
+        """돌파 추격 후보 스캔 + 탈락 사유 집계."""
         logger.info(
             "돌파 추격 스캔 시작",
             strategy="breakout",
@@ -98,9 +122,10 @@ class BreakoutScanner:
             universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
 
         if not universe:
-            return []
+            return [], BreakoutScanDiagnostics(total_checked=0, passed=0)
 
         candidates: list[BreakoutCandidate] = []
+        diagnostics = BreakoutScanDiagnostics(total_checked=len(universe))
 
         for idx, item in enumerate(universe):
             stock_code = item["code"]
@@ -108,32 +133,51 @@ class BreakoutScanner:
             if idx > 0:
                 await asyncio.sleep(0.5)
             try:
-                candidate = await self._evaluate(kis_stock, stock_code, stock_name)
+                candidate, rejected = await self._evaluate(kis_stock, stock_code, stock_name)
                 if candidate:
                     candidates.append(candidate)
+                elif rejected:
+                    diagnostics.rejected.append(rejected)
+                    diagnostics.rejection_counts[rejected.reason] = diagnostics.rejection_counts.get(rejected.reason, 0) + 1
             except Exception as e:
                 logger.debug("돌파 추격 개별 평가 실패", stock_code=stock_code, error=str(e))
+                diagnostics.rejected.append(
+                    BreakoutRejected(
+                        stock_code=stock_code,
+                        stock_name=stock_name,
+                        reason="evaluation_error",
+                        detail=str(e)[:200],
+                    )
+                )
+                diagnostics.rejection_counts["evaluation_error"] = diagnostics.rejection_counts.get("evaluation_error", 0) + 1
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
+        diagnostics.passed = len(result)
         logger.info(
             "돌파 추격 스캔 완료",
             total_checked=len(universe),
             passed=len(result),
             strategy="breakout",
+            rejection_counts=diagnostics.rejection_counts,
         )
-        return result
+        return result, diagnostics
 
     async def _evaluate(
         self,
         kis_stock: KisDomesticStock,
         stock_code: str,
         stock_name: str,
-    ) -> BreakoutCandidate | None:
+    ) -> tuple[BreakoutCandidate | None, BreakoutRejected | None]:
         """단일 종목 평가"""
         daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
         if not daily_prices or len(daily_prices) < self._high_lookback + 1:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="insufficient_daily_history",
+                detail=f"need={self._high_lookback + 1} got={len(daily_prices) if daily_prices else 0}",
+            )
 
         price_data = await kis_stock.get_price(stock_code)
         current_price = price_data.current_price
@@ -142,7 +186,12 @@ class BreakoutScanner:
         trading_value = price_data.trading_value
 
         if current_price <= 0 or today_high <= 0:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="invalid_price_data",
+                detail=f"current={current_price} high={today_high}",
+            )
 
         # 일봉은 최신→과거 순서. 0번은 당일일 수 있으므로 전일은 1번 사용.
         prev = daily_prices[1]
@@ -150,40 +199,88 @@ class BreakoutScanner:
         prev_volume = prev.volume
 
         if prev_close <= 0 or prev_volume <= 0:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="invalid_prev_day_data",
+                detail=f"prev_close={prev_close} prev_volume={prev_volume}",
+                current_price=current_price,
+            )
 
         # === 필터 ===
 
         # 1. 거래대금 ≥ 5억
         if trading_value < self._min_trading_value:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="low_trading_value",
+                detail=f"{trading_value} < {self._min_trading_value}",
+                current_price=current_price,
+            )
 
         # 2. 등락률 체크
         change_rate = (current_price - prev_close) / prev_close
         if change_rate < self._min_change_rate:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="change_rate_too_low",
+                detail=f"change={change_rate:.4f} < {self._min_change_rate:.4f}",
+                current_price=current_price,
+            )
         if change_rate >= self._max_change_rate:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="change_rate_too_high",
+                detail=f"change={change_rate:.4f} >= {self._max_change_rate:.4f}",
+                current_price=current_price,
+            )
 
         # 3. 거래량 급증 (전일 대비 2배 이상)
         volume_ratio = today_volume / prev_volume if prev_volume > 0 else 0
         if volume_ratio < self._volume_ratio_min:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="volume_ratio_too_low",
+                detail=f"volume_ratio={volume_ratio:.3f} < {self._volume_ratio_min:.3f}",
+                current_price=current_price,
+            )
 
         # 4. 20일 신고가 돌파
         # 오늘 고가는 별도로 비교하므로 과거 20일 최고가는 오늘 봉을 제외하고 계산.
         high_20d = max(p.high_price for p in daily_prices[1 : self._high_lookback + 1])
         if today_high < high_20d:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="no_breakout",
+                detail=f"today_high={today_high} < high_{self._high_lookback}d={high_20d}",
+                current_price=current_price,
+            )
 
         # 5. 종가가 고가의 95% 이상 (강한 마감)
         close_vs_high = current_price / today_high if today_high > 0 else 0
         if close_vs_high < self._close_vs_high_min:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="weak_close",
+                detail=f"close_vs_high={close_vs_high:.4f} < {self._close_vs_high_min:.4f}",
+                current_price=current_price,
+            )
 
         # 제외: 약한 종가 (90% 미만)
         if close_vs_high < self._close_vs_high_exclude:
-            return None
+            return None, BreakoutRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="weak_close_excluded",
+                detail=f"close_vs_high={close_vs_high:.4f} < {self._close_vs_high_exclude:.4f}",
+                current_price=current_price,
+            )
 
         # === 점수 ===
         # 등락률 기여 (3%→0, 15%→40)
@@ -201,19 +298,22 @@ class BreakoutScanner:
             f"거래대금={trading_value / 1e8:.1f}억"
         )
 
-        return BreakoutCandidate(
-            stock_code=stock_code,
-            stock_name=stock_name,
-            current_price=current_price,
-            prev_close=prev_close,
-            today_high=today_high,
-            today_volume=today_volume,
-            prev_volume=prev_volume,
-            volume_ratio=volume_ratio,
-            change_rate=change_rate,
-            high_20d=high_20d,
-            close_vs_high=close_vs_high,
-            trading_value=trading_value,
-            score=score,
-            detail=detail,
+        return (
+            BreakoutCandidate(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                current_price=current_price,
+                prev_close=prev_close,
+                today_high=today_high,
+                today_volume=today_volume,
+                prev_volume=prev_volume,
+                volume_ratio=volume_ratio,
+                change_rate=change_rate,
+                high_20d=high_20d,
+                close_vs_high=close_vs_high,
+                trading_value=trading_value,
+                score=score,
+                detail=detail,
+            ),
+            None,
         )
