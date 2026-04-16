@@ -134,9 +134,29 @@ export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
   return pipelines.sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
 }
 
+// 파이프라인 내 단계 우선순위: candidate가 항상 맨 앞
+const PHASE_ORDER: Record<string, number> = {
+  candidate: 0,
+  signal: 10,
+  quality_pass: 20,
+  ai_pass: 30, ai_buy: 30,
+  entry_approved: 40, entry: 40,
+  // 거부/차단 계열
+  entry_rejected: 50,
+  quality_block: 50,
+  ai_block: 50, ai_sell: 50, ai_hold: 50,
+  regime_blocked: 50,
+  risk_block: 50, max_holdings_block: 50,
+  daily_halt_block: 50, cooldown_block: 50, capital_block: 50,
+  order_failed: 60,
+};
+
 function buildPipeline(steps: PipelineEntry[]): Pipeline {
-  // 실제 실행 순서(createdAt)를 우선하고, 동일 시각이면 DB ID 순서(삽입 순)로 정렬
+  // 1차: 파이프라인 단계 순서, 2차: 시간 오름차순, 3차: DB ID
   steps.sort((a, b) => {
+    const phaseA = PHASE_ORDER[a.phase] ?? 50;
+    const phaseB = PHASE_ORDER[b.phase] ?? 50;
+    if (phaseA !== phaseB) return phaseA - phaseB;
     const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
     if (timeDiff !== 0) return timeDiff;
     return a.id.localeCompare(b.id);
