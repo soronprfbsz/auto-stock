@@ -40,7 +40,6 @@ from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy.scalping.candle import CandleAggregator
-from app.worker.trading.strategy.scalping.exit_manager import ExitManager
 from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 
 logger = structlog.get_logger()
@@ -78,7 +77,6 @@ class TradingEngine(EngineBase):
         # 설정 기반 모듈 (start에서 로드)
         self._strategy = None
         self._risk_manager = None
-        self._exit_manager = None
         self._active_config: dict = strategy_config or {}
 
         # 종목별 1분봉 캔들 어그리게이터
@@ -161,9 +159,6 @@ class TradingEngine(EngineBase):
         # 전략 설정
         if config:
             self._active_config = config
-            strategy_type = config.get("strategy_type", "default")
-            exit_config = config.get("exit_rules", {})
-            self._exit_manager = ExitManager(exit_config)
             logger.info(
                 "전략 설정 로드",
                 type=config.get("strategy_type"),
@@ -171,14 +166,6 @@ class TradingEngine(EngineBase):
             )
         else:
             self._active_config = {}
-            from app.worker.trading.strategy.scalping.indicators.registry import create_default_registry
-            from app.worker.trading.strategy.scalping.strategies.default import DefaultStrategy
-
-            self._ai_advisor = create_ai_advisor(strategy_type="default")
-            registry = create_default_registry()
-            self._strategy = DefaultStrategy(registry, self._ai_advisor)
-            self._exit_manager = ExitManager()
-            self._entry_min_candles = MIN_CANDLES_FOR_EVAL
             logger.info("기본 전략 사용 (DB 설정 없음)", strategy=self._strategy_type)
 
         # 리스크 설정: config 내부 risk 필드 우선, 없으면 별도 risk config 폴백
@@ -779,8 +766,7 @@ class TradingEngine(EngineBase):
         await self._load_config()
         try:
             await verify_today_trades(self._db, self._kis_stock, self._trading_mode)
-            if self._exit_manager:
-                await self._exit_manager.restore_state(self._db, self._strategy_type, self._trading_mode)
+            pass
         except Exception as e:
             logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e), strategy=self._strategy_type)
 
@@ -887,25 +873,19 @@ class TradingEngine(EngineBase):
     async def _check_held_positions(self) -> None:
         """보유 종목의 청산 조건을 틱 없이도 주기적으로 체크.
 
-        스크리너에서 종목이 빠져 틱이 안 들어와도 시간초과/손절이 작동하도록 보장.
+        틱이 안 들어오는 종목도 TickExitRules 타임아웃/손절이 작동하도록 REST 폴링.
         """
-        if not self._exit_manager:
-            return
-        now_kst = datetime.now(KST)
-        if not self._can_check_exit_now(now_kst):
+        if not self._tick_exit_rules:
             return
 
         holdings = await self._portfolio.get_holdings()
         if not holdings:
             return
 
-        now_mono = time.monotonic()
         for h in holdings:
+            if h.strategy_type != self._strategy_type:
+                continue
             if self._is_sell_pending(h.stock_code):
-                continue
-            if self._is_exit_retry_blocked(h.stock_code, now_mono):
-                continue
-            if not self._begin_exit_processing(h.stock_code):
                 continue
             try:
                 from app.common.stock.code import kis_query_code
@@ -919,37 +899,28 @@ class TradingEngine(EngineBase):
                 if current_price <= 0:
                     continue
 
-                # 트레일링 갱신
-                self._exit_manager.update_trailing(h.stock_code, float(current_price))
+                tick_exit = self._tick_exit_rules.check_exit(h.stock_code, float(current_price))
+                if tick_exit is not None:
+                    from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitSignal as ExitSignal
 
-                # ATR 계산 (캔들이 있으면 사용, 없으면 0)
-                atr_value = 0.0
-                agg = self._candles.get(h.stock_code)
-                if agg and len(agg.get_closes()) >= MIN_CANDLES_FOR_EVAL:
-                    atr_indicator = AtrIndicator(period=ATR_PERIOD)
-                    atr_data = atr_indicator.calculate(
-                        agg.get_closes(),
-                        highs=agg.get_highs(),
-                        lows=agg.get_lows(),
+                    exit_signal = ExitSignal(
+                        stock_code=h.stock_code,
+                        reason=tick_exit.reason,
+                        sell_ratio=tick_exit.sell_ratio,
+                        current_price=tick_exit.current_price,
+                        target_price=tick_exit.target_price,
                     )
-                    atr_value = atr_data.get("atr", 0) or 0
-
-                exit_signal = self._exit_manager.check_exit(
-                    h.stock_code,
-                    float(current_price),
-                    float(h.average_buy_price),
-                    atr_value,
-                    h.quantity,
-                )
-                if exit_signal:
                     logger.info(
                         "보유종목 청산 (주기 체크)",
                         stock_code=h.stock_code,
-                        reason=exit_signal.reason,
+                        reason=tick_exit.reason,
                         price=current_price,
                         strategy=self._strategy_type,
                     )
                     await self._execute_exit(h, current_price, exit_signal)
+                    self._tick_exit_rules.unregister(h.stock_code)
+                    if "stop_loss" in tick_exit.reason:
+                        self._tick_circuit_breaker.record_loss()
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error(
@@ -1105,7 +1076,9 @@ class TradingEngine(EngineBase):
                     if tick_exit is not None:
                         holding = await self._portfolio.get_holding(stock_code)
                         if holding and not self._is_sell_pending(stock_code):
-                            from app.worker.trading.strategy.scalping.exit_manager import ExitSignal
+                            from app.worker.trading.strategy.scalping.tick_exit_rules import (
+                                TickExitSignal as ExitSignal,
+                            )
 
                             exit_signal = ExitSignal(
                                 stock_code=stock_code,
@@ -1259,54 +1232,9 @@ class TradingEngine(EngineBase):
                 self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
             return
 
-        # 1. 보유 종목 청산 체크 (AI 호출 없이 즉시, 틱 기반 — 빠른 손절 위해)
-        if holding and self._exit_manager and self._can_check_exit_now(now_kst):
-            if self._is_sell_pending(stock_code):
-                return
-            if self._is_exit_retry_blocked(stock_code, time.monotonic()):
-                return
-            if not self._begin_exit_processing(stock_code):
-                return
-            try:
-                atr_value = 0.0
-                closes = agg.get_closes()
-                highs = agg.get_highs()
-                lows = agg.get_lows()
-                if len(closes) >= MIN_CANDLES_FOR_EVAL:
-                    atr_indicator = AtrIndicator(period=ATR_PERIOD)
-                    atr_data = atr_indicator.calculate(closes, highs=highs, lows=lows)
-                    atr_value = atr_data.get("atr", 0) or 0
-
-                self._exit_manager.update_trailing(stock_code, current_price)
-
-                exit_signal = self._exit_manager.check_exit(
-                    stock_code,
-                    current_price,
-                    float(holding.average_buy_price),
-                    atr_value,
-                    holding.quantity,
-                )
-                if exit_signal:
-                    try:
-                        await self._execute_exit(holding, current_price, exit_signal)
-                    except Exception as e:
-                        self._schedule_exit_retry(stock_code, str(e))
-                        logger.error(
-                            "틱 기반 청산 실패",
-                            stock_code=stock_code,
-                            error=str(e),
-                            strategy=self._strategy_type,
-                        )
-                    return
-            finally:
-                self._end_exit_processing(stock_code)
-
-        # 이미 보유 중인 종목은 신규 진입 평가 스킵
+        # 이미 보유 중인 종목은 신규 진입 평가 스킵 (exit은 틱 평가 블록에서 처리)
         if holding:
             return
-
-        # 기존 1분봉 진입 비활성 — 틱 신호만 사용
-        return
 
         # 2. 장 운영 시간 외 신규 진입 차단
         market_open_time = 9 * 60 + MARKET_OPEN_BUFFER_MIN  # 09:30
@@ -1729,8 +1657,7 @@ class TradingEngine(EngineBase):
                     self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
                 self._risk_manager.record_trade(stock_code, trade.total_amount, total_asset=risk_total_asset)
                 self._record_successful_entry(stock_code)
-                if self._exit_manager:
-                    self._exit_manager.record_entry(stock_code)
+                pass
             elif trade.status == "rejected":
                 if self._is_non_tradable_order_error(trade.error_message or ""):
                     self._block_entry_stock(stock_code, trade.error_message or "매매불가 종목")
