@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
@@ -14,6 +14,8 @@ import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
+import usePagination from "@/shared/hooks/usePagination";
+import { PaginationControls } from "@/shared/ui/PaginationControls";
 
 const COLOR_UP = "#EF4444";
 const COLOR_DOWN = "#3B82F6";
@@ -27,6 +29,7 @@ interface StatsContentProps {
 
 export function StatsContent({ dateRange }: StatsContentProps) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
+  const { page, perPage, handleNextPage, handlePrevPage, handleGoToPage } = usePagination(10);
   const dateParams = dateRangeToParams(dateRange);
 
   const { data: statsData } = useQuery({
@@ -51,7 +54,14 @@ export function StatsContent({ dateRange }: StatsContentProps) {
   const stockStats = [...(stockStatsData?.items ?? [])].sort(
     (a, b) => new Date(b.lastSellAt ?? 0).getTime() - new Date(a.lastSellAt ?? 0).getTime(),
   );
+  const totalPages = Math.ceil(stockStats.length / perPage);
+  const currentPage = totalPages > 0 ? Math.min(page, totalPages) : 1;
+  const pageItems = stockStats.slice((currentPage - 1) * perPage, currentPage * perPage);
   const netAsset = balanceData?.netAsset ?? 0;
+
+  useEffect(() => {
+    handleGoToPage(1);
+  }, [strategyTypeParam, dateRange.from, dateRange.to, handleGoToPage]);
 
   const balanceHistory = useMemo(() => {
     if (!dailyPnl.length || !netAsset) return [];
@@ -129,7 +139,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
         {stockStats.length === 0 ? <EmptyState message="데이터 없음" /> : (
           <>
           <div className="space-y-2 md:hidden">
-            {stockStats.map((stock: StockStats) => {
+            {pageItems.map((stock: StockStats) => {
               const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
               return (
                 <Link key={`${stock.stockCode}-${stock.strategyType ?? ""}`} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
@@ -167,7 +177,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                 <th className="text-center min-w-[100px] hidden md:table-cell">승/패</th>
               </tr></thead>
               <tbody>
-                {stockStats.map((stock: StockStats) => {
+                {pageItems.map((stock: StockStats) => {
                   const sc = stock.winCount + stock.lossCount;
                   const wr = sc > 0 ? (stock.winCount / sc) * 100 : 0;
                   const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
@@ -198,6 +208,13 @@ export function StatsContent({ dateRange }: StatsContentProps) {
               </tbody>
             </table>
           </div>
+          <PaginationControls
+            current={currentPage}
+            total={totalPages}
+            totalCount={stockStats.length}
+            onPrev={handlePrevPage}
+            onNext={handleNextPage}
+          />
           </>
         )}
       </Card>

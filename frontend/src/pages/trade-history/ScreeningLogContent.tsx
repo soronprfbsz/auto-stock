@@ -11,6 +11,7 @@ import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
+import { PaginationControls } from "@/shared/ui/PaginationControls";
 
 interface ScanLog {
   id: string;
@@ -129,16 +130,14 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
 
       {/* 페이지네이션 */}
       {data?.pagination && data.pagination.totalCount > 0 && (
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-tx-3">총 <span className="num text-tx-2">{data.pagination.totalCount}</span>건</span>
-          {data.pagination.totalPages > 1 && (
-            <div className="flex items-center gap-3">
-              <button onClick={handlePrevPage} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
-              <span className="num text-tx-2">{page} / {data.pagination.totalPages}</span>
-              <button onClick={handleNextPage} disabled={page >= data.pagination.totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
-            </div>
-          )}
-        </div>
+        <PaginationControls
+          current={page}
+          total={data.pagination.totalPages}
+          totalCount={data.pagination.totalCount}
+          onPrev={handlePrevPage}
+          onNext={handleNextPage}
+          className="px-0 md:px-0 py-0 border-t-0"
+        />
       )}
     </div>
   );

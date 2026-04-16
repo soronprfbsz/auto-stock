@@ -12,6 +12,7 @@ import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
+import { PaginationControls } from "@/shared/ui/PaginationControls";
 
 type Category = "all" | "trade" | "disclosure";
 const CATEGORIES: { key: Category; label: string }[] = [
@@ -149,7 +150,13 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                     </table>
                   </div>
                   {tradeData.pagination && tradeData.pagination.totalCount > 0 && (
-                    <Pagination current={tradePagination.page} total={tradeData.pagination.totalPages} totalCount={tradeData.pagination.totalCount} onPrev={tradePagination.handlePrevPage} onNext={tradePagination.handleNextPage} />
+                    <PaginationControls
+                      current={tradePagination.page}
+                      total={tradeData.pagination.totalPages}
+                      totalCount={tradeData.pagination.totalCount}
+                      onPrev={tradePagination.handlePrevPage}
+                      onNext={tradePagination.handleNextPage}
+                    />
                   )}
                 </div>
               )}
@@ -202,7 +209,13 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                     </table>
                   </div>
                   {disclosureData.pagination && disclosureData.pagination.totalCount > 0 && (
-                    <Pagination current={disclosurePagination.page} total={disclosureData.pagination.totalPages} totalCount={disclosureData.pagination.totalCount} onPrev={disclosurePagination.handlePrevPage} onNext={disclosurePagination.handleNextPage} />
+                    <PaginationControls
+                      current={disclosurePagination.page}
+                      total={disclosureData.pagination.totalPages}
+                      totalCount={disclosureData.pagination.totalCount}
+                      onPrev={disclosurePagination.handlePrevPage}
+                      onNext={disclosurePagination.handleNextPage}
+                    />
                   )}
                 </div>
               )}
@@ -210,19 +223,6 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
           )}
         </>
       )}
-    </div>
-  );
-}
-
-function Pagination({ current, total, totalCount, onPrev, onNext }: { current: number; total: number; totalCount: number; onPrev: () => void; onNext: () => void }) {
-  return (
-    <div className="px-3 md:px-5 py-3 flex items-center justify-between border-t border-border">
-      <span className="text-xs text-tx-3">총 <span className="num text-tx-2">{totalCount}</span>건</span>
-      <div className="flex items-center gap-2 md:gap-3 text-xs">
-        <button onClick={onPrev} disabled={current <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1">이전</button>
-        <span className="num text-tx-2 px-1">{current} / {total}</span>
-        <button onClick={onNext} disabled={current >= total} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 disabled:cursor-not-allowed px-1">다음</button>
-      </div>
     </div>
   );
 }
