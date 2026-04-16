@@ -10,7 +10,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { formatKrw } from "@/shared/lib/format-number";
-import { getDisplayScore, getDisplayScoreScale, isPassingDisplayScore } from "@/shared/lib/disclosure-score";
+import { getDisplayScore, getDisplayScoreScale } from "@/shared/lib/disclosure-score";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
@@ -155,7 +155,6 @@ export function BuyCandidatesContent() {
             const isExpanded = expandedId === d.id;
             const displayScore = getDisplayScore(d.entryScore, d.aiScore);
             const scoreScale = getDisplayScoreScale(d.entryScore, d.aiScore);
-            const scorePassed = isPassingDisplayScore(displayScore, scoreScale);
 
             return (
               <div key={d.id} className={`ui-card overflow-hidden ${d.isActionable && !d.enteredAt ? "border-gold/20" : ""}`}>
