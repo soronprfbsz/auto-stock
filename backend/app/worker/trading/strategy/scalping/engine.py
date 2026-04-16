@@ -42,7 +42,6 @@ from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy.scalping.candle import CandleAggregator
 from app.worker.trading.strategy.scalping.exit_manager import ExitManager
 from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
-from app.worker.trading.strategy.scalping.strategies.registry import create_strategy
 
 logger = structlog.get_logger()
 
@@ -85,48 +84,31 @@ class TradingEngine(EngineBase):
         # 종목별 1분봉 캔들 어그리게이터
         self._candles: dict[str, CandleAggregator] = {}
 
-        # Phase 2: SCALPING_TICK_MODE = off | shadow | paper | live
-        _mode_raw = os.environ.get("SCALPING_TICK_MODE", os.environ.get("SCALPING_TICK_SHADOW", "")).lower()
-        if _mode_raw in ("1", "true", "yes"):
-            _mode_raw = "shadow"
-        self._tick_mode: str = _mode_raw if _mode_raw in ("shadow", "paper", "live") else "off"
-        self._tick_shadow_enabled: bool = self._tick_mode != "off"
+        # 틱 기반 진입/청산 모듈 (항상 활성)
+        from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
+        from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
+        from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
+        from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
+        from app.worker.trading.core.defaults import (
+            TICK_CB_MAX_DAILY_ENTRIES,
+            TICK_CB_MAX_DAILY_LOSSES,
+            TICK_CB_REENTRY_COOLDOWN_SEC,
+            TICK_POSITION_RATIO,
+        )
 
-        self._tick_evaluator = None
-        self._tick_entry_executor = None
-        self._tick_exit_rules = None
-        self._tick_circuit_breaker = None
-        self._tick_shadow_signal_count: int = 0
-
-        if self._tick_mode != "off":
-            from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
-
-            self._tick_evaluator = TickEventEvaluator(min_signals=2)
-            logger.info("스캘핑 tick mode 활성화", mode=self._tick_mode, strategy=self._strategy_type)
-
-        if self._tick_mode in ("paper", "live"):
-            from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
-            from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
-            from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
-            from app.worker.trading.core.defaults import (
-                TICK_CB_MAX_DAILY_ENTRIES,
-                TICK_CB_MAX_DAILY_LOSSES,
-                TICK_CB_REENTRY_COOLDOWN_SEC,
-                TICK_POSITION_RATIO,
-            )
-
-            self._tick_exit_rules = TickExitRules()
-            self._tick_circuit_breaker = TickCircuitBreaker(
-                max_daily_losses=TICK_CB_MAX_DAILY_LOSSES,
-                max_daily_entries=TICK_CB_MAX_DAILY_ENTRIES,
-                reentry_cooldown_sec=TICK_CB_REENTRY_COOLDOWN_SEC,
-            )
-            self._tick_entry_executor = TickEntryExecutor(
-                exit_rules=self._tick_exit_rules,
-                circuit_breaker=self._tick_circuit_breaker,
-                position_ratio=TICK_POSITION_RATIO,
-            )
-            logger.info("스캘핑 tick paper trading 활성화", strategy=self._strategy_type)
+        self._tick_signal_count: int = 0
+        self._tick_evaluator = TickEventEvaluator(min_signals=2)
+        self._tick_exit_rules = TickExitRules()
+        self._tick_circuit_breaker = TickCircuitBreaker(
+            max_daily_losses=TICK_CB_MAX_DAILY_LOSSES,
+            max_daily_entries=TICK_CB_MAX_DAILY_ENTRIES,
+            reentry_cooldown_sec=TICK_CB_REENTRY_COOLDOWN_SEC,
+        )
+        self._tick_entry_executor = TickEntryExecutor(
+            exit_rules=self._tick_exit_rules,
+            circuit_breaker=self._tick_circuit_breaker,
+            position_ratio=TICK_POSITION_RATIO,
+        )
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
         self._prev_acc_volume: dict[str, int] = {}
@@ -180,14 +162,6 @@ class TradingEngine(EngineBase):
         if config:
             self._active_config = config
             strategy_type = config.get("strategy_type", "default")
-            self._ai_advisor = create_ai_advisor(strategy_type=strategy_type, custom_prompt=config.get("ai_prompt"))
-            self._strategy = create_strategy(
-                strategy_type=strategy_type,
-                indicator_config=config.get("indicators", {}),
-                ai_advisor=self._ai_advisor,
-                strategy_params=config,
-            )
-            self._entry_min_candles = max(1, int(config.get("min_data_length", MIN_CANDLES_FOR_EVAL)))
             exit_config = config.get("exit_rules", {})
             self._exit_manager = ExitManager(exit_config)
             logger.info(
@@ -1109,8 +1083,8 @@ class TradingEngine(EngineBase):
         if not stock_code or current_price <= 0:
             return
 
-        # Phase 2 — 틱 기반 평가 + paper/live 진입/청산
-        if self._tick_evaluator is not None:
+        # 틱 기반 평가 + 진입/청산
+        if self._tick_evaluator:
             try:
                 self._tick_evaluator.on_tick(
                     stock_code,
@@ -1145,22 +1119,26 @@ class TradingEngine(EngineBase):
                             if "stop_loss" in tick_exit.reason:
                                 self._tick_circuit_breaker.record_loss()
 
-                # 신호 평가
+                # 신호 평가 → 매수
                 event = self._tick_evaluator.evaluate(stock_code)
                 if event is not None:
-                    self._tick_shadow_signal_count += 1
-                    self._tick_evaluator.record_shadow_signal(event)
-
-                    # paper/live 모드: 실제 매수
-                    if self._tick_entry_executor is not None:
-                        await self._tick_entry_executor.try_enter(
-                            event,
-                            portfolio=self._portfolio,
-                            order_gateway=self._order_gateway,
-                            capital_manager=self._capital_manager,
-                            strategy_type=self._strategy_type,
-                            db=self._db,
-                        )
+                    self._tick_signal_count += 1
+                    logger.info(
+                        "tick_signal",
+                        stock_code=event.stock_code,
+                        signals=event.signals,
+                        score=event.score,
+                        price=event.price,
+                        **event.details,
+                    )
+                    await self._tick_entry_executor.try_enter(
+                        event,
+                        portfolio=self._portfolio,
+                        order_gateway=self._order_gateway,
+                        capital_manager=self._capital_manager,
+                        strategy_type=self._strategy_type,
+                        db=self._db,
+                    )
             except Exception as e:
                 logger.debug("tick 평가/진입 실패", stock_code=stock_code, error=str(e))
 
@@ -1179,8 +1157,7 @@ class TradingEngine(EngineBase):
                 signals=self._signal_count,
                 quality_blocked=self._quality_block_count,
                 block_reasons=self._quality_block_reasons or None,
-                tick_mode=self._tick_mode if self._tick_mode != "off" else None,
-                tick_shadow_signals=self._tick_shadow_signal_count if self._tick_mode != "off" else None,
+                tick_signals=self._tick_signal_count,
                 tick_daily_entries=self._tick_circuit_breaker.daily_entries if self._tick_circuit_breaker else None,
                 tick_daily_losses=self._tick_circuit_breaker.daily_losses if self._tick_circuit_breaker else None,
                 strategy=self._strategy_type,
@@ -1328,9 +1305,8 @@ class TradingEngine(EngineBase):
         if holding:
             return
 
-        # paper/live tick 모드에서는 기존 1분봉 진입 비활성화 — 틱 신호만 사용
-        if self._tick_mode in ("paper", "live"):
-            return
+        # 기존 1분봉 진입 비활성 — 틱 신호만 사용
+        return
 
         # 2. 장 운영 시간 외 신규 진입 차단
         market_open_time = 9 * 60 + MARKET_OPEN_BUFFER_MIN  # 09:30

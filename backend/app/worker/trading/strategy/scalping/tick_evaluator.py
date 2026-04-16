@@ -183,20 +183,3 @@ class TickEventEvaluator:
             price=current_price,
             details=details,
         )
-
-    # ── Shadow 로깅 ───────────────────────────────────
-
-    @staticmethod
-    def record_shadow_signal(event: SignalEvent) -> None:
-        """Phase 1 신호 기록 — 실주문 없이 구조화 로그만 남긴다.
-
-        Phase 2 에서 이 로그를 분석해 임계값/조합 규칙을 튜닝한다.
-        """
-        logger.info(
-            "scalping_tick_shadow_signal",
-            stock_code=event.stock_code,
-            signals=event.signals,
-            score=event.score,
-            price=event.price,
-            **event.details,
-        )
