@@ -82,6 +82,9 @@ class TradingEngine(EngineBase):
         # 종목별 1분봉 캔들 어그리게이터
         self._candles: dict[str, CandleAggregator] = {}
 
+        # position_sizing 기본값 (_load_config에서 덮어씀)
+        self._parse_common_position_sizing(None)
+
         # 틱 기반 진입/청산 모듈 (항상 활성)
         from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
         from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
@@ -134,9 +137,6 @@ class TradingEngine(EngineBase):
         # 종목별 병렬 틱 처리를 위한 락
         self._stock_locks: dict[str, asyncio.Lock] = {}
         self._db_lock = asyncio.Lock()
-
-        # position_sizing 기본값 (_load_config에서 덮어씀)
-        self._parse_common_position_sizing(None)
 
     async def _safe_commit(self) -> None:
         """DB commit을 락으로 보호 — 종목별 병렬 처리 시 세션 안전 보장"""
