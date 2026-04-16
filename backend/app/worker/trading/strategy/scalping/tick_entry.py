@@ -81,7 +81,13 @@ class TickEntryExecutor:
             logger.debug("tick entry blocked (no order_gateway)")
             return False
 
-        trade_reason = f"tick:{','.join(event.signals)}|score={event.score:.2f}"
+        _abbr = {
+            "orderbook_imbalance": "호가",
+            "tick_impulse": "체결",
+            "volume_spike": "거래량",
+            "momentum_breakout": "돌파",
+        }
+        trade_reason = "+".join(_abbr.get(s, s) for s in event.signals)
         try:
             from app.common.stock.resolver import resolve_stock_name
 
