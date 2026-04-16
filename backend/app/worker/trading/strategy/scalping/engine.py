@@ -771,7 +771,27 @@ class TradingEngine(EngineBase):
         # 전일 이전 매수 잔여분(intraday carry-over) 강제 청산
         await self._force_close_carryover_holdings()
 
-        # Phase 1: tick evaluator 전일 종가/일평균 거래량 seed (기존 candidate)
+        # 엔진 재시작 시 기존 보유 종목을 TickExitRules에 등록 (미등록 시 exit 작동 안 함)
+        try:
+            existing_holdings = await self._portfolio.get_holdings()
+            for h in existing_holdings:
+                if h.strategy_type == self._strategy_type and self._tick_exit_rules:
+                    self._tick_exit_rules.register_entry(
+                        h.stock_code,
+                        "momentum_breakout",  # 기존 보유 → 가장 넓은 exit 규칙 적용
+                        float(h.average_buy_price),
+                        h.created_at.astimezone(KST) if h.created_at else datetime.now(KST),
+                    )
+                    logger.info(
+                        "기존 보유 종목 exit 등록",
+                        stock_code=h.stock_code,
+                        buy_price=h.average_buy_price,
+                        strategy=self._strategy_type,
+                    )
+        except Exception as e:
+            logger.warning("기존 보유 종목 exit 등록 실패", error=str(e))
+
+        # tick evaluator 전일 종가/일평균 거래량 seed (기존 candidate)
         if self._tick_evaluator and self._candles:
             for code in list(self._candles.keys()):
                 await self._seed_tick_evaluator(code)
