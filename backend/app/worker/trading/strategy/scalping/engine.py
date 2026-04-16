@@ -1116,17 +1116,25 @@ class TradingEngine(EngineBase):
                 # 신호 평가 → 파이프라인 기록 → 매수
                 event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)
 
-                # 파이프라인 추적: 같은 종목+같은 사유 반복 기록 방지 (5분봉 단위 쿨다운)
+                # 파이프라인 추적: 같은 종목+같은 사유 반복 기록 방지
                 if reason != "cooldown" and reason != "no_ticks":
                     reject_key = f"{stock_code}:{reason}"
                     prev = self._tick_reject_cache.get(reject_key)
                     now_sec = int(time.monotonic())
-                    if prev is None or now_sec - prev >= 30:  # 30초마다 1회 기록
+                    if prev is None or now_sec - prev >= 30:
                         self._tick_reject_cache[reject_key] = now_sec
                         try:
                             scan_log = await self._get_latest_scan_log()
                             if scan_log:
+                                from uuid import uuid4
                                 from app.common.logging.scan_detail_logger import record_scan_detail
+
+                                # pipeline_id: 종목별 Redis 캐시 (30분 TTL)
+                                pipe_key = f"pipeline:scalping:{stock_code}"
+                                pipe_id = await self._redis.get(pipe_key)
+                                if not pipe_id:
+                                    pipe_id = str(uuid4())
+                                    await self._redis.set(pipe_key, pipe_id, ex=1800)
 
                                 if event is not None:
                                     await record_scan_detail(
@@ -1141,6 +1149,7 @@ class TradingEngine(EngineBase):
                                         price_at_event=current_price,
                                         strategy_type=self._strategy_type,
                                         trading_mode=self._trading_mode,
+                                        pipeline_id=pipe_id,
                                     )
                                 else:
                                     await record_scan_detail(
@@ -1153,6 +1162,7 @@ class TradingEngine(EngineBase):
                                         price_at_event=current_price,
                                         strategy_type=self._strategy_type,
                                         trading_mode=self._trading_mode,
+                                        pipeline_id=pipe_id,
                                     )
                                 await self._safe_commit()
                         except Exception:
