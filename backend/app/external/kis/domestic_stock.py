@@ -236,6 +236,52 @@ class KisDomesticStock:
             message=data.get("msg1", ""),
         )
 
+    async def modify_order(
+        self,
+        order_no: str,
+        stock_code: str,
+        quantity: int,
+        price: int,
+        *,
+        qty_all: bool = True,
+        order_type: str = "00",
+    ) -> OrderResponse:
+        """주문 정정 — 원주문 번호의 가격/수량을 수정한다.
+
+        KIS `/uapi/domestic-stock/v1/trading/order-rvsecncl` 동일 엔드포인트,
+        `RVSE_CNCL_DVSN_CD="01"` (정정) 로 호출. 체결 전/부분체결 상태의 주문만 정정 가능.
+
+        Args:
+            order_no: 원주문번호 (ORGN_ODNO)
+            stock_code: 종목코드 (API 요구사항은 아니지만 로깅/일관성용)
+            quantity: 정정 수량 (qty_all=True 면 전량 정정)
+            price: 정정 가격 (지정가)
+            qty_all: 잔량 전부 정정 여부 (Y/N)
+            order_type: ORD_DVSN. 00=지정가, 01=시장가
+
+        Returns:
+            OrderResponse — is_success=True 시 정정 접수 완료.
+        """
+        body = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "KRX_FWDG_ORD_ORGNO": "",
+            "ORGN_ODNO": order_no,
+            "ORD_DVSN": order_type,
+            "RVSE_CNCL_DVSN_CD": "01",  # 01: 정정
+            "ORD_QTY": str(quantity),
+            "ORD_UNPR": str(price),
+            "QTY_ALL_ORD_YN": "Y" if qty_all else "N",
+        }
+        data = await self._client.post(API_PATHS["order_cancel"], "modify", body=body)
+        output = data.get("output", {})
+        return OrderResponse(
+            order_no=output.get("ODNO", ""),
+            order_time=output.get("ORD_TMD", ""),
+            is_success=data.get("rt_cd") == "0",
+            message=data.get("msg1", ""),
+        )
+
     # --- 잔고 ---
 
     async def get_balance(self) -> BalanceSummary:
