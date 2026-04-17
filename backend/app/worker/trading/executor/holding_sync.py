@@ -151,6 +151,7 @@ class HoldingSync:
                 holdings_for_code = db_map.get(code, [])
                 for h in holdings_for_code:
                     if is_mock:
+                        from sqlalchemy import case as _case
                         from sqlalchemy import func as _func2
 
                         code_variants = {code, h.stock_code}
@@ -159,7 +160,7 @@ class HoldingSync:
                                 select(
                                     _func2.coalesce(
                                         _func2.sum(
-                                            _func2.case(
+                                            _case(
                                                 (Trade.side == "buy", Trade.quantity),
                                                 else_=-Trade.quantity,
                                             )
