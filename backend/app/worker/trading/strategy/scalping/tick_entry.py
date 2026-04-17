@@ -30,10 +30,14 @@ class TickEntryExecutor:
         circuit_breaker: TickCircuitBreaker,
         *,
         position_ratio: float = 0.33,
+        redis=None,
+        get_latest_scan_log=None,
     ) -> None:
         self._exit_rules = exit_rules
         self._cb = circuit_breaker
         self._position_ratio = position_ratio
+        self._redis = redis
+        self._get_latest_scan_log = get_latest_scan_log
 
     async def try_enter(
         self,
@@ -128,6 +132,32 @@ class TickEntryExecutor:
 
         if capital_manager:
             capital_manager.reserve(strategy_type, trade.price * trade.quantity)
+
+        # 6. scan_detail에 entry phase 기록 (파이프라인 완결)
+        if self._redis is not None and self._get_latest_scan_log is not None:
+            try:
+                from app.common.logging.scan_detail_logger import record_scan_detail
+
+                scan_log = await self._get_latest_scan_log()
+                pipe_id = await self._redis.get(f"pipeline:scalping:{stock_code}")
+                if scan_log and pipe_id:
+                    await record_scan_detail(
+                        db,
+                        scan_log_id=scan_log.id,
+                        stock_code=stock_code,
+                        stock_name=stock_name,
+                        phase="entry",
+                        signals=event.signals,
+                        score=event.score * 100,
+                        detail=f"{trade_reason} qty={trade.quantity}",
+                        price_at_event=int(actual_price),
+                        strategy_type=strategy_type,
+                        trading_mode=trade.trading_mode,
+                        pipeline_id=pipe_id,
+                    )
+                    await db.commit()
+            except Exception as e:
+                logger.debug("entry phase 기록 실패", stock_code=stock_code, error=str(e))
 
         logger.info(
             "tick entry 매수 체결",

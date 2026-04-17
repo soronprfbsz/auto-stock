@@ -97,6 +97,8 @@ class TradingEngine(EngineBase):
             exit_rules=self._tick_exit_rules,
             circuit_breaker=self._tick_circuit_breaker,
             position_ratio=0.33,
+            redis=self._redis,
+            get_latest_scan_log=self._get_latest_scan_log,
         )
 
         # 누적 거래량 캐시: 종목코드 → 이전 누적 거래량 (구간 거래량 계산용)
