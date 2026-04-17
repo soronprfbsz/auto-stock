@@ -154,14 +154,14 @@ const PHASE_ORDER: Record<string, number> = {
 };
 
 function buildPipeline(steps: PipelineEntry[]): Pipeline {
-  // 1차: 파이프라인 단계 순서, 2차: 시간 오름차순, 3차: DB ID
+  // 시간 오름차순 정렬 (자연스러운 흐름)
   steps.sort((a, b) => {
+    const timeDiff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    // 같은 시간이면 phase 순서
     const phaseA = PHASE_ORDER[a.phase] ?? 50;
     const phaseB = PHASE_ORDER[b.phase] ?? 50;
-    if (phaseA !== phaseB) return phaseA - phaseB;
-    const timeDiff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    if (timeDiff !== 0) return timeDiff;
-    return b.id.localeCompare(a.id);
+    return phaseA - phaseB;
   });
   const endPhase = steps[steps.length - 1].phase;
   return {
@@ -172,6 +172,72 @@ function buildPipeline(steps: PipelineEntry[]): Pipeline {
     steps,
     isBlocked: endPhase.includes("block") || endPhase === "ai_sell",
   };
+}
+
+/** 시도(attempt) 단위 표시용 그룹 — signal → 연속 block을 하나의 시도로 묶음 */
+interface CollapsedStep {
+  type: "single";         // 개별 단계
+  entry: PipelineEntry;
+  count: 1;
+} | {
+  type: "repeated";       // 연속 동일 phase ×N
+  entry: PipelineEntry;   // 첫 번째
+  lastEntry: PipelineEntry; // 마지막
+  count: number;
+} | {
+  type: "attempt";        // signal + 연속 block = 하나의 시도
+  signal: PipelineEntry;
+  rejections: PipelineEntry[];
+  lastRejection: PipelineEntry;
+}
+
+const REJECTION_PHASES = new Set(["entry_rejected", "quality_block", "score_block", "risk_block", "capital_block"]);
+
+function collapseSteps(steps: PipelineEntry[]): CollapsedStep[] {
+  const result: CollapsedStep[] = [];
+  let i = 0;
+  while (i < steps.length) {
+    const step = steps[i];
+
+    // signal 뒤에 연속 rejection이 오면 "시도"로 묶기
+    if (step.phase === "signal") {
+      const rejections: PipelineEntry[] = [];
+      let j = i + 1;
+      while (j < steps.length && REJECTION_PHASES.has(steps[j].phase)) {
+        rejections.push(steps[j]);
+        j++;
+      }
+      if (rejections.length > 0) {
+        result.push({
+          type: "attempt",
+          signal: step,
+          rejections,
+          lastRejection: rejections[rejections.length - 1],
+        });
+        i = j;
+        continue;
+      }
+    }
+
+    // 연속 동일 phase 축약
+    if (i + 1 < steps.length && steps[i + 1].phase === step.phase) {
+      let j = i + 1;
+      while (j < steps.length && steps[j].phase === step.phase) j++;
+      result.push({
+        type: "repeated",
+        entry: step,
+        lastEntry: steps[j - 1],
+        count: j - i,
+      });
+      i = j;
+      continue;
+    }
+
+    // 개별 단계
+    result.push({ type: "single", entry: step, count: 1 });
+    i++;
+  }
+  return result;
 }
 
 // ── 공통 Props ──
@@ -222,7 +288,8 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
   const startTime = dayjs(pipeline.startTime).format(timeFmt);
   const endTime = dayjs(pipeline.endTime).format(timeFmt);
   const endInfo = PHASE_CONFIG[pipeline.endPhase] ?? { label: pipeline.endPhase, variant: "default" as const };
-  const stepCount = pipeline.steps.length;
+  const collapsed = collapseSteps(pipeline.steps);
+  const stepCount = collapsed.length;
   const isComplete = pipeline.endPhase === "entry" || pipeline.endPhase === "entry_approved";
   const progressPct = isComplete ? 100 : Math.min(90, (stepCount / 6) * 100);
 
@@ -246,9 +313,79 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
 
       {expanded && (
         <div className="border-t border-border divide-y divide-border">
-          {pipeline.steps.map((p) => (
-            <PipelineStep key={p.id} entry={p} showDate={showDate} />
+          {collapseSteps(pipeline.steps).map((cs, i) => {
+            if (cs.type === "single") {
+              return <PipelineStep key={cs.entry.id} entry={cs.entry} showDate={showDate} />;
+            }
+            if (cs.type === "repeated") {
+              return <CollapsedPipelineStep key={`r-${i}`} collapsed={cs} showDate={showDate} />;
+            }
+            // type === "attempt"
+            return <AttemptStep key={`a-${i}`} attempt={cs} showDate={showDate} />;
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 축약 파이프라인 단계 (연속 동일 phase ×N) ──
+function CollapsedPipelineStep({ collapsed, showDate }: { collapsed: Extract<CollapsedStep, { type: "repeated" }>; showDate?: boolean }) {
+  const { entry: p, count, lastEntry } = collapsed;
+  const phaseInfo = PHASE_CONFIG[p.phase] ?? { label: p.phase, variant: "default" as const };
+  const isBlocked = p.phase.includes("block") || p.phase === "ai_sell";
+  const timeFmt = showDate ? "MM.DD HH:mm:ss" : "HH:mm:ss";
+  const startTime = dayjs(p.createdAt).format(timeFmt);
+  const endTime = dayjs(lastEntry.createdAt).format(timeFmt);
+  const reason = p.blockReason || p.detail;
+
+  return (
+    <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="num text-tx-4">{startTime}</span>
+        {startTime !== endTime && (<><span className="text-tx-4">~</span><span className="num text-tx-4">{endTime}</span></>)}
+        <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
+        <span className="text-[10px] num text-tx-3 font-medium">×{count}</span>
+      </div>
+      {reason && (
+        <div className="mt-1">
+          <p className={isBlocked ? "text-red-400 leading-relaxed" : "text-tx-3 leading-relaxed"}>{reason}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 시도 단계 (signal → 연속 rejection 묶음) ──
+function AttemptStep({ attempt, showDate }: { attempt: Extract<CollapsedStep, { type: "attempt" }>; showDate?: boolean }) {
+  const { signal, rejections, lastRejection } = attempt;
+  const timeFmt = showDate ? "MM.DD HH:mm:ss" : "HH:mm:ss";
+  const signalTime = dayjs(signal.createdAt).format(timeFmt);
+  const rejEndTime = dayjs(lastRejection.createdAt).format(timeFmt);
+  const rejPhaseInfo = PHASE_CONFIG[rejections[0].phase] ?? { label: rejections[0].phase, variant: "danger" as const };
+  // 대표 거부 사유: 고유 사유만 추출
+  const uniqueReasons = [...new Set(rejections.map((r) => r.blockReason || r.detail).filter(Boolean))];
+
+  return (
+    <div className="px-3 md:px-4 py-2 text-xs">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="num text-tx-4">{signalTime}</span>
+        <Badge variant="info">신호 감지</Badge>
+        {signal.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>)}
+        <span className="text-tx-4">→</span>
+        <Badge variant={rejPhaseInfo.variant}>{rejPhaseInfo.label}</Badge>
+        <span className="text-[10px] num text-tx-3 font-medium">×{rejections.length}</span>
+        <span className="num text-tx-4 text-[10px]">({signalTime}~{rejEndTime})</span>
+        {signal.priceAtEvent && signal.priceAtEvent > 0 && (
+          <span className="num text-tx-3 ml-auto">{formatKrw(signal.priceAtEvent)}</span>
+        )}
+      </div>
+      {uniqueReasons.length > 0 && (
+        <div className="mt-1 space-y-0.5">
+          {uniqueReasons.slice(0, 3).map((r, i) => (
+            <p key={i} className="text-red-400 leading-relaxed">{r}</p>
           ))}
+          {uniqueReasons.length > 3 && <p className="text-tx-4">외 {uniqueReasons.length - 3}건</p>}
         </div>
       )}
     </div>
