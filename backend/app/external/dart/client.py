@@ -84,7 +84,9 @@ class DartClient:
                     params={"crtfc_key": self._api_key, "rcept_no": rcept_no},
                 )
                 if resp.status_code != 200 or len(resp.content) < 100:
-                    logger.warning("DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content))
+                    logger.warning(
+                        "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
+                    )
                     return ""
             text = self._extract_best_document_text(resp.content)
             if not text:
@@ -152,7 +154,9 @@ class DartClient:
                         },
                     )
                 except Exception as e:
-                    logger.warning("DART 매출 조회 실패", corp_code=corp_code, year=year, report_code=report_code, error=str(e))
+                    logger.warning(
+                        "DART 매출 조회 실패", corp_code=corp_code, year=year, report_code=report_code, error=str(e)
+                    )
                     continue
 
                 if data.get("status") != "000":
@@ -271,35 +275,56 @@ class DartClient:
         end_de: str | None = None,
         pblntf_ty: str = "B",
         page_count: int = 100,
+        max_pages: int = 100,
     ) -> list[DartDisclosure]:
-        """공시 검색. pblntf_ty: A=정기, B=주요사항, C=발행, D=지분, E=기타"""
+        """공시 검색. pblntf_ty: A=정기, B=주요사항, C=발행, D=지분, E=기타
+
+        DART API는 한 페이지당 최대 100건 반환. max_pages까지 페이지네이션.
+        """
         if not self._api_key:
             logger.warning("DART API 키 미설정")
             return []
 
-        params = {
-            "crtfc_key": self._api_key,
-            "bgn_de": bgn_de,
-            "pblntf_ty": pblntf_ty,
-            "page_count": str(page_count),
-            "sort": "date",
-            "sort_mth": "desc",
-        }
-        if end_de:
-            params["end_de"] = end_de
+        all_items: list[dict] = []
+        page_no = 1
+        while page_no <= max_pages:
+            params = {
+                "crtfc_key": self._api_key,
+                "bgn_de": bgn_de,
+                "pblntf_ty": pblntf_ty,
+                "page_count": str(page_count),
+                "page_no": str(page_no),
+                "sort": "date",
+                "sort_mth": "desc",
+            }
+            if end_de:
+                params["end_de"] = end_de
 
-        try:
-            data = await self._get_json("list.json", params)
+            try:
+                data = await self._get_json("list.json", params)
+            except Exception as e:
+                logger.error("DART API 호출 실패", page_no=page_no, error=str(e))
+                break
 
             status = data.get("status", "")
             if status == "013":
-                return []
-
+                break
             if status != "000":
                 logger.error("DART API 오류", status=status, message=data.get("message"))
-                return []
+                break
 
-            items = data.get("list", [])
+            page_items = data.get("list", [])
+            if not page_items:
+                break
+            all_items.extend(page_items)
+
+            total_page = int(data.get("total_page", 1))
+            if page_no >= total_page:
+                break
+            page_no += 1
+
+        try:
+            items = all_items
             return [
                 DartDisclosure(
                     corp_code=item.get("corp_code", ""),

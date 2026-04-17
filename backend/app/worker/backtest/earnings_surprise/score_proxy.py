@@ -19,7 +19,8 @@ logger = structlog.get_logger()
 
 
 EVENT_TYPE_BASE_SCORE = {
-    "earnings": 50,  # 실적 발표
+    "earnings_preliminary": 55,  # 잠정실적 (우선순위 높음)
+    "earnings_report": 50,  # 분기/반기/사업보고서
     "contract": 45,  # 수주/공급계약
     "buyback": 40,  # 자사주 취득/소각
     "approval": 35,  # 승인/인허가
@@ -29,8 +30,12 @@ EVENT_TYPE_BASE_SCORE = {
 
 def _infer_event_type(report_nm: str) -> str:
     """공시 제목에서 event_type 추론"""
+    # 잠정실적 (우선순위: 분기보고서보다 신호 강함)
     if any(k in report_nm for k in ["잠정", "영업(잠정)", "매출액또는손익구조"]):
-        return "earnings"
+        return "earnings_preliminary"
+    # 정기공시 (분기/반기/사업보고서)
+    if any(k in report_nm for k in ["분기보고서", "반기보고서", "사업보고서"]):
+        return "earnings_report"
     if any(k in report_nm for k in ["수주", "공급계약", "납품계약", "신규계약", "계약체결"]):
         return "contract"
     if "자기주식" in report_nm:
@@ -78,7 +83,7 @@ def _calc_quant_bonus(hints: QuantHints, event_type: str) -> int:
     return min(50, bonus)
 
 
-def calculate_proxy_score(report_nm: str, body_text: str) -> dict:
+def calculate_proxy_score(report_nm: str | float, body_text: str | float | None) -> dict:  # type: ignore[type-arg]
     """프록시 스코어 계산
 
     Returns:
@@ -92,9 +97,12 @@ def calculate_proxy_score(report_nm: str, body_text: str) -> dict:
         - base_score: int
         - quant_bonus: int
     """
-    event_type = _infer_event_type(report_nm)
+    # NaN/None → 빈 문자열
+    report_nm_str = str(report_nm) if report_nm and not pd.isna(report_nm) else ""
+    body_str = str(body_text) if body_text and not pd.isna(body_text) else ""
+    event_type = _infer_event_type(report_nm_str)
     base = EVENT_TYPE_BASE_SCORE.get(event_type, 20)
-    hints = extract_quant_hints(body_text or "")
+    hints = extract_quant_hints(body_str)
     quant_bonus = _calc_quant_bonus(hints, event_type)
     score = min(100, base + quant_bonus)
 

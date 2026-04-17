@@ -14,16 +14,44 @@ import structlog
 
 from app.external.dart.client import DartClient
 from app.external.dart.models import DartDisclosure
-from app.worker.trading.strategy.swing.collector import (
-    EXCLUDE_KEYWORDS,
-    POSITIVE_KEYWORDS,
-)
+from app.worker.trading.strategy.swing.collector import EXCLUDE_KEYWORDS
 
 logger = structlog.get_logger()
 
 
+# 백테스트 전용 확장 키워드 — 정기공시(분기/반기/사업보고서) 포함
+POSITIVE_KEYWORDS_BACKTEST = [
+    # 정기공시 (실적 본문 포함)
+    "분기보고서",
+    "반기보고서",
+    "사업보고서",
+    # 잠정 실적
+    "잠정",
+    "영업(잠정)",
+    "매출액또는손익구조",
+    # 계약
+    "수주",
+    "공급계약",
+    "납품계약",
+    "신규계약",
+    "계약체결",
+    # 자사주
+    "자기주식취득",
+    "자기주식소각",
+    # 승인/기술
+    "양산",
+    "승인",
+    "인허가",
+    "허가",
+    "임상",
+    "FDA",
+    "특허",
+    "독점",
+]
+
+
 def _is_positive(report_nm: str) -> bool:
-    return any(k in report_nm for k in POSITIVE_KEYWORDS) and not any(k in report_nm for k in EXCLUDE_KEYWORDS)
+    return any(k in report_nm for k in POSITIVE_KEYWORDS_BACKTEST) and not any(k in report_nm for k in EXCLUDE_KEYWORDS)
 
 
 async def collect_disclosures(
