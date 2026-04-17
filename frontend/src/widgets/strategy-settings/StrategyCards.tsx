@@ -198,7 +198,7 @@ export function StrategyCard({
           <CompactMetric label="진입 윈도우" value={schedule.entryWindow} />
           <CompactMetric label="청산 기준" value={schedule.exitTime} />
           <CompactMetric label="예산 비중" value={`${capitalAllocationPct.toFixed(0)}%`} emphasize />
-          <CompactMetric label={sizing.min_ratio === sizing.max_ratio ? "포지션 비율" : "포지션 Min/Base/Max"} value={positionSizingText} />
+          <CompactMetric label={sizing.min_ratio === sizing.max_ratio ? "종목당 투입 (잔여 대비)" : "포지션 Min/Base/Max"} value={positionSizingText} />
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-[1.4fr,1fr]">
