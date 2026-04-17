@@ -8,8 +8,14 @@ from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
-from app.worker.trading.core.defaults import SELL_SUCCESS_STATUSES
+from app.worker.trading.core import defaults as trading_defaults
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
+
+SELL_SUCCESS_STATUSES = getattr(
+    trading_defaults,
+    "SELL_SUCCESS_STATUSES",
+    getattr(trading_defaults, "FILLED_STATUSES", ("filled", "simulated")),
+)
 
 
 class OrderManager(BaseOrderExecutor):
