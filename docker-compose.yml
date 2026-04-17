@@ -1,3 +1,4 @@
+# auto-stock infrastructure + services
 services:
   postgres:
     container_name: auto-stock-postgres
