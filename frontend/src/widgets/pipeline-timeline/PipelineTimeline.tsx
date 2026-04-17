@@ -175,21 +175,10 @@ function buildPipeline(steps: PipelineEntry[]): Pipeline {
 }
 
 /** 시도(attempt) 단위 표시용 그룹 — signal → 연속 block을 하나의 시도로 묶음 */
-interface CollapsedStep {
-  type: "single";         // 개별 단계
-  entry: PipelineEntry;
-  count: 1;
-} | {
-  type: "repeated";       // 연속 동일 phase ×N
-  entry: PipelineEntry;   // 첫 번째
-  lastEntry: PipelineEntry; // 마지막
-  count: number;
-} | {
-  type: "attempt";        // signal + 연속 block = 하나의 시도
-  signal: PipelineEntry;
-  rejections: PipelineEntry[];
-  lastRejection: PipelineEntry;
-}
+type CollapsedStep =
+  | { type: "single"; entry: PipelineEntry; count: 1 }
+  | { type: "repeated"; entry: PipelineEntry; lastEntry: PipelineEntry; count: number }
+  | { type: "attempt"; signal: PipelineEntry; rejections: PipelineEntry[]; lastRejection: PipelineEntry };
 
 const REJECTION_PHASES = new Set(["entry_rejected", "quality_block", "score_block", "risk_block", "capital_block"]);
 
