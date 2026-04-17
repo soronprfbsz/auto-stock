@@ -478,9 +478,10 @@ class KisDomesticStock:
         }
         data = await self._client.get(API_PATHS["change_rank"], "change_rank", params=params)
         items = data.get("output", [])
+        # 등락률순위 API는 종목코드를 `stck_shrn_iscd`로 반환 (거래량순위는 `mksc_shrn_iscd`)
         return [
             RankItem(
-                stock_code=item.get("mksc_shrn_iscd", ""),
+                stock_code=item.get("stck_shrn_iscd") or item.get("mksc_shrn_iscd", ""),
                 stock_name=item.get("hts_kor_isnm", ""),
                 current_price=int(item.get("stck_prpr", 0)),
                 change_rate=float(item.get("prdy_ctrt", 0)),
@@ -489,5 +490,5 @@ class KisDomesticStock:
                 volume_change_rate=float(item.get("vol_inrt", 0)),
             )
             for item in items
-            if item.get("mksc_shrn_iscd")
+            if item.get("stck_shrn_iscd") or item.get("mksc_shrn_iscd")
         ]
