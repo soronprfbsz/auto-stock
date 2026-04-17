@@ -154,10 +154,11 @@ SEED_CONFIGS = [
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율
                 "lunch_break": "11:20~12:30",  # 변동성 감소 구간 진입 억제 (빈 문자열이면 비활성)
             },
+            # 스캘핑은 틱 신호 기반이라 점수 티어가 없음 → 고정 비율 33%
             "position_sizing": {
-                "min_ratio": 0.25,
-                "base_ratio": 0.35,
-                "max_ratio": 0.50,
+                "min_ratio": 0.33,
+                "base_ratio": 0.33,
+                "max_ratio": 0.33,
             },
             "risk": {
                 "max_concurrent_holdings": 6,
