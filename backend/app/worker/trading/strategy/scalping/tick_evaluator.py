@@ -44,12 +44,13 @@ RANGE_BOTTOM_THRESHOLD = 0.3  # 하단 30% 이내에서 매수 (0.0=바닥, 1.0=
 RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 
 # ── 스크리닝 사전 게이트 (3대 원칙) — 확실한 종목만 진입 ──
+# 기본값: DB 설정(StrategyConfig.screener)에서 주입되지 않을 경우 사용
 # 1. 우상향 추세: 전일 대비 최소 상승률
-SCREENING_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
+DEFAULT_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
 # 2. 추적 매수세: 체결강도 임계 (110 이상 = 매수 체결 약간 우위)
-SCREENING_MIN_EXEC_STRENGTH = 110.0
+DEFAULT_MIN_EXEC_STRENGTH = 110.0
 # 3. 거래량 급증: 일평균 대비 최소 비율 (60초 윈도우 기준)
-SCREENING_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
+DEFAULT_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 
 # ── 체결강도 급등 감지 (수급 급변) ──────────────────────
 # 최근 1초 체결강도가 직전 5초 평균 대비 이 비율 이상이면 "수급 급변"
@@ -99,8 +100,18 @@ class TickEventEvaluator:
         signal = evaluator.evaluate(code)  # None 또는 SignalEvent
     """
 
-    def __init__(self, min_signals: int = 2) -> None:
+    def __init__(
+        self,
+        min_signals: int = 2,
+        *,
+        min_change_pct: float = DEFAULT_MIN_CHANGE_PCT,
+        min_exec_strength: float = DEFAULT_MIN_EXEC_STRENGTH,
+        min_volume_ratio: float = DEFAULT_MIN_VOLUME_RATIO,
+    ) -> None:
         self._min_signals = min_signals
+        self._min_change_pct = min_change_pct
+        self._min_exec_strength = min_exec_strength
+        self._min_volume_ratio = min_volume_ratio
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -110,6 +121,21 @@ class TickEventEvaluator:
         # 가망 없는 종목 블랙리스트: stock_code → 해제 시각
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
         self._blacklist: dict[str, datetime] = {}
+
+    def configure_screening(
+        self,
+        *,
+        min_change_pct: float | None = None,
+        min_exec_strength: float | None = None,
+        min_volume_ratio: float | None = None,
+    ) -> None:
+        """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
+        if min_change_pct is not None:
+            self._min_change_pct = min_change_pct
+        if min_exec_strength is not None:
+            self._min_exec_strength = min_exec_strength
+        if min_volume_ratio is not None:
+            self._min_volume_ratio = min_volume_ratio
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -189,26 +215,26 @@ class TickEventEvaluator:
         if prev_close <= 0:
             return None, "no_prev_close"
         change_pct = (current_price - prev_close) / prev_close * 100.0
-        if change_pct < SCREENING_MIN_CHANGE_PCT:
+        if change_pct < self._min_change_pct:
             # 하락 중이거나 기준 대비 큰 차이 → 5분 블랙리스트
             if change_pct < 0:
                 self._blacklist[stock_code] = now + timedelta(minutes=5)
-            return None, f"change_low({change_pct:+.1f}%<{SCREENING_MIN_CHANGE_PCT}%)"
+            return None, f"change_low({change_pct:+.1f}%<{self._min_change_pct}%)"
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
-        if avg_strength < SCREENING_MIN_EXEC_STRENGTH:
+        if avg_strength < self._min_exec_strength:
             # 기준 대비 크게 미달 → 3분 블랙리스트
-            if avg_strength < SCREENING_MIN_EXEC_STRENGTH * 0.7:
+            if avg_strength < self._min_exec_strength * 0.7:
                 self._blacklist[stock_code] = now + timedelta(minutes=3)
-            return None, f"strength_low({avg_strength:.0f}<{SCREENING_MIN_EXEC_STRENGTH:.0f})"
+            return None, f"strength_low({avg_strength:.0f}<{self._min_exec_strength:.0f})"
 
         # 3. 거래량 급증
         day_avg = self._day_avg_volume.get(stock_code, 0)
         if day_avg > 0:
             window_vol = window.volume_sum()
-            if window_vol < day_avg * SCREENING_MIN_VOLUME_RATIO:
-                return None, f"volume_low({window_vol}<{int(day_avg * SCREENING_MIN_VOLUME_RATIO)})"
+            if window_vol < day_avg * self._min_volume_ratio:
+                return None, f"volume_low({window_vol}<{int(day_avg * self._min_volume_ratio)})"
 
         matched: list[str] = []
         details: dict = {

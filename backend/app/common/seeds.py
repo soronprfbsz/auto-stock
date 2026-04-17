@@ -147,6 +147,12 @@ SEED_CONFIGS = [
                 "candidate_retention_sec": 300,
                 "max_candidates": 20,
             },
+            # 틱 평가 스크리닝 임계값 (DB→tick_evaluator 주입)
+            "tick_screening": {
+                "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
+                "min_exec_strength": 100.0,  # 체결강도 최소값 (100=균형, 110+=매수 우위)
+                "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율
+            },
             "position_sizing": {
                 "min_ratio": 0.25,
                 "base_ratio": 0.35,
@@ -447,7 +453,7 @@ SEED_CONFIGS = [
                 "force_exit_end": "15:05",
             },
             "screening": {
-                "min_trading_value": 30_000_000_000,
+                "min_trading_value": 5_000_000_000,  # 300억 → 50억 (현실 시장 반영)
                 "min_volume_change_ratio": 1.5,
                 "min_change_rate": 0.02,
                 "max_change_rate": 0.10,

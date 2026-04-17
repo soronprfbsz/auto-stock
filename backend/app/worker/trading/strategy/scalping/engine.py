@@ -170,6 +170,26 @@ class TradingEngine(EngineBase):
         self._ps_base_ratio: float = ps.get("base_ratio", 0.35)
         self._ps_max_ratio: float = ps.get("max_ratio", 0.50)
 
+        # 틱 스크리닝 임계값 주입 (DB 설정 → tick_evaluator)
+        screener_cfg = (config or {}).get("screener", {})
+        tick_screening = (config or {}).get("tick_screening", {})
+        # tick_screening 필드 우선, 없으면 screener 필드에서 폴백
+        min_change_pct = tick_screening.get("min_change_pct") or screener_cfg.get("min_change_pct")
+        min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
+        min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
+        self._tick_evaluator.configure_screening(
+            min_change_pct=min_change_pct,
+            min_exec_strength=min_exec_strength,
+            min_volume_ratio=min_volume_ratio,
+        )
+        if any(v is not None for v in (min_change_pct, min_exec_strength, min_volume_ratio)):
+            logger.info(
+                "틱 스크리닝 임계값 적용",
+                min_change_pct=min_change_pct,
+                min_exec_strength=min_exec_strength,
+                min_volume_ratio=min_volume_ratio,
+            )
+
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}
 
