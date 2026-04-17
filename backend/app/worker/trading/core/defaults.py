@@ -25,6 +25,16 @@ SUBSCRIBE_REQUEST_CHANNEL = "collector:subscribe_request"
 # 환경
 IS_DEV = settings.app_env == "development"
 
+# 주문 상태 상수 — KIS 체결 확인 기반
+# filled: KIS 체결내역에서 실제 체결 확인됨
+# unconfirmed: KIS 주문 접수 성공했으나 체결내역 미확인 (5회 재시도 후에도)
+# simulated: DRY_RUN 모드 (IS_DEV)
+FILLED_STATUSES = ("filled", "simulated")
+# 매수 시: unconfirmed도 보유로 간주 (보수적 — 매수됐을 가능성 높음)
+BUY_SUCCESS_STATUSES = ("filled", "simulated", "unconfirmed")
+# 매도 시: unconfirmed는 성공으로 간주하지 않음 (보유 차감 안 함)
+SELL_SUCCESS_STATUSES = ("filled", "simulated")
+
 # 틱 기반 스캘핑 회로차단기 기본값
 TICK_CB_MAX_DAILY_LOSSES = 9999
 TICK_CB_MAX_DAILY_ENTRIES = 9999

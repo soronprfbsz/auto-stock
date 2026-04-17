@@ -60,10 +60,16 @@ class BaseOrderExecutor:
         order_no: str,
         fallback_price: int,
         fallback_quantity: int,
-    ) -> tuple[int, int, datetime]:
-        """KIS 당일 체결내역에서 실제 체결가/수량을 조회한다."""
+    ) -> tuple[int, int, datetime, bool]:
+        """KIS 당일 체결내역에서 실제 체결가/수량을 조회한다.
+
+        Returns:
+            (fill_price, fill_quantity, executed_at, confirmed)
+            confirmed=True이면 KIS 체결내역에서 실제 확인된 것.
+            confirmed=False이면 5회 재시도 후에도 미확인 → fallback 값 사용.
+        """
         if not order_no:
-            return fallback_price, fallback_quantity, datetime.now(timezone.utc)
+            return fallback_price, fallback_quantity, datetime.now(timezone.utc), False
 
         for attempt in range(5):
             if attempt > 0:
@@ -89,16 +95,15 @@ class BaseOrderExecutor:
                         executed_at = kst_dt.astimezone(timezone.utc)
                     except ValueError:
                         executed_at = datetime.now(timezone.utc)
-                return fill_price or fallback_price, total_qty or fallback_quantity, executed_at
+                return fill_price or fallback_price, total_qty or fallback_quantity, executed_at, True
 
-        # 5회 재시도 후에도 체결 내역 미확인 → 주문 수량을 그대로 사용
-        # (0으로 기록하면 holding 생성 누락·중복 주문·텔레그램 ZeroDivisionError 유발)
+        # 5회 재시도 후에도 체결 내역 미확인 → fallback + unconfirmed
         logger.warning(
-            "주문 체결 미확인 — 주문 수량으로 fallback",
+            "주문 체결 미확인 — unconfirmed 상태로 기록",
             order_no=order_no,
             fallback_quantity=fallback_quantity,
         )
-        return fallback_price, fallback_quantity, datetime.now(timezone.utc)
+        return fallback_price, fallback_quantity, datetime.now(timezone.utc), False
 
     async def resolve_name(self, stock_code: str, stock_name: str | None = None) -> str:
         if stock_name and stock_name != stock_code:
@@ -159,11 +164,24 @@ class BaseOrderExecutor:
             fill_price = record_price
             fill_quantity = quantity
             executed_at = datetime.now(timezone.utc)
+            confirmed = False
             if result.is_success:
-                fill_price, fill_quantity, executed_at = await self._resolve_execution_fill(
+                fill_price, fill_quantity, executed_at, confirmed = await self._resolve_execution_fill(
                     result.order_no,
                     fallback_price=record_price,
                     fallback_quantity=quantity,
+                )
+            if not result.is_success:
+                status = "rejected"
+            elif confirmed:
+                status = "filled"
+            else:
+                status = "unconfirmed"
+                logger.warning(
+                    f"{side} 주문 체결 미확인 — unconfirmed로 기록",
+                    stock_code=stock_code,
+                    kis_order_no=result.order_no,
+                    quantity=quantity,
                 )
             trade = self._build_trade(
                 strategy_type,
@@ -173,7 +191,7 @@ class BaseOrderExecutor:
                 fill_quantity,
                 fill_price,
                 ai_decision_id,
-                status="filled" if result.is_success else "rejected",
+                status=status,
                 kis_order_no=result.order_no,
                 error_message=result.message if not result.is_success else None,
                 executed_at=executed_at if result.is_success else None,
