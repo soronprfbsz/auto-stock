@@ -228,6 +228,7 @@ class ClosingPriceEngine(EngineBase):
         assessments = await asyncio.gather(*[_assess(c) for c in targets], return_exceptions=True)
 
         filtered = []
+        ai_results: dict[str, str] = {}  # stock_code → 'buy' | 'skip' | 'error'
         for c, result in zip(targets, assessments):
             if isinstance(result, BaseException):
                 logger.warning(
@@ -236,6 +237,7 @@ class ClosingPriceEngine(EngineBase):
                     error=str(result),
                     strategy=self._strategy_type,
                 )
+                ai_results[c.stock_code] = "error"
                 filtered.append(c)  # AI 실패 시 기술적 시그널 우선
                 continue
             assessment = result
@@ -259,12 +261,15 @@ class ClosingPriceEngine(EngineBase):
                     reason=assessment.reason,
                     strategy=self._strategy_type,
                 )
+                ai_results[c.stock_code] = "skip"
                 continue
             c.score += assessment.confidence * 10
             c.detail += f" | AI={assessment.verdict}({assessment.reason[:40]})"
+            ai_results[c.stock_code] = "buy"
             filtered.append(c)
 
         self._candidates = filtered[: self._cfg["max_holdings"]]
+        self._ai_results = ai_results
 
         # Disclosure에 후보 저장 (strategy_config_id는 _scan_candidates 시작 시 조회됨)
 
@@ -345,23 +350,47 @@ class ClosingPriceEngine(EngineBase):
             )
 
         self._pipeline_ids: dict[str, str] = {}
+        self._scan_log_id = scan_log.id
+        final_codes = {c.stock_code for c in self._candidates}
+        filtered_codes = {c.stock_code for c in filtered}
         for c in raw_candidates:
-            is_passed = c in self._candidates
             pipe_id = candidate_pipe_ids.get(c.stock_code, str(uuid4()))
-            if is_passed:
+            verdict = ai_results.get(c.stock_code)
+            if verdict == "skip":
+                phase = "ai_block"
+            elif verdict in ("buy", "error"):
+                phase = "ai_pass"
+            else:
+                # top 10 밖 — AI 미평가 (스캐너 조건만 통과)
+                phase = "score_pass"
+            if phase == "ai_pass":
                 self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
                 stock_code=c.stock_code,
                 stock_name=c.stock_name,
-                phase="ai_pass" if is_passed else "ai_block",
+                phase=phase,
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
             )
+            # AI 통과했지만 max_holdings cap으로 탈락 → 후속 기록
+            if c.stock_code in filtered_codes and c.stock_code not in final_codes:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=scan_log.id,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    phase="max_holdings_block",
+                    block_reason=f"max_holdings={self._cfg['max_holdings']} cap 도달",
+                    detail=c.detail[:200],
+                    trading_mode=self._trading_mode,
+                    strategy_type=self._strategy_type,
+                    pipeline_id=pipe_id,
+                )
         for r in diagnostics.rejected:
             await record_scan_detail(
                 self._db,
@@ -382,6 +411,8 @@ class ClosingPriceEngine(EngineBase):
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        from app.common.logging.scan_detail_logger import record_entry_detail
+
         # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
         self._candidates = await self._restore_candidates_from_db()
 
@@ -395,16 +426,46 @@ class ClosingPriceEngine(EngineBase):
 
         for c in self._candidates:
             if current_holdings >= max_holdings:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    strategy_type=self._strategy_type,
+                    phase="max_holdings_block",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
+                    score=c.score,
+                )
                 break
 
             existing = await self._portfolio.get_holding(c.stock_code)
             if existing:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    strategy_type=self._strategy_type,
+                    phase="already_holding",
+                    trading_mode=self._trading_mode,
+                    block_reason="이미 보유 중",
+                    score=c.score,
+                )
                 continue
 
             try:
                 price_data = await kis_stock.get_price(c.stock_code)
                 current_price = price_data.current_price
                 if current_price <= 0:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=c.stock_code,
+                        stock_name=c.stock_name,
+                        strategy_type=self._strategy_type,
+                        phase="price_block",
+                        trading_mode=self._trading_mode,
+                        block_reason="현재가 조회 실패",
+                        score=c.score,
+                    )
                     continue
 
                 # entry_score 기반 3-tier 포지션 사이징
@@ -435,6 +496,17 @@ class ClosingPriceEngine(EngineBase):
                     )
                     if quantity == 0:
                         logger.info("가용자금 부족", stock_code=c.stock_code, strategy=self._strategy_type)
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=c.stock_code,
+                            stock_name=c.stock_name,
+                            strategy_type=self._strategy_type,
+                            phase="capital_block",
+                            trading_mode=self._trading_mode,
+                            block_reason="가용자금 부족",
+                            price_at_event=current_price,
+                            score=c.score,
+                        )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
                 else:
@@ -462,6 +534,17 @@ class ClosingPriceEngine(EngineBase):
                             stock_code=c.stock_code,
                             reason=reason,
                             strategy=self._strategy_type,
+                        )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=c.stock_code,
+                            stock_name=c.stock_name,
+                            strategy_type=self._strategy_type,
+                            phase="risk_block",
+                            trading_mode=self._trading_mode,
+                            block_reason=reason,
+                            price_at_event=current_price,
+                            score=c.score,
                         )
                         continue
 
@@ -500,12 +583,45 @@ class ClosingPriceEngine(EngineBase):
                         quantity=quantity,
                         strategy=self._strategy_type,
                     )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=c.stock_code,
+                        stock_name=stock_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_approved",
+                        trading_mode=self._trading_mode,
+                        detail=f"매수 체결 qty={trade.quantity} price={trade.price}",
+                        price_at_event=trade.price,
+                        score=c.score,
+                    )
+                else:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=c.stock_code,
+                        stock_name=stock_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_rejected",
+                        trading_mode=self._trading_mode,
+                        block_reason=f"주문 실패 status={trade.status}",
+                        price_at_event=current_price,
+                        score=c.score,
+                    )
             except Exception as e:
                 logger.error(
                     "종가베팅 매수 실패",
                     stock_code=c.stock_code,
                     error=str(e),
                     strategy=self._strategy_type,
+                )
+                await record_entry_detail(
+                    self._db,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    strategy_type=self._strategy_type,
+                    phase="entry_rejected",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"예외: {str(e)[:100]}",
+                    score=c.score,
                 )
 
     # ── 매도 ─────────────────────────────────────────────

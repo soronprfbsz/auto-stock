@@ -223,6 +223,7 @@ class PullbackEngine(EngineBase):
         assessments = await asyncio.gather(*[_assess(c) for c in targets], return_exceptions=True)
 
         filtered = []
+        ai_results: dict[str, str] = {}  # stock_code → 'buy' | 'skip' | 'error'
         for c, result in zip(targets, assessments):
             if isinstance(result, BaseException):
                 logger.warning(
@@ -231,6 +232,7 @@ class PullbackEngine(EngineBase):
                     error=str(result),
                     strategy=self._strategy_type,
                 )
+                ai_results[c.stock_code] = "error"
                 filtered.append(c)
                 continue
             assessment = result
@@ -254,9 +256,11 @@ class PullbackEngine(EngineBase):
                     reason=assessment.reason,
                     strategy=self._strategy_type,
                 )
+                ai_results[c.stock_code] = "skip"
                 continue
             c.score += assessment.bounce_score * 0.3
             c.detail += f" | AI반등={assessment.bounce_score}점({assessment.reason[:40]})"
+            ai_results[c.stock_code] = "buy"
             filtered.append(c)
 
         self._candidates = filtered[: self._cfg["max_holdings"]]
@@ -334,23 +338,45 @@ class PullbackEngine(EngineBase):
             )
 
         self._pipeline_ids: dict[str, str] = {}
+        final_codes = {c.stock_code for c in self._candidates}
+        filtered_codes = {c.stock_code for c in filtered}
         for c in raw_candidates:
-            is_passed = c in self._candidates
             pipe_id = candidate_pipe_ids.get(c.stock_code, str(uuid4()))
-            if is_passed:
+            verdict = ai_results.get(c.stock_code)
+            if verdict == "skip":
+                phase = "ai_block"
+            elif verdict in ("buy", "error"):
+                phase = "ai_pass"
+            else:
+                phase = "score_pass"
+            if phase == "ai_pass":
                 self._pipeline_ids[c.stock_code] = pipe_id
             await record_scan_detail(
                 self._db,
                 scan_log_id=scan_log.id,
                 stock_code=c.stock_code,
                 stock_name=c.stock_name,
-                phase="ai_pass" if is_passed else "ai_block",
+                phase=phase,
                 score=c.score,
                 detail=c.detail[:200],
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
             )
+            # AI 통과했지만 max_holdings cap으로 탈락 → 후속 기록
+            if c.stock_code in filtered_codes and c.stock_code not in final_codes:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=scan_log.id,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    phase="max_holdings_block",
+                    block_reason=f"max_holdings={self._cfg['max_holdings']} cap 도달",
+                    detail=c.detail[:200],
+                    trading_mode=self._trading_mode,
+                    strategy_type=self._strategy_type,
+                    pipeline_id=pipe_id,
+                )
         for r in diagnostics.rejected:
             await record_scan_detail(
                 self._db,

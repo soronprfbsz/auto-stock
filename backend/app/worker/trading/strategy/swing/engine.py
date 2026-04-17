@@ -8,6 +8,7 @@ import structlog
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.logging.scan_detail_logger import record_entry_detail
 from app.common.market.calendar import is_kr_business_day, is_kr_holiday
 from app.common.market.timezone import KST
 from app.common.notification.telegram import send_telegram
@@ -466,10 +467,28 @@ class SwingEngine(EngineBase):
 
         for candidate in rsi_candidates:
             if current_holdings >= max_holdings:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="max_holdings_block",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
+                )
                 break
 
             existing = await self._portfolio.get_holding(candidate.stock_code)
             if existing:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="already_holding",
+                    trading_mode=self._trading_mode,
+                    block_reason="이미 보유 중",
+                )
                 continue
 
             try:
@@ -477,6 +496,15 @@ class SwingEngine(EngineBase):
                 price_data = await kis_stock.get_price(candidate.stock_code)
                 current_price = price_data.current_price
                 if current_price <= 0:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="price_block",
+                        trading_mode=self._trading_mode,
+                        block_reason="현재가 조회 실패",
+                    )
                     continue
 
                 # RSI 모멘텀 진입 품질 체크: 갭다운(-3% 이상)이면 차단
@@ -490,6 +518,16 @@ class SwingEngine(EngineBase):
                             strategy=self._strategy_type,
                             stock_code=candidate.stock_code,
                             gap=f"{gap_pct:.1%}",
+                        )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="quality_block",
+                            trading_mode=self._trading_mode,
+                            block_reason=f"갭다운 차단 gap={gap_pct:.1%}",
+                            price_at_event=current_price,
                         )
                         continue
 
@@ -522,6 +560,16 @@ class SwingEngine(EngineBase):
                     )
                     if quantity == 0:
                         logger.info("가용자금 부족", stock_code=candidate.stock_code, strategy=self._strategy_type)
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="capital_block",
+                            trading_mode=self._trading_mode,
+                            block_reason="가용자금 부족",
+                            price_at_event=current_price,
+                        )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
                 else:
@@ -551,6 +599,16 @@ class SwingEngine(EngineBase):
                             strategy=self._strategy_type,
                             stock_code=candidate.stock_code,
                             reason=reason,
+                        )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="risk_block",
+                            trading_mode=self._trading_mode,
+                            block_reason=reason,
+                            price_at_event=current_price,
                         )
                         continue
 
@@ -602,13 +660,44 @@ class SwingEngine(EngineBase):
                         f"  점수: {score}/100 | 포지션: {position_ratio:.0%}\n"
                         f"  {candidate.report_nm[:50]}"
                     )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_approved",
+                        trading_mode=self._trading_mode,
+                        detail=f"매수 체결 qty={trade.quantity} price={trade.price}",
+                        price_at_event=trade.price,
+                        score=score,
+                    )
                     current_holdings += 1
+                else:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_rejected",
+                        trading_mode=self._trading_mode,
+                        block_reason=f"주문 실패 status={trade.status}",
+                        price_at_event=current_price,
+                    )
             except Exception as e:
                 logger.error(
                     "RSI 모멘텀 매수 실패",
                     strategy=self._strategy_type,
                     stock_code=candidate.stock_code,
                     error=str(e),
+                )
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="entry_rejected",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"예외: {str(e)[:100]}",
                 )
 
     async def _rsi_momentum_check_exits(self) -> None:
@@ -864,10 +953,28 @@ class SwingEngine(EngineBase):
 
         for candidate in candidates:
             if current_holdings >= max_holdings:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="max_holdings_block",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
+                )
                 break
 
             existing = await self._portfolio.get_holding(candidate.stock_code)
             if existing:
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="already_holding",
+                    trading_mode=self._trading_mode,
+                    block_reason="이미 보유 중",
+                )
                 continue
 
             try:
@@ -875,6 +982,15 @@ class SwingEngine(EngineBase):
                 price_data = await kis_stock.get_price(candidate.stock_code)
                 current_price = price_data.current_price
                 if current_price <= 0:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="price_block",
+                        trading_mode=self._trading_mode,
+                        block_reason="현재가 조회 실패",
+                    )
                     continue
 
                 passed, block_reason = await self._entry_quality_check(candidate, price_data, kis_stock)
@@ -884,6 +1000,16 @@ class SwingEngine(EngineBase):
                         strategy=self._strategy_type,
                         stock_code=candidate.stock_code,
                         reason=block_reason,
+                    )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="quality_block",
+                        trading_mode=self._trading_mode,
+                        block_reason=block_reason,
+                        price_at_event=current_price,
                     )
                     continue
 
@@ -900,6 +1026,16 @@ class SwingEngine(EngineBase):
                             strategy=self._strategy_type,
                             stock_code=candidate.stock_code,
                             reason=pm_reason,
+                        )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="quality_block",
+                            trading_mode=self._trading_mode,
+                            block_reason=f"오후 게이트: {pm_reason}",
+                            price_at_event=current_price,
                         )
                         continue
 
@@ -933,6 +1069,16 @@ class SwingEngine(EngineBase):
                         logger.info(
                             "가용자금 부족 (추가매수)", stock_code=candidate.stock_code, strategy=self._strategy_type
                         )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="capital_block",
+                            trading_mode=self._trading_mode,
+                            block_reason="가용자금 부족",
+                            price_at_event=current_price,
+                        )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
                 else:
@@ -962,6 +1108,16 @@ class SwingEngine(EngineBase):
                             strategy=self._strategy_type,
                             stock_code=candidate.stock_code,
                             reason=reason,
+                        )
+                        await record_entry_detail(
+                            self._db,
+                            stock_code=candidate.stock_code,
+                            stock_name=candidate.corp_name,
+                            strategy_type=self._strategy_type,
+                            phase="risk_block",
+                            trading_mode=self._trading_mode,
+                            block_reason=reason,
+                            price_at_event=current_price,
                         )
                         continue
 
@@ -1020,13 +1176,44 @@ class SwingEngine(EngineBase):
                         f"  만기: {exit_due_str} ({max_days}거래일)\n"
                         f"  사유: {candidate.report_nm[:40]}"
                     )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_approved",
+                        trading_mode=self._trading_mode,
+                        detail=f"매수 체결 qty={trade.quantity} price={trade.price} (후{max_days}일 만기)",
+                        price_at_event=trade.price,
+                        score=score,
+                    )
                     current_holdings += 1
+                else:
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry_rejected",
+                        trading_mode=self._trading_mode,
+                        block_reason=f"주문 실패 status={trade.status}",
+                        price_at_event=current_price,
+                    )
             except Exception as e:
                 logger.error(
                     "스윙 매수 실패",
                     strategy=self._strategy_type,
                     stock_code=candidate.stock_code,
                     error=str(e),
+                )
+                await record_entry_detail(
+                    self._db,
+                    stock_code=candidate.stock_code,
+                    stock_name=candidate.corp_name,
+                    strategy_type=self._strategy_type,
+                    phase="entry_rejected",
+                    trading_mode=self._trading_mode,
+                    block_reason=f"예외: {str(e)[:100]}",
                 )
 
     # ── 청산 ──────────────────────────────────────────────
