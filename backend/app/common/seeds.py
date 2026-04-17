@@ -133,7 +133,7 @@ SEED_CONFIGS = [
             # 틱 평가 스크리닝 임계값 (DB→tick_evaluator 주입)
             "tick_screening": {
                 "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
-                "min_exec_strength": 95.0,  # 체결강도 최소값 (95=약한 매수 우위, 100=균형)
+                "min_exec_strength": 92.0,  # 체결강도 최소값 (92=매도 우위 경미, 100=균형)
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율
                 "lunch_break": "11:20~12:30",  # 변동성 감소 구간 진입 억제 (빈 문자열이면 비활성)
             },
