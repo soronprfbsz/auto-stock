@@ -26,20 +26,17 @@ async def get_funnel_summary(
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """전략별 퍼널 요약 (scheduled / realtime 탭 분리)"""
+    """전략별 가장 최근 스캔 1회의 퍼널 데이터 반환"""
     mode = await get_trading_mode(redis)
     repo = ScanLogRepository(db, trading_mode=mode)
 
-    if tab == "realtime":
-        rows = await repo.get_realtime_funnel_summary(from_dt, to_dt, list(REALTIME_STRATEGIES))
-    else:
-        rows = await repo.get_funnel_summary(from_dt, to_dt, list(SCHEDULED_STRATEGIES))
-
+    target_strategies = REALTIME_STRATEGIES if tab == "realtime" else SCHEDULED_STRATEGIES
+    rows = await repo.get_funnel_summary(from_dt, to_dt, list(target_strategies))
     config_map = await repo.get_strategy_config_map()
 
     items = []
     for row in rows:
-        data = row if isinstance(row, dict) else dict(row._mapping)
+        data = dict(row._mapping)
         st = data["strategy_type"]
         cfg = config_map.get(st)
         items.append(
@@ -51,7 +48,6 @@ async def get_funnel_summary(
                 candidates_found=data.get("candidates_found") or 0,
                 filter_passed=data.get("filter_passed") or 0,
                 candidates_passed=data.get("candidates_passed") or 0,
-                scan_count=data.get("scan_count") or 0,
                 latest_scanned_at=data.get("latest_scanned_at"),
             )
         )

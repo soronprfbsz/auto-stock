@@ -66,9 +66,6 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
         })}
       </div>
 
-      {funnel.scanCount > 0 && (
-        <div className="mt-2 text-[10px] text-tx-4">{funnel.scanCount}회 스캔</div>
-      )}
     </button>
   );
 }

@@ -13,7 +13,6 @@ class StrategyFunnelResponse(CamelModel):
     candidates_found: int = 0
     filter_passed: int = 0
     candidates_passed: int = 0
-    scan_count: int = 0
     latest_scanned_at: datetime | None = None
 
 
