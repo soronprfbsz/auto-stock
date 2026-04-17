@@ -40,10 +40,21 @@ class DayTradingScanner:
         kis_stock: KisDomesticStock,
         held_codes: set[str] | None = None,
         blocked_codes: set[str] | None = None,
-    ) -> list[DayTradingCandidate]:
-        """스크리닝 1회 실행. held_codes/blocked_codes는 제외."""
+    ) -> tuple[list[DayTradingCandidate], dict[str, int]]:
+        """스크리닝 1회 실행. held_codes/blocked_codes는 제외.
+
+        Returns:
+            (candidates, rejection_counts) 튜플.
+            rejection_counts 키: change_rate, volume_ratio, trading_value, spread
+        """
         held = held_codes or set()
         blocked = blocked_codes or set()
+        rejection_counts: dict[str, int] = {
+            "change_rate": 0,
+            "volume_ratio": 0,
+            "trading_value": 0,
+            "spread": 0,
+        }
 
         rank_items = []
         try:
@@ -59,7 +70,7 @@ class DayTradingScanner:
             logger.warning("데이트레이딩 거래량 조회 실패", error=str(e), strategy="daytrading")
 
         if not rank_items:
-            return []
+            return [], rejection_counts
 
         candidates: list[DayTradingCandidate] = []
 
@@ -70,14 +81,17 @@ class DayTradingScanner:
 
             change_rate = float(item.change_rate or 0) / 100
             if change_rate < self._min_change_rate or change_rate > self._max_change_rate:
+                rejection_counts["change_rate"] += 1
                 continue
 
             prev_volume = int(item.prev_volume or 0)
             today_volume = int(item.volume or 0)
             if prev_volume <= 0:
+                rejection_counts["volume_ratio"] += 1
                 continue
             volume_ratio = today_volume / prev_volume
             if volume_ratio < self._min_volume_ratio:
+                rejection_counts["volume_ratio"] += 1
                 continue
 
             # 거래대금/스프레드는 추가 API 호출이 필요하므로 후보에 대해서만 조회
@@ -85,26 +99,30 @@ class DayTradingScanner:
                 price_data = await kis_stock.get_price(stock_code)
                 trading_value = price_data.trading_value
                 if trading_value < self._min_trading_value:
+                    rejection_counts["trading_value"] += 1
                     continue
 
                 asking = await kis_stock.get_asking_price(stock_code)
                 if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                     spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
                     if spread > self._max_spread_pct:
+                        rejection_counts["spread"] += 1
                         continue
 
-                candidates.append(DayTradingCandidate(
-                    stock_code=stock_code,
-                    stock_name=item.stock_name or stock_code,
-                    current_price=price_data.current_price,
-                    change_rate=change_rate,
-                    volume_ratio=volume_ratio,
-                    trading_value=trading_value,
-                ))
+                candidates.append(
+                    DayTradingCandidate(
+                        stock_code=stock_code,
+                        stock_name=item.stock_name or stock_code,
+                        current_price=price_data.current_price,
+                        change_rate=change_rate,
+                        volume_ratio=volume_ratio,
+                        trading_value=trading_value,
+                    )
+                )
             except Exception as e:
                 logger.debug("데이트레이딩 개별 평가 실패", stock_code=stock_code, error=str(e))
 
         candidates.sort(key=lambda c: c.trading_value, reverse=True)
         checked = min(self._scan_pool_size, len(rank_items))
         logger.info("데이트레이딩 스캔 완료", checked=checked, passed=len(candidates), strategy="daytrading")
-        return candidates
+        return candidates, rejection_counts

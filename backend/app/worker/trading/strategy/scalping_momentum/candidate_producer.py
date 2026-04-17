@@ -65,12 +65,23 @@ class CandidateResult:
     pipeline_ids: dict[str, str] = field(default_factory=dict)  # stock_code → pipeline_id
 
 
-def filter_candidates(rank_items: list[RankItem], screener_config: ScreenerConfig) -> list[RankItem]:
+def filter_candidates(
+    rank_items: list[RankItem],
+    screener_config: ScreenerConfig,
+    rejection_counts: dict[str, int] | None = None,
+) -> list[RankItem]:
     """동적 필터 — change_rate 와 volume_change_rate 만으로 후보 걸러내기.
 
     정배열/섹터 모멘텀은 여기서 판정하지 않는다. 정배열은 엔진의 5분봉 buffer
     기반 `EntryRuleEvaluator` 가, 섹터 모멘텀은 PM G3 로 비활성.
+
+    rejection_counts 를 전달하면 필터별 탈락 수를 채워 준다.
     """
+    rej = rejection_counts if rejection_counts is not None else {}
+    rej.setdefault("change_rate_low", 0)
+    rej.setdefault("change_rate_high", 0)
+    rej.setdefault("volume_ratio", 0)
+
     dyn = screener_config.dynamic_filter
     min_volume_kis_pct = _volume_ratio_to_kis_pct(dyn.volume_ratio_min)
 
@@ -88,11 +99,14 @@ def filter_candidates(rank_items: list[RankItem], screener_config: ScreenerConfi
         # RankItem.change_rate 는 % 단위 (예: 2.5 = +2.5%)
         change_pct = item.change_rate / 100.0
         if change_pct < dyn.price_vs_prev_close_min_pct:
+            rej["change_rate_low"] += 1
             continue
         if change_pct > dyn.price_vs_prev_close_max_pct:
+            rej["change_rate_high"] += 1
             continue
 
         if item.volume_change_rate < min_volume_kis_pct:
+            rej["volume_ratio"] += 1
             continue
 
         result.append(item)
@@ -137,11 +151,14 @@ async def produce_candidates(
     if not volume_ranks and not change_ranks:
         return CandidateResult(total_checked=0, passed=0, codes=[])
 
-    candidates = filter_candidates(volume_ranks + change_ranks, screener_config)
+    rejection_counts: dict[str, int] = {}
+    candidates = filter_candidates(volume_ranks + change_ranks, screener_config, rejection_counts)
     total = len({r.stock_code for r in volume_ranks + change_ranks})
 
     # ScanLog + ScanDetail 기록
     try:
+        rej_parts = [f"{k} {v}" for k, v in rejection_counts.items() if v > 0]
+        rej_summary = f" | 탈락: {', '.join(rej_parts)}" if rej_parts else ""
         scan_log = await record_scan(
             db,
             STRATEGY_TYPE,
@@ -149,7 +166,7 @@ async def produce_candidates(
             candidates_found=len(candidates),
             candidates_passed=len(candidates),
             filter_passed=len(candidates),
-            message=f"{total}종목 스캔 → {len(candidates)}건 모멘텀 후보",
+            message=f"{total}종목 스캔 → {len(candidates)}건 모멘텀 후보{rej_summary}",
             trading_mode=trading_mode,
         )
         pipe_map: dict[str, str] = {}

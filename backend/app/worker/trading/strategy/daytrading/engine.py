@@ -343,7 +343,7 @@ class DayTradingEngine(EngineBase):
         """스크리너 실행 → 횡보장 감지 갱신 → scan_log 기록."""
         held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
         blocked = set(self._order_filter._loss_times.keys())
-        candidates = await self._scanner.scan(self._kis_stock, held_codes, blocked)
+        candidates, rejection_counts = await self._scanner.scan(self._kis_stock, held_codes, blocked)
 
         # 횡보장 감지 갱신
         await self._regime.update(self._kis_stock, len(candidates))
@@ -351,10 +351,12 @@ class DayTradingEngine(EngineBase):
         # scan_log 생성
         is_regime_blocked = self._regime.is_sideways
         status = "regime_blocked" if is_regime_blocked else "success"
+        rej_parts = [f"{k} {v}" for k, v in rejection_counts.items() if v > 0]
+        rej_summary = f" | 탈락: {', '.join(rej_parts)}" if rej_parts else ""
         msg = (
-            f"횡보장 감지 — {len(candidates)}건 후보 있으나 진입 차단"
+            f"횡보장 감지 — {len(candidates)}건 후보 있으나 진입 차단{rej_summary}"
             if is_regime_blocked
-            else f"{len(candidates)}건 스캔 통과"
+            else f"{len(candidates)}건 스캔 통과{rej_summary}"
         )
         scan_log = await record_scan(
             self._db,
