@@ -17,7 +17,7 @@ from app.common.stock.resolver import ensure_stock_registered, resolve_stock_nam
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
 from app.domains.setting.repositories import SettingRepository
-from app.worker.trading.core.defaults import DEFAULT_INITIAL_CAPITAL
+from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, DEFAULT_INITIAL_CAPITAL, SELL_SUCCESS_STATUSES
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.exit import resolve_exit_config
@@ -519,7 +519,7 @@ class PullbackEngine(EngineBase):
                     stock_name=stock_name,
                     trade_reason=buy_reason,
                 )
-                if trade.status in ("filled", "simulated"):
+                if trade.status in BUY_SUCCESS_STATUSES:
                     await self._portfolio.update_after_buy(
                         c.stock_code,
                         stock_name,
@@ -634,7 +634,7 @@ class PullbackEngine(EngineBase):
                         stock_name=stock_name,
                         trade_reason=sell_reason,
                     )
-                    if trade.status in ("filled", "simulated"):
+                    if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
                             self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
@@ -677,7 +677,7 @@ class PullbackEngine(EngineBase):
             stock_name=stock_name,
             trade_reason=reason[:64],
         )
-        if trade.status in ("filled", "simulated"):
+        if trade.status in SELL_SUCCESS_STATUSES:
             buy_price = float(holding.average_buy_price)
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:

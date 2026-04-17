@@ -25,7 +25,12 @@ from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
 from app.worker.trading.ai_advisor.config import create_ai_advisor
-from app.worker.trading.core.defaults import DEFAULT_INITIAL_CAPITAL, STREAM_KEY
+from app.worker.trading.core.defaults import (
+    BUY_SUCCESS_STATUSES,
+    DEFAULT_INITIAL_CAPITAL,
+    SELL_SUCCESS_STATUSES,
+    STREAM_KEY,
+)
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
@@ -971,7 +976,7 @@ class DayTradingEngine(EngineBase):
         else:
             return
 
-        if trade and trade.status in ("filled", "simulated"):
+        if trade and trade.status in BUY_SUCCESS_STATUSES:
             actual_price = trade.price or current_price
             await self._portfolio.update_after_buy(stock_code, trade.quantity, actual_price)
             if self._capital_manager:
@@ -1004,7 +1009,7 @@ class DayTradingEngine(EngineBase):
         else:
             return
 
-        if trade and trade.status in ("filled", "simulated"):
+        if trade and trade.status in SELL_SUCCESS_STATUSES:
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
                 self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
@@ -1083,7 +1088,7 @@ class DayTradingEngine(EngineBase):
                         stock_name=stock_name,
                         trade_reason="market_close",
                     )
-                    if trade and trade.status in ("filled", "simulated"):
+                    if trade and trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
                             self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)

@@ -17,6 +17,7 @@ from app.domains.setting.repositories import SettingRepository
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.ai_advisor.config import create_ai_advisor
+from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, SELL_SUCCESS_STATUSES
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.executor.trade_verifier import verify_today_trades
@@ -203,7 +204,7 @@ class SwingEngine(EngineBase):
                     .where(
                         Trade.stock_code == h.stock_code,
                         Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                         Trade.trading_mode == self._trading_mode,
                     )
                     .order_by(_buy_time_col.desc())
@@ -223,7 +224,7 @@ class SwingEngine(EngineBase):
                     select(func.sum(Trade.quantity)).where(
                         Trade.stock_code == h.stock_code,
                         Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                         Trade.trading_mode == self._trading_mode,
                         _sell_time_col > buy_time,
                     )
@@ -561,7 +562,7 @@ class SwingEngine(EngineBase):
                     stock_name=candidate.corp_name,
                     trade_reason="RSI모멘텀",
                 )
-                if trade.status in ("filled", "simulated"):
+                if trade.status in BUY_SUCCESS_STATUSES:
                     await self._portfolio.update_after_buy(
                         candidate.stock_code,
                         candidate.corp_name,
@@ -656,7 +657,7 @@ class SwingEngine(EngineBase):
                         and_(
                             Trade.stock_code == h.stock_code,
                             Trade.side == "buy",
-                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                             Trade.trading_mode == self._trading_mode,
                         )
                     )
@@ -724,7 +725,7 @@ class SwingEngine(EngineBase):
                         stock_name=h.stock_name,
                         trade_reason=sell_reason[:64],
                     )
-                    if trade.status in ("filled", "simulated"):
+                    if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
                             self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
@@ -972,7 +973,7 @@ class SwingEngine(EngineBase):
                     stock_name=candidate.corp_name,
                     trade_reason=(candidate.report_nm or candidate.event_type or "공시")[:64],
                 )
-                if trade.status in ("filled", "simulated"):
+                if trade.status in BUY_SUCCESS_STATUSES:
                     await self._portfolio.update_after_buy(
                         candidate.stock_code,
                         candidate.corp_name,
@@ -1067,7 +1068,7 @@ class SwingEngine(EngineBase):
                         and_(
                             Trade.stock_code == h.stock_code,
                             Trade.side == "buy",
-                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                             Trade.trading_mode == self._trading_mode,
                         )
                     )
@@ -1142,7 +1143,7 @@ class SwingEngine(EngineBase):
                         stock_name=h.stock_name,
                         trade_reason=sell_reason[:64],
                     )
-                    if trade.status in ("filled", "simulated"):
+                    if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
                             self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)

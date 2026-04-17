@@ -204,7 +204,7 @@ class PartialExitManager(ExitStateMixin):
                         Trade.stock_code == h.stock_code,
                         Trade.strategy_type == strategy_type,
                         Trade.side == "buy",
-                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                         Trade.trading_mode == trading_mode,
                     )
                     .order_by(buy_time_col.desc())
@@ -225,7 +225,7 @@ class PartialExitManager(ExitStateMixin):
                         Trade.stock_code == h.stock_code,
                         Trade.strategy_type == strategy_type,
                         Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                         Trade.trading_mode == trading_mode,
                         buy_time_col > entry_time,
                     )

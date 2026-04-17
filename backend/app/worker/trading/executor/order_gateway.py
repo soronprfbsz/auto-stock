@@ -10,6 +10,7 @@ from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.trading.core.defaults import SELL_SUCCESS_STATUSES
 from app.worker.trading.executor.base_executor import BaseOrderExecutor
 
 
@@ -119,7 +120,7 @@ class SharedOrderGateway:
                 trade_reason=trade_reason,
             )
 
-            if trade.status in ("filled", "simulated"):
+            if trade.status in SELL_SUCCESS_STATUSES:
                 await notify_trade_complete(
                     stock_name,
                     stock_code,

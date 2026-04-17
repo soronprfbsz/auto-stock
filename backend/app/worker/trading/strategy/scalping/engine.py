@@ -20,6 +20,7 @@ from app.worker.trading.core.constants import (
 from app.worker.trading.core.defaults import (
     HOLDING_CHECK_INTERVAL_SEC,
     MAX_CANDLES_TRACKED,
+    SELL_SUCCESS_STATUSES,
     STREAM_KEY,
 )
 from app.worker.trading.core.engine_base import EngineBase
@@ -183,7 +184,7 @@ class TradingEngine(EngineBase):
             stock_name=stock_name,
             trade_reason=exit_signal.reason[:64] if exit_signal.reason else "exit",
         )
-        if trade.status in ("filled", "simulated"):
+        if trade.status in SELL_SUCCESS_STATUSES:
             self._clear_exit_retry(holding.stock_code)
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
@@ -1032,7 +1033,7 @@ class TradingEngine(EngineBase):
                     stock_name=stock_name,
                     trade_reason="market_close",
                 )
-                if trade.status in ("filled", "simulated"):
+                if trade.status in SELL_SUCCESS_STATUSES:
                     self._clear_exit_retry(h.stock_code)
                     self._mark_sell_pending(h.stock_code)
                     if self._capital_manager:
@@ -1316,7 +1317,7 @@ class TradingEngine(EngineBase):
                 stock_name=s_name,
                 trade_reason="market_close",
             )
-            if trade.status in ("filled", "simulated"):
+            if trade.status in SELL_SUCCESS_STATUSES:
                 self._clear_exit_retry(stock_code)
                 self._mark_sell_pending(stock_code)
                 if self._capital_manager:

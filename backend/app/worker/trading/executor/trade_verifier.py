@@ -29,7 +29,7 @@ async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock, tra
     db_result = await db.execute(
         select(Trade).where(
             Trade.created_at >= today_utc,
-            Trade.status.in_(["filled", "simulated"]),
+            Trade.status.in_(["filled", "simulated", "unconfirmed"]),
             Trade.trading_mode == trading_mode,
         )
     )
@@ -53,7 +53,9 @@ async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock, tra
     if kis_only:
         for e in kis_executions:
             if e.order_no in kis_only:
-                warnings.append(f"  KIS에만 존재: {e.stock_name}({e.stock_code}) {e.side} {e.quantity}주 @{e.price:,}원 주문번호={e.order_no}")
+                warnings.append(
+                    f"  KIS에만 존재: {e.stock_name}({e.stock_code}) {e.side} {e.quantity}주 @{e.price:,}원 주문번호={e.order_no}"
+                )
     if db_only:
         for t in db_trades:
             if t.kis_order_no in db_only:
@@ -72,7 +74,5 @@ async def verify_today_trades(db: AsyncSession, kis_stock: KisDomesticStock, tra
     )
 
     await send_telegram(
-        f"⚠️ [체결내역 불일치]\n"
-        f"KIS에만 {len(kis_only)}건 / DB에만 {len(db_only)}건\n"
-        f"{warning_text[:500]}"
+        f"⚠️ [체결내역 불일치]\nKIS에만 {len(kis_only)}건 / DB에만 {len(db_only)}건\n{warning_text[:500]}"
     )

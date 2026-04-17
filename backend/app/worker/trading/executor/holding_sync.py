@@ -60,7 +60,7 @@ class HoldingSync:
                 select(Trade)
                 .where(
                     Trade.stock_code.in_(code_candidates),
-                    Trade.status.in_(["filled", "simulated"]),
+                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                     Trade.strategy_type.isnot(None),
                     Trade.trading_mode == trading_mode,
                 )
@@ -112,7 +112,7 @@ class HoldingSync:
                                 select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
                                     Trade.stock_code.in_(code_variants),
                                     Trade.side == "buy",
-                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                                     Trade.created_at >= today_start,
                                     Trade.trading_mode == trading_mode,
                                     Trade.strategy_type == h.strategy_type,
@@ -124,7 +124,7 @@ class HoldingSync:
                                 select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
                                     Trade.stock_code.in_(code_variants),
                                     Trade.side == "sell",
-                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                                     Trade.created_at >= today_start,
                                     Trade.trading_mode == trading_mode,
                                     Trade.strategy_type == h.strategy_type,
@@ -168,7 +168,7 @@ class HoldingSync:
                                     )
                                 ).where(
                                     Trade.stock_code.in_(code_variants),
-                                    Trade.status.in_(["filled", "simulated"]),
+                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
                                     Trade.created_at >= today_start,
                                     Trade.trading_mode == trading_mode,
                                     Trade.strategy_type == h.strategy_type,

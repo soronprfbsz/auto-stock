@@ -15,6 +15,7 @@ from datetime import datetime
 import structlog
 
 from app.common.market.timezone import KST
+from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES
 from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
 from app.worker.trading.strategy.scalping.tick_evaluator import SignalEvent
 from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
@@ -107,7 +108,7 @@ class TickEntryExecutor:
             logger.error("tick entry 매수 실패", stock_code=stock_code, error=str(e))
             return False
 
-        if not trade or trade.status not in ("filled", "simulated"):
+        if not trade or trade.status not in BUY_SUCCESS_STATUSES:
             logger.warning(
                 "tick entry 매수 미체결",
                 stock_code=stock_code,

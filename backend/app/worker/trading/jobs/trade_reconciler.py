@@ -52,7 +52,7 @@ async def reconcile_today_trades(
 
     result = await db.execute(
         select(Trade).where(
-            Trade.status.in_(["filled", "simulated"]),
+            Trade.status.in_(["filled", "simulated", "unconfirmed"]),
             Trade.kis_order_no.isnot(None),
             Trade.created_at >= today_start,
             Trade.trading_mode == trading_mode,

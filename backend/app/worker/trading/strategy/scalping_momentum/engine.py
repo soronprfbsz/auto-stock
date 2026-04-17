@@ -34,7 +34,12 @@ from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
 from app.domains.scan_log.models import ScanLog
-from app.worker.trading.core.defaults import MAX_CANDLES_TRACKED, STREAM_KEY
+from app.worker.trading.core.defaults import (
+    BUY_SUCCESS_STATUSES,
+    MAX_CANDLES_TRACKED,
+    SELL_SUCCESS_STATUSES,
+    STREAM_KEY,
+)
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import calculate_net_profit
 from app.worker.trading.strategy.scalping_momentum.candle import Candle5m, FiveMinuteAggregator
@@ -747,7 +752,7 @@ class ScalpingMomentumEngine(EngineBase):
             logger.exception("scalping_momentum 매수 실행 에러", stock_code=stock_code)
             return
 
-        if trade.status in ("filled", "simulated"):
+        if trade.status in BUY_SUCCESS_STATUSES:
             await self._portfolio.update_after_buy(stock_code, trade.stock_name, trade.quantity, trade.price)
             if self._capital_manager:
                 self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
@@ -949,7 +954,7 @@ class ScalpingMomentumEngine(EngineBase):
             logger.exception("scalping_momentum 매도 실행 에러", stock_code=holding.stock_code)
             return
 
-        if trade.status not in ("filled", "simulated"):
+        if trade.status not in SELL_SUCCESS_STATUSES:
             if trade.status == "rejected":
                 logger.warning(
                     "scalping_momentum 매도 거부",
