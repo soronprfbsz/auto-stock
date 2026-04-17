@@ -57,20 +57,31 @@ class DayTradingScanner:
         }
 
         rank_items = []
+        change_count = 0
+        vol_count = 0
         try:
             change_rank = await kis_stock.get_change_rank(is_upper=True)
+            change_count = len(change_rank)
             rank_items.extend(change_rank)
         except Exception as e:
             logger.warning("데이트레이딩 등락률 조회 실패", error=str(e), strategy="daytrading")
         try:
             vol_rank = await kis_stock.get_volume_rank()
+            vol_count = len(vol_rank)
             seen = {r.stock_code for r in rank_items}
             rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
         except Exception as e:
             logger.warning("데이트레이딩 거래량 조회 실패", error=str(e), strategy="daytrading")
 
+        if change_count == 0:
+            logger.warning(
+                "데이트레이딩 등락률 빈 응답 — 거래량만으로 스캔",
+                volume_count=vol_count,
+                strategy="daytrading",
+            )
+
         if not rank_items:
-            return [], rejection_counts
+            return [], rejection_counts, 0
 
         candidates: list[DayTradingCandidate] = []
 

@@ -24,7 +24,9 @@ class StockScreener:
         self._max_spread_pct: float = cfg.get("max_spread_pct", 0.015)
         self._momentum_exception_min_change_rate: float = cfg.get("momentum_exception_min_change_rate", 3.0)
         self._momentum_exception_max_change_rate: float = cfg.get("momentum_exception_max_change_rate", 12.0)
-        self._momentum_exception_min_volume_change_rate: float = cfg.get("momentum_exception_min_volume_change_rate", 150.0)
+        self._momentum_exception_min_volume_change_rate: float = cfg.get(
+            "momentum_exception_min_volume_change_rate", 150.0
+        )
         self._momentum_exception_min_trading_value: int = cfg.get("momentum_exception_min_trading_value", 100_000_000)
         self._momentum_exception_max_spread_pct: float = cfg.get("momentum_exception_max_spread_pct", 0.025)
         self._quality_check_limit: int = cfg.get("quality_check_limit", 4)
@@ -56,6 +58,13 @@ class StockScreener:
             change_ranks = await self._kis.get_change_rank()
         except Exception as e:
             logger.warning("등락률 순위 API 호출 실패 (무시)", error=str(e))
+
+        # API 응답 크기 로깅 — 스캔 풀이 예상보다 작을 때 원인 파악용
+        if not change_ranks:
+            logger.warning(
+                "등락률 순위 빈 응답 — 거래량 순위만으로 스캔",
+                volume_count=len(volume_ranks),
+            )
 
         if not volume_ranks and not change_ranks:
             return self._candidates
