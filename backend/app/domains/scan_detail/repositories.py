@@ -191,7 +191,13 @@ class ScanDetailRepository:
         if phase_filter:
             query = query.where(sub.c.phase.in_(phase_filter))
 
-        query = query.order_by(sub.c.created_at.desc())
+        # 중요 이벤트 우선: 매수(entry) > 필터통과/후보 감지 > 차단/기타
+        latest_phase_priority = case(
+            (sub.c.phase.in_(["entry", "entry_approved"]), 0),
+            (sub.c.phase.in_(["score_pass", "ai_pass", "quality_pass", "candidate"]), 1),
+            else_=2,
+        )
+        query = query.order_by(latest_phase_priority.asc(), sub.c.created_at.desc())
 
         # 총 건수
         count_q = select(sa_func.count()).select_from(query.subquery())
