@@ -204,8 +204,18 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
 
   if (st === "scalping") {
     const ew = cfg.screener?.entry_window;
-    const lunch = ew?.lunch_break;
-    const lunchStr = lunch ? ` (점심 ${lunch.start}~${lunch.end} 제외)` : "";
+    // tick_screening.lunch_break: "HH:MM~HH:MM" 문자열 우선,
+    // 구 형식 screener.entry_window.lunch_break: {start, end} 객체 폴백
+    const lunchStr = (() => {
+      const ts = cfg.tick_screening ?? cfg.tickScreening ?? {};
+      const lunchSpec: string | undefined = ts.lunch_break ?? ts.lunchBreak;
+      if (typeof lunchSpec === "string" && lunchSpec.includes("~")) {
+        return ` (점심 ${lunchSpec} 제외)`;
+      }
+      const lunchObj = ew?.lunch_break;
+      if (lunchObj?.start && lunchObj?.end) return ` (점심 ${lunchObj.start}~${lunchObj.end} 제외)`;
+      return "";
+    })();
     return {
       scanTime: "상시",
       entryWindow: `${ew?.start ?? "09:00"} ~ ${ew?.end ?? "15:20"}${lunchStr}`,
