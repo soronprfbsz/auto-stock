@@ -39,21 +39,23 @@ class BaseOrderExecutor:
             return 500
         return 1_000
 
-    def _normalize_limit_price(self, side: str, price: int) -> int:
+    def _normalize_limit_price(self, side: str, price: int | float) -> int:
         """지정가 주문가격을 호가단위에 맞게 보정한다.
 
         - buy: 체결 가능성 확보를 위해 올림 보정
         - sell: 체결 가능성 확보를 위해 내림 보정
+        - KIS API는 정수만 허용하므로 최종 반환값은 반드시 int.
         """
-        if price <= 0:
+        price_int = int(price) if price else 0
+        if price_int <= 0:
             return 0
-        tick = self._krx_tick_size(price)
-        remainder = price % tick
+        tick = self._krx_tick_size(price_int)
+        remainder = price_int % tick
         if remainder == 0:
-            return price
+            return price_int
         if side == "buy":
-            return price + (tick - remainder)
-        return price - remainder
+            return price_int + (tick - remainder)
+        return price_int - remainder
 
     async def _resolve_execution_fill(
         self,
