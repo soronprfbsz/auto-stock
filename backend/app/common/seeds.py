@@ -308,7 +308,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "breakout",
             "engine_type": "breakout",
-            "capital_allocation_pct": 0.20,
+            "capital_allocation_pct": 0.30,
             "stop_loss_pct": -0.03,
             "take_profit_pct": 0.07,
             "morning_exit_hour": 10,
