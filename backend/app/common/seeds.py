@@ -425,7 +425,7 @@ SEED_CONFIGS = [
             "capital_allocation_pct": 0.10,
             "max_holdings": 6,
             "orb_candle_count": 30,
-            "orb_volume_ratio": 2.0,
+            "orb_volume_ratio": 1.5,  # C: 2.0 → 1.5 (돌파 거래량 기준 완화)
             "trading_windows": {
                 "orb_start": "09:00",
                 "orb_entry_start": "09:30",
@@ -444,10 +444,15 @@ SEED_CONFIGS = [
                 "scan_pool_size": 100,
             },
             "entry_filters": {
-                "max_intraday_pullback_pct": 0.04,
+                "max_intraday_pullback_pct": 0.08,  # B: 0.04 → 0.08 (고점 대비 눌림 한도 완화)
                 "min_recent_up_candles": 2,
                 "require_above_vwap": True,
                 "max_rsi": 75,
+            },
+            "vwap_pullback": {
+                "vwap_range_pct": 0.005,  # A: 0.003 → 0.005 (VWAP 허용 범위 확장)
+                "pullback_volume_ratio": 0.7,  # A: 0.5 → 0.7 (눌림 거래량 허용 완화)
+                "min_recent_up_candles": 2,
             },
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 2.0},

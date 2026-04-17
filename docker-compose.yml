@@ -51,6 +51,9 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      # 백테스트 CSV (공시/본문/가격) 영구 저장 — 컨테이너 재배포 시 유실 방지
+      - /data/auto-stock/backtest:/app/app/worker/backtest/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/systems/health"]
       interval: 10s

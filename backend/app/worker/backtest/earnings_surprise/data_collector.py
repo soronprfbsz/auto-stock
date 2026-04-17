@@ -165,26 +165,39 @@ async def fetch_disclosure_bodies(
     dart: DartClient,
     disclosures_df: pd.DataFrame,
     output_path: Path,
-    concurrency: int = 3,
+    concurrency: int = 1,
+    max_retries: int = 3,
 ) -> pd.DataFrame:
     """공시 본문 수집 (Zip 다운로드 + XML 파싱)
 
-    DART rate limit 고려하여 동시 요청 제한.
+    DART rate limit 매우 엄격 → concurrency=1 + 재시도 backoff로 안정화.
     """
     sem = asyncio.Semaphore(concurrency)
 
     async def _fetch_one(row: dict) -> dict:
         async with sem:
-            try:
-                body = await dart.get_disclosure_summary(
-                    rcept_no=row["rcept_no"],
-                    report_nm=row["report_nm"],
-                    rcept_dt=row["rcept_dt"],
-                )
-                return {"rcept_no": row["rcept_no"], "body_text": body[:8000]}
-            except Exception as e:
-                logger.warning("공시 본문 조회 실패", rcept_no=row["rcept_no"], error=str(e))
-                return {"rcept_no": row["rcept_no"], "body_text": ""}
+            # 순차 호출 + 실패 시 지수 backoff
+            for attempt in range(max_retries + 1):
+                try:
+                    body = await dart.get_disclosure_summary(
+                        rcept_no=row["rcept_no"],
+                        report_nm=row["report_nm"],
+                        rcept_dt=row["rcept_dt"],
+                    )
+                    if body:
+                        return {"rcept_no": row["rcept_no"], "body_text": body[:8000]}
+                    # 빈 본문도 재시도 대상
+                except Exception as e:
+                    if attempt == max_retries:
+                        logger.warning(
+                            "공시 본문 조회 최종 실패",
+                            rcept_no=row["rcept_no"],
+                            error=str(e),
+                            attempts=attempt + 1,
+                        )
+                if attempt < max_retries:
+                    await asyncio.sleep(0.5 * (2**attempt))  # 0.5s → 1s → 2s
+            return {"rcept_no": row["rcept_no"], "body_text": ""}
 
     rows = disclosures_df.to_dict("records")
     total = len(rows)
