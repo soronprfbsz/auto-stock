@@ -431,7 +431,7 @@ SEED_CONFIGS = [
                 "orb_start": "09:00",
                 "orb_entry_start": "09:30",
                 "orb_end": "10:30",
-                "pullback_start": "14:00",
+                "pullback_start": "10:30",  # ORB 종료 직후부터 VWAP 진입 가능 (기존 14:00 → 스캔 dead zone 제거)
                 "pullback_end": "14:30",
                 "force_exit_start": "15:00",
                 "force_exit_end": "15:05",
