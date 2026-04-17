@@ -15,7 +15,7 @@ from datetime import datetime
 import structlog
 
 from app.common.market.timezone import KST
-from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES
+from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, FILLED_STATUSES
 from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
 from app.worker.trading.strategy.scalping.tick_evaluator import SignalEvent
 from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
@@ -132,6 +132,20 @@ class TickEntryExecutor:
 
         if capital_manager:
             capital_manager.reserve(strategy_type, trade.price * trade.quantity)
+
+        # 5.5. KIS 체결 확인(filled/simulated) 시만 holding 즉시 반영
+        # unconfirmed는 60초 후 KIS sync가 담당 (Source of Truth 단순화)
+        if trade.status in FILLED_STATUSES:
+            try:
+                await portfolio.update_after_buy(
+                    stock_code=stock_code,
+                    stock_name=stock_name,
+                    quantity=trade.quantity,
+                    price=int(actual_price),
+                    strategy_type=strategy_type,
+                )
+            except Exception as e:
+                logger.warning("holding 즉시 반영 실패 (KIS sync로 복구됨)", stock_code=stock_code, error=str(e))
 
         # 6. scan_detail에 entry phase 기록 (파이프라인 완결)
         if self._redis is not None and self._get_latest_scan_log is not None:
