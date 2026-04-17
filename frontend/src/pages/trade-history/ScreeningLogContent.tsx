@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
@@ -9,7 +9,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
-import { getStrategyColor } from "@/shared/lib/strategy-label";
+import { getStrategyColor, getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
 import usePagination from "@/shared/hooks/usePagination";
 import { PaginationControls } from "@/shared/ui/PaginationControls";
 
@@ -28,21 +28,30 @@ interface ScanLog {
 }
 
 
-export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId: string, summary: string) => void } = {}) {
+interface ScreeningLogContentProps {
+  onDrilldown?: (scanLogId: string, summary: string) => void;
+  /** 특정 전략으로 고정 필터링 (실시간 전략 2depth에서 사용) */
+  fixedStrategyType?: string;
+  /** 뒤로가기 핸들러 */
+  onBack?: () => void;
+}
+
+export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: ScreeningLogContentProps = {}) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
   const [dateRange, setDateRange] = useState(getDefaultDateRange);
 
+  const effectiveStrategyType = fixedStrategyType || strategyTypeParam;
   const dtParams = dateRangeToParams(dateRange);
   const { data, isLoading } = useQuery({
-    queryKey: ["scan-logs", page, strategyTypeParam, dateRange],
+    queryKey: ["scan-logs", page, effectiveStrategyType, dateRange],
     queryFn: () =>
       apiClient
         .get<{ items: ScanLog[]; pagination: { totalCount: number; totalPages: number } }>("/scan-logs", {
           params: {
             page,
             perPage,
-            ...(strategyTypeParam && { strategyType: strategyTypeParam }),
+            ...(effectiveStrategyType && { strategyType: effectiveStrategyType }),
             from: dtParams.from,
             to: dtParams.to,
           },
@@ -54,17 +63,34 @@ export function ScreeningLogContent({ onDrilldown }: { onDrilldown?: (scanLogId:
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 상세 분석 결과를 확인할 수 있습니다.</p>
+      {/* 뒤로가기 + 전략 라벨 (fixedStrategyType 모드) */}
+      {fixedStrategyType && onBack ? (
+        <div className="flex items-center gap-3">
+          <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors">
+            <ArrowLeft size={14} />돌아가기
+          </button>
+          <span className="text-sm font-semibold px-2 py-0.5 rounded" style={{ color: getStrategyColorValue(fixedStrategyType), backgroundColor: `${getStrategyColorValue(fixedStrategyType)}15` }}>
+            {getStrategyLabel(fixedStrategyType)}
+          </span>
+          <span className="text-xs text-tx-3">스크리닝 시점별 이력</span>
+        </div>
+      ) : (
+        <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 상세 분석 결과를 확인할 수 있습니다.</p>
+      )}
 
       {/* 필터 영역 */}
       <div className="flex flex-wrap items-center gap-3">
-        <StrategyFilterChips
-          strategies={strategies}
-          excluded={excluded}
-          onToggle={toggle}
-          onResetAll={resetAll}
-        />
-        <div className="w-px h-5 bg-border" />
+        {!fixedStrategyType && (
+          <>
+            <StrategyFilterChips
+              strategies={strategies}
+              excluded={excluded}
+              onToggle={toggle}
+              onResetAll={resetAll}
+            />
+            <div className="w-px h-5 bg-border" />
+          </>
+        )}
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 

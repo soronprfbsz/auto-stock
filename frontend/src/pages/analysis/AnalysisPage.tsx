@@ -3,11 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import { ScheduledFunnelCards } from "./ScheduledFunnelCards";
 import { RealtimeFunnelCards } from "./RealtimeFunnelCards";
 import { CandidateListContent } from "./CandidateListContent";
+import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
+const REALTIME_STRATEGIES = new Set(["scalping", "scalping_momentum", "daytrading"]);
+
 const TABS = [
-  { key: "scheduled", label: "예약형" },
   { key: "realtime", label: "실시간" },
+  { key: "scheduled", label: "예약형" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
@@ -15,6 +18,8 @@ const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
 type Depth =
   | { level: "funnel" }
   | { level: "candidates"; strategyType: string }
+  | { level: "scanLogs"; strategyType: string }
+  | { level: "scanDetail"; strategyType: string; scanLogId: string; summary: string }
   | { level: "pipeline"; stockCode: string; stockName: string; pipelineId: string | null; strategyType: string };
 
 export function Component() {
@@ -22,11 +27,19 @@ export function Component() {
   const [depth, setDepth] = useState<Depth>({ level: "funnel" });
 
   const tabParam = searchParams.get("tab");
-  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "scheduled";
+  const tab: TabKey = tabParam && TAB_KEYS.has(tabParam) ? (tabParam as TabKey) : "realtime";
 
   const handleTabChange = (key: TabKey) => {
     setDepth({ level: "funnel" });
     setSearchParams({ tab: key }, { replace: true });
+  };
+
+  const handleSelectStrategy = (strategyType: string) => {
+    if (REALTIME_STRATEGIES.has(strategyType)) {
+      setDepth({ level: "scanLogs", strategyType });
+    } else {
+      setDepth({ level: "candidates", strategyType });
+    }
   };
 
   return (
@@ -53,13 +66,15 @@ export function Component() {
       )}
 
       <div className="animate-in delay-2">
-        {depth.level === "funnel" && tab === "scheduled" && (
-          <ScheduledFunnelCards onSelectStrategy={(st) => setDepth({ level: "candidates", strategyType: st })} />
-        )}
+        {/* 1depth: 퍼널 카드 */}
         {depth.level === "funnel" && tab === "realtime" && (
-          <RealtimeFunnelCards onSelectStrategy={(st) => setDepth({ level: "candidates", strategyType: st })} />
+          <RealtimeFunnelCards onSelectStrategy={handleSelectStrategy} />
+        )}
+        {depth.level === "funnel" && tab === "scheduled" && (
+          <ScheduledFunnelCards onSelectStrategy={handleSelectStrategy} />
         )}
 
+        {/* 2depth 예약형: 후보 종목 리스트 */}
         {depth.level === "candidates" && (
           <CandidateListContent
             strategyType={depth.strategyType}
@@ -70,6 +85,27 @@ export function Component() {
           />
         )}
 
+        {/* 2depth 실시간: 스크리닝 시점별 로그 */}
+        {depth.level === "scanLogs" && (
+          <ScreeningLogContent
+            fixedStrategyType={depth.strategyType}
+            onBack={() => setDepth({ level: "funnel" })}
+            onDrilldown={(scanLogId, summary) =>
+              setDepth({ level: "scanDetail", strategyType: depth.strategyType, scanLogId, summary })
+            }
+          />
+        )}
+
+        {/* 3depth 실시간: 해당 시점의 종목 리스트 */}
+        {depth.level === "scanDetail" && (
+          <ScanDetailContent
+            scanLogId={depth.scanLogId}
+            summary={depth.summary}
+            onBack={() => setDepth({ level: "scanLogs", strategyType: depth.strategyType })}
+          />
+        )}
+
+        {/* 3depth 예약형 / 4depth 실시간: 파이프라인 상세 */}
         {depth.level === "pipeline" && (
           <ScanDetailContent
             scanLogId=""
