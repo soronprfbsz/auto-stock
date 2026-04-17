@@ -66,7 +66,6 @@ const CONFIG_LABELS: Record<string, string> = {
   max_loss_per_stock_per_day: "종목당 일일 최대 손실 횟수",
   // 틱 스크리닝
   min_change_pct: "최소 상승률(%)", min_exec_strength: "최소 체결강도", min_volume_ratio: "최소 거래량비율",
-  lunch_break: "점심시간 진입 억제",
   // 틱 신호
   imbalance_ratio: "호가 불균형 비율", impulse_multiplier: "체결 임펄스 배수",
   volume_spike_ratio: "거래량 스파이크 비율", strength_surge_ratio: "수급급변 비율",
