@@ -259,9 +259,9 @@ SEED_CONFIGS = [
                 "exclude_flags": ["managed", "halted", "spac", "preferred"],
                 "rescan_interval_sec": 60,
                 "dynamic_filter": {
-                    "volume_ratio_min": 2.5,
+                    "volume_ratio_min": 1.8,
                     "price_vs_prev_close_min_pct": 0.005,
-                    "price_vs_prev_close_max_pct": 0.05,
+                    "price_vs_prev_close_max_pct": 0.08,
                     "require_ma_alignment": True,
                     # PM G3: 섹터 모멘텀 비활성
                     "sector_momentum_min_pct": None,
@@ -596,10 +596,10 @@ SEED_CONFIGS = [
             },
             "screening": {
                 "min_trading_value": 30_000_000_000,
-                "min_volume_change_ratio": 2.0,
+                "min_volume_change_ratio": 1.5,
                 "min_change_rate": 0.02,
                 "max_change_rate": 0.10,
-                "max_spread_pct": 0.01,
+                "max_spread_pct": 0.015,
                 "scan_pool_size": 100,
             },
             "entry_filters": {
