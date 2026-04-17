@@ -7,17 +7,12 @@ interface FunnelCardProps {
   onClick: () => void;
 }
 
-const STAGES = [
-  { key: "totalScanned" as const, label: "스캔" },
-  { key: "candidatesFound" as const, label: "후보" },
-  { key: "filterPassed" as const, label: "필터" },
-  { key: "candidatesPassed" as const, label: "매수" },
-];
-
 export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
   const color = getStrategyColorValue(funnel.strategyType);
   const label = funnel.strategyLabel || getStrategyLabel(funnel.strategyType);
-  const max = Math.max(funnel.totalScanned, 1);
+  const scanned = funnel.totalScanned;
+  const candidates = funnel.candidatesPassed;
+  const passRatio = scanned > 0 ? Math.max((candidates / scanned) * 100, 4) : 0;
 
   return (
     <button
@@ -32,40 +27,36 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
         )}
       </div>
 
-      {/* Funnel bars */}
+      {/* 2-stage funnel bar: 스캔 → 후보 */}
       <div className="flex items-center gap-1.5 mb-2">
-        {STAGES.map((stage, i) => {
-          const value = funnel[stage.key];
-          const width = Math.max((value / max) * 100, 4);
-          return (
-            <div key={stage.key} className="flex-1 min-w-0">
-              <div
-                className="h-1.5 rounded-full transition-all"
-                style={{
-                  width: `${width}%`,
-                  backgroundColor: i === STAGES.length - 1 && value > 0 ? color : `${color}${i === 0 ? "30" : i === 1 ? "50" : "80"}`,
-                }}
-              />
-            </div>
-          );
-        })}
+        <div className="flex-1 min-w-0">
+          <div
+            className="h-1.5 rounded-full"
+            style={{ width: "100%", backgroundColor: `${color}40` }}
+          />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div
+            className="h-1.5 rounded-full transition-all"
+            style={{ width: `${passRatio}%`, backgroundColor: candidates > 0 ? color : `${color}30` }}
+          />
+        </div>
       </div>
 
-      {/* Numbers */}
-      <div className="flex items-center text-[11px]">
-        {STAGES.map((stage, i) => {
-          const value = funnel[stage.key];
-          const isHighlight = i === STAGES.length - 1 && value > 0;
-          return (
-            <div key={stage.key} className="flex items-center gap-0.5 flex-1 min-w-0">
-              <span className="text-tx-3">{stage.label}</span>
-              <span className={`num font-medium ${isHighlight ? "text-gold" : "text-tx-2"}`}>{value.toLocaleString()}</span>
-              {i < STAGES.length - 1 && <span className="text-tx-4 mx-0.5">&rarr;</span>}
-            </div>
-          );
-        })}
+      {/* Numbers — matches scan log message format */}
+      <div className="flex items-center text-xs">
+        <div className="flex items-center gap-1 flex-1 min-w-0">
+          <span className="text-tx-3">스캔</span>
+          <span className="num font-medium text-tx-2">{scanned.toLocaleString()}</span>
+        </div>
+        <span className="text-tx-4 mx-2">&rarr;</span>
+        <div className="flex items-center gap-1 flex-1 min-w-0">
+          <span className="text-tx-3">후보</span>
+          <span className={`num font-medium ${candidates > 0 ? "text-gold" : "text-tx-3"}`}>
+            {candidates.toLocaleString()}
+          </span>
+        </div>
       </div>
-
     </button>
   );
 }
