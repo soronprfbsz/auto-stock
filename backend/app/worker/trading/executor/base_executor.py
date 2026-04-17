@@ -168,11 +168,16 @@ class BaseOrderExecutor:
             executed_at = datetime.now(timezone.utc)
             confirmed = False
             if result.is_success:
-                fill_price, fill_quantity, executed_at, confirmed = await self._resolve_execution_fill(
-                    result.order_no,
-                    fallback_price=record_price,
-                    fallback_quantity=quantity,
-                )
+                if trading_mode == "mock":
+                    # 모의투자: KIS가 개별 체결내역(output1)을 돌려주지 않아 매칭 불가.
+                    # 접수 성공 = 즉시 체결 확정 (모의투자는 시장가 시뮬레이션이라 거의 항상 체결)
+                    confirmed = True
+                else:
+                    fill_price, fill_quantity, executed_at, confirmed = await self._resolve_execution_fill(
+                        result.order_no,
+                        fallback_price=record_price,
+                        fallback_quantity=quantity,
+                    )
             if not result.is_success:
                 status = "rejected"
             elif confirmed:

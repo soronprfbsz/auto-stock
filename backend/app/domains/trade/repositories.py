@@ -8,6 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.market.timezone import KST
 from app.common.utils.strategy_filter import apply_strategy_filter, strategy_type_condition
 from app.domains.trade.models import Trade
+from app.worker.trading.core.defaults import EXECUTED_TRADE_STATUSES
+
+_EXEC_STATUSES = list(EXECUTED_TRADE_STATUSES)  # SQL in_() 용 list 캐싱
 
 
 class TradeRepository:
@@ -27,7 +30,7 @@ class TradeRepository:
         # 체결 완료(filled/simulated)만 조회 — rejected/pending은 실제 거래가 아니므로 제외
         base_cond = (
             Trade.trading_mode == self._trading_mode,
-            Trade.status.in_(["filled", "simulated"]),
+            Trade.status.in_(_EXEC_STATUSES),
         )
         query = select(Trade).where(*base_cond).order_by(Trade.created_at.desc())
         count_query = select(func.count()).select_from(Trade).where(*base_cond)
@@ -62,7 +65,7 @@ class TradeRepository:
         strategy_type: str | None = None,
     ) -> list[Trade]:
         """기간/side 조건에 맞는 체결 거래 목록 반환"""
-        filters = [Trade.status == "filled", Trade.trading_mode == self._trading_mode]
+        filters = [Trade.status.in_(_EXEC_STATUSES), Trade.trading_mode == self._trading_mode]
         if period_filter is not None:
             filters.append(period_filter)
         if side:
@@ -75,7 +78,7 @@ class TradeRepository:
 
     async def get_filled_count_by_period(self, period_filter=None, strategy_type: str | None = None) -> int:
         """기간 조건에 맞는 체결 거래 수"""
-        filters = [Trade.status == "filled", Trade.trading_mode == self._trading_mode]
+        filters = [Trade.status.in_(_EXEC_STATUSES), Trade.trading_mode == self._trading_mode]
         if period_filter is not None:
             filters.append(period_filter)
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
@@ -87,7 +90,7 @@ class TradeRepository:
     async def get_buy_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 buy 가중평균가 (수량 가중)"""
         filters = [
-            Trade.status.in_(["filled", "simulated"]),
+            Trade.status.in_(_EXEC_STATUSES),
             Trade.side == "buy",
             Trade.trading_mode == self._trading_mode,
         ]
@@ -107,7 +110,7 @@ class TradeRepository:
     async def get_sell_avg_prices(self, strategy_type: str | None = None) -> dict[str, float]:
         """종목별 sell 가중평균가 (수량 가중)"""
         filters = [
-            Trade.status.in_(["filled", "simulated"]),
+            Trade.status.in_(_EXEC_STATUSES),
             Trade.side == "sell",
             Trade.trading_mode == self._trading_mode,
         ]
@@ -127,7 +130,11 @@ class TradeRepository:
     async def get_today_filled_count(self, strategy_type: str | None = None) -> int:
         """오늘 체결 수"""
         today_start = self._today_start_utc()
-        filters = [Trade.status == "filled", Trade.created_at >= today_start, Trade.trading_mode == self._trading_mode]
+        filters = [
+            Trade.status.in_(_EXEC_STATUSES),
+            Trade.created_at >= today_start,
+            Trade.trading_mode == self._trading_mode,
+        ]
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)
@@ -138,7 +145,7 @@ class TradeRepository:
         """오늘 체결된 sell 거래 목록"""
         today_start = self._today_start_utc()
         filters = [
-            Trade.status == "filled",
+            Trade.status.in_(_EXEC_STATUSES),
             Trade.side == "sell",
             Trade.created_at >= today_start,
             Trade.trading_mode == self._trading_mode,
@@ -153,7 +160,7 @@ class TradeRepository:
         """AI 판단이 있는 체결된 buy 거래"""
         result = await self._db.execute(
             select(Trade).where(
-                Trade.status == "filled",
+                Trade.status.in_(_EXEC_STATUSES),
                 Trade.side == "buy",
                 Trade.ai_decision_id.isnot(None),
                 Trade.trading_mode == self._trading_mode,
@@ -164,7 +171,11 @@ class TradeRepository:
     async def get_daily_trades(self, days: int = 30, strategy_type: str | None = None) -> list[Trade]:
         """최근 N일간 체결 거래 목록"""
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-        filters = [Trade.status == "filled", Trade.created_at >= cutoff, Trade.trading_mode == self._trading_mode]
+        filters = [
+            Trade.status.in_(_EXEC_STATUSES),
+            Trade.created_at >= cutoff,
+            Trade.trading_mode == self._trading_mode,
+        ]
         cond = strategy_type_condition(Trade.strategy_type, strategy_type)
         if cond is not None:
             filters.append(cond)

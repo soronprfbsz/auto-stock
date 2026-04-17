@@ -34,6 +34,9 @@ FILLED_STATUSES = ("filled", "simulated")
 BUY_SUCCESS_STATUSES = ("filled", "simulated", "unconfirmed")
 # 매도 시: unconfirmed는 성공으로 간주하지 않음 (보유 차감 안 함)
 SELL_SUCCESS_STATUSES = ("filled", "simulated")
+# 통계/UI 집계용 — 실제 발생한 모든 거래 포함 (확정/모의/미확인)
+# 모의투자 KIS API 특성상 개별 체결내역 미지원으로 unconfirmed가 실제 체결된 거래를 포함할 수 있음
+EXECUTED_TRADE_STATUSES = ("filled", "simulated", "unconfirmed")
 
 # 틱 기반 스캘핑 회로차단기 기본값
 TICK_CB_MAX_DAILY_LOSSES = 9999

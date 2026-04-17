@@ -20,6 +20,9 @@ from app.domains.portfolio.schemas import (
 from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import get_trading_mode
 from app.external.kis.factory import create_kis_stock
+from app.worker.trading.core.defaults import EXECUTED_TRADE_STATUSES
+
+_EXEC_STATUSES = list(EXECUTED_TRADE_STATUSES)
 
 logger = structlog.get_logger()
 
@@ -277,7 +280,7 @@ class PortfolioService:
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         result = await db.execute(
             select(Trade).where(
-                Trade.status.in_(["filled", "simulated"]),
+                Trade.status.in_(_EXEC_STATUSES),
                 Trade.created_at >= today_start,
                 Trade.trading_mode == mode,
             )
@@ -397,7 +400,7 @@ class PortfolioService:
         result = await db.execute(
             select(Trade)
             .where(
-                Trade.status.in_(["filled", "simulated"]),
+                Trade.status.in_(_EXEC_STATUSES),
                 Trade.created_at >= today_start,
                 Trade.trading_mode == mode,
             )
@@ -441,7 +444,7 @@ class PortfolioService:
                 await db.execute(
                     select(Trade).where(
                         Trade.side == "sell",
-                        Trade.status.in_(["filled", "simulated"]),
+                        Trade.status.in_(_EXEC_STATUSES),
                         Trade.created_at >= today_start,
                         Trade.trading_mode == trading_mode,
                     )
@@ -469,7 +472,7 @@ class PortfolioService:
                         .where(
                             Trade.stock_code == stock_code,
                             Trade.strategy_type == strategy_type,
-                            Trade.status.in_(["filled", "simulated"]),
+                            Trade.status.in_(_EXEC_STATUSES),
                             Trade.trading_mode == trading_mode,
                         )
                         .order_by(Trade.created_at.asc())
