@@ -27,6 +27,18 @@ interface ScanLog {
   strategyColor: string | null;
 }
 
+function splitMessageForList(message: string): { listMessage: string; rejectionMessage: string | null } {
+  if (!message) return { listMessage: "", rejectionMessage: null };
+  const m = message.match(/\s*\|?\s*탈락\s*:/);
+  const idx = m?.index ?? -1;
+  if (idx < 0) return { listMessage: message, rejectionMessage: null };
+  const markerLen = m?.[0].length ?? 0;
+  return {
+    listMessage: message.slice(0, idx).trim(),
+    rejectionMessage: message.slice(idx + markerLen).trim() || null,
+  };
+}
+
 
 interface ScreeningLogContentProps {
   onDrilldown?: (scanLogId: string, summary: string) => void;
@@ -103,6 +115,7 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
         <div className="space-y-1.5">
           {logs.map((log) => {
             const hasPassed = log.candidatesPassed > 0;
+            const { listMessage } = splitMessageForList(log.message || "");
             // 드릴다운 허용 조건:
             // - 후보가 있거나
             // - 통과가 있거나
@@ -121,7 +134,7 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
                         {log.strategyLabel || log.strategyType}
                       </span>
                     </div>
-                    <p className={`text-xs md:text-sm md:flex-1 md:min-w-0 ${statusColor}`}>{log.message || "스캔 완료"}</p>
+                    <p className={`text-xs md:text-sm md:flex-1 md:min-w-0 ${statusColor}`}>{listMessage || "스캔 완료"}</p>
                     <div className="flex items-center justify-between md:justify-end gap-3">
                       <div className="flex items-center gap-3 text-[11px] num">
                         <span className="text-tx-3">스캔 <span className="text-tx-2 font-medium">{log.totalChecked}</span></span>

@@ -68,6 +68,47 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
     });
 }
 
+interface RejectionStat {
+  key: string;
+  count: number;
+  label: string;
+}
+
+function parseRejectionStats(text: string): RejectionStat[] {
+  const marker = "탈락:";
+  const idx = text.indexOf(marker);
+  if (idx < 0) return [];
+  const raw = text.slice(idx + marker.length).trim();
+  if (!raw) return [];
+
+  const labelMap: Record<string, string> = {
+    change_rate: "등락률 조건 미달",
+    volume_ratio: "거래량 배수 미달",
+    trading_value: "거래대금 미달",
+    spread: "스프레드 과대",
+    skipped_held: "보유중 제외",
+    skipped_blocked: "차단종목 제외",
+    eval_error: "개별 평가 실패",
+    api_error: "API 오류",
+  };
+
+  return raw
+    .split(",")
+    .map((part) => part.trim())
+    .map((part) => {
+      const m = part.match(/^([a-zA-Z0-9_]+)\s+(\d+)$/);
+      if (!m) return null;
+      const key = m[1];
+      const count = Number(m[2]);
+      return {
+        key,
+        count,
+        label: labelMap[key] || key,
+      } satisfies RejectionStat;
+    })
+    .filter((item): item is RejectionStat => Boolean(item));
+}
+
 // ── 메인 컴포넌트 ──
 interface SelectedStock {
   code: string;
@@ -111,6 +152,7 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
 
   const items = data?.items ?? [];
   const stocks = buildStockList(items);
+  const rejectionStats = parseRejectionStats(summary || "");
   const strategyType = stocks[0]?.strategyType ?? null;
   const strategyColor = strategyType ? getStrategyColorValue(strategyType) : undefined;
 
@@ -145,7 +187,22 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
       </div>
 
       {!stocks.length ? (
-        <div className="ui-card"><EmptyState icon="🔍" message="상세 기록이 없습니다" /></div>
+        <div className="space-y-2">
+          {rejectionStats.length > 0 && (
+            <div className="ui-card p-4">
+              <p className="text-xs font-medium text-tx-2 mb-2">스캔 통과 0건 상세</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {rejectionStats.map((r) => (
+                  <div key={r.key} className="flex items-center justify-between text-xs bg-bg rounded-md px-2.5 py-2">
+                    <span className="text-tx-3">{r.label}</span>
+                    <span className="num text-tx-2 font-semibold">{r.count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="ui-card"><EmptyState icon="🔍" message="상세 기록이 없습니다" /></div>
+        </div>
       ) : (
         <div className="space-y-1">
           {stocks.map((s) => {
