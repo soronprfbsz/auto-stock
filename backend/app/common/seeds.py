@@ -110,29 +110,12 @@ SEED_CONFIGS = [
                 "bollinger": {"period": 20, "num_std": 2.0},
                 "atr": {"period": 14},
             },
+            # 스캘핑은 tick_exit_rules._SIGNAL_EXIT_PARAMS에서 신호별 차등 TP/SL 적용
+            # DB exit_rules는 UI 표시용 대표값만 유지 (실제 동작은 코드 하드코딩)
             "exit_rules": {
-                "stop_loss": {
-                    "is_enabled": True,
-                    "mode": "atr",
-                    "atr_multiplier": 2.0,
-                    "min_pct": -0.008,
-                    "max_pct": -0.013,
-                },
-                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.02, "atr_multiplier": 2.0},
-                "partial_take_profit": {
-                    "is_enabled": True,
-                    "levels": [{"pct": 0.01, "sell_ratio": 0.4}],
-                },
-                "trailing_stop": {
-                    "is_enabled": True,
-                    "atr_multiplier": 1.5,
-                    "is_activate_after_partial": True,
-                },
-                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 20},
-                "breakeven_exit": {"is_enabled": True, "trigger_minutes": 10},
-                "no_reaction": {"is_enabled": False},
-                "fast_fail": {"is_enabled": True, "minutes": 5, "threshold_pct": 0.0},
-                "force_exit": {"is_enabled": False},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.01},
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.005},
+                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 3},
             },
             "screener": {
                 "polling_interval_sec": 60,

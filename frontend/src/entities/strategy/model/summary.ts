@@ -178,23 +178,19 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const defaultBuyTiming = opposing != null
       ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하 시 진입 (점수 기준 없음, 신호 기반)`
       : `매수 신호 ${minSig}개 이상 시 진입 (점수 기준 없음, 신호 기반)`;
-    // 실제 exit_rules 필드에서 자동 계산 (DB 값 변경 시 동기화됨)
-    const fastFail = exitRules.fast_fail ?? exitRules.fastFail ?? {};
-    const breakeven = exitRules.breakeven_exit ?? exitRules.breakevenExit ?? {};
+    // 스캘핑은 신호별 차등 TP/SL (tick_exit_rules._SIGNAL_EXIT_PARAMS)
+    // DB exit_rules는 대표값만 유지하여 UI에 표시
     const parts: string[] = [];
     parts.push(`전량 ${pctText(ex.tpPct, 1, true)}`);
-    if (ex.partialTpPct != null) parts.push(`분할 ${pctText(ex.partialTpPct, 1, true)}`);
-    parts.push(`손절 ${pctText(ex.minSlPct)}~${pctText(ex.maxSlPct)}`);
-    if (ex.trailingEnabled) parts.push(`트레일링 ATR×${ex.trailingAtrMult ?? "-"}`);
-    if (fastFail.is_enabled || fastFail.isEnabled) parts.push(`빠른 실패 ${fastFail.minutes ?? "-"}분`);
-    if (breakeven.is_enabled || breakeven.isEnabled) parts.push(`본전 청산 ${breakeven.trigger_minutes ?? breakeven.triggerMinutes ?? "-"}분 후`);
+    parts.push(`손절 ${pctText(ex.slPct ?? ex.minSlPct)}`);
     if (ex.maxHoldMin != null) parts.push(`최대 ${ex.maxHoldMin}분`);
-    const defaultSellTiming = parts.join(" / ");
+    const defaultSellTiming = `${parts.join(" / ")} (신호별 차등)`;
+    const defaultHoldTiming = "실시간 품질 필터(스프레드·유동성) 통과 + 회로차단기(일일 손실·진입 한도) 점검";
     return {
       summary: guide.summary || "실시간 틱·호가 이벤트 기반 단타 스캘핑. 상승 모멘텀 종목에서 체결강도·호가불균형·레인지하단 등 틱 신호로 짧게 진입·청산합니다.",
       buyTiming: guide.buyTiming || guide.buy_timing || defaultBuyTiming,
-      holdTiming: guide.holdTiming || guide.hold_timing || "실시간 품질 필터(스프레드·유동성) 통과 + 회로차단기(일일 손실·진입 한도) 점검",
-      sellTiming: defaultSellTiming,  // exit_rules 기반 자동 계산 (guide 값 무시)
+      holdTiming: guide.holdTiming || guide.hold_timing || defaultHoldTiming,
+      sellTiming: defaultSellTiming,
     };
   }
 
