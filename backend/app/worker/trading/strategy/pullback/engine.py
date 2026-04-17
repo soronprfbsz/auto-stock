@@ -200,14 +200,6 @@ class PullbackEngine(EngineBase):
         """14:30 종목 스캔 — AI 필터 포함"""
         from app.common.logging.scan_logger import record_scan
 
-        def _format_rejection_summary(rejection_counts: dict[str, int], top_k: int = 3) -> str:
-            if not rejection_counts:
-                return ""
-            parts = [
-                f"{k}:{v}" for k, v in sorted(rejection_counts.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
-            ]
-            return f" | 탈락상위[{', '.join(parts)}]"
-
         strategy_config_id = await SettingRepository(self._db).find_config_id_by_strategy_type(self._strategy_type)
 
         logger.info("눌림목 반등 스캔 시작", strategy=self._strategy_type)
@@ -316,7 +308,7 @@ class PullbackEngine(EngineBase):
             candidates_passed=len(self._candidates),
             filter_passed=len(self._candidates),
             status=status,
-            message=f"{base_message}{_format_rejection_summary(diagnostics.rejection_counts)}",
+            message=base_message,
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
