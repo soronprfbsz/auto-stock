@@ -177,18 +177,22 @@ class TradingEngine(EngineBase):
         min_change_pct = tick_screening.get("min_change_pct") or screener_cfg.get("min_change_pct")
         min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
         min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
+        # lunch_break: None이면 기본값 유지, ""면 비활성, "HH:MM~HH:MM"이면 해당 시간대
+        lunch_break = tick_screening.get("lunch_break")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             min_exec_strength=min_exec_strength,
             min_volume_ratio=min_volume_ratio,
+            lunch_break=lunch_break,
         )
-        if any(v is not None for v in (min_change_pct, min_exec_strength, min_volume_ratio)):
-            logger.info(
-                "틱 스크리닝 임계값 적용",
-                min_change_pct=min_change_pct,
-                min_exec_strength=min_exec_strength,
-                min_volume_ratio=min_volume_ratio,
-            )
+        applied = {
+            "min_change_pct": min_change_pct,
+            "min_exec_strength": min_exec_strength,
+            "min_volume_ratio": min_volume_ratio,
+            "lunch_break": lunch_break,
+        }
+        if any(v is not None for v in applied.values()):
+            logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
 
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}

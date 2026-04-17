@@ -58,9 +58,22 @@ STRENGTH_SURGE_RATIO = 1.5  # 1.5배 급등
 STRENGTH_SURGE_MIN = 150.0  # 급등 시 절대값도 150 이상이어야
 
 # ── 시간대 필터 ─────────────────────────────────────────
-# 점심시간(11:20~12:30) 변동성 감소 구간 → 진입 억제
-LUNCH_BREAK_START_MIN = 11 * 60 + 20  # 11:20
-LUNCH_BREAK_END_MIN = 12 * 60 + 30  # 12:30
+# 점심시간 변동성 감소 구간 → 진입 억제 (DB tick_screening.lunch_break="HH:MM~HH:MM")
+# 빈 문자열이면 비활성 (전 시간대 평가)
+DEFAULT_LUNCH_BREAK = "11:20~12:30"
+
+
+def _parse_lunch_break(spec: str | None) -> tuple[int, int] | None:
+    """'HH:MM~HH:MM' → (start_min, end_min). None이면 비활성."""
+    if not spec:
+        return None
+    try:
+        start_str, end_str = spec.split("~")
+        sh, sm = start_str.strip().split(":")
+        eh, em = end_str.strip().split(":")
+        return int(sh) * 60 + int(sm), int(eh) * 60 + int(em)
+    except (ValueError, AttributeError):
+        return None
 
 
 @dataclass(slots=True)
@@ -107,11 +120,13 @@ class TickEventEvaluator:
         min_change_pct: float = DEFAULT_MIN_CHANGE_PCT,
         min_exec_strength: float = DEFAULT_MIN_EXEC_STRENGTH,
         min_volume_ratio: float = DEFAULT_MIN_VOLUME_RATIO,
+        lunch_break: str | None = DEFAULT_LUNCH_BREAK,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
         self._min_exec_strength = min_exec_strength
         self._min_volume_ratio = min_volume_ratio
+        self._lunch_break: tuple[int, int] | None = _parse_lunch_break(lunch_break)
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -128,14 +143,21 @@ class TickEventEvaluator:
         min_change_pct: float | None = None,
         min_exec_strength: float | None = None,
         min_volume_ratio: float | None = None,
+        lunch_break: str | None = None,
     ) -> None:
-        """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
+        """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입.
+
+        lunch_break: "HH:MM~HH:MM" 또는 ""(비활성).
+                     None이면 기존 값 유지.
+        """
         if min_change_pct is not None:
             self._min_change_pct = min_change_pct
         if min_exec_strength is not None:
             self._min_exec_strength = min_exec_strength
         if min_volume_ratio is not None:
             self._min_volume_ratio = min_volume_ratio
+        if lunch_break is not None:
+            self._lunch_break = _parse_lunch_break(lunch_break)
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -191,9 +213,11 @@ class TickEventEvaluator:
             return None, f"blacklisted({bl_until.strftime('%H:%M:%S')} 해제)"
 
         # 시간대 필터 — 점심시간 변동성 감소 구간 진입 억제
-        now_min = now.hour * 60 + now.minute
-        if LUNCH_BREAK_START_MIN <= now_min <= LUNCH_BREAK_END_MIN:
-            return None, "lunch_break"
+        if self._lunch_break:
+            now_min = now.hour * 60 + now.minute
+            lb_start, lb_end = self._lunch_break
+            if lb_start <= now_min <= lb_end:
+                return None, "lunch_break"
 
         # 쿨다운 체크
         last = self._last_signal_ts.get(stock_code)

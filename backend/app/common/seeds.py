@@ -152,6 +152,7 @@ SEED_CONFIGS = [
                 "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
                 "min_exec_strength": 100.0,  # 체결강도 최소값 (100=균형, 110+=매수 우위)
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율
+                "lunch_break": "11:20~12:30",  # 변동성 감소 구간 진입 억제 (빈 문자열이면 비활성)
             },
             "position_sizing": {
                 "min_ratio": 0.25,
