@@ -15,7 +15,7 @@ const STAGES = [
 ];
 
 export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
-  const color = funnel.strategyColor ? `#${funnel.strategyColor}` : getStrategyColorValue(funnel.strategyType);
+  const color = getStrategyColorValue(funnel.strategyType);
   const label = funnel.strategyLabel || getStrategyLabel(funnel.strategyType);
   const max = Math.max(funnel.totalScanned, 1);
 
