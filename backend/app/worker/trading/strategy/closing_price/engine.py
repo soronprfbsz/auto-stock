@@ -308,10 +308,7 @@ class ClosingPriceEngine(EngineBase):
         from app.common.logging.scan_logger import record_scan
 
         status = "no_data" if not raw_candidates else "success"
-        base_message = (
-            f"{label}: {diagnostics.total_checked}건 스캔 → "
-            f"{len(raw_candidates)}건 필터 통과 → {len(self._candidates)}건 매수 후보"
-        )
+        base_message = f"{diagnostics.total_checked}종목 스캔 → {len(self._candidates)}건 후보"
         scan_log = await record_scan(
             self._db,
             self._strategy_type,

@@ -172,7 +172,7 @@ class DisclosureScanService:
             candidates_found=len(positive),
             filter_passed=len(actionable),
             candidates_passed=len(actionable),
-            message=f"{len(new_disclosures)}건 수집 → {len(positive)}건 긍정 공시 → {len(candidates)}건 AI 분석 → {len(actionable)}건 매수 후보",
+            message=f"{len(new_disclosures)}종목 스캔 → {len(actionable)}건 후보",
             trading_mode=self._trading_mode,
         )
 

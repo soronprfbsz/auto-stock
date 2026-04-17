@@ -364,7 +364,7 @@ class RsiMomentumScanService:
             candidates_found=rsi_passed_count,
             filter_passed=len(candidates),
             candidates_passed=len(new_candidates),
-            message=f"{len(universe)}종목 스캔 → {rsi_passed_count}건 RSI통과 → {len(candidates)}건 AI평가 → {len(new_candidates)}건 매수 후보",
+            message=f"{len(universe)}종목 스캔 → {len(new_candidates)}건 후보",
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )

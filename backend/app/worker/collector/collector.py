@@ -181,7 +181,7 @@ class DataCollector:
                         total_checked=total,
                         candidates_passed=passed,
                         filter_passed=passed,
-                        message=f"{total}종목 스캔 → {passed}건 매수 후보",
+                        message=f"{total}종목 스캔 → {passed}건 후보",
                         trading_mode=self._trading_mode,
                     )
 
