@@ -14,7 +14,7 @@ from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
-REALTIME_STRATEGIES = {"scalping", "scalping_momentum", "daytrading"}
+REALTIME_STRATEGIES = {"scalping", "daytrading"}
 SCHEDULED_STRATEGIES = {"swing", "swing_rsi_momentum", "closing_price", "breakout", "pullback"}
 
 

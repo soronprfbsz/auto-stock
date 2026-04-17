@@ -33,7 +33,7 @@ export const STRATEGY_GROUPS: {
     key: "realtime",
     title: "실시간 신호",
     description: "장중 신호를 지속 평가하며 짧은 시간 안에 진입과 청산이 반복되는 전략 그룹입니다.",
-    strategyTypes: ["scalping", "scalping_momentum", "daytrading"],
+    strategyTypes: ["scalping", "daytrading"],
   },
   {
     key: "close",
@@ -212,9 +212,6 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
       exitTime: "15:20 ~ 15:30 강제청산",
       mode: "realtime",
     };
-  }
-  if (st === "scalping_momentum") {
-    return { scanTime: "상시", entryWindow: "09:00 ~ 15:20", exitTime: "15:20 강제청산", mode: "realtime" };
   }
   if (st === "daytrading") {
     const tw = cfg.trading_windows ?? cfg.tradingWindows ?? {};

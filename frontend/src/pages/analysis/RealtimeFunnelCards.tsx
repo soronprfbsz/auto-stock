@@ -6,7 +6,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { screeningApi, type StrategyFunnel } from "@/entities/screening";
 import { FunnelCard } from "@/widgets/funnel-card/FunnelCard";
 
-const STRATEGY_ORDER = ["scalping", "scalping_momentum", "daytrading"];
+const STRATEGY_ORDER = ["scalping", "daytrading"];
 
 interface Props {
   onSelectStrategy: (strategyType: string) => void;

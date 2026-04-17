@@ -6,7 +6,7 @@ import { CandidateListContent } from "./CandidateListContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
-const REALTIME_STRATEGIES = new Set(["scalping", "scalping_momentum", "daytrading"]);
+const REALTIME_STRATEGIES = new Set(["scalping", "daytrading"]);
 
 const TABS = [
   { key: "realtime", label: "실시간" },

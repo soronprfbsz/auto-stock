@@ -8,28 +8,26 @@ const DEFAULT_LABELS: Record<string, string> = {
   closing_price: "Dante",
   breakout: "종가돌파추격",
   scalping: "스캘핑",
-  scalping_momentum: "모멘텀 스캘핑",
   pullback: "눌림목반등",
   daytrading: "데이트레이딩",
   default: "기본전략",
   unknown: "전략 미확정",
 };
 
-let _labels: Record<string, string> = { ...DEFAULT_LABELS };
+const _labels: Record<string, string> = { ...DEFAULT_LABELS };
 const DEFAULT_COLORS: Record<string, string> = {
   swing: "blue",
   swing_rsi_momentum: "purple",
   closing_price: "orange",
   breakout: "emerald",
   scalping: "fuchsia",
-  scalping_momentum: "red",
   pullback: "cyan",
   daytrading: "amber",
   default: "gray",
   unknown: "gray",
 };
 
-let _colors: Record<string, string> = { ...DEFAULT_COLORS };
+const _colors: Record<string, string> = { ...DEFAULT_COLORS };
 
 /** DB strategy_config 데이터로 라벨/색상 갱신 */
 export function initStrategyLabels(

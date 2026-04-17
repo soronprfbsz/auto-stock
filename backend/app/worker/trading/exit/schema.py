@@ -57,11 +57,11 @@ class TrailingStopConfig(BaseModel):
     is_activate_after_partial: bool = Field(default=True, description="분할 익절 후에만 활성화")
     activate_after_partial: bool = Field(
         default=False,
-        description="(scalping_momentum 전용) 분할 익절 STAGE_2 완료 후에만 트레일링 발동",
+        description="분할 익절 완료 후에만 트레일링 발동",
     )
     remaining_ratio: float = Field(
         default=1.0,
-        description="트레일링 발동 시 청산할 잔여 비율 (원래 수량 대비, scalping_momentum 전용)",
+        description="트레일링 발동 시 청산할 잔여 비율 (원래 수량 대비)",
     )
 
 
