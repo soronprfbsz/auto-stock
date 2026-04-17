@@ -132,8 +132,15 @@ export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
     if (current.length > 0) pipelines.push(buildPipeline(current));
   }
 
-  // 최신 파이프라인이 위
-  return pipelines.sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime());
+  // 1순위: 승인된 진입(entry/entry_approved)이 맨 위
+  // 2순위: 최신 파이프라인이 위
+  const ENTRY_PHASES = new Set(["entry", "entry_approved"]);
+  return pipelines.sort((a, b) => {
+    const aEntry = ENTRY_PHASES.has(a.endPhase) ? 1 : 0;
+    const bEntry = ENTRY_PHASES.has(b.endPhase) ? 1 : 0;
+    if (aEntry !== bEntry) return bEntry - aEntry;
+    return new Date(b.startTime).getTime() - new Date(a.startTime).getTime();
+  });
 }
 
 // 파이프라인 내 단계 우선순위: candidate가 항상 맨 앞
