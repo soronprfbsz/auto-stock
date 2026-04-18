@@ -4,7 +4,8 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
-import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { DateRangeFilter, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { useAnalysisDateRange } from "@/shared/hooks/useDateRangeStore";
 import { PaginationControls } from "@/shared/ui/PaginationControls";
 import usePagination from "@/shared/hooks/usePagination";
 import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
@@ -34,7 +35,8 @@ interface Props {
 
 export function CandidateListContent({ strategyType, onBack, onSelectStock }: Props) {
   const [phaseFilter, setPhaseFilter] = useState<PhaseCategory>("all");
-  const [dateRange, setDateRange] = useState(getDefaultDateRange);
+  const dateRange = useAnalysisDateRange((s) => s.range);
+  const setDateRange = useAnalysisDateRange((s) => s.setRange);
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
   const dtParams = dateRangeToParams(dateRange);
   const color = getStrategyColorValue(strategyType);

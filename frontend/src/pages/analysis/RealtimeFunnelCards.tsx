@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { DateRangeFilter, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { useAnalysisDateRange } from "@/shared/hooks/useDateRangeStore";
 import { screeningApi, type StrategyFunnel } from "@/entities/screening";
 import { FunnelCard } from "@/widgets/funnel-card/FunnelCard";
 
@@ -13,7 +13,8 @@ interface Props {
 }
 
 export function RealtimeFunnelCards({ onSelectStrategy }: Props) {
-  const [dateRange, setDateRange] = useState(getDefaultDateRange);
+  const dateRange = useAnalysisDateRange((s) => s.range);
+  const setDateRange = useAnalysisDateRange((s) => s.setRange);
   const dtParams = dateRangeToParams(dateRange);
 
   const { data, isLoading } = useQuery({

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { TradeTable } from "@/widgets/trade-table";
 import { StatsContent } from "./StatsContent";
-import { DateRangeFilter, getDefaultDateRange, type DateRange } from "@/shared/ui/DateRangeFilter";
+import { DateRangeFilter } from "@/shared/ui/DateRangeFilter";
+import { useTradeHistoryDateRange } from "@/shared/hooks/useDateRangeStore";
 
 const TABS = [
   { key: "trades", label: "체결 내역" },
@@ -11,7 +12,8 @@ type TabKey = (typeof TABS)[number]["key"];
 
 export function Component() {
   const [tab, setTab] = useState<TabKey>("trades");
-  const [dateRange, setDateRange] = useState<DateRange>(getDefaultDateRange());
+  const dateRange = useTradeHistoryDateRange((s) => s.range);
+  const setDateRange = useTradeHistoryDateRange((s) => s.setRange);
 
   return (
     <div className="space-y-4 md:space-y-5">

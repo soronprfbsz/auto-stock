@@ -1,11 +1,11 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
-import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { DateRangeFilter, dateRangeToParams } from "@/shared/ui/DateRangeFilter";
+import { useAnalysisDateRange } from "@/shared/hooks/useDateRangeStore";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
@@ -51,7 +51,8 @@ interface ScreeningLogContentProps {
 export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: ScreeningLogContentProps = {}) {
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const { page, perPage, handleNextPage, handlePrevPage } = usePagination();
-  const [dateRange, setDateRange] = useState(getDefaultDateRange);
+  const dateRange = useAnalysisDateRange((s) => s.range);
+  const setDateRange = useAnalysisDateRange((s) => s.setRange);
 
   const effectiveStrategyType = fixedStrategyType || strategyTypeParam;
   const dtParams = dateRangeToParams(dateRange);
