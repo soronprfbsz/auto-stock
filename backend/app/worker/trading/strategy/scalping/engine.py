@@ -76,22 +76,14 @@ class TradingEngine(EngineBase):
         from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
         from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
         from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
-        from app.worker.trading.core.defaults import (
-            TICK_CB_MAX_DAILY_ENTRIES,
-            TICK_CB_MAX_DAILY_LOSSES,
-            TICK_CB_REENTRY_COOLDOWN_SEC,
-        )
+        from app.worker.trading.core.defaults import TICK_CB_REENTRY_COOLDOWN_SEC
 
         self._tick_signal_count: int = 0
         self._tick_reject_cache: dict[str, int] = {}  # 파이프라인 기록 반복 방지
         self._tick_evaluator = TickEventEvaluator(min_signals=2)
         self._tick_exit_rules = TickExitRules()
         self._tick_circuit_breaker = TickCircuitBreaker(
-            max_daily_losses=TICK_CB_MAX_DAILY_LOSSES,
-            max_daily_entries=TICK_CB_MAX_DAILY_ENTRIES,
             reentry_cooldown_sec=TICK_CB_REENTRY_COOLDOWN_SEC,
-            max_daily_loss_pct=-0.99,
-            max_daily_profit_pct=0.99,
         )
         self._tick_entry_executor = TickEntryExecutor(
             exit_rules=self._tick_exit_rules,

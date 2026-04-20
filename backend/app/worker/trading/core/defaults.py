@@ -38,7 +38,5 @@ SELL_SUCCESS_STATUSES = ("filled", "simulated")
 # 모의투자 KIS API 특성상 개별 체결내역 미지원으로 unconfirmed가 실제 체결된 거래를 포함할 수 있음
 EXECUTED_TRADE_STATUSES = ("filled", "simulated", "unconfirmed")
 
-# 틱 기반 스캘핑 회로차단기 기본값
-TICK_CB_MAX_DAILY_LOSSES = 9999
-TICK_CB_MAX_DAILY_ENTRIES = 9999
+# 틱 기반 스캘핑 — 재진입 cooldown (halt 로직 제거: 설정 UI 미노출)
 TICK_CB_REENTRY_COOLDOWN_SEC = 30  # 한봉호 스타일: 반복 매매 허용, 30초 쿨다운

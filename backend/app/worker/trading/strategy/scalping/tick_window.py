@@ -157,6 +157,18 @@ class TickWindow:
             return 0.5
         return (self._ticks[-1].price - low) / (high - low)
 
+    def vwap(self, last_seconds: float | None = None) -> float:
+        """최근 N초 거래대금 가중 평균가 (VWAP). 데이터 없으면 0.0."""
+        if last_seconds is None:
+            seq = self._ticks
+        else:
+            cutoff = datetime.now(KST) - timedelta(seconds=last_seconds)
+            seq = [t for t in self._ticks if t.ts >= cutoff]
+        vol = sum(t.volume for t in seq)
+        if vol <= 0:
+            return 0.0
+        return sum(t.trade_value for t in seq) / vol
+
     def range_width_pct(self) -> float:
         """변동 구간 폭 (%). low 대비 high 변화율."""
         low = self.range_low()

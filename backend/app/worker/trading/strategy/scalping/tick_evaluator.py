@@ -57,6 +57,13 @@ DEFAULT_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 STRENGTH_SURGE_RATIO = 1.5  # 1.5배 급등
 STRENGTH_SURGE_MIN = 150.0  # 급등 시 절대값도 150 이상이어야
 
+# ── 당일 추세 필터 ──────────────────────────────────────
+# 60초 VWAP보다 현재가가 이 비율 이상 낮으면 "하락 추세"로 보고 진입 차단.
+# 장중 단기 하락 종목에 반복 진입해 물타기 형태가 되는 것을 방지.
+VWAP_DROP_BLOCK_PCT = 0.002  # 0.2% 이상 VWAP 아래 = 차단
+# 최근 60초 가격 변화율이 이 값(%) 미만이면 "급락"으로 보고 차단.
+RECENT_DROP_BLOCK_PCT = -0.5  # -0.5% 이상 급락 중이면 차단
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -226,10 +233,23 @@ class TickEventEvaluator:
             if window_vol < day_avg * self._min_volume_ratio:
                 return None, f"volume_low({window_vol}<{int(day_avg * self._min_volume_ratio)})"
 
+        # 4. 당일 추세 게이트 — VWAP 이탈 + 급락 동시 체크
+        # 구간하단(range_bottom)이라도 지속 하락하는 종목이면 진입해봤자
+        # 연속 손절로 이어짐. 장중 단기 추세 악화를 여기서 차단.
+        window_vwap = window.vwap()
+        if window_vwap > 0 and current_price < window_vwap * (1 - VWAP_DROP_BLOCK_PCT):
+            drop = (window_vwap - current_price) / window_vwap * 100
+            return None, f"below_vwap(price={current_price}<vwap={int(window_vwap)} -{drop:.2f}%)"
+        recent_change = window.price_change_rate(60.0)
+        if recent_change <= RECENT_DROP_BLOCK_PCT:
+            return None, f"recent_drop({recent_change:.2f}%≤{RECENT_DROP_BLOCK_PCT:.1f}%)"
+
         matched: list[str] = []
         details: dict = {
             "change_pct": round(change_pct, 3),
             "exec_strength": round(avg_strength, 1),
+            "vwap_60s": int(window_vwap) if window_vwap > 0 else 0,
+            "recent_60s_pct": round(recent_change, 3),
         }
 
         # 1. 호가 불균형 ------------------------------------------
