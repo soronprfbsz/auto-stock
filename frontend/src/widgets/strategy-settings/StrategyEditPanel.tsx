@@ -74,7 +74,9 @@ const CONFIG_LABELS: Record<string, string> = {
   range_min_width_pct: "레인지 최소 폭(%)", range_bottom_threshold: "레인지 하단 기준",
   signal_cooldown_sec: "신호 쿨다운(초)", min_signals: "최소 신호 수", required_signal: "필수 신호",
   // 틱 청산
-  tp: "익절(%)", sl: "손절(%)", timeout: "타임아웃(초)", no_momentum_sec: "모멘텀 소멸(초)",
+  tp: "익절(%)", sl: "손절(%)", timeout: "타임아웃(초)",
+  no_momentum_sec: "모멘텀 소멸 대기(초)",
+  no_momentum_min_loss_pct: "모멘텀 소멸 최소 손실(%)",
   tp_pct: "익절(%)", sl_pct: "손절(%)", timeout_sec: "타임아웃(초)",
   range_bottom_entry: "구간하단 진입", strength_surge: "수급급변",
   orderbook_imbalance: "호가 불균형", tick_impulse: "체결 임펄스", volume_spike: "거래량 스파이크",

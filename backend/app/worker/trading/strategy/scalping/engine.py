@@ -209,9 +209,15 @@ class TradingEngine(EngineBase):
             self._tick_exit_rules.configure(
                 signal_params=signal_params or None,
                 no_momentum_sec=tick_exit_cfg.get("no_momentum_sec"),
+                no_momentum_min_loss_pct=tick_exit_cfg.get("no_momentum_min_loss_pct"),
             )
             if signal_params:
-                logger.info("틱 청산 규칙 적용", signals=list(signal_params.keys()))
+                logger.info(
+                    "틱 청산 규칙 적용",
+                    signals=list(signal_params.keys()),
+                    no_momentum_sec=tick_exit_cfg.get("no_momentum_sec"),
+                    no_momentum_min_loss_pct=tick_exit_cfg.get("no_momentum_min_loss_pct"),
+                )
 
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}

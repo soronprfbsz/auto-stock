@@ -147,7 +147,10 @@ SEED_CONFIGS = [
                 "volume_spike": {"tp": 0.010, "sl": -0.005, "timeout": 180},
                 "range_bottom_entry": {"tp": 0.009, "sl": -0.004, "timeout": 120},
                 "strength_surge": {"tp": 0.008, "sl": -0.004, "timeout": 90},
-                "no_momentum_sec": 90,  # N초 경과 + 수익≤0이면 모멘텀 소멸 청산
+                # 모멘텀 소멸 청산: N초 경과 + 손실이 임계 이하일 때만 발동.
+                # 기존(90s/pnl≤0)은 pnl=0 근처에서도 즉시 청산해 반등 기회를 놓쳤음.
+                "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
+                "no_momentum_min_loss_pct": -0.002,  # 0 → -0.2% (손실 확장 시에만)
             },
             # 스캘핑은 틱 신호 기반이라 점수 티어가 없음 → 고정 비율 33%
             "position_sizing": {
