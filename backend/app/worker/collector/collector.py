@@ -190,10 +190,18 @@ class DataCollector:
 
                         for c in candidates:
                             await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
-                            # 엔진이 이미 평가 중이면 (Redis에 pipeline_id 존재)
-                            # candidate는 독립 pipeline_id로 기록하고 Redis를 덮어쓰지 않음
-                            existing_pipe = await self._redis.get(f"pipeline:scalping:{c.stock_code}")
-                            pipe_id = str(uuid4())
+                            # 종목별 당일 단일 pipeline_id 유지 — 반복 candidate가 UI에서
+                            # 여러 파이프라인으로 쪼개지는 문제 방지.
+                            # Redis에 있으면 재사용, 없으면 새로 생성 + TTL 30분으로 저장.
+                            redis_key = f"pipeline:scalping:{c.stock_code}"
+                            existing = await self._redis.get(redis_key)
+                            if existing:
+                                pipe_id = existing.decode() if isinstance(existing, bytes) else str(existing)
+                                # TTL 연장 (스캔이 계속되면 파이프라인 유효 유지)
+                                await self._redis.expire(redis_key, 1800)
+                            else:
+                                pipe_id = str(uuid4())
+                                await self._redis.set(redis_key, pipe_id, ex=1800)
                             await record_scan_detail(
                                 self._db,
                                 scan_log_id=scan_log.id,
@@ -215,13 +223,6 @@ class DataCollector:
                                 trading_mode=self._trading_mode,
                                 pipeline_id=pipe_id,
                             )
-                            # 엔진이 아직 pipeline_id를 생성하지 않은 경우에만 SET
-                            if not existing_pipe:
-                                await self._redis.set(
-                                    f"pipeline:scalping:{c.stock_code}",
-                                    pipe_id,
-                                    ex=1800,
-                                )
                         await self._db.commit()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))

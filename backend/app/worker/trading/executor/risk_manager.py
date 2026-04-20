@@ -53,26 +53,30 @@ class RiskManager:
 
         # 동시 보유 종목 수 제한
         if current_holding_count >= self._max_concurrent_holdings:
-            return False, f"동시 보유 종목 수 제한({self._max_concurrent_holdings}개) 도달"
+            return False, f"동시 보유 {current_holding_count}개>=max={self._max_concurrent_holdings}개"
 
         # 일일 거래 중단 상태 (daily_max_loss_rate 설정 시에만)
         if self._is_daily_stopped:
-            return False, "일일 손실 한도 초과로 거래 중단"
+            limit_pct = self.daily_max_loss_rate * 100 if self.daily_max_loss_rate else 0
+            return False, f"일일 손실 한도({limit_pct:.1f}%) 초과로 거래 중단"
 
         # 일일 거래 횟수 (설정 시에만)
         if self.daily_max_trades is not None and self._daily_trade_count >= self.daily_max_trades:
-            return False, f"일일 최대 거래 횟수 초과 ({self.daily_max_trades})"
+            return False, f"일일 거래 횟수 {self._daily_trade_count}>=max={self.daily_max_trades}"
 
         # 일일 주문 금액 상한 (설정 시에만)
         if (
             self.daily_max_order_amount is not None
             and self._daily_order_amount + order_amount > self.daily_max_order_amount
         ):
-            return False, f"일일 최대 주문 금액 초과 ({self.daily_max_order_amount:,}원)"
+            return False, (
+                f"일일 주문액 누적={self._daily_order_amount:,}+주문={order_amount:,}"
+                f">max={self.daily_max_order_amount:,}원"
+            )
 
         # 연속 손실 횟수 (설정 시에만)
         if self.max_consecutive_losses is not None and self._consecutive_losses >= self.max_consecutive_losses:
-            return False, f"연속 손실 {self.max_consecutive_losses}회 도달, 당일 거래 중단"
+            return False, f"연속 손실 {self._consecutive_losses}회>=max={self.max_consecutive_losses}회"
 
         # 동일 종목 최소 주문 간격 (설정 시에만)
         if self.min_order_interval_sec is not None:
@@ -81,7 +85,10 @@ class RiskManager:
                 elapsed = (datetime.now(timezone.utc) - last_time).total_seconds()
                 if elapsed < self.min_order_interval_sec:
                     remaining = int(self.min_order_interval_sec - elapsed)
-                    return False, f"동일 종목 주문 간격 미충족 (잔여 {remaining}초)"
+                    return False, (
+                        f"동일 종목 주문 간격 elapsed={int(elapsed)}s<min={self.min_order_interval_sec}s"
+                        f" (잔여 {remaining}s)"
+                    )
 
         return True, "OK"
 

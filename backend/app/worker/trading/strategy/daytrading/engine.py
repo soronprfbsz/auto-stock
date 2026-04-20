@@ -13,7 +13,7 @@
 
 import asyncio
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
@@ -127,6 +127,48 @@ class DayTradingEngine(EngineBase):
         self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
         self._pipeline_ids: dict[str, str] = {}  # stock_code -> pipeline_id
+        self._pipeline_reset_date: str = ""  # 당일 리셋용
+
+    async def _get_or_create_pipeline_id(self, stock_code: str) -> str:
+        """종목별 당일 단일 pipeline_id를 유지해 반복 candidate가 40개 파이프라인으로 쪼개지는 문제 해결.
+
+        순서: in-memory → Redis → 새로 생성. TTL은 당일 장마감(15:30)까지.
+        daily reset 시 in-memory clear, Redis TTL 자연 만료.
+        """
+        from uuid import uuid4
+
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        if today != self._pipeline_reset_date:
+            self._pipeline_ids.clear()
+            self._pipeline_reset_date = today
+
+        if stock_code in self._pipeline_ids:
+            return self._pipeline_ids[stock_code]
+
+        redis_key = f"pipeline:daytrading:{stock_code}"
+        if self._redis is not None:
+            try:
+                existing = await self._redis.get(redis_key)
+                if existing:
+                    pid = existing.decode() if isinstance(existing, bytes) else str(existing)
+                    self._pipeline_ids[stock_code] = pid
+                    return pid
+            except Exception:
+                pass
+
+        pid = str(uuid4())
+        self._pipeline_ids[stock_code] = pid
+        if self._redis is not None:
+            try:
+                now_kst = datetime.now(KST)
+                eod = now_kst.replace(hour=15, minute=30, second=0, microsecond=0)
+                if eod <= now_kst:
+                    eod = eod + timedelta(hours=17, minutes=30)
+                ttl_sec = max(60, int((eod - now_kst).total_seconds()))
+                await self._redis.set(redis_key, pid, ex=ttl_sec)
+            except Exception:
+                pass
+        return pid
 
     async def _load_config(self) -> None:
         # daytrading 은 __init__ 에서 이미 전체 설정을 파싱한다.
@@ -375,11 +417,9 @@ class DayTradingEngine(EngineBase):
         in_orb = self._in_window(now_min, self._orb_start, self._orb_end)
         in_pb = self._in_window(now_min, self._pb_start, self._pb_end)
 
-        from uuid import uuid4
-
         for c in candidates:
-            pipe_id = str(uuid4())
-            self._pipeline_ids[c.stock_code] = pipe_id
+            # 같은 종목 반복 candidate는 하나의 pipeline으로 묶어 UI에서 "하루 종일 대기" 맥락 유지
+            pipe_id = await self._get_or_create_pipeline_id(c.stock_code)
             # 후보가 왜 다음 단계로 안 가는지 상태 설명
             if is_regime_blocked:
                 phase = "regime_blocked"

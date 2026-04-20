@@ -45,26 +45,26 @@ class DayTradingOrderFilter:
         # 1. 동일 종목 재진입 제한
         losses = self._loss_times.get(stock_code, [])
         if len(losses) >= self._max_loss_per_stock:
-            return False, f"당일 손절 {len(losses)}회 — 재진입 금지"
+            return False, f"당일 손절 {len(losses)}회>=max={self._max_loss_per_stock}회 재진입 금지"
         if losses:
             last_loss = losses[-1]
             elapsed_min = (datetime.now(timezone.utc) - last_loss).total_seconds() / 60
             if elapsed_min < self._same_stock_cooldown_min:
-                return False, f"손실 후 쿨다운 {elapsed_min:.0f}/{self._same_stock_cooldown_min}분"
+                return False, f"손실 후 쿨다운 elapsed={elapsed_min:.0f}분<min={self._same_stock_cooldown_min}분"
 
         # 2. VWAP 위 확인
         if self._require_above_vwap and intraday_vwap > 0 and current_price <= intraday_vwap:
-            return False, f"VWAP 아래 (현재={current_price} VWAP={intraday_vwap:.0f})"
+            return False, f"VWAP 아래 price={current_price}<=vwap={intraday_vwap:.0f}"
 
         # 3. 고점 대비 눌림
         if intraday_high > 0:
             pullback = (intraday_high - current_price) / intraday_high
             if pullback > self._max_pullback_pct:
-                return False, f"고점 대비 눌림 과다 ({pullback:.1%})"
+                return False, f"고점 대비 눌림 {pullback * 100:.2f}%>max={self._max_pullback_pct * 100:.1f}%"
 
         # 4. 분봉 모멘텀
         if recent_up_candles < self._min_up_candles:
-            return False, f"최근 양봉 부족 ({recent_up_candles}/{self._min_up_candles})"
+            return False, f"최근 양봉 {recent_up_candles}<min={self._min_up_candles}"
 
         # 5. 실시간 스프레드 재확인
         try:
@@ -72,7 +72,7 @@ class DayTradingOrderFilter:
             if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                 spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
                 if spread > self._max_spread_pct:
-                    return False, f"스프레드 과다 ({spread:.2%})"
+                    return False, f"스프레드 {spread * 100:.2f}%>max={self._max_spread_pct * 100:.2f}%"
         except Exception as e:
             logger.warning("호가 조회 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
 
