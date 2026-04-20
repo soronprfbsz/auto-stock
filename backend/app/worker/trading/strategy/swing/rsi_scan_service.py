@@ -143,6 +143,8 @@ class RsiMomentumScanService:
         # Phase 1: KIS 데이터 조회 + 스코어링 (순차 — KIS rate limit, 종목 간 딜레이)
         pre_assessed: list[dict] = []
         filter_stats = {"data_fail": 0, "score_none": 0, "score_low": 0, "pass": 0}
+        # 탈락 종목 수집 — scan_log 생성 후 quality_block으로 일괄 기록 (UI 노출용)
+        rejected_stocks: list[dict] = []
         for idx, item in enumerate(universe):
             stock_code = item["code"]
             stock_name = item.get("name") or stock_code
@@ -153,6 +155,14 @@ class RsiMomentumScanService:
                 daily_prices = await kis_stock.get_daily_price(stock_code, period="D")
                 if not daily_prices or len(daily_prices) < 20:
                     filter_stats["data_fail"] += 1
+                    rejected_stocks.append(
+                        {
+                            "stock_code": stock_code,
+                            "stock_name": stock_name,
+                            "reason": "insufficient_daily_history",
+                            "detail": f"need=20 got={len(daily_prices) if daily_prices else 0}",
+                        }
+                    )
                     continue
 
                 candles = [
@@ -169,9 +179,25 @@ class RsiMomentumScanService:
                 result = self._scorer.score(stock_code, candles)
                 if result is None:
                     filter_stats["score_none"] += 1
+                    rejected_stocks.append(
+                        {
+                            "stock_code": stock_code,
+                            "stock_name": stock_name,
+                            "reason": "score_calculation_failed",
+                            "detail": "momentum scorer returned None",
+                        }
+                    )
                     continue
                 if result.momentum_score < min_score:
                     filter_stats["score_low"] += 1
+                    rejected_stocks.append(
+                        {
+                            "stock_code": stock_code,
+                            "stock_name": stock_name,
+                            "reason": "score_below_min",
+                            "detail": f"score={result.momentum_score:.1f}<min={min_score}",
+                        }
+                    )
                     continue
                 filter_stats["pass"] += 1
 
@@ -219,6 +245,14 @@ class RsiMomentumScanService:
                     strategy="swing_rsi_momentum",
                     stock_code=stock_code,
                     error=str(e),
+                )
+                rejected_stocks.append(
+                    {
+                        "stock_code": stock_code,
+                        "stock_name": stock_name,
+                        "reason": "evaluation_error",
+                        "detail": str(e)[:150],
+                    }
                 )
 
         logger.info(
@@ -372,6 +406,21 @@ class RsiMomentumScanService:
         from uuid import uuid4
 
         from app.common.logging.scan_detail_logger import record_scan_detail
+
+        # ── 탈락 종목 quality_block 기록 (UI '탈락' 탭에서 확인 가능) ──
+        for r in rejected_stocks:
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log.id,
+                stock_code=r["stock_code"],
+                stock_name=r["stock_name"],
+                phase="quality_block",
+                block_reason=r["reason"],
+                detail=r["detail"],
+                trading_mode=self._trading_mode,
+                strategy_type="swing_rsi_momentum",
+                pipeline_id=str(uuid4()),
+            )
 
         # ── candidate phase 기록 (RSI 통과 = 후보 선정) ──
         candidate_pipe_ids: dict[str, str] = {}
