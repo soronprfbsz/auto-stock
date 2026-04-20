@@ -67,6 +67,8 @@ const CONFIG_LABELS: Record<string, string> = {
   // 틱 스크리닝
   min_change_pct: "최소 상승률(%)", min_exec_strength: "최소 체결강도", min_volume_ratio: "최소 거래량비율",
   vwap_drop_block_pct: "VWAP 이탈 차단(%)",
+  day_drop_from_high_pct: "당일 고가 대비 이탈 차단(%)",
+  day_drop_from_open_pct: "당일 시가 대비 이탈 차단(%)",
   loss_streak_cooldown_min: "연속 손절 Cooldown 단위(분)",
   loss_streak_hard_limit: "연속 손절 Hard Limit(회)",
   // 틱 신호

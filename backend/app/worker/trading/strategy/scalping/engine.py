@@ -172,17 +172,23 @@ class TradingEngine(EngineBase):
         min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
         min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
         vwap_drop_block_pct = tick_screening.get("vwap_drop_block_pct")
+        day_drop_from_high_pct = tick_screening.get("day_drop_from_high_pct")
+        day_drop_from_open_pct = tick_screening.get("day_drop_from_open_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             min_exec_strength=min_exec_strength,
             min_volume_ratio=min_volume_ratio,
             vwap_drop_block_pct=vwap_drop_block_pct,
+            day_drop_from_high_pct=day_drop_from_high_pct,
+            day_drop_from_open_pct=day_drop_from_open_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
             "min_exec_strength": min_exec_strength,
             "min_volume_ratio": min_volume_ratio,
             "vwap_drop_block_pct": vwap_drop_block_pct,
+            "day_drop_from_high_pct": day_drop_from_high_pct,
+            "day_drop_from_open_pct": day_drop_from_open_pct,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
@@ -715,6 +721,8 @@ class TradingEngine(EngineBase):
             # 5일 이동평균 (전일 기준 직전 5영업일 종가 평균)
             recent_closes = [float(d.close_price) for d in daily[1:6] if d.close_price > 0]
             ma5 = sum(recent_closes) / len(recent_closes) if len(recent_closes) >= 5 else 0.0
+            # 당일 시가 (daily[0] = 당일 캔들)
+            today_open = float(daily[0].open_price) if daily[0].open_price > 0 else 0.0
 
             if prev_close > 0:
                 self._tick_evaluator.update_prev_close(stock_code, prev_close)
@@ -722,12 +730,16 @@ class TradingEngine(EngineBase):
                 self._tick_evaluator.update_day_avg_volume(stock_code, avg_vol)
             if ma5 > 0:
                 self._tick_evaluator.update_ma5(stock_code, ma5)
+            if today_open > 0:
+                self._tick_evaluator.update_day_open(stock_code, today_open)
+                self._daily_open_cache[stock_code] = today_open
             logger.debug(
                 "tick evaluator seed",
                 stock_code=stock_code,
                 prev_close=prev_close,
                 avg_vol=avg_vol,
                 ma5=round(ma5, 2),
+                day_open=today_open,
                 strategy=self._strategy_type,
             )
         except Exception as e:
@@ -823,6 +835,8 @@ class TradingEngine(EngineBase):
                         today_open = float(daily[0].open_price)
                         if today_open > 0:
                             self._daily_open_cache[stock_code] = today_open
+                            if self._tick_evaluator:
+                                self._tick_evaluator.update_day_open(stock_code, today_open)
                             logger.debug(
                                 "당일 시가 복구",
                                 stock_code=stock_code,

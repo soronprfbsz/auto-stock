@@ -57,10 +57,16 @@ DEFAULT_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 STRENGTH_SURGE_RATIO = 1.5  # 1.5배 급등
 STRENGTH_SURGE_MIN = 150.0  # 급등 시 절대값도 150 이상이어야
 
-# ── 당일 추세 필터 (VWAP 이탈만 유지, recent_drop은 VWAP과 중복 대체재로 제거) ──
+# ── 당일 추세 필터 ──
 # 60초 VWAP보다 현재가가 이 비율 이상 낮으면 "하락 추세"로 보고 진입 차단.
-# 장중 단기 하락 종목에 반복 진입해 물타기 형태가 되는 것을 방지.
-VWAP_DROP_BLOCK_PCT = 0.003  # 0.3% 이상 VWAP 아래 = 차단 (P0: 0.2→0.3 완화)
+VWAP_DROP_BLOCK_PCT = 0.003  # 0.3% 이상 VWAP 아래 = 차단
+
+# 당일 고가/시가 대비 이탈 필터 (마하세븐 "상승 추세 유지" 확인)
+# 두 조건 모두 만족 시에만 차단(AND). 둘 중 하나 통과하면 눌림으로 간주.
+# - 고가 대비 -2%↓: 고점에서 꺾였다는 신호
+# - 시가 대비 -0.5%↓: 당일 상승 출발선까지 무너졌다는 신호
+DAY_DROP_FROM_HIGH_PCT = -0.02  # 당일 고가 대비 -2% 이하 이탈
+DAY_DROP_FROM_OPEN_PCT = -0.005  # 당일 시가 대비 -0.5% 이하 이탈
 
 
 @dataclass(slots=True)
@@ -108,17 +114,23 @@ class TickEventEvaluator:
         min_exec_strength: float = DEFAULT_MIN_EXEC_STRENGTH,
         min_volume_ratio: float = DEFAULT_MIN_VOLUME_RATIO,
         vwap_drop_block_pct: float = VWAP_DROP_BLOCK_PCT,
+        day_drop_from_high_pct: float = DAY_DROP_FROM_HIGH_PCT,
+        day_drop_from_open_pct: float = DAY_DROP_FROM_OPEN_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
         self._min_exec_strength = min_exec_strength
         self._min_volume_ratio = min_volume_ratio
         self._vwap_drop_block_pct = vwap_drop_block_pct
+        self._day_drop_from_high_pct = day_drop_from_high_pct
+        self._day_drop_from_open_pct = day_drop_from_open_pct
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
         self._day_avg_volume: dict[str, int] = {}
         self._day_high: dict[str, int] = {}
+        # 당일 시가 (engine _daily_open_cache 주입 or 첫 틱 가격으로 근사)
+        self._day_open: dict[str, float] = {}
         # 5일 이동평균 (마하세븐 원칙: 5일선 아래 종목은 추세 꺾임 — 진입 제외)
         self._ma5: dict[str, float] = {}
         self._last_signal_ts: dict[str, datetime] = {}
@@ -139,6 +151,8 @@ class TickEventEvaluator:
         min_exec_strength: float | None = None,
         min_volume_ratio: float | None = None,
         vwap_drop_block_pct: float | None = None,
+        day_drop_from_high_pct: float | None = None,
+        day_drop_from_open_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -149,6 +163,10 @@ class TickEventEvaluator:
             self._min_volume_ratio = min_volume_ratio
         if vwap_drop_block_pct is not None:
             self._vwap_drop_block_pct = vwap_drop_block_pct
+        if day_drop_from_high_pct is not None:
+            self._day_drop_from_high_pct = day_drop_from_high_pct
+        if day_drop_from_open_pct is not None:
+            self._day_drop_from_open_pct = day_drop_from_open_pct
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -165,6 +183,11 @@ class TickEventEvaluator:
         if ma5 > 0:
             self._ma5[stock_code] = float(ma5)
 
+    def update_day_open(self, stock_code: str, open_price: float) -> None:
+        """당일 시가 주입. 엔진의 _daily_open_cache와 동기화."""
+        if open_price > 0:
+            self._day_open[stock_code] = float(open_price)
+
     # ── 이벤트 주입 ───────────────────────────────────
 
     def on_tick(self, stock_code: str, parsed: dict) -> None:
@@ -179,6 +202,9 @@ class TickEventEvaluator:
         tick = window.add_tick(parsed)
         if tick and tick.price > self._day_high.get(stock_code, 0):
             self._day_high[stock_code] = tick.price
+        # 당일 시가 미설정 시 첫 유효 틱을 근사값으로 사용 (engine이 정확 시가 주입 시 override)
+        if tick and stock_code not in self._day_open and tick.price > 0:
+            self._day_open[stock_code] = float(tick.price)
         if tick and tick.volume > 0 and tick.trade_value > 0:
             self._intraday_cum_value[stock_code] = self._intraday_cum_value.get(stock_code, 0.0) + tick.trade_value
             self._intraday_cum_volume[stock_code] = self._intraday_cum_volume.get(stock_code, 0) + tick.volume
@@ -290,6 +316,20 @@ class TickEventEvaluator:
             self._blacklist[stock_code] = end_of_day
             self._blacklist_reasons[stock_code] = "below_ma5"
             return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
+
+        # 1-2. 당일 고가/시가 이중 이탈 — intraday 하락 추세 차단
+        # 둘 다 만족해야 차단(AND). 하나만 위반이면 "눌림목" 으로 간주하고 통과.
+        day_high = self._day_high.get(stock_code, 0)
+        day_open = self._day_open.get(stock_code, 0.0)
+        if day_high > 0 and day_open > 0:
+            drop_from_high = (current_price - day_high) / day_high  # 음수 = 하락
+            drop_from_open = (current_price - day_open) / day_open
+            if drop_from_high <= self._day_drop_from_high_pct and drop_from_open <= self._day_drop_from_open_pct:
+                return None, (
+                    f"day_downtrend("
+                    f"from_high={drop_from_high * 100:.2f}%<={self._day_drop_from_high_pct * 100:.1f}%, "
+                    f"from_open={drop_from_open * 100:.2f}%<={self._day_drop_from_open_pct * 100:.1f}%)"
+                )
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
