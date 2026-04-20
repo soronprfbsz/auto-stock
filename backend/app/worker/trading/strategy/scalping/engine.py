@@ -304,6 +304,8 @@ class TradingEngine(EngineBase):
             self._tick_exit_rules.reset_daily()
         if self._tick_circuit_breaker:
             self._tick_circuit_breaker.reset_daily()
+        if self._tick_evaluator:
+            self._tick_evaluator.reset_intraday_vwap()
 
     @staticmethod
     def _is_non_tradable_order_error(message: str) -> bool:

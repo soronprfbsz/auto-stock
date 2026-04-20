@@ -123,6 +123,11 @@ class TickEventEvaluator:
         # 가망 없는 종목 블랙리스트: stock_code → 해제 시각
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
         self._blacklist: dict[str, datetime] = {}
+        # 당일 누적 VWAP 트래커 — 60초 윈도우보다 안정적 (따라잡힘 방지)
+        # tick 발생 시 장 시작부터 누적 (trade_value, volume)
+        self._intraday_cum_value: dict[str, float] = {}
+        self._intraday_cum_volume: dict[str, int] = {}
+        self._intraday_reset_date: str = ""
 
     def configure_screening(
         self,
@@ -155,10 +160,33 @@ class TickEventEvaluator:
     # ── 이벤트 주입 ───────────────────────────────────
 
     def on_tick(self, stock_code: str, parsed: dict) -> None:
+        # 당일 날짜 변경되면 intraday VWAP 리셋
+        today = datetime.now(KST).strftime("%Y-%m-%d")
+        if today != self._intraday_reset_date:
+            self._intraday_cum_value.clear()
+            self._intraday_cum_volume.clear()
+            self._intraday_reset_date = today
+
         window = self._tick_windows.setdefault(stock_code, TickWindow(window_sec=60.0))
         tick = window.add_tick(parsed)
         if tick and tick.price > self._day_high.get(stock_code, 0):
             self._day_high[stock_code] = tick.price
+        if tick and tick.volume > 0 and tick.trade_value > 0:
+            self._intraday_cum_value[stock_code] = self._intraday_cum_value.get(stock_code, 0.0) + tick.trade_value
+            self._intraday_cum_volume[stock_code] = self._intraday_cum_volume.get(stock_code, 0) + tick.volume
+
+    def intraday_vwap(self, stock_code: str) -> float:
+        """장 시작부터 누적된 당일 VWAP. 데이터 없으면 0.0."""
+        vol = self._intraday_cum_volume.get(stock_code, 0)
+        if vol <= 0:
+            return 0.0
+        return self._intraday_cum_value.get(stock_code, 0.0) / vol
+
+    def reset_intraday_vwap(self) -> None:
+        """일일 리셋 (엔진 daily reset 훅에서 호출)."""
+        self._intraday_cum_value.clear()
+        self._intraday_cum_volume.clear()
+        self._intraday_reset_date = ""
 
     def on_orderbook(self, stock_code: str, parsed: dict) -> None:
         from app.worker.trading.strategy.scalping.orderbook import parse_orderbook
@@ -236,19 +264,24 @@ class TickEventEvaluator:
             if window_vol < day_avg * self._min_volume_ratio:
                 return None, f"volume_low({window_vol}<{int(day_avg * self._min_volume_ratio)})"
 
-        # 4. 당일 추세 게이트 — VWAP 이탈 차단 (recent_drop은 VWAP과 대체재라 제거)
-        # 구간하단(range_bottom)이라도 지속 하락하는 종목이면 진입해봤자
-        # 연속 손절로 이어짐. 장중 단기 추세 악화를 여기서 차단.
+        # 4. 당일 추세 게이트 — 당일 누적 VWAP 이탈 차단
+        # 60초 윈도우 VWAP은 가격을 빠르게 따라잡아 지속 하락장에서도 차단 못함.
+        # 장 시작부터 누적된 intraday VWAP은 하락 추세에서 "위에" 머물러 차단 정확.
+        # 누적 데이터 없으면(엔진 초기/장중 재시작) 60초 윈도우 VWAP으로 폴백.
+        day_vwap = self.intraday_vwap(stock_code)
         window_vwap = window.vwap()
-        if window_vwap > 0 and current_price < window_vwap * (1 - self._vwap_drop_block_pct):
-            drop = (window_vwap - current_price) / window_vwap * 100
-            return None, f"below_vwap(price={current_price}<vwap={int(window_vwap)} -{drop:.2f}%)"
+        eff_vwap = day_vwap if day_vwap > 0 else window_vwap
+        vwap_source = "day" if day_vwap > 0 else "60s"
+        if eff_vwap > 0 and current_price < eff_vwap * (1 - self._vwap_drop_block_pct):
+            drop = (eff_vwap - current_price) / eff_vwap * 100
+            return None, f"below_vwap_{vwap_source}(price={current_price}<vwap={int(eff_vwap)} -{drop:.2f}%)"
         recent_change = window.price_change_rate(60.0)
 
         matched: list[str] = []
         details: dict = {
             "change_pct": round(change_pct, 3),
             "exec_strength": round(avg_strength, 1),
+            "vwap_day": int(day_vwap) if day_vwap > 0 else 0,
             "vwap_60s": int(window_vwap) if window_vwap > 0 else 0,
             "recent_60s_pct": round(recent_change, 3),
         }
