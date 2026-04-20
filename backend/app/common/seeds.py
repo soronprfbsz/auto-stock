@@ -165,12 +165,8 @@ SEED_CONFIGS = [
                 "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
                 "no_momentum_min_loss_pct": -0.002,  # 0 → -0.2% (손실 확장 시에만)
             },
-            # 스캘핑은 틱 신호 기반이라 점수 티어가 없음 → 고정 비율 33%
-            "position_sizing": {
-                "min_ratio": 0.33,
-                "base_ratio": 0.33,
-                "max_ratio": 0.33,
-            },
+            # 포지션 사이징: slot-balanced 방식 사용 (잔여자본 ÷ 남은슬롯)
+            # tier 기반 필드는 제거. 실시간 신호는 다음 신호 점수를 예측 못해 균등 배분이 최적.
             "risk": {
                 "max_concurrent_holdings": 6,
             },
@@ -183,7 +179,8 @@ SEED_CONFIGS = [
                 "buyTiming": (
                     "전일 대비 상승 + 체결강도·거래량 스크리닝 통과 + "
                     "레인지 하단 진입·체결 임펄스·호가 불균형 등 "
-                    "틱 신호 동시 감지 시 매수"
+                    "틱 신호 동시 감지 시 매수. "
+                    "배분액 = 전략자본 × 1/최대보유수 (신호당 균등, slot-balanced)"
                 ),
                 "holdTiming": ("실시간 품질 필터(스프레드·유동성) 통과 + 회로차단기(일일 손실·진입 한도) 점검"),
                 # sellTiming 제거: summary.ts가 exit_rules에서 자동 계산 (값 변경 시 동기화됨)
@@ -499,11 +496,7 @@ SEED_CONFIGS = [
                 "force_exit": {"is_enabled": False},
                 "custom": {"vwap_exit": True, "post_partial_vwap_exit": True},
             },
-            "position_sizing": {
-                "min_ratio": 0.30,
-                "base_ratio": 0.40,
-                "max_ratio": 0.50,
-            },
+            # 포지션 사이징: slot-balanced 방식 (잔여자본 ÷ 남은슬롯) — tier 제거
             "risk": {
                 "max_concurrent_holdings": 6,
                 "consecutive_loss_cooldown_min": 30,
@@ -529,7 +522,8 @@ SEED_CONFIGS = [
                 "buyTiming": (
                     "09:00~09:30 첫 30분봉 고가/저가로 오프닝 레인지 확정. "
                     "09:30~10:30에 OR 고가 돌파 + VWAP 위 + 거래량 2배 확인 시 매수. "
-                    "오후 보조 진입: 14:00~14:30 VWAP 눌림 재개 패턴."
+                    "오후 보조 진입: 14:00~14:30 VWAP 눌림 재개 패턴. "
+                    "배분액 = 전략자본 × 1/최대보유수 (신호당 균등, slot-balanced)"
                 ),
                 "holdTiming": (
                     "손절 -2.2%(ATR×2.0 중 좁은 쪽) / 빠른 실패 3분 / VWAP+저점 이탈 / "
