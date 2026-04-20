@@ -43,11 +43,29 @@ _DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.008, "sl_pct": -0.005}
 
 
 class TickExitRules:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        signal_params: dict[str, dict] | None = None,
+        no_momentum_sec: float = 90.0,
+    ) -> None:
         self._entries: dict[str, _EntryState] = {}
+        # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
+        self._signal_params = signal_params or _SIGNAL_EXIT_PARAMS
+        self._no_momentum_sec = no_momentum_sec
+
+    def configure(
+        self,
+        signal_params: dict[str, dict] | None = None,
+        no_momentum_sec: float | None = None,
+    ) -> None:
+        """DB 설정 런타임 주입. 부분 업데이트 지원."""
+        if signal_params:
+            self._signal_params = signal_params
+        if no_momentum_sec is not None:
+            self._no_momentum_sec = float(no_momentum_sec)
 
     def register_entry(self, stock_code: str, primary_signal: str, buy_price: float, entry_time: datetime) -> None:
-        params = _SIGNAL_EXIT_PARAMS.get(primary_signal, _DEFAULT_PARAMS)
+        params = self._signal_params.get(primary_signal, _DEFAULT_PARAMS)
         self._entries[stock_code] = _EntryState(
             signal_type=primary_signal, buy_price=buy_price, entry_time=entry_time, **params
         )
@@ -84,8 +102,8 @@ class TickExitRules:
             )
 
         # 모멘텀 소멸 조기 탈출 (마하세븐: 1~2분 상승 못하면 손절)
-        # 90초 경과 + 수익 0% 이하 = 상승 모멘텀 없음 → 현재가에 청산
-        if elapsed >= 90 and pnl_pct <= 0:
+        # N초 경과 + 수익 0% 이하 = 상승 모멘텀 없음 → 현재가에 청산
+        if elapsed >= self._no_momentum_sec and pnl_pct <= 0:
             return TickExitSignal(
                 stock_code=stock_code,
                 reason="tick_no_momentum",

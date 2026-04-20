@@ -66,6 +66,7 @@ const CONFIG_LABELS: Record<string, string> = {
   max_loss_per_stock_per_day: "종목당 일일 최대 손실 횟수",
   // 틱 스크리닝
   min_change_pct: "최소 상승률(%)", min_exec_strength: "최소 체결강도", min_volume_ratio: "최소 거래량비율",
+  vwap_drop_block_pct: "VWAP 이탈 차단(%)", recent_drop_block_pct: "60초 급락 차단(%)",
   // 틱 신호
   imbalance_ratio: "호가 불균형 비율", impulse_multiplier: "체결 임펄스 배수",
   volume_spike_ratio: "거래량 스파이크 비율", strength_surge_ratio: "수급급변 비율",
@@ -73,6 +74,7 @@ const CONFIG_LABELS: Record<string, string> = {
   signal_cooldown_sec: "신호 쿨다운(초)", min_signals: "최소 신호 수", required_signal: "필수 신호",
   // 틱 청산
   tp: "익절(%)", sl: "손절(%)", timeout: "타임아웃(초)", no_momentum_sec: "모멘텀 소멸(초)",
+  tp_pct: "익절(%)", sl_pct: "손절(%)", timeout_sec: "타임아웃(초)",
   range_bottom_entry: "구간하단 진입", strength_surge: "수급급변",
   orderbook_imbalance: "호가 불균형", tick_impulse: "체결 임펄스", volume_spike: "거래량 스파이크",
 };

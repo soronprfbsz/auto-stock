@@ -109,11 +109,15 @@ class TickEventEvaluator:
         min_change_pct: float = DEFAULT_MIN_CHANGE_PCT,
         min_exec_strength: float = DEFAULT_MIN_EXEC_STRENGTH,
         min_volume_ratio: float = DEFAULT_MIN_VOLUME_RATIO,
+        vwap_drop_block_pct: float = VWAP_DROP_BLOCK_PCT,
+        recent_drop_block_pct: float = RECENT_DROP_BLOCK_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
         self._min_exec_strength = min_exec_strength
         self._min_volume_ratio = min_volume_ratio
+        self._vwap_drop_block_pct = vwap_drop_block_pct
+        self._recent_drop_block_pct = recent_drop_block_pct
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -130,6 +134,8 @@ class TickEventEvaluator:
         min_change_pct: float | None = None,
         min_exec_strength: float | None = None,
         min_volume_ratio: float | None = None,
+        vwap_drop_block_pct: float | None = None,
+        recent_drop_block_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -138,6 +144,10 @@ class TickEventEvaluator:
             self._min_exec_strength = min_exec_strength
         if min_volume_ratio is not None:
             self._min_volume_ratio = min_volume_ratio
+        if vwap_drop_block_pct is not None:
+            self._vwap_drop_block_pct = vwap_drop_block_pct
+        if recent_drop_block_pct is not None:
+            self._recent_drop_block_pct = recent_drop_block_pct
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -237,12 +247,12 @@ class TickEventEvaluator:
         # 구간하단(range_bottom)이라도 지속 하락하는 종목이면 진입해봤자
         # 연속 손절로 이어짐. 장중 단기 추세 악화를 여기서 차단.
         window_vwap = window.vwap()
-        if window_vwap > 0 and current_price < window_vwap * (1 - VWAP_DROP_BLOCK_PCT):
+        if window_vwap > 0 and current_price < window_vwap * (1 - self._vwap_drop_block_pct):
             drop = (window_vwap - current_price) / window_vwap * 100
             return None, f"below_vwap(price={current_price}<vwap={int(window_vwap)} -{drop:.2f}%)"
         recent_change = window.price_change_rate(60.0)
-        if recent_change <= RECENT_DROP_BLOCK_PCT:
-            return None, f"recent_drop({recent_change:.2f}%≤{RECENT_DROP_BLOCK_PCT:.1f}%)"
+        if recent_change <= self._recent_drop_block_pct:
+            return None, f"recent_drop({recent_change:.2f}%≤{self._recent_drop_block_pct:.1f}%)"
 
         matched: list[str] = []
         details: dict = {

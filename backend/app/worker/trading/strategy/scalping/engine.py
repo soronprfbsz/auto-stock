@@ -171,18 +171,44 @@ class TradingEngine(EngineBase):
         min_change_pct = tick_screening.get("min_change_pct") or screener_cfg.get("min_change_pct")
         min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
         min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
+        vwap_drop_block_pct = tick_screening.get("vwap_drop_block_pct")
+        recent_drop_block_pct = tick_screening.get("recent_drop_block_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             min_exec_strength=min_exec_strength,
             min_volume_ratio=min_volume_ratio,
+            vwap_drop_block_pct=vwap_drop_block_pct,
+            recent_drop_block_pct=recent_drop_block_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
             "min_exec_strength": min_exec_strength,
             "min_volume_ratio": min_volume_ratio,
+            "vwap_drop_block_pct": vwap_drop_block_pct,
+            "recent_drop_block_pct": recent_drop_block_pct,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
+
+        # 틱 청산 규칙 주입 (DB tick_exit → TickExitRules)
+        tick_exit_cfg = (config or {}).get("tick_exit", {})
+        if tick_exit_cfg:
+            signal_params: dict[str, dict] = {}
+            for name, params in tick_exit_cfg.items():
+                if name == "no_momentum_sec" or not isinstance(params, dict):
+                    continue
+                # DB는 UI 친화적 키(tp/sl/timeout), 내부는 tp_pct/sl_pct/timeout_sec 사용
+                signal_params[name] = {
+                    "tp_pct": float(params.get("tp", params.get("tp_pct", 0))),
+                    "sl_pct": float(params.get("sl", params.get("sl_pct", 0))),
+                    "timeout_sec": float(params.get("timeout", params.get("timeout_sec", 120))),
+                }
+            self._tick_exit_rules.configure(
+                signal_params=signal_params or None,
+                no_momentum_sec=tick_exit_cfg.get("no_momentum_sec"),
+            )
+            if signal_params:
+                logger.info("틱 청산 규칙 적용", signals=list(signal_params.keys()))
 
         # 당일 시가 캐시 (장중 재시작 복원 용)
         self._daily_open_cache: dict[str, float] = {}

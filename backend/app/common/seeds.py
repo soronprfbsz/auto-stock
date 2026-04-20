@@ -135,6 +135,18 @@ SEED_CONFIGS = [
                 "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
                 "min_exec_strength": 95.0,  # 체결강도 최소값 (95=매수 우위 확인, 100=균형)
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율 (0.5%)
+                # 당일 추세 게이트 — 하락 추세 종목 진입 차단
+                "vwap_drop_block_pct": 0.002,  # 60초 VWAP 아래 이 비율 이상이면 차단 (0.2%)
+                "recent_drop_block_pct": -0.5,  # 60초 가격변화율 이 이하(%)면 급락 차단
+            },
+            # 틱 청산 규칙 (신호별 TP/SL/timeout — UI에서 조정)
+            "tick_exit": {
+                "orderbook_imbalance": {"tp": 0.008, "sl": -0.005, "timeout": 90},
+                "tick_impulse": {"tp": 0.010, "sl": -0.005, "timeout": 180},
+                "volume_spike": {"tp": 0.010, "sl": -0.005, "timeout": 180},
+                "range_bottom_entry": {"tp": 0.009, "sl": -0.004, "timeout": 120},
+                "strength_surge": {"tp": 0.008, "sl": -0.004, "timeout": 90},
+                "no_momentum_sec": 90,  # N초 경과 + 수익≤0이면 모멘텀 소멸 청산
             },
             # 스캘핑은 틱 신호 기반이라 점수 티어가 없음 → 고정 비율 33%
             "position_sizing": {
