@@ -120,18 +120,23 @@ export function BlacklistContent() {
       )}
 
       <Section
-        title="연속 손절 차단"
-        desc="동일 종목 N회 연속 손절 → 당일 영구 차단"
+        title="연속 손절 Cooldown"
+        desc="2회부터 단계별 대기(15/30분), 4회 이상 시 당일 종료까지"
         variant="danger"
         items={data.lossStreakBlocked}
         columns={[
           { key: "loss_count", label: "손절 횟수", render: (i) => `${i.loss_count ?? 0}회` },
+          {
+            key: "display_remaining",
+            label: "해제",
+            render: (i) => (i.kind === "hard_limit" ? "당일 종료" : formatRemaining(i.remaining_sec)),
+          },
         ]}
       />
 
       <Section
         title="연속 손절 경고"
-        desc="1회 손절 상태 (1회 더 손절하면 차단)"
+        desc="손절 1회 상태 — 1회 더 손절하면 Cooldown 진입. 수익 시 리셋."
         variant="warning"
         items={data.lossStreakWarning}
         columns={[

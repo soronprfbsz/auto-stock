@@ -2,9 +2,10 @@
 
 - 일일 전체 halt는 제거(설정 UI 미노출 + 테스트 목적과 충돌).
 - 종목별 재진입 cooldown: 동일 종목 짧은 간격 난사 방지.
-- 종목별 연속 손절 블랙리스트 (P0): 같은 종목에서 N회 연속 손절 시
-  당일 해당 종목 영구 차단(수익 발생 시 카운터 리셋). 마하세븐식
-  "꺾인 종목은 다시 안 본다" 원칙 구현.
+- 종목별 연속 손절 tiered cooldown: 같은 종목에서 연속 손절 누적 시
+  단계별로 대기 시간이 길어진다. 수익 발생 시 카운터+cooldown 즉시 리셋.
+  기본 스케줄: 1회=0분, 2회=15분, 3회=30분, 4회 이상=당일 종료.
+  cooldown 해제 후 VWAP/5MA 등 기존 게이트가 다시 판정 → 추세 반전 시 재진입 허용.
 - 일일 PnL/손실 카운터 유지 (메트릭/UI용).
 """
 
@@ -14,17 +15,25 @@ from datetime import datetime, timedelta
 
 from app.common.market.timezone import KST
 
+# 장 마감까지 사실상 무제한 대기로 취급할 기준 (hard limit 도달 시)
+_HARD_LIMIT_END_OF_DAY_HOUR = 15
+_HARD_LIMIT_END_OF_DAY_MIN = 30
+
 
 class TickCircuitBreaker:
-    """종목별 재진입 cooldown + 연속 손절 블랙리스트 + 일일 PnL 메트릭."""
+    """종목별 재진입 cooldown + 단계별 연속 손절 cooldown + 일일 PnL 메트릭."""
 
     def __init__(
         self,
         reentry_cooldown_sec: float = 30,
-        max_consecutive_losses_per_stock: int = 2,
+        loss_streak_cooldown_min: int = 15,
+        loss_streak_hard_limit: int = 4,
     ) -> None:
         self._cooldown = timedelta(seconds=reentry_cooldown_sec)
-        self._max_consecutive_losses_per_stock = max_consecutive_losses_per_stock
+        # 2회째부터 cooldown_min × (count-1) 분 대기. 예: 2회=15분, 3회=30분
+        self._loss_streak_cooldown_min = loss_streak_cooldown_min
+        # 이 횟수 이상 도달 시 당일 종료까지 차단 (hard limit)
+        self._loss_streak_hard_limit = loss_streak_hard_limit
         self._daily_losses: int = 0
         self._daily_entries: int = 0
         self._daily_pnl: float = 0.0
@@ -32,8 +41,8 @@ class TickCircuitBreaker:
         self._last_entry_ts: dict[str, datetime] = {}
         # 종목별 연속 손절 카운터 (수익 발생 시 리셋)
         self._stock_loss_streak: dict[str, int] = {}
-        # 당일 영구 차단 종목 집합
-        self._stock_blacklist: set[str] = set()
+        # 종목별 cooldown 해제 시각 (만료 시점 지나면 자동 해제)
+        self._stock_blocked_until: dict[str, datetime] = {}
         self.block_reason: str = ""
 
     def set_capital_base(self, capital: float) -> None:
@@ -45,22 +54,54 @@ class TickCircuitBreaker:
         self,
         *,
         reentry_cooldown_sec: float | None = None,
-        max_consecutive_losses_per_stock: int | None = None,
+        loss_streak_cooldown_min: int | None = None,
+        loss_streak_hard_limit: int | None = None,
     ) -> None:
         """런타임 파라미터 갱신 (DB 설정 주입)."""
         if reentry_cooldown_sec is not None:
             self._cooldown = timedelta(seconds=float(reentry_cooldown_sec))
-        if max_consecutive_losses_per_stock is not None:
-            self._max_consecutive_losses_per_stock = int(max_consecutive_losses_per_stock)
+        if loss_streak_cooldown_min is not None:
+            self._loss_streak_cooldown_min = int(loss_streak_cooldown_min)
+        if loss_streak_hard_limit is not None:
+            self._loss_streak_hard_limit = int(loss_streak_hard_limit)
+
+    def _end_of_day(self, now: datetime) -> datetime:
+        """당일 15:30 (KST). 이미 지났으면 다음날 09:00."""
+        eod = now.replace(
+            hour=_HARD_LIMIT_END_OF_DAY_HOUR,
+            minute=_HARD_LIMIT_END_OF_DAY_MIN,
+            second=0,
+            microsecond=0,
+        )
+        if eod <= now:
+            eod = eod + timedelta(hours=17, minutes=30)  # 다음날 09:00
+        return eod
+
+    def _compute_loss_streak_cooldown(self, count: int, now: datetime) -> datetime | None:
+        """연속 손절 횟수에 따른 해제 시각.
+        1회: None (cooldown 없음), 2회: +15분, 3회: +30분, N회: +15×(N-1)분.
+        hard_limit 이상: 당일 종료 (15:30)까지.
+        """
+        if count < 2:
+            return None
+        if count >= self._loss_streak_hard_limit:
+            return self._end_of_day(now)
+        minutes = self._loss_streak_cooldown_min * (count - 1)
+        return now + timedelta(minutes=minutes)
 
     def can_enter(self, stock_code: str, now: datetime | None = None) -> bool:
         self.block_reason = ""
-        if stock_code in self._stock_blacklist:
-            streak = self._stock_loss_streak.get(stock_code, 0)
-            self.block_reason = f"stock_loss_streak({streak}회)"
-            return False
         if now is None:
             now = datetime.now(KST)
+        blocked_until = self._stock_blocked_until.get(stock_code)
+        if blocked_until:
+            if blocked_until > now:
+                streak = self._stock_loss_streak.get(stock_code, 0)
+                remaining = int((blocked_until - now).total_seconds() / 60)
+                self.block_reason = f"stock_loss_streak({streak}회, {remaining}분 남음)"
+                return False
+            # 시간 지났으면 자동 해제
+            self._stock_blocked_until.pop(stock_code, None)
         last = self._last_entry_ts.get(stock_code)
         if last and (now - last) < self._cooldown:
             self.block_reason = "reentry_cooldown"
@@ -73,35 +114,60 @@ class TickCircuitBreaker:
 
     def record_loss(self, stock_code: str | None = None) -> None:
         """손절 기록. stock_code 제공 시 종목별 연속 카운터 증가하고
-        임계 도달 시 당일 블랙리스트에 추가."""
+        횟수에 따른 tiered cooldown 설정."""
         self._daily_losses += 1
         if stock_code:
             count = self._stock_loss_streak.get(stock_code, 0) + 1
             self._stock_loss_streak[stock_code] = count
-            if count >= self._max_consecutive_losses_per_stock:
-                self._stock_blacklist.add(stock_code)
+            now = datetime.now(KST)
+            expiry = self._compute_loss_streak_cooldown(count, now)
+            if expiry is not None:
+                self._stock_blocked_until[stock_code] = expiry
 
     def record_profit(self, stock_code: str) -> None:
-        """수익 시 해당 종목 연속 손실 카운터 리셋 (블랙리스트는 유지 — 당일 영구)."""
+        """수익 시 해당 종목 연속 손실 카운터 + cooldown 모두 리셋."""
         self._stock_loss_streak.pop(stock_code, None)
+        self._stock_blocked_until.pop(stock_code, None)
 
-    def is_stock_blacklisted(self, stock_code: str) -> bool:
-        return stock_code in self._stock_blacklist
+    def is_stock_blocked(self, stock_code: str, now: datetime | None = None) -> bool:
+        """현재 시점 기준 차단 여부 (만료된 cooldown은 false)."""
+        now = now or datetime.now(KST)
+        until = self._stock_blocked_until.get(stock_code)
+        return until is not None and until > now
 
     def blacklist_snapshot(self) -> list[dict]:
-        """연속 손절로 차단된 종목 목록 (UI/모니터링용)."""
-        return [
-            {"stock_code": code, "loss_count": self._stock_loss_streak.get(code, 0)}
-            for code in sorted(self._stock_blacklist)
-        ]
+        """현재 cooldown 활성인 종목 목록 (UI/모니터링용)."""
+        now = datetime.now(KST)
+        result: list[dict] = []
+        for code, until in sorted(self._stock_blocked_until.items()):
+            if until > now:
+                remaining = int((until - now).total_seconds())
+                count = self._stock_loss_streak.get(code, 0)
+                eod = self._end_of_day(now)
+                is_hard = until >= eod - timedelta(minutes=1)  # 당일 종료 수준
+                result.append(
+                    {
+                        "stock_code": code,
+                        "loss_count": count,
+                        "remaining_sec": remaining,
+                        "expires_at": until.isoformat(),
+                        "kind": "hard_limit" if is_hard else "cooldown",
+                    }
+                )
+        return result
 
     def loss_streak_snapshot(self) -> list[dict]:
-        """차단까지 이르지는 않았지만 연속 손절 중인 종목 (≥1회)."""
-        return [
-            {"stock_code": code, "loss_count": count}
-            for code, count in sorted(self._stock_loss_streak.items())
-            if count > 0 and code not in self._stock_blacklist
-        ]
+        """손절 누적 중이나 아직 cooldown 해제된 종목 (count ≥ 1)."""
+        now = datetime.now(KST)
+        result: list[dict] = []
+        for code, count in sorted(self._stock_loss_streak.items()):
+            if count <= 0:
+                continue
+            until = self._stock_blocked_until.get(code)
+            if until and until > now:
+                continue  # 활성 cooldown은 blacklist_snapshot에서 노출
+            result.append({"stock_code": code, "loss_count": count})
+        return result
 
     def record_pnl(self, amount: float) -> None:
         """실현 손익 금액 누적 (메트릭용)."""
@@ -113,7 +179,7 @@ class TickCircuitBreaker:
         self._daily_pnl = 0.0
         self._last_entry_ts.clear()
         self._stock_loss_streak.clear()
-        self._stock_blacklist.clear()
+        self._stock_blocked_until.clear()
         self.block_reason = ""
 
     @property

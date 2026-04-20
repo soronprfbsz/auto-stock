@@ -187,11 +187,19 @@ class TradingEngine(EngineBase):
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
 
-        # 종목별 연속 손절 블랙리스트 파라미터 (tick_screening에서 주입)
-        max_loss_streak = tick_screening.get("max_consecutive_losses_per_stock")
-        if max_loss_streak is not None:
-            self._tick_circuit_breaker.configure(max_consecutive_losses_per_stock=int(max_loss_streak))
-            logger.info("종목 연속 손절 블랙리스트 적용", max_consecutive_losses=max_loss_streak)
+        # 종목별 연속 손절 단계별 cooldown 파라미터
+        loss_streak_cooldown_min = tick_screening.get("loss_streak_cooldown_min")
+        loss_streak_hard_limit = tick_screening.get("loss_streak_hard_limit")
+        if loss_streak_cooldown_min is not None or loss_streak_hard_limit is not None:
+            self._tick_circuit_breaker.configure(
+                loss_streak_cooldown_min=loss_streak_cooldown_min,
+                loss_streak_hard_limit=loss_streak_hard_limit,
+            )
+            logger.info(
+                "종목 연속 손절 단계 cooldown 적용",
+                cooldown_min=loss_streak_cooldown_min,
+                hard_limit=loss_streak_hard_limit,
+            )
 
         # 틱 청산 규칙 주입 (DB tick_exit → TickExitRules)
         tick_exit_cfg = (config or {}).get("tick_exit", {})
