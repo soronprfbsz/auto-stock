@@ -10,17 +10,46 @@ TickEventEvaluator 가 반환한 SignalEvent 를 받아:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 
 import structlog
 
 from app.common.market.timezone import KST
+from app.common.stock.code import normalize_stock_code
 from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, FILLED_STATUSES
 from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
 from app.worker.trading.strategy.scalping.tick_evaluator import SignalEvent
 from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
 
 logger = structlog.get_logger().bind(component="tick_entry")
+
+
+async def _resolve_actual_fill_price(
+    kis_stock,
+    stock_code: str,
+    fallback: float,
+    max_retries: int = 3,
+) -> float:
+    """매수 직후 KIS 잔고에서 실 평균단가 조회.
+
+    시장가 주문의 체결가는 주문 시점 가격과 다를 수 있다(슬리피지).
+    KIS 잔고 API는 실 체결가를 반영한 평균단가를 돌려주므로 이 값을
+    tick_exit_rules 등록과 holding.average_buy_price 초기화에 사용한다.
+    실패 시 fallback(주문 기준가)을 반환해 기존 동작을 유지한다.
+    """
+    target = normalize_stock_code(stock_code)
+    for attempt in range(max_retries):
+        if attempt > 0:
+            await asyncio.sleep(0.2 * attempt)
+        try:
+            balance = await kis_stock.get_balance()
+        except Exception:
+            continue
+        for item in balance.items:
+            if normalize_stock_code(item.stock_code) == target and item.average_price > 0:
+                return float(item.average_price)
+    return fallback
 
 
 class TickEntryExecutor:
@@ -48,6 +77,7 @@ class TickEntryExecutor:
         capital_manager,
         strategy_type: str,
         db,
+        kis_stock=None,
     ) -> bool:
         """신호 이벤트를 받아 매수를 시도한다. 성공 시 True."""
         stock_code = event.stock_code
@@ -121,7 +151,24 @@ class TickEntryExecutor:
             return False
 
         # 5. 성공 → exit rules 등록 + circuit breaker 기록
-        actual_price = trade.price if trade.price > 0 else event.price
+        # 시장가 주문은 주문 시점 가격(event.price)과 실 체결가가 다를 수 있으므로
+        # KIS 잔고 API에서 실 평균단가를 조회해 exit 판정에 정확한 기준 적용.
+        order_price = trade.price if trade.price > 0 else event.price
+        actual_price = order_price
+        if kis_stock is not None and trade.status in FILLED_STATUSES:
+            actual_price = await _resolve_actual_fill_price(
+                kis_stock,
+                stock_code,
+                fallback=order_price,
+            )
+            if abs(actual_price - order_price) / max(order_price, 1) > 0.001:
+                logger.info(
+                    "tick entry 체결가 보정",
+                    stock_code=stock_code,
+                    order_price=order_price,
+                    actual_price=actual_price,
+                    slippage_pct=round((actual_price - order_price) / order_price * 100, 3),
+                )
         self._exit_rules.register_entry(
             stock_code,
             event.primary_signal(),
@@ -142,7 +189,6 @@ class TickEntryExecutor:
                     stock_name=stock_name,
                     quantity=trade.quantity,
                     price=int(actual_price),
-                    strategy_type=strategy_type,
                 )
             except Exception as e:
                 logger.warning("holding 즉시 반영 실패 (KIS sync로 복구됨)", stock_code=stock_code, error=str(e))

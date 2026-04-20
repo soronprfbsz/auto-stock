@@ -1224,6 +1224,7 @@ class TradingEngine(EngineBase):
                         capital_manager=self._capital_manager,
                         strategy_type=self._strategy_type,
                         db=self._db,
+                        kis_stock=self._kis_stock,
                     )
             except Exception as e:
                 logger.debug("tick 평가/진입 실패", stock_code=stock_code, error=str(e))
