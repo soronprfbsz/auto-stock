@@ -679,16 +679,22 @@ class TradingEngine(EngineBase):
             recent = daily[1:21]
             volumes = [int(d.volume) for d in recent if d.volume > 0]
             avg_vol = sum(volumes) // len(volumes) if volumes else 0
+            # 5일 이동평균 (전일 기준 직전 5영업일 종가 평균)
+            recent_closes = [float(d.close_price) for d in daily[1:6] if d.close_price > 0]
+            ma5 = sum(recent_closes) / len(recent_closes) if len(recent_closes) >= 5 else 0.0
 
             if prev_close > 0:
                 self._tick_evaluator.update_prev_close(stock_code, prev_close)
             if avg_vol > 0:
                 self._tick_evaluator.update_day_avg_volume(stock_code, avg_vol)
+            if ma5 > 0:
+                self._tick_evaluator.update_ma5(stock_code, ma5)
             logger.debug(
                 "tick evaluator seed",
                 stock_code=stock_code,
                 prev_close=prev_close,
                 avg_vol=avg_vol,
+                ma5=round(ma5, 2),
                 strategy=self._strategy_type,
             )
         except Exception as e:

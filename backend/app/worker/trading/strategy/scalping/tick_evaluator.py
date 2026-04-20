@@ -119,6 +119,8 @@ class TickEventEvaluator:
         self._prev_close: dict[str, float] = {}
         self._day_avg_volume: dict[str, int] = {}
         self._day_high: dict[str, int] = {}
+        # 5일 이동평균 (마하세븐 원칙: 5일선 아래 종목은 추세 꺾임 — 진입 제외)
+        self._ma5: dict[str, float] = {}
         self._last_signal_ts: dict[str, datetime] = {}
         # 가망 없는 종목 블랙리스트: stock_code → 해제 시각
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
@@ -156,6 +158,11 @@ class TickEventEvaluator:
     def update_day_avg_volume(self, stock_code: str, avg_volume: int) -> None:
         if avg_volume > 0:
             self._day_avg_volume[stock_code] = int(avg_volume)
+
+    def update_ma5(self, stock_code: str, ma5: float) -> None:
+        """5일 이동평균(종가 기준) 주입. 엔진이 일봉 조회 후 호출."""
+        if ma5 > 0:
+            self._ma5[stock_code] = float(ma5)
 
     # ── 이벤트 주입 ───────────────────────────────────
 
@@ -248,6 +255,17 @@ class TickEventEvaluator:
             if change_pct < 0:
                 self._blacklist[stock_code] = now + timedelta(minutes=5)
             return None, f"change_low({change_pct:+.1f}%<{self._min_change_pct}%)"
+
+        # 1-1. 5일선 이탈 — 마하세븐 핵심 원칙 (일봉 추세 꺾임 종목 제외)
+        # 현재가가 5MA 아래면 당일 장마감까지 블랙리스트
+        ma5 = self._ma5.get(stock_code, 0.0)
+        if ma5 > 0 and current_price < ma5:
+            # 장마감(15:30)까지 차단
+            end_of_day = now.replace(hour=15, minute=30, second=0, microsecond=0)
+            if end_of_day <= now:
+                end_of_day = now + timedelta(hours=1)
+            self._blacklist[stock_code] = end_of_day
+            return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
