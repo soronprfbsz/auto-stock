@@ -68,6 +68,19 @@ VWAP_DROP_BLOCK_PCT = 0.003  # 0.3% 이상 VWAP 아래 = 차단
 DAY_DROP_FROM_HIGH_PCT = -0.02  # 당일 고가 대비 -2% 이하 이탈
 DAY_DROP_FROM_OPEN_PCT = -0.005  # 당일 시가 대비 -0.5% 이하 이탈
 
+# Gap 3 — 비활성 종목 배제 (장전 재료 급등 판정)
+# 전일 거래량이 20일 일평균의 이 비율 미만이면 "잠자던 종목이 당일 새 재료로 깨어남"
+# → 마하세븐 "기존에 분석된 종목만" 원칙 부합
+INACTIVE_PREV_DAY_RATIO = 0.10  # 전일 거래량 / 일평균 < 10% = 비활성
+
+# Gap 2 — 1파 매수 (고점 후 첫 눌림만)
+# 고가 갱신 이후 range_bottom 시도를 N회까지만 허용. 이상은 "돌파 실패" 간주.
+MAX_PULLBACK_ATTEMPTS_PER_WAVE = 1  # 1파만 허용
+
+# Gap 1 — 대장주 판정 (당일 시장 주도주인가)
+# 당일 고가가 전일 종가 대비 이 비율 이상 상승해야 "대장주"로 간주
+MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -116,6 +129,9 @@ class TickEventEvaluator:
         vwap_drop_block_pct: float = VWAP_DROP_BLOCK_PCT,
         day_drop_from_high_pct: float = DAY_DROP_FROM_HIGH_PCT,
         day_drop_from_open_pct: float = DAY_DROP_FROM_OPEN_PCT,
+        inactive_prev_day_ratio: float = INACTIVE_PREV_DAY_RATIO,
+        max_pullback_attempts_per_wave: int = MAX_PULLBACK_ATTEMPTS_PER_WAVE,
+        min_day_high_change_pct: float = MIN_DAY_HIGH_CHANGE_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -124,6 +140,9 @@ class TickEventEvaluator:
         self._vwap_drop_block_pct = vwap_drop_block_pct
         self._day_drop_from_high_pct = day_drop_from_high_pct
         self._day_drop_from_open_pct = day_drop_from_open_pct
+        self._inactive_prev_day_ratio = inactive_prev_day_ratio
+        self._max_pullback_attempts_per_wave = max_pullback_attempts_per_wave
+        self._min_day_high_change_pct = min_day_high_change_pct
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -133,6 +152,11 @@ class TickEventEvaluator:
         self._day_open: dict[str, float] = {}
         # 5일 이동평균 (마하세븐 원칙: 5일선 아래 종목은 추세 꺾임 — 진입 제외)
         self._ma5: dict[str, float] = {}
+        # 전일 거래량 — 장전 재료 급등 종목 식별용 (전일 비활성이면 배제)
+        self._prev_day_volume: dict[str, int] = {}
+        # 1파 판정용 — 당일 고가 갱신 이후 range_bottom 시도 카운터
+        self._day_high_last_update_ts: dict[str, datetime] = {}
+        self._pullback_attempts_since_high: dict[str, int] = {}
         self._last_signal_ts: dict[str, datetime] = {}
         # 가망 없는 종목 블랙리스트: stock_code → (해제 시각, 사유 태그)
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
@@ -153,6 +177,9 @@ class TickEventEvaluator:
         vwap_drop_block_pct: float | None = None,
         day_drop_from_high_pct: float | None = None,
         day_drop_from_open_pct: float | None = None,
+        inactive_prev_day_ratio: float | None = None,
+        max_pullback_attempts_per_wave: int | None = None,
+        min_day_high_change_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -167,6 +194,12 @@ class TickEventEvaluator:
             self._day_drop_from_high_pct = day_drop_from_high_pct
         if day_drop_from_open_pct is not None:
             self._day_drop_from_open_pct = day_drop_from_open_pct
+        if inactive_prev_day_ratio is not None:
+            self._inactive_prev_day_ratio = inactive_prev_day_ratio
+        if max_pullback_attempts_per_wave is not None:
+            self._max_pullback_attempts_per_wave = max_pullback_attempts_per_wave
+        if min_day_high_change_pct is not None:
+            self._min_day_high_change_pct = min_day_high_change_pct
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -188,6 +221,11 @@ class TickEventEvaluator:
         if open_price > 0:
             self._day_open[stock_code] = float(open_price)
 
+    def update_prev_day_volume(self, stock_code: str, volume: int) -> None:
+        """전일 거래량 주입. 장전 재료 급등 종목 식별에 사용."""
+        if volume > 0:
+            self._prev_day_volume[stock_code] = int(volume)
+
     # ── 이벤트 주입 ───────────────────────────────────
 
     def on_tick(self, stock_code: str, parsed: dict) -> None:
@@ -201,7 +239,10 @@ class TickEventEvaluator:
         window = self._tick_windows.setdefault(stock_code, TickWindow(window_sec=60.0))
         tick = window.add_tick(parsed)
         if tick and tick.price > self._day_high.get(stock_code, 0):
+            # 고가 갱신 — 새 파동 시작. 이전 눌림 카운터 리셋 (1파 판정용)
             self._day_high[stock_code] = tick.price
+            self._day_high_last_update_ts[stock_code] = tick.ts
+            self._pullback_attempts_since_high[stock_code] = 0
         # 당일 시가 미설정 시 첫 유효 틱을 근사값으로 사용 (engine이 정확 시가 주입 시 override)
         if tick and stock_code not in self._day_open and tick.price > 0:
             self._day_open[stock_code] = float(tick.price)
@@ -331,6 +372,29 @@ class TickEventEvaluator:
                     f"from_open={drop_from_open * 100:.2f}%<={self._day_drop_from_open_pct * 100:.1f}%)"
                 )
 
+        # 1-3. Gap 1 — 대장주 판정 (당일 고가가 전일 종가 대비 충분히 상승했는가)
+        # 마하세븐: "시장 주도 대장주만". 오늘 +N% 이상 피크를 찍은 종목만 단타 대상.
+        if day_high > 0 and prev_close > 0:
+            day_high_change = (day_high - prev_close) / prev_close
+            if day_high_change < self._min_day_high_change_pct:
+                return None, (
+                    f"not_market_leader("
+                    f"day_high_change={day_high_change * 100:.2f}%<min={self._min_day_high_change_pct * 100:.1f}%)"
+                )
+
+        # 1-4. Gap 3 — 장전 재료 급등 종목 배제 (전일 비활성 종목 제외)
+        # 마하세븐: "기존에 분석된 종목만". 전일 거래량이 일평균의 N% 미만이면
+        # "잠자던 종목이 당일 새 재료로 깨어남" → 분석 불확실성 높아 배제.
+        prev_vol = self._prev_day_volume.get(stock_code, 0)
+        day_avg_for_active = self._day_avg_volume.get(stock_code, 0)
+        if prev_vol > 0 and day_avg_for_active > 0:
+            active_ratio = prev_vol / day_avg_for_active
+            if active_ratio < self._inactive_prev_day_ratio:
+                return None, (
+                    f"inactive_prev_day("
+                    f"ratio={active_ratio * 100:.1f}%<min={self._inactive_prev_day_ratio * 100:.1f}%_of_20d_avg)"
+                )
+
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
         if avg_strength < self._min_exec_strength:
@@ -442,6 +506,17 @@ class TickEventEvaluator:
         confirm_signals = [s for s in matched if s != "range_bottom_entry"]
         if not confirm_signals:
             return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])"
+
+        # Gap 2 — 1파 판정: 고가 갱신 이후 눌림 N회까지만 허용.
+        # 그 이상은 "돌파 실패 → 추세 전환" 간주하고 차단.
+        pullback_count = self._pullback_attempts_since_high.get(stock_code, 0)
+        if pullback_count >= self._max_pullback_attempts_per_wave:
+            return None, (
+                f"second_pullback("
+                f"attempts={pullback_count}>=max={self._max_pullback_attempts_per_wave}"
+                f" since_high_update)"
+            )
+        self._pullback_attempts_since_high[stock_code] = pullback_count + 1
 
         self._last_signal_ts[stock_code] = now
         return SignalEvent(
