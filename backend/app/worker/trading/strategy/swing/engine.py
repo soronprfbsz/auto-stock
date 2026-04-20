@@ -465,6 +465,21 @@ class SwingEngine(EngineBase):
 
         position_multiplier = 0.5 if self._rsi_market_regime == "elevated" else 1.0
 
+        # 방안 A: 점수 비례 정규화로 전략자본 100% 배분 (regime multiplier 반영)
+        batch_allocations: dict[str, int] = {}
+        if self._capital_manager:
+            weights_rsi: list[tuple[str, float]] = []
+            for candidate in rsi_candidates:
+                score = candidate.entry_score or candidate.ai_score or 50
+                if score >= self._ps_tier_max_threshold:
+                    w = self._ps_max_ratio
+                elif score >= self._ps_tier_base_threshold:
+                    w = self._ps_base_ratio
+                else:
+                    w = self._ps_min_ratio
+                weights_rsi.append((candidate.stock_code, w * position_multiplier))
+            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_rsi)
+
         for candidate in rsi_candidates:
             if current_holdings >= max_holdings:
                 await record_entry_detail(
@@ -553,13 +568,16 @@ class SwingEngine(EngineBase):
                 )
 
                 if self._capital_manager:
-                    quantity = self._capital_manager.calculate_quantity(
-                        self._strategy_type,
-                        current_price,
-                        position_ratio,
-                    )
+                    allocated = batch_allocations.get(candidate.stock_code, 0)
+                    quantity = allocated // current_price if current_price > 0 else 0
                     if quantity == 0:
-                        logger.info("가용자금 부족", stock_code=candidate.stock_code, strategy=self._strategy_type)
+                        logger.info(
+                            "가용자금 부족",
+                            stock_code=candidate.stock_code,
+                            allocated=allocated,
+                            price=current_price,
+                            strategy=self._strategy_type,
+                        )
                         await record_entry_detail(
                             self._db,
                             stock_code=candidate.stock_code,
@@ -567,7 +585,7 @@ class SwingEngine(EngineBase):
                             strategy_type=self._strategy_type,
                             phase="capital_block",
                             trading_mode=self._trading_mode,
-                            block_reason="가용자금 부족",
+                            block_reason=f"배분액={allocated:,}<price={current_price:,}",
                             price_at_event=current_price,
                         )
                         continue
@@ -951,6 +969,21 @@ class SwingEngine(EngineBase):
         if current_holdings >= max_holdings:
             return
 
+        # 방안 A: 점수 비례 정규화로 전략자본 100% 배분
+        batch_allocations: dict[str, int] = {}
+        if self._capital_manager:
+            weights_sw: list[tuple[str, float]] = []
+            for candidate in candidates:
+                score = candidate.entry_score or candidate.ai_score or 50
+                if score >= self._ps_tier_max_threshold:
+                    w = self._ps_max_ratio
+                elif score >= self._ps_tier_base_threshold:
+                    w = self._ps_base_ratio
+                else:
+                    w = self._ps_min_ratio
+                weights_sw.append((candidate.stock_code, w))
+            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_sw)
+
         for candidate in candidates:
             if current_holdings >= max_holdings:
                 await record_entry_detail(
@@ -1060,14 +1093,15 @@ class SwingEngine(EngineBase):
                 )
 
                 if self._capital_manager:
-                    quantity = self._capital_manager.calculate_quantity(
-                        self._strategy_type,
-                        current_price,
-                        position_ratio,
-                    )
+                    allocated = batch_allocations.get(candidate.stock_code, 0)
+                    quantity = allocated // current_price if current_price > 0 else 0
                     if quantity == 0:
                         logger.info(
-                            "가용자금 부족 (추가매수)", stock_code=candidate.stock_code, strategy=self._strategy_type
+                            "가용자금 부족 (추가매수)",
+                            stock_code=candidate.stock_code,
+                            allocated=allocated,
+                            price=current_price,
+                            strategy=self._strategy_type,
                         )
                         await record_entry_detail(
                             self._db,
@@ -1076,7 +1110,7 @@ class SwingEngine(EngineBase):
                             strategy_type=self._strategy_type,
                             phase="capital_block",
                             trading_mode=self._trading_mode,
-                            block_reason="가용자금 부족",
+                            block_reason=f"배분액={allocated:,}<price={current_price:,}",
                             price_at_event=current_price,
                         )
                         continue

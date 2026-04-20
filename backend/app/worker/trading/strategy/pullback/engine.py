@@ -439,6 +439,21 @@ class PullbackEngine(EngineBase):
         max_holdings = self._cfg["max_holdings"]
         kis_stock = await self._get_kis_stock()
 
+        # 방안 A: 점수 비례 정규화로 전략자본 100% 배분
+        batch_allocations: dict[str, int] = {}
+        if self._capital_manager:
+            weights: list[tuple[str, float]] = []
+            for c in self._candidates:
+                score = c.score or 0
+                if score >= self._ps_tier_max_threshold:
+                    w = self._ps_max_ratio
+                elif score >= self._ps_tier_base_threshold:
+                    w = self._ps_base_ratio
+                else:
+                    w = self._ps_min_ratio
+                weights.append((c.stock_code, w))
+            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights)
+
         for c in self._candidates:
             if current_holdings >= max_holdings:
                 await self._record_entry_detail(
@@ -481,13 +496,22 @@ class PullbackEngine(EngineBase):
                 )
 
                 if self._capital_manager:
-                    quantity = self._capital_manager.calculate_quantity(
-                        self._strategy_type,
-                        current_price,
-                        position_ratio,
-                    )
+                    allocated = batch_allocations.get(c.stock_code, 0)
+                    quantity = allocated // current_price if current_price > 0 else 0
                     if quantity == 0:
-                        logger.info("가용자금 부족", stock_code=c.stock_code, strategy=self._strategy_type)
+                        logger.info(
+                            "가용자금 부족",
+                            stock_code=c.stock_code,
+                            allocated=allocated,
+                            price=current_price,
+                            strategy=self._strategy_type,
+                        )
+                        await self._record_entry_detail(
+                            c,
+                            "capital_block",
+                            block_reason=f"배분액={allocated:,}<price={current_price:,}",
+                            price_at_event=current_price,
+                        )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
                 else:

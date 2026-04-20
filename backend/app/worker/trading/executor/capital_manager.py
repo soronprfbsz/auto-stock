@@ -52,6 +52,49 @@ class CapitalManager:
             return 0
         return invest_amount // current_price
 
+    def allocate_batch(
+        self,
+        strategy: str,
+        candidates: list[tuple[str, float]],
+    ) -> dict[str, int]:
+        """선정된 종목 전체에 점수 기반 정규화 비율로 전략자본을 일괄 배분.
+
+        기존 `remaining × ratio` 순차 방식은 종목 수 증가 시 뒤쪽 투입액이 급감해
+        max_holdings 까지 매수하지 못하는 구조적 문제가 있다. 이 메서드는 스캔 직후
+        한 번만 호출해 각 종목에 **고정 금액**을 미리 할당한다 → 항상 전략자본 100%
+        사용 + 선정된 모든 종목 매수 가능.
+
+        Args:
+            strategy: 전략명
+            candidates: [(stock_code, tier_weight), ...]
+                        tier_weight = 점수 기반 0.3 / 0.4 / 0.5 등
+
+        Returns:
+            {stock_code: allocated_amount (원)} — 합계는 전략자본
+        """
+        if not candidates:
+            return {}
+        total_capital = self.get_allocated_capital(strategy)
+        if total_capital <= 0:
+            return {code: 0 for code, _ in candidates}
+        total_weight = sum(max(0.0, w) for _, w in candidates)
+        if total_weight <= 0:
+            # 모든 가중치가 0 또는 음수 → 균등 분배 fallback
+            per = total_capital // len(candidates)
+            return {code: per for code, _ in candidates}
+        allocations: dict[str, int] = {}
+        for code, weight in candidates:
+            norm = max(0.0, weight) / total_weight
+            allocations[code] = int(total_capital * norm)
+        logger.info(
+            "자금 배치 배분",
+            strategy=strategy,
+            capital=total_capital,
+            candidates=len(candidates),
+            allocations={k: f"{v:,}" for k, v in allocations.items()},
+        )
+        return allocations
+
     def calculate_quantity_by_tier(self, strategy: str, current_price: int, signal_tier: str | None) -> int:
         """Tier 기반 매수 수량 계산 (scalping)
 
