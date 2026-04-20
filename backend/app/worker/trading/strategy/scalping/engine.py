@@ -172,23 +172,26 @@ class TradingEngine(EngineBase):
         min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
         min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
         vwap_drop_block_pct = tick_screening.get("vwap_drop_block_pct")
-        recent_drop_block_pct = tick_screening.get("recent_drop_block_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             min_exec_strength=min_exec_strength,
             min_volume_ratio=min_volume_ratio,
             vwap_drop_block_pct=vwap_drop_block_pct,
-            recent_drop_block_pct=recent_drop_block_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
             "min_exec_strength": min_exec_strength,
             "min_volume_ratio": min_volume_ratio,
             "vwap_drop_block_pct": vwap_drop_block_pct,
-            "recent_drop_block_pct": recent_drop_block_pct,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
+
+        # 종목별 연속 손절 블랙리스트 파라미터 (tick_screening에서 주입)
+        max_loss_streak = tick_screening.get("max_consecutive_losses_per_stock")
+        if max_loss_streak is not None:
+            self._tick_circuit_breaker.configure(max_consecutive_losses_per_stock=int(max_loss_streak))
+            logger.info("종목 연속 손절 블랙리스트 적용", max_consecutive_losses=max_loss_streak)
 
         # 틱 청산 규칙 주입 (DB tick_exit → TickExitRules)
         tick_exit_cfg = (config or {}).get("tick_exit", {})
@@ -998,7 +1001,9 @@ class TradingEngine(EngineBase):
                     await self._execute_exit(h, current_price, exit_signal)
                     self._tick_exit_rules.unregister(h.stock_code)
                     if "stop_loss" in tick_exit.reason:
-                        self._tick_circuit_breaker.record_loss()
+                        self._tick_circuit_breaker.record_loss(h.stock_code)
+                    elif "take_profit" in tick_exit.reason:
+                        self._tick_circuit_breaker.record_profit(h.stock_code)
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error(
@@ -1168,7 +1173,9 @@ class TradingEngine(EngineBase):
                             await self._execute_exit(holding, float(current_price), exit_signal)
                             self._tick_exit_rules.unregister(stock_code)
                             if "stop_loss" in tick_exit.reason:
-                                self._tick_circuit_breaker.record_loss()
+                                self._tick_circuit_breaker.record_loss(stock_code)
+                            elif "take_profit" in tick_exit.reason:
+                                self._tick_circuit_breaker.record_profit(stock_code)
 
                 # 신호 평가 → 파이프라인 기록 → 매수
                 event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)
