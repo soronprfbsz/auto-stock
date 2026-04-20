@@ -168,7 +168,7 @@ SEED_CONFIGS = [
             # 포지션 사이징: slot-balanced 방식 사용 (잔여자본 ÷ 남은슬롯)
             # tier 기반 필드는 제거. 실시간 신호는 다음 신호 점수를 예측 못해 균등 배분이 최적.
             "risk": {
-                "max_concurrent_holdings": 6,
+                "max_concurrent_holdings": 3,
             },
             "guide": {
                 "summary": (
@@ -451,7 +451,7 @@ SEED_CONFIGS = [
             "strategy_type": "daytrading",
             "engine_type": "daytrading",
             "capital_allocation_pct": 0.10,
-            "max_holdings": 6,
+            "max_holdings": 3,
             "orb_candle_count": 30,
             "orb_volume_ratio": 1.5,  # C: 2.0 → 1.5 (돌파 거래량 기준 완화)
             "trading_windows": {
@@ -498,7 +498,7 @@ SEED_CONFIGS = [
             },
             # 포지션 사이징: slot-balanced 방식 (잔여자본 ÷ 남은슬롯) — tier 제거
             "risk": {
-                "max_concurrent_holdings": 6,
+                "max_concurrent_holdings": 3,
                 "consecutive_loss_cooldown_min": 30,
                 "same_stock_loss_cooldown_min": 20,
                 "max_loss_per_stock_per_day": 2,
