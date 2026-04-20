@@ -133,12 +133,20 @@ REAL_SCHEDULE = MarketSchedule(
 
 
 def seconds_until_kst(hour: int, minute: int = 0) -> int:
-    """지정 KST 시각까지 남은 초. 이미 지났으면 다음날 기준. 최소 60초."""
+    """지정 KST 시각까지 남은 초. 최소 60초.
+
+    target이 이미 60초 넘게 지난 경우에만 다음날로 밀린다. 그보다 짧게 지난
+    경우(또는 동시각)는 "방금 도달" 상태로 보고 60초만 기다려 곧바로 재평가한다.
+
+    호출자가 target 직전(예: 08:59:59.9xx)에 "지금은 장외"라고 판단해 진입한
+    직후 이 함수 내부에서 `now_kst()`를 재호출할 때 target을 미세하게 넘어
+    24시간(=다음 장)까지 잠들어버리는 경계 race condition 방지용.
+    """
     from app.common.market.timezone import now_kst as _now_kst
 
     now = _now_kst()
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if now >= target:
+    if (now - target).total_seconds() > 60:
         target += timedelta(days=1)
     return max(60, int((target - now).total_seconds()))
 
