@@ -78,6 +78,7 @@ class TickEntryExecutor:
         strategy_type: str,
         db,
         kis_stock=None,
+        max_holdings: int = 6,
     ) -> bool:
         """신호 이벤트를 받아 매수를 시도한다. 성공 시 True."""
         stock_code = event.stock_code
@@ -98,18 +99,27 @@ class TickEntryExecutor:
             logger.debug("tick entry blocked (already holding)", stock_code=stock_code)
             return False
 
-        # 3. 포지션 사이징 — 고정 비율 (레인지 매매: 빈도로 수익, 배팅은 일정)
+        # 3. 포지션 사이징 — 잔여 자본 / 남은 슬롯 (slot-balanced allocation)
+        # max_holdings까지 균등 분배해 마지막 슬롯까지 100% 사용
         if capital_manager:
-            quantity = capital_manager.calculate_quantity(
+            current_holdings = await portfolio.get_holdings_count()
+            quantity, allocation = capital_manager.calculate_slot_quantity(
                 strategy_type,
                 event.price,
-                self._position_ratio,
+                current_holdings=current_holdings,
+                max_holdings=max_holdings,
             )
         else:
             quantity = 1
+            allocation = 0
 
         if quantity <= 0:
-            logger.debug("tick entry blocked (insufficient capital)", stock_code=stock_code)
+            logger.debug(
+                "tick entry blocked (insufficient capital)",
+                stock_code=stock_code,
+                allocation=allocation,
+                price=event.price,
+            )
             return False
 
         # 4. 시장가 매수

@@ -1319,6 +1319,7 @@ class TradingEngine(EngineBase):
                         strategy_type=self._strategy_type,
                         db=self._db,
                         kis_stock=self._kis_stock,
+                        max_holdings=self._risk_manager._max_concurrent_holdings if self._risk_manager else 6,
                     )
             except Exception as e:
                 logger.debug("tick 평가/진입 실패", stock_code=stock_code, error=str(e))

@@ -95,6 +95,38 @@ class CapitalManager:
         )
         return allocations
 
+    def calculate_slot_quantity(
+        self,
+        strategy: str,
+        current_price: int,
+        current_holdings: int,
+        max_holdings: int,
+    ) -> tuple[int, int]:
+        """실시간 전략용 — 잔여 자본을 남은 슬롯 수로 나눠 1회 매수 수량 계산.
+
+        `remaining × fixed_ratio` 방식은 마지막 슬롯까지 100% 사용 못 함.
+        이 메서드는 `남은 슬롯당 균등 배분`으로 max_holdings 도달 시 100% 사용.
+
+        Args:
+            strategy: 전략명
+            current_price: 현재 주가
+            current_holdings: 해당 전략의 현재 보유 종목 수
+            max_holdings: 최대 동시 보유 종목 수
+
+        Returns:
+            (quantity, allocation_amount) — 수량, 할당 금액 원.
+        """
+        if max_holdings <= 0 or current_price <= 0:
+            return 0, 0
+        remaining_slots = max(1, max_holdings - current_holdings)
+        remaining = self.get_remaining_capital(strategy)
+        if remaining <= 0:
+            return 0, 0
+        allocation = remaining // remaining_slots
+        if allocation < current_price:
+            return 0, allocation
+        return allocation // current_price, allocation
+
     def calculate_quantity_by_tier(self, strategy: str, current_price: int, signal_tier: str | None) -> int:
         """Tier 기반 매수 수량 계산 (scalping)
 

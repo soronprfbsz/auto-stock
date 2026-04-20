@@ -987,13 +987,22 @@ class DayTradingEngine(EngineBase):
         )
 
         if self._capital_manager:
-            quantity = self._capital_manager.calculate_quantity(
+            # 실시간 slot-balanced: 잔여 자본 / 남은 슬롯으로 균등 분배 (max_holdings까지 100% 사용)
+            current_holdings_count = await self._portfolio.get_holdings_count()
+            quantity, allocation = self._capital_manager.calculate_slot_quantity(
                 self._strategy_type,
                 current_price,
-                position_ratio,
+                current_holdings=current_holdings_count,
+                max_holdings=self._max_holdings,
             )
             if quantity == 0:
-                logger.info("가용자금 부족으로 매수 스킵", stock_code=stock_code, strategy=self._strategy_type)
+                logger.info(
+                    "가용자금 부족으로 매수 스킵",
+                    stock_code=stock_code,
+                    allocation=allocation,
+                    price=current_price,
+                    strategy=self._strategy_type,
+                )
                 return
         else:
             total_asset = await self._portfolio.get_total_asset()
