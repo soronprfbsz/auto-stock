@@ -122,9 +122,10 @@ class TickEventEvaluator:
         # 5일 이동평균 (마하세븐 원칙: 5일선 아래 종목은 추세 꺾임 — 진입 제외)
         self._ma5: dict[str, float] = {}
         self._last_signal_ts: dict[str, datetime] = {}
-        # 가망 없는 종목 블랙리스트: stock_code → 해제 시각
+        # 가망 없는 종목 블랙리스트: stock_code → (해제 시각, 사유 태그)
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
         self._blacklist: dict[str, datetime] = {}
+        self._blacklist_reasons: dict[str, str] = {}
         # 당일 누적 VWAP 트래커 — 60초 윈도우보다 안정적 (따라잡힘 방지)
         # tick 발생 시 장 시작부터 누적 (trade_value, volume)
         self._intraday_cum_value: dict[str, float] = {}
@@ -220,9 +221,8 @@ class TickEventEvaluator:
         result: list[dict] = []
         for code, until in self._blacklist.items():
             if until > now:
-                # below_ma5 = 장마감(15:30+)까지, change_low = 5분 정도 → duration으로 구분
                 remaining = (until - now).total_seconds()
-                kind = "below_ma5" if remaining > 600 else "change_low"
+                kind = self._blacklist_reasons.get(code, "unknown")
                 result.append(
                     {
                         "stock_code": code,
@@ -248,12 +248,14 @@ class TickEventEvaluator:
         # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
         bl_until = self._blacklist.get(stock_code)
         if bl_until and now < bl_until:
-            return None, f"blacklisted({bl_until.strftime('%H:%M:%S')} 해제)"
+            kind = self._blacklist_reasons.get(stock_code, "unknown")
+            return None, f"blacklisted(kind={kind}, 해제={bl_until.strftime('%H:%M:%S')})"
 
         # 쿨다운 체크
         last = self._last_signal_ts.get(stock_code)
         if last and now - last < timedelta(seconds=SIGNAL_COOLDOWN_SEC):
-            return None, "cooldown"
+            elapsed = (now - last).total_seconds()
+            return None, f"signal_cooldown(elapsed={elapsed:.0f}s<min={SIGNAL_COOLDOWN_SEC:.0f}s)"
 
         window = self._tick_windows.get(stock_code)
         if not window or window.tick_count == 0:
@@ -274,7 +276,8 @@ class TickEventEvaluator:
             # 하락 중이거나 기준 대비 큰 차이 → 5분 블랙리스트
             if change_pct < 0:
                 self._blacklist[stock_code] = now + timedelta(minutes=5)
-            return None, f"change_low({change_pct:+.1f}%<{self._min_change_pct}%)"
+                self._blacklist_reasons[stock_code] = "change_low"
+            return None, f"change_low({change_pct:+.1f}%<min={self._min_change_pct}%)"
 
         # 1-1. 5일선 이탈 — 마하세븐 핵심 원칙 (일봉 추세 꺾임 종목 제외)
         # 현재가가 5MA 아래면 당일 장마감까지 블랙리스트
@@ -285,6 +288,7 @@ class TickEventEvaluator:
             if end_of_day <= now:
                 end_of_day = now + timedelta(hours=1)
             self._blacklist[stock_code] = end_of_day
+            self._blacklist_reasons[stock_code] = "below_ma5"
             return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
 
         # 2. 추적 매수세 — 체결강도
@@ -293,14 +297,19 @@ class TickEventEvaluator:
             # 기준 대비 크게 미달 → 3분 블랙리스트
             if avg_strength < self._min_exec_strength * 0.7:
                 self._blacklist[stock_code] = now + timedelta(minutes=3)
-            return None, f"strength_low({avg_strength:.0f}<{self._min_exec_strength:.0f})"
+                self._blacklist_reasons[stock_code] = "strength_very_low"
+            return None, f"strength_low({avg_strength:.0f}<min={self._min_exec_strength:.0f})"
 
         # 3. 거래량 급증
         day_avg = self._day_avg_volume.get(stock_code, 0)
         if day_avg > 0:
             window_vol = window.volume_sum()
-            if window_vol < day_avg * self._min_volume_ratio:
-                return None, f"volume_low({window_vol}<{int(day_avg * self._min_volume_ratio)})"
+            threshold = int(day_avg * self._min_volume_ratio)
+            if window_vol < threshold:
+                ratio_pct = self._min_volume_ratio * 100
+                return None, (
+                    f"volume_low(vol={window_vol}<min={threshold} ratio={ratio_pct:.2f}%_of_day_avg={day_avg})"
+                )
 
         # 4. 당일 추세 게이트 — 당일 누적 VWAP 이탈 차단
         # 60초 윈도우 VWAP은 가격을 빠르게 따라잡아 지속 하락장에서도 차단 못함.
@@ -381,10 +390,18 @@ class TickEventEvaluator:
 
         # 진입 조건: range_bottom_entry(필수) + 확인 신호 1개 이상
         if "range_bottom_entry" not in matched:
-            return None, f"no_range_bottom(width={range_width:.2f}%,pos={position:.2f})"
+            # 어떤 sub-condition이 실패했는지 기준과 함께 명시
+            fails: list[str] = []
+            if range_width < RANGE_MIN_WIDTH_PCT:
+                fails.append(f"width={range_width:.2f}%<min={RANGE_MIN_WIDTH_PCT}%")
+            if position > RANGE_BOTTOM_THRESHOLD:
+                fails.append(f"pos={position:.2f}>max={RANGE_BOTTOM_THRESHOLD}")
+            if range_high <= current_price * 1.002:
+                fails.append(f"no_upside(high={range_high}<=price×1.002={int(current_price * 1.002)})")
+            return None, "no_range_bottom(" + " ".join(fails) + ")"
         confirm_signals = [s for s in matched if s != "range_bottom_entry"]
         if not confirm_signals:
-            return None, "no_confirm_signal"
+            return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])"
 
         self._last_signal_ts[stock_code] = now
         return SignalEvent(

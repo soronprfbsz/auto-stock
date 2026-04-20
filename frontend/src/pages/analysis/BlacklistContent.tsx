@@ -34,6 +34,8 @@ function evaluatorKindLabel(kind: string | undefined): string {
       return "5일선 하회";
     case "change_low":
       return "하락 중";
+    case "strength_very_low":
+      return "체결강도 매우 낮음";
     default:
       return kind ?? "기타";
   }

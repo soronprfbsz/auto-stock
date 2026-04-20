@@ -104,7 +104,9 @@ class TickCircuitBreaker:
             self._stock_blocked_until.pop(stock_code, None)
         last = self._last_entry_ts.get(stock_code)
         if last and (now - last) < self._cooldown:
-            self.block_reason = "reentry_cooldown"
+            elapsed = (now - last).total_seconds()
+            cd_sec = self._cooldown.total_seconds()
+            self.block_reason = f"reentry_cooldown(elapsed={elapsed:.0f}s<min={cd_sec:.0f}s)"
             return False
         return True
 
