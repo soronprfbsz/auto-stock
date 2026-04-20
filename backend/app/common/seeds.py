@@ -279,7 +279,9 @@ SEED_CONFIGS = [
             "scanner": {
                 "volume_ratio_max": 1.0,
                 "high_change_min": 0.07,
-                "ma_period": 60,
+                # ma_period: 60→20으로 축소 (KIS API 일봉 1회 호출당 30개 반환 한계 우회 +
+                # 스캘핑·단타 맥락엔 20일 MA가 더 유의미)
+                "ma_period": 20,
                 "min_trading_value": 500000000,
                 "bb_period": 20,
                 "bb_num_std": 2.0,

@@ -88,26 +88,10 @@ class BreakoutScanner:
             scan_universe_limit=self._scan_universe_limit,
         )
 
-        # 스캔 유니버스: KOSPI 마스터 → 코드 순 정렬 → 상위 N개 (대형주 proxy)
+        # 스캔 유니버스: 당일 등락률 상위 + 거래량 순위 상위 (시장 주도주 우선)
+        # 이전: KOSPI 코드순 상위 60개 → 주도주 누락 문제
         universe: list[dict] = []
         try:
-            all_stocks = await load_stock_master()
-            kospi_stocks = sorted(
-                [s for s in all_stocks if s["market"] == "kospi"],
-                key=lambda x: x["code"],
-            )
-            universe = kospi_stocks[: self._scan_universe_limit]
-            logger.info(
-                "돌파 추격 스캔 유니버스 (마스터)",
-                strategy="breakout",
-                total_kospi=len(kospi_stocks),
-                universe_size=len(universe),
-            )
-        except Exception as e:
-            logger.warning("마스터 로드 실패, 등락률/거래량 순위 fallback", strategy="breakout", error=str(e))
-
-        # fallback: 마스터 실패 시 기존 등락률/거래량 순위 사용
-        if not universe:
             rank_items: list = []
             try:
                 rank_items.extend(await kis_stock.get_change_rank(is_upper=True))
@@ -120,6 +104,33 @@ class BreakoutScanner:
             except Exception as e:
                 logger.warning("거래량 순위 조회 실패", error=str(e), strategy="breakout")
             universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+            universe = universe[: self._scan_universe_limit]
+            if universe:
+                logger.info(
+                    "돌파 추격 스캔 유니버스 (등락률+거래량 rank)",
+                    strategy="breakout",
+                    universe_size=len(universe),
+                )
+        except Exception as e:
+            logger.warning("Rank 조회 실패, 마스터 fallback", strategy="breakout", error=str(e))
+
+        # fallback: rank 실패 시 KOSPI 마스터
+        if not universe:
+            try:
+                all_stocks = await load_stock_master()
+                kospi_stocks = sorted(
+                    [s for s in all_stocks if s["market"] == "kospi"],
+                    key=lambda x: x["code"],
+                )
+                universe = kospi_stocks[: self._scan_universe_limit]
+                logger.info(
+                    "돌파 추격 스캔 유니버스 (마스터 fallback)",
+                    strategy="breakout",
+                    total_kospi=len(kospi_stocks),
+                    universe_size=len(universe),
+                )
+            except Exception as e:
+                logger.error("마스터 fallback 실패", strategy="breakout", error=str(e))
 
         if not universe:
             return [], BreakoutScanDiagnostics(total_checked=0, passed=0)
@@ -138,7 +149,9 @@ class BreakoutScanner:
                     candidates.append(candidate)
                 elif rejected:
                     diagnostics.rejected.append(rejected)
-                    diagnostics.rejection_counts[rejected.reason] = diagnostics.rejection_counts.get(rejected.reason, 0) + 1
+                    diagnostics.rejection_counts[rejected.reason] = (
+                        diagnostics.rejection_counts.get(rejected.reason, 0) + 1
+                    )
             except Exception as e:
                 logger.debug("돌파 추격 개별 평가 실패", stock_code=stock_code, error=str(e))
                 diagnostics.rejected.append(
@@ -149,7 +162,9 @@ class BreakoutScanner:
                         detail=str(e)[:200],
                     )
                 )
-                diagnostics.rejection_counts["evaluation_error"] = diagnostics.rejection_counts.get("evaluation_error", 0) + 1
+                diagnostics.rejection_counts["evaluation_error"] = (
+                    diagnostics.rejection_counts.get("evaluation_error", 0) + 1
+                )
 
         candidates.sort(key=lambda c: c.score, reverse=True)
         result = candidates[: self._max_candidates]
