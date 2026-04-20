@@ -1,11 +1,17 @@
 """시스템 상태 및 엔진 제어 API"""
 
+import json
+
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.dependency import get_redis
+from app.common.dependency import get_db, get_redis
 from app.config import settings
+from app.domains.stock.models import Stock
 from app.domains.system.schemas import TradingModeRequest
+from app.external.kis.auth import get_trading_mode as _get_trading_mode
 
 router = APIRouter()
 
@@ -68,3 +74,58 @@ async def get_engine_status(redis: aioredis.Redis = Depends(get_redis)) -> dict:
     """매매 엔진 상태 조회. 기본값 'running'."""
     status = await redis.get(ENGINE_STATUS_KEY) or "running"
     return {"status": status}
+
+
+@router.get("/scalping/blacklist")
+async def get_scalping_blacklist(
+    redis: aioredis.Redis = Depends(get_redis),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """스캘핑 엔진의 당일 차단 종목 목록.
+
+    - loss_streak_blocked: 연속 N회 손절로 당일 영구 차단 (최고 우선)
+    - loss_streak_warning: 1회 손절 상태(경고) — 1회 더 손절 시 차단
+    - evaluator_blocked: 하락 추세/5일선 하회 등 사전 게이트 차단 (시한부)
+    """
+    mode = await _get_trading_mode(redis)
+    raw = await redis.get(f"scalping:blacklist:{mode}")
+    empty = {
+        "updatedAt": None,
+        "tradingMode": mode,
+        "lossStreakBlocked": [],
+        "lossStreakWarning": [],
+        "evaluatorBlocked": [],
+    }
+    if not raw:
+        return empty
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return empty
+
+    # 종목명 resolve (배치 JOIN)
+    codes = {
+        item["stock_code"]
+        for bucket in (
+            data.get("loss_streak_blocked") or [],
+            data.get("loss_streak_warning") or [],
+            data.get("evaluator_blocked") or [],
+        )
+        for item in bucket
+        if item.get("stock_code")
+    }
+    name_map: dict[str, str] = {}
+    if codes:
+        result = await db.execute(select(Stock.stock_code, Stock.stock_name).where(Stock.stock_code.in_(codes)))
+        name_map = {row.stock_code: row.stock_name for row in result.all()}
+
+    def _hydrate(items: list[dict]) -> list[dict]:
+        return [{**item, "stockName": name_map.get(item.get("stock_code", ""), "")} for item in items]
+
+    return {
+        "updatedAt": data.get("updated_at"),
+        "tradingMode": data.get("trading_mode", mode),
+        "lossStreakBlocked": _hydrate(data.get("loss_streak_blocked") or []),
+        "lossStreakWarning": _hydrate(data.get("loss_streak_warning") or []),
+        "evaluatorBlocked": _hydrate(data.get("evaluator_blocked") or []),
+    }

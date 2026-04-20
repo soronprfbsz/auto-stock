@@ -1,0 +1,154 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "@/shared/api/client";
+import { Badge } from "@/shared/ui/Badge";
+import { EmptyState } from "@/shared/ui/EmptyState";
+import { Spinner } from "@/shared/ui/Spinner";
+
+interface BlacklistItem {
+  stock_code: string;
+  stockName: string;
+  loss_count?: number;
+  kind?: string;
+  remaining_sec?: number;
+  expires_at?: string;
+}
+
+interface BlacklistResponse {
+  updatedAt: string | null;
+  tradingMode: string;
+  lossStreakBlocked: BlacklistItem[];
+  lossStreakWarning: BlacklistItem[];
+  evaluatorBlocked: BlacklistItem[];
+}
+
+function formatRemaining(sec: number | undefined): string {
+  if (!sec || sec <= 0) return "-";
+  if (sec < 60) return `${sec}초`;
+  if (sec < 3600) return `${Math.round(sec / 60)}분`;
+  return `${Math.round(sec / 3600)}시간`;
+}
+
+function evaluatorKindLabel(kind: string | undefined): string {
+  switch (kind) {
+    case "below_ma5":
+      return "5일선 하회";
+    case "change_low":
+      return "하락 중";
+    default:
+      return kind ?? "기타";
+  }
+}
+
+function Section({
+  title,
+  desc,
+  variant,
+  items,
+  columns,
+}: {
+  title: string;
+  desc: string;
+  variant: "danger" | "warning" | "info";
+  items: BlacklistItem[];
+  columns: { key: keyof BlacklistItem | "display_kind" | "display_remaining"; label: string; className?: string; render?: (item: BlacklistItem) => string | number }[];
+}) {
+  return (
+    <div className="ui-card p-4">
+      <div className="flex items-center gap-2 mb-3">
+        <Badge variant={variant}>{title}</Badge>
+        <span className="text-xs text-tx-3">{desc}</span>
+        <span className="ml-auto text-xs num text-tx-2">{items.length}건</span>
+      </div>
+      {items.length === 0 ? (
+        <p className="text-xs text-tx-4">현재 없음</p>
+      ) : (
+        <div className="space-y-1">
+          {items.map((item) => (
+            <div
+              key={item.stock_code}
+              className="flex items-center gap-3 bg-bg rounded-md px-3 py-2 text-xs"
+            >
+              <span className="font-semibold text-tx">{item.stockName || item.stock_code}</span>
+              <span className="text-tx-3 num">{item.stock_code}</span>
+              <div className="ml-auto flex items-center gap-3">
+                {columns.map((c) => (
+                  <span key={c.key as string} className={c.className ?? "text-tx-2 num"}>
+                    {c.render ? c.render(item) : (item as any)[c.key] ?? "-"}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function BlacklistContent() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["scalping-blacklist"],
+    queryFn: () => apiClient.get<BlacklistResponse>("/systems/scalping/blacklist").then((r) => r.data),
+    refetchInterval: 15_000,
+  });
+
+  if (isLoading) return <Spinner />;
+  if (!data) return <div className="ui-card"><EmptyState icon="🚫" message="데이터를 불러오지 못했습니다" /></div>;
+
+  const total =
+    data.lossStreakBlocked.length + data.lossStreakWarning.length + data.evaluatorBlocked.length;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-xs text-tx-3">
+          스캘핑 엔진이 당일 진입을 차단한 종목 목록. 새로고침까지 15초 주기 폴링.
+        </p>
+        <span className="text-[11px] text-tx-4">
+          {data.updatedAt ? `업데이트 ${new Date(data.updatedAt).toLocaleTimeString("ko-KR")}` : "—"}
+        </span>
+      </div>
+
+      {total === 0 && (
+        <div className="ui-card">
+          <EmptyState
+            icon="✅"
+            message="현재 차단된 종목 없음"
+            description="연속 손절/하락추세/5일선 하회 조건에 해당하는 종목이 없습니다"
+          />
+        </div>
+      )}
+
+      <Section
+        title="연속 손절 차단"
+        desc="동일 종목 N회 연속 손절 → 당일 영구 차단"
+        variant="danger"
+        items={data.lossStreakBlocked}
+        columns={[
+          { key: "loss_count", label: "손절 횟수", render: (i) => `${i.loss_count ?? 0}회` },
+        ]}
+      />
+
+      <Section
+        title="연속 손절 경고"
+        desc="1회 손절 상태 (1회 더 손절하면 차단)"
+        variant="warning"
+        items={data.lossStreakWarning}
+        columns={[
+          { key: "loss_count", label: "손절 횟수", render: (i) => `${i.loss_count ?? 0}회` },
+        ]}
+      />
+
+      <Section
+        title="추세 차단"
+        desc="하락 추세/5일선 하회로 스크리닝 사전 게이트에서 차단"
+        variant="info"
+        items={data.evaluatorBlocked}
+        columns={[
+          { key: "display_kind", label: "사유", render: (i) => evaluatorKindLabel(i.kind) },
+          { key: "display_remaining", label: "해제", render: (i) => formatRemaining(i.remaining_sec) },
+        ]}
+      />
+    </div>
+  );
+}

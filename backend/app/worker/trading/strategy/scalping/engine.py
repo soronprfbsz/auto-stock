@@ -291,6 +291,25 @@ class TradingEngine(EngineBase):
     def _end_exit_processing(self, stock_code: str) -> None:
         self._exit_in_progress.discard(stock_code)
 
+    async def _dump_blacklist_snapshot(self) -> None:
+        """블랙리스트 상태를 Redis에 기록 (API가 UI에 노출)."""
+        if not self._redis:
+            return
+        import json
+        from datetime import datetime as _dt
+
+        cb = self._tick_circuit_breaker
+        ev = self._tick_evaluator
+        payload = {
+            "updated_at": _dt.now(KST).isoformat(),
+            "trading_mode": self._trading_mode,
+            "loss_streak_blocked": cb.blacklist_snapshot() if cb else [],
+            "loss_streak_warning": cb.loss_streak_snapshot() if cb else [],
+            "evaluator_blocked": ev.blacklist_snapshot() if ev else [],
+        }
+        key = f"scalping:blacklist:{self._trading_mode}"
+        await self._redis.set(key, json.dumps(payload, ensure_ascii=False), ex=300)
+
     def _reset_intraday_state_if_needed(self) -> None:
         today = datetime.now(KST).strftime("%Y-%m-%d")
         if today == self._state_date:
@@ -1286,6 +1305,11 @@ class TradingEngine(EngineBase):
                 strategy=self._strategy_type,
             )
             self._last_status_log = now_mono
+            # Redis에 블랙리스트 스냅샷 dump (API/UI 조회용)
+            try:
+                await self._dump_blacklist_snapshot()
+            except Exception as e:
+                logger.debug("블랙리스트 스냅샷 dump 실패", error=str(e))
 
         # 누적 거래량 → 구간 거래량 변환
         prev_acc = self._prev_acc_volume.get(stock_code, 0)

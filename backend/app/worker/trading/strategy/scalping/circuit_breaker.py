@@ -88,6 +88,21 @@ class TickCircuitBreaker:
     def is_stock_blacklisted(self, stock_code: str) -> bool:
         return stock_code in self._stock_blacklist
 
+    def blacklist_snapshot(self) -> list[dict]:
+        """연속 손절로 차단된 종목 목록 (UI/모니터링용)."""
+        return [
+            {"stock_code": code, "loss_count": self._stock_loss_streak.get(code, 0)}
+            for code in sorted(self._stock_blacklist)
+        ]
+
+    def loss_streak_snapshot(self) -> list[dict]:
+        """차단까지 이르지는 않았지만 연속 손절 중인 종목 (≥1회)."""
+        return [
+            {"stock_code": code, "loss_count": count}
+            for code, count in sorted(self._stock_loss_streak.items())
+            if count > 0 and code not in self._stock_blacklist
+        ]
+
     def record_pnl(self, amount: float) -> None:
         """실현 손익 금액 누적 (메트릭용)."""
         self._daily_pnl += amount

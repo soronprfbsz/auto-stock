@@ -214,6 +214,26 @@ class TickEventEvaluator:
         bl_until = self._blacklist.get(stock_code)
         return bl_until is not None and now < bl_until
 
+    def blacklist_snapshot(self) -> list[dict]:
+        """활성 블랙리스트 종목 목록 (UI/모니터링용). expires_at은 ISO 문자열."""
+        now = datetime.now(KST)
+        result: list[dict] = []
+        for code, until in self._blacklist.items():
+            if until > now:
+                # below_ma5 = 장마감(15:30+)까지, change_low = 5분 정도 → duration으로 구분
+                remaining = (until - now).total_seconds()
+                kind = "below_ma5" if remaining > 600 else "change_low"
+                result.append(
+                    {
+                        "stock_code": code,
+                        "expires_at": until.isoformat(),
+                        "kind": kind,
+                        "remaining_sec": int(remaining),
+                    }
+                )
+        result.sort(key=lambda x: x["stock_code"])
+        return result
+
     # ── 평가 ──────────────────────────────────────────
 
     def evaluate(self, stock_code: str) -> SignalEvent | None:

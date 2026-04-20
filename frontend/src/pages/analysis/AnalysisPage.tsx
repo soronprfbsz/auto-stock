@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { ScheduledFunnelCards } from "./ScheduledFunnelCards";
 import { RealtimeFunnelCards } from "./RealtimeFunnelCards";
 import { CandidateListContent } from "./CandidateListContent";
+import { BlacklistContent } from "./BlacklistContent";
 import { ScreeningLogContent } from "../trade-history/ScreeningLogContent";
 import { ScanDetailContent } from "../trade-history/ScanDetailContent";
 
@@ -11,6 +12,7 @@ const REALTIME_STRATEGIES = new Set(["scalping", "daytrading"]);
 const TABS = [
   { key: "realtime", label: "실시간" },
   { key: "scheduled", label: "예약형" },
+  { key: "blacklist", label: "차단 종목" },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 const TAB_KEYS = new Set<string>(TABS.map((t) => t.key));
@@ -73,6 +75,7 @@ export function Component() {
         {depth.level === "funnel" && tab === "scheduled" && (
           <ScheduledFunnelCards onSelectStrategy={handleSelectStrategy} />
         )}
+        {depth.level === "funnel" && tab === "blacklist" && <BlacklistContent />}
 
         {/* 2depth 예약형: 후보 종목 리스트 */}
         {depth.level === "candidates" && (
