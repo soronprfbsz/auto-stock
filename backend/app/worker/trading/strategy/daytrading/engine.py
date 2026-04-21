@@ -1038,7 +1038,7 @@ class DayTradingEngine(EngineBase):
 
         if trade and trade.status in BUY_SUCCESS_STATUSES:
             actual_price = trade.price or current_price
-            await self._portfolio.update_after_buy(stock_code, trade.quantity, actual_price)
+            await self._portfolio.update_after_buy(stock_code, stock_name, trade.quantity, actual_price)
             if self._capital_manager:
                 self._capital_manager.reserve(self._strategy_type, actual_price * trade.quantity)
             self._exit_mgr.record_entry(stock_code, float(actual_price))
