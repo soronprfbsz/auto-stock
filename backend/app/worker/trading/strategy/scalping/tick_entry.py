@@ -148,16 +148,48 @@ class TickEntryExecutor:
                 stock_name=stock_name,
                 trade_reason=trade_reason,
             )
+            order_error: str | None = None
         except Exception as e:
-            logger.error("tick entry 매수 실패", stock_code=stock_code, error=str(e))
-            return False
+            trade = None
+            order_error = str(e)[:200]
+            logger.error("tick entry 매수 실패", stock_code=stock_code, error=order_error)
 
         if not trade or trade.status not in BUY_SUCCESS_STATUSES:
             logger.warning(
                 "tick entry 매수 미체결",
                 stock_code=stock_code,
                 status=getattr(trade, "status", None),
+                error=order_error,
             )
+            # scan_detail에 entry_rejected 기록 — UI에서 실패 사유 확인 가능
+            try:
+                from app.common.logging.scan_detail_logger import record_scan_detail
+
+                pipe_id = await self._redis.get(f"pipeline:scalping:{stock_code}") if self._redis is not None else None
+                if pipe_id and self._get_latest_scan_log is not None:
+                    scan_log = await self._get_latest_scan_log()
+                    if scan_log:
+                        fail_reason = (
+                            order_error
+                            or (trade.error_message if trade and trade.error_message else None)
+                            or f"주문 실패 status={getattr(trade, 'status', 'None')}"
+                        )
+                        await record_scan_detail(
+                            db,
+                            scan_log_id=scan_log.id,
+                            stock_code=stock_code,
+                            stock_name=stock_name or "",
+                            phase="entry_rejected",
+                            block_reason=f"KIS order failed: {fail_reason}",
+                            detail=f"qty={quantity} price={event.price} signals={event.signals}",
+                            price_at_event=int(event.price),
+                            strategy_type=strategy_type,
+                            trading_mode="mock",
+                            pipeline_id=pipe_id.decode() if isinstance(pipe_id, bytes) else str(pipe_id),
+                        )
+                        await db.commit()
+            except Exception:
+                pass  # 로깅 실패 시 조용히 무시
             return False
 
         # 5. 성공 → exit rules 등록 + circuit breaker 기록

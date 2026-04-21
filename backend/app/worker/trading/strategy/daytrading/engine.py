@@ -1012,7 +1012,12 @@ class DayTradingEngine(EngineBase):
             quantity = max(1, buy_amount // current_price)
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
 
-        if self._order_gateway:
+        if not self._order_gateway:
+            return
+
+        trade = None
+        order_error: str | None = None
+        try:
             trade = await self._order_gateway.execute_buy(
                 strategy_type=self._strategy_type,
                 stock_code=stock_code,
@@ -1022,8 +1027,14 @@ class DayTradingEngine(EngineBase):
                 stock_name=stock_name,
                 trade_reason=trade_reason[:64] if trade_reason else None,
             )
-        else:
-            return
+        except Exception as e:
+            order_error = str(e)[:200]
+            logger.warning(
+                "데이트레이딩 주문 실패",
+                stock_code=stock_code,
+                error=order_error,
+                strategy="daytrading",
+            )
 
         if trade and trade.status in BUY_SUCCESS_STATUSES:
             actual_price = trade.price or current_price
@@ -1040,6 +1051,32 @@ class DayTradingEngine(EngineBase):
                 quantity=trade.quantity,
                 strategy="daytrading",
             )
+            return
+
+        # 주문 실패 → scan_detail에 entry_rejected 기록 (UI에서 사유 확인 가능)
+        fail_reason = (
+            order_error
+            or (trade.error_message if trade and trade.error_message else None)
+            or f"주문 실패 status={getattr(trade, 'status', 'None')}"
+        )
+        if self._scan_log_id:
+            try:
+                await record_scan_detail(
+                    self._db,
+                    scan_log_id=self._scan_log_id,
+                    stock_code=stock_code,
+                    stock_name=stock_name or "",
+                    phase="entry_rejected",
+                    block_reason=f"KIS order failed: {fail_reason}",
+                    detail=f"qty={quantity} price={current_price} reason={trade_reason}",
+                    price_at_event=current_price,
+                    strategy_type="daytrading",
+                    trading_mode=self._trading_mode,
+                    pipeline_id=self._pipeline_ids.get(stock_code),
+                )
+                await self._db.commit()
+            except Exception as log_err:
+                logger.debug("entry_rejected 기록 실패", error=str(log_err))
 
     async def _execute_exit(self, holding, current_price: int, exit_signal) -> None:
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
