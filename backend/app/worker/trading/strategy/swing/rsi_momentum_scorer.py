@@ -66,6 +66,9 @@ class RsiMomentumScorer:
         self._min_3m_perf = min_3m_performance
         self._rsi = RsiIndicator(period=14)
         self._bb = BollingerBandIndicator(period=20, num_std=2.0)
+        # 직전 score() 호출에서 None을 반환한 이유. 호출자가 진단 로그에 사용한다.
+        # 종목별 병렬 호출은 없으므로 인스턴스 상태로 충분.
+        self.last_reject_reason: str | None = None
 
     def score(self, stock_code: str, daily_candles: list[dict]) -> RsiMomentumScore | None:
         """일봉 리스트에서 RSI 모멘텀 스코어를 계산한다.
@@ -77,19 +80,27 @@ class RsiMomentumScorer:
         Returns:
             RsiMomentumScore if RSI<30 조건 충족, otherwise None.
         """
+        self.last_reject_reason = None
+
         if len(daily_candles) < 20:
+            self.last_reject_reason = f"insufficient_candles({len(daily_candles)}<20)"
             return None
 
         closes = [float(c["close"]) for c in daily_candles]
         volumes = [int(c["volume"]) for c in daily_candles]
         current_price = closes[0]
         if current_price <= 0:
+            self.last_reject_reason = f"invalid_price({current_price})"
             return None
 
         # ── RSI 계산 ──────────────────────────────────────────
         rsi_now = self._rsi.calculate(closes)
         rsi_current = rsi_now.get("rsi")
-        if rsi_current is None or rsi_current >= self._rsi_threshold:
+        if rsi_current is None:
+            self.last_reject_reason = "rsi_calc_failed(indicator returned None)"
+            return None
+        if rsi_current >= self._rsi_threshold:
+            self.last_reject_reason = f"rsi_not_oversold({rsi_current:.1f}>={self._rsi_threshold:.0f})"
             return None  # 과매도 아님
 
         rsi_prev_result = self._rsi.calculate(closes[1:]) if len(closes) > 16 else {}
@@ -138,8 +149,10 @@ class RsiMomentumScorer:
 
         # ── 진입 배제 조건 ─────────────────────────────────────
         if is_52w_low:
+            self.last_reject_reason = f"near_52w_low(price={int(current_price)} vs low={int(week52_low)} +3%)"
             return None
         if performance_3m < self._min_3m_perf:
+            self.last_reject_reason = f"weak_momentum(3m={performance_3m:+.1%}<min={self._min_3m_perf:+.1%})"
             return None  # 모멘텀 없는 종목 제외
 
         # ── 종합 점수 계산 (0~100) ─────────────────────────────

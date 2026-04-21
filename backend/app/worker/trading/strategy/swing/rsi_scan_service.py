@@ -179,12 +179,15 @@ class RsiMomentumScanService:
                 result = self._scorer.score(stock_code, candles)
                 if result is None:
                     filter_stats["score_none"] += 1
+                    reject_detail = self._scorer.last_reject_reason or "unknown"
+                    # 사유를 reason 레이블과 detail에 모두 반영해 UI 필터링이 가능하게 함
+                    reason_tag = reject_detail.split("(")[0] or "score_none"
                     rejected_stocks.append(
                         {
                             "stock_code": stock_code,
                             "stock_name": stock_name,
-                            "reason": "score_calculation_failed",
-                            "detail": "momentum scorer returned None",
+                            "reason": reason_tag,
+                            "detail": reject_detail,
                         }
                     )
                     continue
