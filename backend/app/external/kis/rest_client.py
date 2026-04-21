@@ -18,9 +18,11 @@ logger = structlog.get_logger()
 # 주문성 API 경로 (hashkey 필요)
 ORDER_API_PATHS = {API_PATHS["order_cash"], API_PATHS["order_cancel"]}
 
-# Rate Limit 재시도 설정
-_MAX_RATE_LIMIT_RETRIES = 3
-_RATE_LIMIT_BACKOFF_BASE = 0.3  # 초 (0.3, 0.6, 1.2)
+# Rate Limit 재시도 설정 — 매수/매도 주문 포함 모든 KIS REST 호출에 적용
+# 주문 배치 시점(예약형 전략이 수 초 내 다수 종목 발주)에 분당 한도에 걸리면
+# 일부 종목이 누락될 수 있어 재시도 횟수를 여유 있게 설정한다.
+_RATE_LIMIT_BACKOFFS = [0.3, 0.6, 1.0, 2.0]  # 초 — 재시도 사이 점진적 딜레이
+_MAX_RATE_LIMIT_RETRIES = len(_RATE_LIMIT_BACKOFFS)
 
 
 class RequestPriority(IntEnum):
@@ -213,11 +215,12 @@ class KisRestClient:
             except KisRateLimitedError:
                 if attempt >= _MAX_RATE_LIMIT_RETRIES:
                     raise
-                backoff = _RATE_LIMIT_BACKOFF_BASE * (2**attempt)
+                backoff = _RATE_LIMIT_BACKOFFS[attempt]
                 logger.warning(
                     "KIS Rate Limit 초과, 재시도 대기",
                     path=path,
                     attempt=attempt + 1,
+                    max_attempts=_MAX_RATE_LIMIT_RETRIES,
                     backoff_sec=backoff,
                 )
                 await asyncio.sleep(backoff)
