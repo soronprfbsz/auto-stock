@@ -164,6 +164,12 @@ SEED_CONFIGS = [
                 # 기존(90s/pnl≤0)은 pnl=0 근처에서도 즉시 청산해 반등 기회를 놓쳤음.
                 "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
                 "no_momentum_min_loss_pct": -0.002,  # 0 → -0.2% (손실 확장 시에만)
+                # 호가단위 기반 SL 최소 여유 (저가주 노이즈 튕김 방지)
+                # effective_sl = min(설정 SL %, -min_sl_ticks × 호가단위 / 매수가)
+                # 예) 2,280원(5원 tick) + sl_pct=-0.5% + min_sl_ticks=3:
+                #     tick_based = -3×5/2280 = -0.66% → -0.66% 적용 (설정보다 느슨)
+                # 100,000원(100원 tick) + sl_pct=-0.5%: tick_based=-0.3% → -0.5% 적용
+                "min_sl_ticks": 3,
             },
             # 포지션 사이징: slot-balanced 방식 사용 (잔여자본 ÷ 남은슬롯)
             # tier 기반 필드는 제거. 실시간 신호는 다음 신호 점수를 예측 못해 균등 배분이 최적.

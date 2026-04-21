@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.market.ticksize import krx_tick_size
 from app.common.market.timezone import KST
 from app.common.stock.code import normalize_stock_code
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
@@ -24,20 +25,8 @@ class BaseOrderExecutor:
 
     @staticmethod
     def _krx_tick_size(price: int) -> int:
-        """KRX 호가단위(국내주식 일반 구간)."""
-        if price < 2_000:
-            return 1
-        if price < 5_000:
-            return 5
-        if price < 20_000:
-            return 10
-        if price < 50_000:
-            return 50
-        if price < 200_000:
-            return 100
-        if price < 500_000:
-            return 500
-        return 1_000
+        """KRX 호가단위 (app.common.market.ticksize.krx_tick_size 위임)."""
+        return krx_tick_size(price)
 
     def _normalize_limit_price(self, side: str, price: int | float) -> int:
         """지정가 주문가격을 호가단위에 맞게 보정한다.

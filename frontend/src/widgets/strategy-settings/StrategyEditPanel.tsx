@@ -83,6 +83,7 @@ const CONFIG_LABELS: Record<string, string> = {
   tp: "익절(%)", sl: "손절(%)", timeout: "타임아웃(초)",
   no_momentum_sec: "모멘텀 소멸 대기(초)",
   no_momentum_min_loss_pct: "모멘텀 소멸 최소 손실(%)",
+  min_sl_ticks: "SL 최소 호가 여유(틱)",
   tp_pct: "익절(%)", sl_pct: "손절(%)", timeout_sec: "타임아웃(초)",
   range_bottom_entry: "구간하단 진입", strength_surge: "수급급변",
   orderbook_imbalance: "호가 불균형", tick_impulse: "체결 임펄스", volume_spike: "거래량 스파이크",

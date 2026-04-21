@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from app.common.market.ticksize import krx_tick_size
+
 
 @dataclass(slots=True)
 class TickExitSignal:
@@ -48,6 +50,7 @@ class TickExitRules:
         signal_params: dict[str, dict] | None = None,
         no_momentum_sec: float = 150.0,
         no_momentum_min_loss_pct: float = -0.002,
+        min_sl_ticks: int = 3,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -56,12 +59,17 @@ class TickExitRules:
         # 모멘텀 소멸 판정 손실 임계 (예: -0.002 = -0.2% 이하여야 발동).
         # pnl=0 근처에서 즉시 청산해 수익 기회를 놓치는 것을 방지.
         self._no_momentum_min_loss_pct = no_momentum_min_loss_pct
+        # 호가단위 기반 SL 최소 여유. 저가주에서 설정 SL이 1~2틱에 불과해
+        # 노이즈에 쉽게 튕기는 문제 방지 (예: 2,280원 -0.5% = 2.3틱).
+        # effective_sl = min(configured_sl, -min_sl_ticks × tick / price)
+        self._min_sl_ticks = max(0, int(min_sl_ticks))
 
     def configure(
         self,
         signal_params: dict[str, dict] | None = None,
         no_momentum_sec: float | None = None,
         no_momentum_min_loss_pct: float | None = None,
+        min_sl_ticks: int | None = None,
     ) -> None:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
@@ -70,6 +78,20 @@ class TickExitRules:
             self._no_momentum_sec = float(no_momentum_sec)
         if no_momentum_min_loss_pct is not None:
             self._no_momentum_min_loss_pct = float(no_momentum_min_loss_pct)
+        if min_sl_ticks is not None:
+            self._min_sl_ticks = max(0, int(min_sl_ticks))
+
+    def _effective_sl_pct(self, buy_price: float, configured_sl_pct: float) -> float:
+        """설정 SL과 호가단위 최소 여유 중 더 느슨한 쪽(더 음수) 반환.
+
+        저가주: tick size가 SL %에 비해 커서 자동 완화됨.
+        고가주: tick size 작아 configured_sl_pct 그대로 적용.
+        """
+        if buy_price <= 0 or self._min_sl_ticks <= 0:
+            return configured_sl_pct
+        tick = krx_tick_size(buy_price)
+        tick_based_sl = -(self._min_sl_ticks * tick) / buy_price
+        return min(configured_sl_pct, tick_based_sl)
 
     def register_entry(self, stock_code: str, primary_signal: str, buy_price: float, entry_time: datetime) -> None:
         params = self._signal_params.get(primary_signal, _DEFAULT_PARAMS)
@@ -92,12 +114,14 @@ class TickExitRules:
         pnl_pct = (current_price - state.buy_price) / state.buy_price if state.buy_price > 0 else 0.0
         elapsed = (now - state.entry_time).total_seconds()
 
-        if pnl_pct <= state.sl_pct:
+        # 호가단위 기반 최소 여유 적용 — 저가주 노이즈 튕김 방지
+        effective_sl_pct = self._effective_sl_pct(state.buy_price, state.sl_pct)
+        if pnl_pct <= effective_sl_pct:
             return TickExitSignal(
                 stock_code=stock_code,
                 reason="tick_stop_loss",
                 current_price=current_price,
-                target_price=state.buy_price * (1 + state.sl_pct),
+                target_price=state.buy_price * (1 + effective_sl_pct),
             )
 
         if pnl_pct > state.tp_pct:
