@@ -34,7 +34,7 @@ CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
 MARKET_OPEN_HOUR = 9
 MARKET_OPEN_MIN = 0
-EXIT_RETRY_COOLDOWN_SEC = 180
+EXIT_RETRY_COOLDOWN_SEC = 30  # 일시적 장애(rate limit/예외)용 재시도 주기. 장종료 분기는 별도 긴 delay 사용
 
 
 class TradingEngine(EngineBase):
