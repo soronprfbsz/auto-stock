@@ -56,41 +56,32 @@ class ScanLogRepository:
         to_dt: datetime | None,
         strategy_types: list[str] | None = None,
     ) -> list:
-        """전략별 가장 최근 스캔 1회의 퍼널 데이터 반환"""
-        # 1) 전략별 최신 scanned_at 조회
-        latest_stmt = (
+        """전략별 기간 누적 스캔 퍼널 데이터 반환.
+
+        UI 라벨이 "기간 누적"이라 전략별 여러 scan_log를 SUM으로 합산한다.
+        latest_scanned_at은 최근 스캔 시각을 타임스탬프 참고용으로 함께 반환.
+        (스윙 공시 전략처럼 하루 여러 번 스캔되는 경우 이전 집계 방식은
+        가장 최근 1회만 보여줘서 'no_data' 스캔이 찍히면 누적이 0으로 표시되는
+        문제가 있었음)
+        """
+        stmt = (
             select(
                 ScanLog.strategy_type,
-                func.max(ScanLog.scanned_at).label("latest"),
+                func.sum(ScanLog.total_checked).label("total_scanned"),
+                func.sum(ScanLog.candidates_found).label("candidates_found"),
+                func.sum(ScanLog.filter_passed).label("filter_passed"),
+                func.sum(ScanLog.candidates_passed).label("candidates_passed"),
+                func.max(ScanLog.scanned_at).label("latest_scanned_at"),
             )
             .where(ScanLog.trading_mode == self._trading_mode)
             .group_by(ScanLog.strategy_type)
         )
         if from_dt:
-            latest_stmt = latest_stmt.where(ScanLog.scanned_at >= from_dt)
+            stmt = stmt.where(ScanLog.scanned_at >= from_dt)
         if to_dt:
-            latest_stmt = latest_stmt.where(ScanLog.scanned_at <= to_dt)
+            stmt = stmt.where(ScanLog.scanned_at <= to_dt)
         if strategy_types:
-            latest_stmt = latest_stmt.where(ScanLog.strategy_type.in_(strategy_types))
-
-        latest_sub = latest_stmt.subquery()
-
-        # 2) 최신 스캔의 실제 필드 값 조회 (JOIN)
-        stmt = (
-            select(
-                ScanLog.strategy_type,
-                ScanLog.total_checked.label("total_scanned"),
-                ScanLog.candidates_found,
-                ScanLog.filter_passed,
-                ScanLog.candidates_passed,
-                ScanLog.scanned_at.label("latest_scanned_at"),
-            )
-            .join(
-                latest_sub,
-                (ScanLog.strategy_type == latest_sub.c.strategy_type) & (ScanLog.scanned_at == latest_sub.c.latest),
-            )
-            .where(ScanLog.trading_mode == self._trading_mode)
-        )
+            stmt = stmt.where(ScanLog.strategy_type.in_(strategy_types))
 
         result = await self._db.execute(stmt)
         return result.all()
