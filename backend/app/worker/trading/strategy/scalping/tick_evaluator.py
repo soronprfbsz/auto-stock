@@ -81,6 +81,12 @@ MAX_PULLBACK_ATTEMPTS_PER_WAVE = 1  # 1파만 허용
 # 당일 고가가 전일 종가 대비 이 비율 이상 상승해야 "대장주"로 간주
 MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
 
+# 5분봉 추세 게이트 (마하세븐: 5분봉 차트로 상승 추세 확인)
+# 직전 3개 5분봉 중 N개 이상 양봉 + 최근 종가 > 이전 종가 요구.
+# 장 시작 후 15분 미만(5분봉 3개 확보 전)은 엄격 차단.
+MIN_5M_UP_CANDLES = 2  # 3개 5분봉 중 2개 이상 양봉
+REQUIRE_5M_RISING_CLOSE = True  # 최근 5분봉 종가 > 이전 5분봉 종가 요구
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -132,6 +138,8 @@ class TickEventEvaluator:
         inactive_prev_day_ratio: float = INACTIVE_PREV_DAY_RATIO,
         max_pullback_attempts_per_wave: int = MAX_PULLBACK_ATTEMPTS_PER_WAVE,
         min_day_high_change_pct: float = MIN_DAY_HIGH_CHANGE_PCT,
+        min_5m_up_candles: int = MIN_5M_UP_CANDLES,
+        require_5m_rising_close: bool = REQUIRE_5M_RISING_CLOSE,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -143,6 +151,8 @@ class TickEventEvaluator:
         self._inactive_prev_day_ratio = inactive_prev_day_ratio
         self._max_pullback_attempts_per_wave = max_pullback_attempts_per_wave
         self._min_day_high_change_pct = min_day_high_change_pct
+        self._min_5m_up_candles = min_5m_up_candles
+        self._require_5m_rising_close = require_5m_rising_close
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -157,6 +167,8 @@ class TickEventEvaluator:
         # 1파 판정용 — 당일 고가 갱신 이후 range_bottom 시도 카운터
         self._day_high_last_update_ts: dict[str, datetime] = {}
         self._pullback_attempts_since_high: dict[str, int] = {}
+        # 5분봉 추세 게이트용 — engine의 1분봉 (최신 먼저) 리스트 참조
+        self._minute_candles: dict[str, list] = {}
         self._last_signal_ts: dict[str, datetime] = {}
         # 가망 없는 종목 블랙리스트: stock_code → (해제 시각, 사유 태그)
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
@@ -180,6 +192,8 @@ class TickEventEvaluator:
         inactive_prev_day_ratio: float | None = None,
         max_pullback_attempts_per_wave: int | None = None,
         min_day_high_change_pct: float | None = None,
+        min_5m_up_candles: int | None = None,
+        require_5m_rising_close: bool | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -200,6 +214,10 @@ class TickEventEvaluator:
             self._max_pullback_attempts_per_wave = max_pullback_attempts_per_wave
         if min_day_high_change_pct is not None:
             self._min_day_high_change_pct = min_day_high_change_pct
+        if min_5m_up_candles is not None:
+            self._min_5m_up_candles = int(min_5m_up_candles)
+        if require_5m_rising_close is not None:
+            self._require_5m_rising_close = bool(require_5m_rising_close)
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -225,6 +243,48 @@ class TickEventEvaluator:
         """전일 거래량 주입. 장전 재료 급등 종목 식별에 사용."""
         if volume > 0:
             self._prev_day_volume[stock_code] = int(volume)
+
+    def update_minute_candles(self, stock_code: str, candles_newest_first: list) -> None:
+        """엔진의 1분봉 리스트(최신 인덱스 0) 참조 저장. 5분봉 추세 게이트용."""
+        if candles_newest_first:
+            # 최근 30분만 유지 (5분봉 6개 분량)
+            self._minute_candles[stock_code] = candles_newest_first[:30]
+
+    def _check_5m_uptrend(self, stock_code: str) -> tuple[bool, str]:
+        """직전 3개 5분봉을 기반으로 상승 추세 판정. (통과, 실패사유).
+
+        조건:
+          1. 1분봉 최소 15개 확보 (=5분봉 3개)
+          2. 직전 3개 5분봉 중 `min_5m_up_candles`개 이상 양봉
+          3. require_5m_rising_close=True면 최근 5분봉 종가 > 이전 5분봉 종가
+        """
+        candles = self._minute_candles.get(stock_code, [])
+        if len(candles) < 15:
+            return False, f"minutes={len(candles)}<15_insufficient"
+        # candles 는 최신 먼저 (index 0이 현재분). 오래된 순으로 정렬 후 최근 15분 추출
+        recent15 = list(reversed(candles[:15]))  # 오래된 순 15개
+        # 5개씩 3그룹으로 묶기
+        groups = [recent15[i : i + 5] for i in range(0, 15, 5)]
+        agg_5m: list[dict] = []
+        for g in groups:
+            if len(g) < 5:
+                continue
+            agg_5m.append(
+                {
+                    "open": g[0].open,
+                    "close": g[-1].close,
+                    "high": max(c.high for c in g),
+                    "low": min(c.low for c in g),
+                }
+            )
+        if len(agg_5m) < 3:
+            return False, f"aggregated_5m={len(agg_5m)}<3"
+        up_count = sum(1 for c in agg_5m if c["close"] > c["open"])
+        if up_count < self._min_5m_up_candles:
+            return False, f"up={up_count}<min={self._min_5m_up_candles}"
+        if self._require_5m_rising_close and agg_5m[-1]["close"] <= agg_5m[-2]["close"]:
+            return False, (f"last_close={int(agg_5m[-1]['close'])}<=prev={int(agg_5m[-2]['close'])}_not_rising")
+        return True, "ok"
 
     # ── 이벤트 주입 ───────────────────────────────────
 
@@ -394,6 +454,12 @@ class TickEventEvaluator:
                     f"inactive_prev_day("
                     f"ratio={active_ratio * 100:.1f}%<min={self._inactive_prev_day_ratio * 100:.1f}%_of_20d_avg)"
                 )
+
+        # 1-5. 5분봉 상승 추세 확인 (마하세븐: "5분봉 차트로 추세 확인")
+        # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단 (사용자 요청).
+        ok_5m, fail_5m = self._check_5m_uptrend(stock_code)
+        if not ok_5m:
+            return None, f"5min_downtrend({fail_5m})"
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()

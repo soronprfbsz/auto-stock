@@ -72,6 +72,8 @@ const CONFIG_LABELS: Record<string, string> = {
   min_day_high_change_pct: "대장주 기준 당일 고가 상승률(%)",
   inactive_prev_day_ratio: "비활성 종목 배제 기준 (전일/20일평균)",
   max_pullback_attempts_per_wave: "1파당 허용 눌림 시도(회)",
+  min_5m_up_candles: "5분봉 최소 양봉 수(3중)",
+  require_5m_rising_close: "5분봉 종가 상승 요구",
   loss_streak_cooldown_min: "연속 손절 Cooldown 단위(분)",
   loss_streak_hard_limit: "연속 손절 Hard Limit(회)",
   // 틱 신호

@@ -177,6 +177,8 @@ class TradingEngine(EngineBase):
         inactive_prev_day_ratio = tick_screening.get("inactive_prev_day_ratio")
         max_pullback_attempts_per_wave = tick_screening.get("max_pullback_attempts_per_wave")
         min_day_high_change_pct = tick_screening.get("min_day_high_change_pct")
+        min_5m_up_candles = tick_screening.get("min_5m_up_candles")
+        require_5m_rising_close = tick_screening.get("require_5m_rising_close")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             min_exec_strength=min_exec_strength,
@@ -187,6 +189,8 @@ class TradingEngine(EngineBase):
             inactive_prev_day_ratio=inactive_prev_day_ratio,
             max_pullback_attempts_per_wave=max_pullback_attempts_per_wave,
             min_day_high_change_pct=min_day_high_change_pct,
+            min_5m_up_candles=min_5m_up_candles,
+            require_5m_rising_close=require_5m_rising_close,
         )
         applied = {
             "min_change_pct": min_change_pct,
@@ -198,6 +202,8 @@ class TradingEngine(EngineBase):
             "inactive_prev_day_ratio": inactive_prev_day_ratio,
             "max_pullback_attempts_per_wave": max_pullback_attempts_per_wave,
             "min_day_high_change_pct": min_day_high_change_pct,
+            "min_5m_up_candles": min_5m_up_candles,
+            "require_5m_rising_close": require_5m_rising_close,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
@@ -1416,6 +1422,9 @@ class TradingEngine(EngineBase):
             await self._seed_tick_evaluator(stock_code)
         agg = self._candles[stock_code]
         agg.update(float(current_price), interval_volume)
+        # 5분봉 추세 게이트용 — evaluator에 1분봉 리스트 전달 (최신 먼저)
+        if self._tick_evaluator:
+            self._tick_evaluator.update_minute_candles(stock_code, agg.get_candles())
 
         # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
         holding = await self._portfolio.get_holding(stock_code)

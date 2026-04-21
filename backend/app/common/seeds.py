@@ -148,6 +148,10 @@ SEED_CONFIGS = [
                 "inactive_prev_day_ratio": 0.10,  # 10% 미만이면 배제
                 # 1파 매수 (마하세븐 "고점 후 1차 눌림만") — 돌파 실패형 차단
                 "max_pullback_attempts_per_wave": 1,  # 고가 갱신 이후 눌림 N회까지만 허용
+                # 5분봉 상승 추세 게이트 (마하세븐 "5분봉 차트로 추세 확인")
+                # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단.
+                "min_5m_up_candles": 2,  # 직전 3개 5분봉 중 N개 이상 양봉 (2=느슨, 3=엄격)
+                "require_5m_rising_close": True,  # 최근 종가 > 이전 종가 요구
                 # 종목별 연속 손절 단계별 cooldown (마하세븐: "꺾인 종목 대기")
                 # 2회=N분, 3회=2N분, 4회 이상=장마감까지. 수익 시 즉시 리셋.
                 "loss_streak_cooldown_min": 15,  # 2회째 cooldown 시작 단위 (분)
