@@ -133,7 +133,7 @@ SEED_CONFIGS = [
             # 틱 평가 스크리닝 임계값 (DB→tick_evaluator 주입)
             "tick_screening": {
                 "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
-                "min_exec_strength": 95.0,  # 체결강도 최소값 (95=매수 우위 확인, 100=균형)
+                "min_exec_strength": 110.0,  # 체결강도 최소값 (110=매수 우위 확실, 100=균형, 95=경계)
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율 (0.5%)
                 # 당일 추세 게이트 — 하락 추세 종목 진입 차단
                 "vwap_drop_block_pct": 0.003,  # 60초 VWAP 아래 이 비율 이상이면 차단 (0.3%)
