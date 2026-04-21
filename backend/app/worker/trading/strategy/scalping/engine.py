@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
+from app.common.market.ticksize import krx_tick_size
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
 from app.domains.setting.repositories import SettingRepository
@@ -257,10 +258,16 @@ class TradingEngine(EngineBase):
         """청산 실행. 성공 시 True 반환."""
         sell_qty = max(1, int(holding.quantity * exit_signal.sell_ratio))
         stock_name = await resolve_stock_name(self._db, holding.stock_code, self._kis_stock)
+        # 지정가 매도 공격성 강화: SL·TP 발동 시 current_price - 1 tick 으로 매수호가 쪽 적극 체결.
+        # 현재가 그대로 지정가는 호가 변동 시 미체결 → 가격 더 하락으로 실손 확대 가능.
+        # 1틱 양보는 비용 대비 체결 확실성 크게 우위.
+        tick = krx_tick_size(int(current_price))
+        sell_limit = max(1, int(current_price) - tick) if current_price > 0 else 0
         trade = await self._execute_sell(
             holding.stock_code,
             sell_qty,
-            current_price,
+            sell_limit,
+            estimated_price=int(current_price),
             stock_name=stock_name,
             trade_reason=exit_signal.reason[:64] if exit_signal.reason else "exit",
         )

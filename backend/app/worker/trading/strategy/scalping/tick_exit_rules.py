@@ -28,20 +28,15 @@ class _EntryState:
 
 
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
-    # 왕복 비용(수수료 0.03% + 거래세 0.18% = 약 0.21%)을 상회하도록 TP 설계.
-    # break-even 승률 식: p = (SL + cost) / (TP + SL)   (TP/SL: gross %, cost 0.21%)
-    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.008, "sl_pct": -0.005},  # p≈55%
-    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},  # p≈47%
-    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.010, "sl_pct": -0.005},  # p≈47%
-    # 한봉호 스타일: 구간 하단 매수 → 상단 매도. 빈도 우선 설계였으나 비용 대비 TP가
-    # 작아 구조적 손실(break-even 61%). TP 0.6→0.9로 상향해 p≈47% 확보.
-    "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.009, "sl_pct": -0.004},
-    # 수급 급변: 기존 TP 0.5% / SL -0.3%는 비용(0.21%) 대비 여유가 거의 없어 실질
-    # break-even 64%. TP 0.5→0.8, SL -0.3→-0.4로 조정해 p≈47% 확보하고 타이트한
-    # SL이 호가 노이즈에 잘리는 빈도도 완화.
-    "strength_surge": {"timeout_sec": 90, "tp_pct": 0.008, "sl_pct": -0.004},
+    # 왕복 비용(수수료 0.03% + 거래세 0.18% = 약 0.21%) + 슬리피지(~0.1%p)
+    # 감안해 TP +0.2%p 일괄 상향. Net break-even 승률 45~57% 수준.
+    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.005},  # 0.8→1.0
+    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.005},  # 1.0→1.2
+    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.005},  # 1.0→1.2
+    "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.011, "sl_pct": -0.004},  # 0.9→1.1
+    "strength_surge": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.004},  # 0.8→1.0
 }
-_DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.008, "sl_pct": -0.005}
+_DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.010, "sl_pct": -0.005}
 
 
 class TickExitRules:
