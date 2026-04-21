@@ -60,8 +60,9 @@ async def reconcile_today_trades(
     )
     trades = result.scalars().all()
 
-    # 4. 매칭 + 보정
+    # 4. 매칭 + 보정 + unconfirmed 승격
     updated = 0
+    promoted = 0
     for trade in trades:
         kis_data = kis_map.get(trade.kis_order_no)
         if not kis_data:
@@ -74,6 +75,7 @@ async def reconcile_today_trades(
         needs_update = False
         old_price = trade.price
         old_qty = trade.quantity
+        old_status = trade.status
 
         if trade.price != kis_price:
             trade.price = kis_price
@@ -82,21 +84,41 @@ async def reconcile_today_trades(
             trade.quantity = kis_qty
             needs_update = True
 
+        # unconfirmed → filled 승격
+        # KIS 체결내역에 매칭되는 주문이 실제 체결량과 함께 존재하면 체결 확정.
+        # 특히 SELL_SUCCESS_STATUSES에 unconfirmed가 빠져 있어 매도 차감이 안 되는 문제 방지.
+        if trade.status == "unconfirmed" and kis_qty > 0:
+            trade.status = "filled"
+            needs_update = True
+            promoted += 1
+            logger.info(
+                "unconfirmed → filled 승격",
+                strategy="reconciler",
+                stock_code=trade.stock_code,
+                side=trade.side,
+                kis_order_no=trade.kis_order_no,
+                qty=kis_qty,
+                price=kis_price,
+            )
+
         if needs_update:
             trade.total_amount = trade.price * trade.quantity
             updated += 1
-            logger.info(
-                "체결가 보정",
-                strategy="reconciler",
-                stock_code=trade.stock_code,
-                old_price=old_price,
-                new_price=trade.price,
-                old_qty=old_qty,
-                new_qty=trade.quantity,
-                kis_order_no=trade.kis_order_no,
-            )
+            if old_status == trade.status:  # 승격 로그는 위에서 별도 출력
+                logger.info(
+                    "체결가 보정",
+                    strategy="reconciler",
+                    stock_code=trade.stock_code,
+                    old_price=old_price,
+                    new_price=trade.price,
+                    old_qty=old_qty,
+                    new_qty=trade.quantity,
+                    kis_order_no=trade.kis_order_no,
+                )
 
     if updated:
         await db.commit()
+        if promoted:
+            logger.info("체결 보정 사이클 완료", strategy="reconciler", updated=updated, promoted=promoted)
 
     return updated

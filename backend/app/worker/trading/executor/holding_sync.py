@@ -89,7 +89,10 @@ class HoldingSync:
         changed = 0
 
         # DB에만 있고 KIS에 없음 → 삭제
-        # 모의투자 장중에만 "당일 매수" 보호 (장외 시간에는 KIS를 source of truth로 신뢰)
+        # 장중에는 모의/실전 모두 "당일 매수" 보호 (KIS 잔고 반영 지연 방지).
+        # 실전도 매수 주문 직후 KIS balance에 반영되기까지 수 초 지연이 있어
+        # 그 사이 sync 주기가 돌면 유령 holding으로 잘못 판정돼 삭제될 수 있다.
+        # 장외 시간에는 KIS를 source of truth로 신뢰하고 유령 정리.
         from datetime import datetime, timezone
 
         from app.common.market.timezone import now_kst as _now_kst
@@ -102,9 +105,9 @@ class HoldingSync:
             if code not in kis_map:
                 for h in holdings:
                     code_variants = {code, h.stock_code}
-                    # 모의투자 + 장중: 당일 전략별 순 매수 수량이 양수면 보호 (부분 매도 고려)
-                    # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제
-                    if is_mock and is_during_market:
+                    # 장중: 당일 전략별 순 매수 수량이 양수면 보호 (부분 매도 고려).
+                    # 장외 시간에는 KIS 잔고를 신뢰하고 유령 삭제.
+                    if is_during_market:
                         from sqlalchemy import func as _func
 
                         buy_qty = (
@@ -150,40 +153,41 @@ class HoldingSync:
             if item.sellable_quantity <= 0 and item.quantity > 0:
                 holdings_for_code = db_map.get(code, [])
                 for h in holdings_for_code:
-                    if is_mock:
-                        from sqlalchemy import case as _case
-                        from sqlalchemy import func as _func2
+                    # 모의/실전 모두: 당일 순매수가 양수면 "정산 지연" 간주하고 보호.
+                    # (T+0 결제 계좌 외 일부 종목은 당일 재매도 불가로 sellable=0이 될 수 있음)
+                    from sqlalchemy import case as _case
+                    from sqlalchemy import func as _func2
 
-                        code_variants = {code, h.stock_code}
-                        net_buy = (
-                            await self._db.execute(
-                                select(
-                                    _func2.coalesce(
-                                        _func2.sum(
-                                            _case(
-                                                (Trade.side == "buy", Trade.quantity),
-                                                else_=-Trade.quantity,
-                                            )
-                                        ),
-                                        0,
-                                    )
-                                ).where(
-                                    Trade.stock_code.in_(code_variants),
-                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
-                                    Trade.created_at >= today_start,
-                                    Trade.trading_mode == trading_mode,
-                                    Trade.strategy_type == h.strategy_type,
+                    code_variants = {code, h.stock_code}
+                    net_buy = (
+                        await self._db.execute(
+                            select(
+                                _func2.coalesce(
+                                    _func2.sum(
+                                        _case(
+                                            (Trade.side == "buy", Trade.quantity),
+                                            else_=-Trade.quantity,
+                                        )
+                                    ),
+                                    0,
                                 )
+                            ).where(
+                                Trade.stock_code.in_(code_variants),
+                                Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                                Trade.created_at >= today_start,
+                                Trade.trading_mode == trading_mode,
+                                Trade.strategy_type == h.strategy_type,
                             )
-                        ).scalar() or 0
-                        if net_buy > 0:
-                            logger.info(
-                                "KIS 동기화: 당일 순매수 종목 보호 (가능수량=0, 정산 지연)",
-                                stock_code=code,
-                                strategy_type=h.strategy_type,
-                                net_buy=net_buy,
-                            )
-                            continue
+                        )
+                    ).scalar() or 0
+                    if net_buy > 0:
+                        logger.info(
+                            "KIS 동기화: 당일 순매수 종목 보호 (가능수량=0, 정산 지연)",
+                            stock_code=code,
+                            strategy_type=h.strategy_type,
+                            net_buy=net_buy,
+                        )
+                        continue
                     await self._db.delete(h)
                     changed += 1
                     logger.info(
