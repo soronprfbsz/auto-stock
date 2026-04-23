@@ -1,11 +1,19 @@
 """포트폴리오 상태 관리 — Holding은 전략 매핑 + 임시 상태, KIS가 source of truth"""
 
+from datetime import datetime, timezone
+
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.stock.code import normalize_stock_code
 from app.domains.portfolio.models import Holding
+
+# HoldingSync가 KIS 잔고로 방금 생성/갱신한 holding과 update_after_buy가 충돌해
+# 수량을 이중 증분하는 레이스가 있다. 최근 이 초 안에 갱신된 holding이면서
+# 수량이 이번 매수 수량과 정확히 일치하면 sync가 이미 반영한 것으로 간주하고 skip.
+# (관찰된 버그: 171120 매수 306주 → sync 306 생성 → update_after_buy +306 = 612)
+_SYNC_RACE_GUARD_SEC = 60
 
 logger = structlog.get_logger()
 
@@ -42,6 +50,27 @@ class PortfolioManager:
         holding = result.scalar_one_or_none()
 
         if holding:
+            # HoldingSync race guard: KIS 잔고 반영으로 방금 sync가 생성/갱신한 holding과
+            # 우리가 추가하려는 수량이 정확히 같고 갱신 시점이 매우 최근이면
+            # sync가 이미 이번 매수를 반영한 것으로 보고 중복 증분을 생략한다.
+            updated_at = holding.updated_at
+            if updated_at is not None:
+                if updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=timezone.utc)
+                age_sec = (datetime.now(timezone.utc) - updated_at).total_seconds()
+                if age_sec < _SYNC_RACE_GUARD_SEC and holding.quantity == quantity:
+                    if stock_name and not holding.stock_name:
+                        holding.stock_name = stock_name
+                        await self._db.commit()
+                    logger.info(
+                        "포트폴리오 매수 반영 skip — 최근 sync가 이미 반영",
+                        stock_code=normalized_code,
+                        strategy=self._strategy_type,
+                        holding_age_sec=int(age_sec),
+                        quantity=quantity,
+                    )
+                    return
+
             total_quantity = holding.quantity + quantity
             if total_quantity > 0:
                 holding.average_buy_price = int(
