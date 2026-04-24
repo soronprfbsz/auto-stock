@@ -28,8 +28,8 @@ class TestTickExitRules:
     def test_take_profit_triggers(self):
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # tick_impulse tp=+1.0% → 10100 초과에서 발동
-        signal = self.rules.check_exit("005930", 10110, now + timedelta(seconds=30))
+        # tick_impulse tp=+1.2% → 10120 초과에서 발동
+        signal = self.rules.check_exit("005930", 10130, now + timedelta(seconds=30))
         assert signal is not None
         assert signal.reason == "tick_take_profit"
 
@@ -67,3 +67,17 @@ class TestTickExitRules:
         self.rules.reset_daily()
         assert self.rules.check_exit("005930", 0, now) is None
         assert self.rules.check_exit("000660", 0, now) is None
+
+    def test_has_entry_returns_false_when_not_registered(self):
+        assert self.rules.has_entry("005930") is False
+
+    def test_has_entry_returns_true_after_register(self):
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        assert self.rules.has_entry("005930") is True
+
+    def test_has_entry_returns_false_after_unregister(self):
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        self.rules.unregister("005930")
+        assert self.rules.has_entry("005930") is False

@@ -335,6 +335,41 @@ class TradingEngine(EngineBase):
     def _end_exit_processing(self, stock_code: str) -> None:
         self._exit_in_progress.discard(stock_code)
 
+    def _ensure_exit_registered(self, holding) -> bool:
+        """holding에 대응하는 tick_exit_rules 엔트리가 없으면 momentum_breakout 으로 등록.
+
+        엔진 재시작, 반복된 exit 실패로 unregister 된 고아 holding을 보호한다.
+        재등록 시 True 반환. 이미 등록되어 있으면 False (entry_time 보존).
+        """
+        if not self._tick_exit_rules:
+            return False
+        if self._tick_exit_rules.has_entry(holding.stock_code):
+            return False
+        entry_time = holding.created_at.astimezone(KST) if holding.created_at else datetime.now(KST)
+        self._tick_exit_rules.register_entry(
+            holding.stock_code,
+            "momentum_breakout",
+            float(holding.average_buy_price),
+            entry_time,
+        )
+        return True
+
+    def _finalize_exit_attempt(self, stock_code: str, succeeded: bool, reason: str) -> None:
+        """exit 시도 후 상태 정리 — 성공 시에만 unregister/회로차단기 기록.
+
+        실패 시(예: KIS rejected) 엔트리를 유지해 쿨다운 경과 후 다음 tick 에서 재시도.
+        과거: 실패해도 unregister 돼서 고아 상태가 되고 이후 어떤 exit 도 발동 안 됨.
+        """
+        if not succeeded:
+            return
+        if self._tick_exit_rules:
+            self._tick_exit_rules.unregister(stock_code)
+        if self._tick_circuit_breaker:
+            if "stop_loss" in reason:
+                self._tick_circuit_breaker.record_loss(stock_code)
+            elif "take_profit" in reason:
+                self._tick_circuit_breaker.record_profit(stock_code)
+
     async def _dump_blacklist_snapshot(self) -> None:
         """블랙리스트 상태를 Redis에 기록 (API가 UI에 노출)."""
         if not self._redis:
@@ -928,13 +963,7 @@ class TradingEngine(EngineBase):
         try:
             existing_holdings = await self._portfolio.get_holdings()
             for h in existing_holdings:
-                if h.strategy_type == self._strategy_type and self._tick_exit_rules:
-                    self._tick_exit_rules.register_entry(
-                        h.stock_code,
-                        "momentum_breakout",  # 기존 보유 → 가장 넓은 exit 규칙 적용
-                        float(h.average_buy_price),
-                        h.created_at.astimezone(KST) if h.created_at else datetime.now(KST),
-                    )
+                if h.strategy_type == self._strategy_type and self._ensure_exit_registered(h):
                     logger.info(
                         "기존 보유 종목 exit 등록",
                         stock_code=h.stock_code,
@@ -1053,6 +1082,16 @@ class TradingEngine(EngineBase):
             if self._is_sell_pending(h.stock_code):
                 continue
             try:
+                # 고아 holding 방어: 반복된 exit 실패로 엔트리가 사라졌거나
+                # 엔진 재시작 직후 등 어떤 이유로든 tick_exit_rules에 엔트리가 없으면
+                # momentum_breakout(기본 TP 1%/SL -0.5%/timeout 120s)으로 재등록해 exit 복구
+                if self._ensure_exit_registered(h):
+                    logger.info(
+                        "고아 holding exit 재등록",
+                        stock_code=h.stock_code,
+                        strategy=self._strategy_type,
+                    )
+
                 from app.common.stock.code import kis_query_code
 
                 current_price = 0
@@ -1082,12 +1121,8 @@ class TradingEngine(EngineBase):
                         price=current_price,
                         strategy=self._strategy_type,
                     )
-                    await self._execute_exit(h, current_price, exit_signal)
-                    self._tick_exit_rules.unregister(h.stock_code)
-                    if "stop_loss" in tick_exit.reason:
-                        self._tick_circuit_breaker.record_loss(h.stock_code)
-                    elif "take_profit" in tick_exit.reason:
-                        self._tick_circuit_breaker.record_profit(h.stock_code)
+                    succeeded = await self._execute_exit(h, current_price, exit_signal)
+                    self._finalize_exit_attempt(h.stock_code, bool(succeeded), tick_exit.reason)
             except Exception as e:
                 self._schedule_exit_retry(h.stock_code, str(e))
                 logger.error(
@@ -1239,9 +1274,18 @@ class TradingEngine(EngineBase):
 
                 # 틱 진입 보유 종목 exit 체크 (paper/live 모드)
                 if self._tick_exit_rules is not None:
+                    # 고아 holding 방어: 엔트리가 없는데 보유 중이면 momentum_breakout으로 재등록
+                    holding_for_reregister = await self._portfolio.get_holding(stock_code)
+                    if holding_for_reregister and self._ensure_exit_registered(holding_for_reregister):
+                        logger.info(
+                            "고아 holding exit 재등록",
+                            stock_code=stock_code,
+                            strategy=self._strategy_type,
+                        )
+
                     tick_exit = self._tick_exit_rules.check_exit(stock_code, float(current_price))
                     if tick_exit is not None:
-                        holding = await self._portfolio.get_holding(stock_code)
+                        holding = holding_for_reregister or await self._portfolio.get_holding(stock_code)
                         if holding and not self._is_sell_pending(stock_code):
                             from app.worker.trading.strategy.scalping.tick_exit_rules import (
                                 TickExitSignal as ExitSignal,
@@ -1254,12 +1298,8 @@ class TradingEngine(EngineBase):
                                 current_price=tick_exit.current_price,
                                 target_price=tick_exit.target_price,
                             )
-                            await self._execute_exit(holding, float(current_price), exit_signal)
-                            self._tick_exit_rules.unregister(stock_code)
-                            if "stop_loss" in tick_exit.reason:
-                                self._tick_circuit_breaker.record_loss(stock_code)
-                            elif "take_profit" in tick_exit.reason:
-                                self._tick_circuit_breaker.record_profit(stock_code)
+                            succeeded = await self._execute_exit(holding, float(current_price), exit_signal)
+                            self._finalize_exit_attempt(stock_code, bool(succeeded), tick_exit.reason)
 
                 # 신호 평가 → 파이프라인 기록 → 매수
                 event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)

@@ -97,6 +97,9 @@ class TickExitRules:
     def unregister(self, stock_code: str) -> None:
         self._entries.pop(stock_code, None)
 
+    def has_entry(self, stock_code: str) -> bool:
+        return stock_code in self._entries
+
     def check_exit(self, stock_code: str, current_price: float, now: datetime | None = None) -> TickExitSignal | None:
         state = self._entries.get(stock_code)
         if state is None:
