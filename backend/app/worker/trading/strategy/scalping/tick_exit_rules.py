@@ -28,15 +28,16 @@ class _EntryState:
 
 
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
-    # 왕복 비용(수수료 0.03% + 거래세 0.18% = 약 0.21%) + 슬리피지(~0.1%p)
-    # 감안해 TP +0.2%p 일괄 상향. Net break-even 승률 45~57% 수준.
-    # tick_impulse/volume_spike 는 추가로 TP +0.2%p, SL -0.2%p 확대해 R:R 2:1 유지 +
-    # 눌림목 노이즈 허용폭 확보 (지속되는 tick_stop_loss 편향 완화 목적).
-    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.005},  # 0.8→1.0
-    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.014, "sl_pct": -0.007},  # 1.2→1.4, -0.5→-0.7
-    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.014, "sl_pct": -0.007},  # 1.2→1.4, -0.5→-0.7
-    "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.011, "sl_pct": -0.004},  # 0.9→1.1
-    "strength_surge": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.004},  # 0.8→1.0
+    # 마하세븐 정렬 (A안): 왕복 비용 약 0.3% (수수료 ~0.06% + 거래세 0.18% + 슬리피지
+    # ~0.1%) 반영해 Net BE 승률 45% 수준으로 재조정. 모든 신호 R:R 2:1 유지.
+    # 마하세븐 원칙 "단기 -1~2%에서 손절, 먹으면 튀어라" 에 맞춰 체결/거래량/구간하단
+    # 은 -0.9~-1.0% 까지 노이즈 인내 허용. min_exec_strength=120 진입 필터와 결합해
+    # 진입 빈도는 낮아도 개별 포지션 체류 기회를 넓힌다.
+    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.012, "sl_pct": -0.006},  # 1.0→1.2, -0.5→-0.6
+    "strength_surge": {"timeout_sec": 90, "tp_pct": 0.012, "sl_pct": -0.006},  # 1.0→1.2, -0.4→-0.6
+    "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
+    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
 }
 _DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.010, "sl_pct": -0.005}
 

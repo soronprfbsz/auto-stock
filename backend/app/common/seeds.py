@@ -159,15 +159,13 @@ SEED_CONFIGS = [
             },
             # 틱 청산 규칙 (신호별 TP/SL/timeout — UI에서 조정)
             "tick_exit": {
-                # TP +0.2%p 일괄 상향 — 왕복 비용(0.21%) + 슬리피지(~0.1%p) 감안.
-                # Net BE 승률 45~57% 수준으로 실측 41%에 접근.
-                # tick_impulse/volume_spike 는 추가 TP +0.2%p, SL -0.2%p 확대해
-                # R:R 2:1 유지하면서 노이즈 허용폭 확보 (tick_stop_loss 편향 완화).
-                "orderbook_imbalance": {"tp": 0.010, "sl": -0.005, "timeout": 90},
-                "tick_impulse": {"tp": 0.014, "sl": -0.007, "timeout": 180},
-                "volume_spike": {"tp": 0.014, "sl": -0.007, "timeout": 180},
-                "range_bottom_entry": {"tp": 0.011, "sl": -0.004, "timeout": 120},
-                "strength_surge": {"tp": 0.010, "sl": -0.004, "timeout": 90},
+                # 마하세븐 정렬 (A안): 왕복 비용 약 0.3% 반영 Net R:R 재검증.
+                # 모든 신호 R:R 2:1 유지, -1~2% 손절 원칙에 맞춰 체류 여유 확대.
+                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 90},
+                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 90},
+                "range_bottom_entry": {"tp": 0.018, "sl": -0.009, "timeout": 120},
+                "tick_impulse": {"tp": 0.020, "sl": -0.010, "timeout": 180},
+                "volume_spike": {"tp": 0.020, "sl": -0.010, "timeout": 180},
                 # 모멘텀 소멸 청산: N초 경과 + 손실이 임계 이하일 때만 발동.
                 # 기존(90s/pnl≤0)은 pnl=0 근처에서도 즉시 청산해 반등 기회를 놓쳤음.
                 "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
