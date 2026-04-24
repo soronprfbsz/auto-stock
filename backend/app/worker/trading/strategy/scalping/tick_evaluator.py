@@ -47,8 +47,8 @@ RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 # 기본값: DB 설정(StrategyConfig.screener)에서 주입되지 않을 경우 사용
 # 1. 우상향 추세: 전일 대비 최소 상승률
 DEFAULT_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
-# 2. 추적 매수세: 체결강도 임계 (110 이상 = 매수 체결 약간 우위)
-DEFAULT_MIN_EXEC_STRENGTH = 110.0
+# 2. 추적 매수세: 체결강도 임계 (120 이상 = 매수 체결 강한 우위 — 마하세븐 원칙 근접)
+DEFAULT_MIN_EXEC_STRENGTH = 120.0
 # 3. 거래량 급증: 일평균 대비 최소 비율 (60초 윈도우 기준)
 DEFAULT_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 
