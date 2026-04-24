@@ -30,9 +30,11 @@ class _EntryState:
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     # 왕복 비용(수수료 0.03% + 거래세 0.18% = 약 0.21%) + 슬리피지(~0.1%p)
     # 감안해 TP +0.2%p 일괄 상향. Net break-even 승률 45~57% 수준.
+    # tick_impulse/volume_spike 는 추가로 TP +0.2%p, SL -0.2%p 확대해 R:R 2:1 유지 +
+    # 눌림목 노이즈 허용폭 확보 (지속되는 tick_stop_loss 편향 완화 목적).
     "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.005},  # 0.8→1.0
-    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.005},  # 1.0→1.2
-    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.005},  # 1.0→1.2
+    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.014, "sl_pct": -0.007},  # 1.2→1.4, -0.5→-0.7
+    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.014, "sl_pct": -0.007},  # 1.2→1.4, -0.5→-0.7
     "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.011, "sl_pct": -0.004},  # 0.9→1.1
     "strength_surge": {"timeout_sec": 90, "tp_pct": 0.010, "sl_pct": -0.004},  # 0.8→1.0
 }
