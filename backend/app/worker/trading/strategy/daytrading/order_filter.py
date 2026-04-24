@@ -24,8 +24,10 @@ class DayTradingOrderFilter:
         self._require_above_vwap: bool = cfg.get("require_above_vwap", True)
         self._same_stock_cooldown_min: int = cfg.get("same_stock_loss_cooldown_min", 20)
         self._max_loss_per_stock: int = cfg.get("max_loss_per_stock_per_day", 2)
-        # 상한가 근접 차단 (당일매매는 상한가 부근 진입 시 추가 상승 여력 소멸)
-        self._max_change_pct: float = cfg.get("max_change_pct", 0.25)
+        # 상한가 근접 차단 — 한국 ±30% 제한 (당일매매는 상한가 부근 진입 시 추가 상승 여력 소멸).
+        # TP_max=4.5% 기준 이론 상한 1.30/1.045−1 = 24.40%, 슬리피지 0.4%p 반영해 24%.
+        # (스캘핑은 TP_max 가 작아 별도로 27%.)
+        self._max_change_pct: float = cfg.get("max_change_pct", 0.24)
 
         # 종목별 손절 기록
         self._loss_times: dict[str, list[datetime]] = {}
