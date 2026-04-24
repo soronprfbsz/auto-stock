@@ -170,6 +170,7 @@ class TradingEngine(EngineBase):
         tick_screening = (config or {}).get("tick_screening", {})
         # tick_screening 필드 우선, 없으면 screener 필드에서 폴백
         min_change_pct = tick_screening.get("min_change_pct") or screener_cfg.get("min_change_pct")
+        max_change_pct = tick_screening.get("max_change_pct")
         min_exec_strength = tick_screening.get("min_exec_strength") or screener_cfg.get("min_exec_strength")
         min_volume_ratio = tick_screening.get("min_volume_ratio") or screener_cfg.get("min_volume_ratio")
         vwap_drop_block_pct = tick_screening.get("vwap_drop_block_pct")
@@ -182,6 +183,7 @@ class TradingEngine(EngineBase):
         require_5m_rising_close = tick_screening.get("require_5m_rising_close")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
+            max_change_pct=max_change_pct,
             min_exec_strength=min_exec_strength,
             min_volume_ratio=min_volume_ratio,
             vwap_drop_block_pct=vwap_drop_block_pct,
@@ -195,6 +197,7 @@ class TradingEngine(EngineBase):
         )
         applied = {
             "min_change_pct": min_change_pct,
+            "max_change_pct": max_change_pct,
             "min_exec_strength": min_exec_strength,
             "min_volume_ratio": min_volume_ratio,
             "vwap_drop_block_pct": vwap_drop_block_pct,

@@ -49,6 +49,10 @@ RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 DEFAULT_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
 # 2. 추적 매수세: 체결강도 임계 (120 이상 = 매수 체결 강한 우위 — 마하세븐 원칙 근접)
 DEFAULT_MIN_EXEC_STRENGTH = 120.0
+# 2-b. 상한가 근접 차단 — 한국 ±30% 일일 제한. 이 비율(퍼센트 단위) 이상 상승한 종목은
+# 당일매매에서 추가 상승 여력이 사라져 기대값이 음수가 되므로 진입 차단.
+# 기본 25%는 상한가(30%)까지 5%p 여유를 확보 (고영 098460 +30% 체결 같은 케이스 방어).
+DEFAULT_MAX_CHANGE_PCT = 25.0
 # 3. 거래량 급증: 일평균 대비 최소 비율 (60초 윈도우 기준)
 DEFAULT_MIN_VOLUME_RATIO = 0.005  # 60초간 일평균의 0.5% 이상
 
@@ -130,6 +134,7 @@ class TickEventEvaluator:
         min_signals: int = 2,
         *,
         min_change_pct: float = DEFAULT_MIN_CHANGE_PCT,
+        max_change_pct: float = DEFAULT_MAX_CHANGE_PCT,
         min_exec_strength: float = DEFAULT_MIN_EXEC_STRENGTH,
         min_volume_ratio: float = DEFAULT_MIN_VOLUME_RATIO,
         vwap_drop_block_pct: float = VWAP_DROP_BLOCK_PCT,
@@ -143,6 +148,7 @@ class TickEventEvaluator:
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
+        self._max_change_pct = max_change_pct
         self._min_exec_strength = min_exec_strength
         self._min_volume_ratio = min_volume_ratio
         self._vwap_drop_block_pct = vwap_drop_block_pct
@@ -184,6 +190,7 @@ class TickEventEvaluator:
         self,
         *,
         min_change_pct: float | None = None,
+        max_change_pct: float | None = None,
         min_exec_strength: float | None = None,
         min_volume_ratio: float | None = None,
         vwap_drop_block_pct: float | None = None,
@@ -198,6 +205,8 @@ class TickEventEvaluator:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
             self._min_change_pct = min_change_pct
+        if max_change_pct is not None:
+            self._max_change_pct = max_change_pct
         if min_exec_strength is not None:
             self._min_exec_strength = min_exec_strength
         if min_volume_ratio is not None:
@@ -405,6 +414,15 @@ class TickEventEvaluator:
                 self._blacklist[stock_code] = now + timedelta(minutes=5)
                 self._blacklist_reasons[stock_code] = "change_low"
             return None, f"change_low({change_pct:+.1f}%<min={self._min_change_pct}%)"
+        # 상한가 근접 차단 — 한국 ±30% 제한에서 임계값 이상 상승한 종목은
+        # 당일매매 추가 상승 여력이 사라져 기대값 음수. 당일 장마감까지 블랙리스트.
+        if change_pct >= self._max_change_pct:
+            end_of_day = now.replace(hour=15, minute=30, second=0, microsecond=0)
+            if end_of_day <= now:
+                end_of_day = now + timedelta(hours=1)
+            self._blacklist[stock_code] = end_of_day
+            self._blacklist_reasons[stock_code] = "near_upper_limit"
+            return None, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct}%)"
 
         # 1-1. 5일선 이탈 — 마하세븐 핵심 원칙 (일봉 추세 꺾임 종목 제외)
         # 현재가가 5MA 아래면 당일 장마감까지 블랙리스트

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import structlog
 
+from app.common.market.upper_limit import is_near_upper_limit
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
@@ -23,6 +24,8 @@ class DayTradingOrderFilter:
         self._require_above_vwap: bool = cfg.get("require_above_vwap", True)
         self._same_stock_cooldown_min: int = cfg.get("same_stock_loss_cooldown_min", 20)
         self._max_loss_per_stock: int = cfg.get("max_loss_per_stock_per_day", 2)
+        # 상한가 근접 차단 (당일매매는 상한가 부근 진입 시 추가 상승 여력 소멸)
+        self._max_change_pct: float = cfg.get("max_change_pct", 0.25)
 
         # 종목별 손절 기록
         self._loss_times: dict[str, list[datetime]] = {}
@@ -39,6 +42,7 @@ class DayTradingOrderFilter:
         intraday_vwap: float,
         intraday_high: int,
         recent_up_candles: int,
+        prev_close: float = 0.0,
     ) -> tuple[bool, str]:
         """진입 가능 여부를 반환한다. (통과 여부, 사유)"""
 
@@ -51,6 +55,11 @@ class DayTradingOrderFilter:
             elapsed_min = (datetime.now(timezone.utc) - last_loss).total_seconds() / 60
             if elapsed_min < self._same_stock_cooldown_min:
                 return False, f"손실 후 쿨다운 elapsed={elapsed_min:.0f}분<min={self._same_stock_cooldown_min}분"
+
+        # 1-b. 상한가 근접 차단 — 한국 ±30% 제한. prev_close 미제공(0)이면 skip.
+        if prev_close > 0 and is_near_upper_limit(current_price, prev_close, threshold_pct=self._max_change_pct):
+            change_pct = (current_price - prev_close) / prev_close * 100.0
+            return False, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct * 100:.0f}%)"
 
         # 2. VWAP 위 확인
         if self._require_above_vwap and intraday_vwap > 0 and current_price <= intraday_vwap:

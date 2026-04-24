@@ -901,6 +901,16 @@ class DayTradingEngine(EngineBase):
                 )
 
         # ── 4. 주문 품질 필터 ──
+        # 상한가 근접 판정용 prev_close 조회 — KIS get_price 응답의 change_price 로 역산.
+        # 실패 시 0 전달해 filter 쪽에서 상한가 체크만 skip (다른 필터는 정상 동작).
+        prev_close = 0.0
+        try:
+            _price_data = await self._kis_stock.get_price(stock_code)
+            if _price_data.current_price > 0 and _price_data.change_price is not None:
+                prev_close = float(_price_data.current_price - _price_data.change_price)
+        except Exception as e:
+            logger.debug("prev_close 조회 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
+
         ok, reason = await self._order_filter.check(
             self._kis_stock,
             stock_code,
@@ -908,6 +918,7 @@ class DayTradingEngine(EngineBase):
             vwap,
             intraday_high,
             recent_up,
+            prev_close=prev_close,
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
