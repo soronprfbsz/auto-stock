@@ -114,3 +114,36 @@ async def test_stock_name_filled_even_when_skipped():
     await pm.update_after_buy("005930", "삼성전자", quantity=306, price=70000)
 
     assert holding.stock_name == "삼성전자"
+
+
+@pytest.mark.asyncio
+async def test_skip_when_updated_at_is_none_and_quantity_matches():
+    """updated_at이 None이어도 수량이 정확히 일치하면 race로 간주해 skip.
+
+    027050(코리아나) 케이스 가드: HoldingSync가 방금 INSERT한 Holding의 server_default
+    `func.now()`가 세션 identity-map/expire 타이밍으로 Python 객체에 None 상태일 때,
+    quantity 완전 일치를 "막 생성된 sync 결과"의 signature로 받아들여 이중집계 방지.
+    피라미드 매수는 통상 quantity가 다르거나 holding이 오래된 상태라 영향 없음.
+    """
+    holding = _make_holding(quantity=273, updated_at=None)
+    db = _db_returning(holding)
+    pm = PortfolioManager(db, strategy_type="scalping", trading_mode="mock")
+
+    await pm.update_after_buy("027050", "코리아나", quantity=273, price=2289)
+
+    assert holding.quantity == 273  # 546으로 이중집계되지 않음
+
+
+@pytest.mark.asyncio
+async def test_accumulate_when_updated_at_none_but_quantity_differs():
+    """updated_at이 None이라도 수량이 다르면 pyramid로 간주하고 정상 누적.
+
+    방어 완화가 너무 공격적이어서 합법적 pyramid를 막지 않도록 확인.
+    """
+    holding = _make_holding(quantity=100, updated_at=None)
+    db = _db_returning(holding)
+    pm = PortfolioManager(db, strategy_type="scalping", trading_mode="mock")
+
+    await pm.update_after_buy("005930", "삼성전자", quantity=50, price=71000)
+
+    assert holding.quantity == 150  # 100 + 50

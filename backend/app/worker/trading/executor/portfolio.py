@@ -53,23 +53,32 @@ class PortfolioManager:
             # HoldingSync race guard: KIS 잔고 반영으로 방금 sync가 생성/갱신한 holding과
             # 우리가 추가하려는 수량이 정확히 같고 갱신 시점이 매우 최근이면
             # sync가 이미 이번 매수를 반영한 것으로 보고 중복 증분을 생략한다.
+            # updated_at이 None인 케이스(server_default가 세션 identity-map에 아직
+            # 반영되지 않은 상태)도 "막 INSERT된 직후"의 signature로 보고 같은 취급.
+            # 이중 방어가 너무 공격적이지 않도록 수량 완전 일치 조건을 유지한다.
             updated_at = holding.updated_at
+            guard_eligible = updated_at is None
             if updated_at is not None:
                 if updated_at.tzinfo is None:
                     updated_at = updated_at.replace(tzinfo=timezone.utc)
                 age_sec = (datetime.now(timezone.utc) - updated_at).total_seconds()
-                if age_sec < _SYNC_RACE_GUARD_SEC and holding.quantity == quantity:
-                    if stock_name and not holding.stock_name:
-                        holding.stock_name = stock_name
-                        await self._db.commit()
-                    logger.info(
-                        "포트폴리오 매수 반영 skip — 최근 sync가 이미 반영",
-                        stock_code=normalized_code,
-                        strategy=self._strategy_type,
-                        holding_age_sec=int(age_sec),
-                        quantity=quantity,
-                    )
-                    return
+                guard_eligible = age_sec < _SYNC_RACE_GUARD_SEC
+            else:
+                age_sec = 0
+
+            if guard_eligible and holding.quantity == quantity:
+                if stock_name and not holding.stock_name:
+                    holding.stock_name = stock_name
+                    await self._db.commit()
+                logger.info(
+                    "포트폴리오 매수 반영 skip — 최근 sync가 이미 반영",
+                    stock_code=normalized_code,
+                    strategy=self._strategy_type,
+                    holding_age_sec=int(age_sec),
+                    holding_updated_at_none=updated_at is None,
+                    quantity=quantity,
+                )
+                return
 
             total_quantity = holding.quantity + quantity
             if total_quantity > 0:
