@@ -110,14 +110,15 @@ async def test_get_volume_rank_empty_output(stock_api, mock_client):
 
 
 @pytest.mark.asyncio
-async def test_get_change_rank_lower_uses_sort_code_1(stock_api, mock_client):
-    """하락률 조회 시 fid_rank_sort_cls_code=1 사용"""
+async def test_get_change_rank_lower_uses_negative_rate_range(stock_api, mock_client):
+    """하락률 조회 시 fid_rsfl_rate1=-30, fid_rsfl_rate2=0 으로 음수 등락률 범위 지정"""
     mock_client.get.return_value = {"output": []}
     await stock_api.get_change_rank(is_upper=False)
 
     call_kwargs = mock_client.get.call_args
     params = call_kwargs[1]["params"] if call_kwargs[1] else call_kwargs[0][2]
-    assert params["fid_rank_sort_cls_code"] == "1"
+    assert params["fid_rsfl_rate1"] == "-30"
+    assert params["fid_rsfl_rate2"] == "0"
 
 
 @pytest.mark.asyncio

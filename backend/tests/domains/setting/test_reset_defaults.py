@@ -63,7 +63,7 @@ async def test_reset_defaults_updates_existing_config_in_place():
     assert existing.display_name == "스캘핑"
     assert existing.is_active is True
     assert existing.config["min_data_length"] == 5
-    assert existing.config["risk"]["daily_max_loss_rate"] == -1.0
+    assert existing.config["risk"]["daily_max_loss_rate"] == -0.10
 
 
 @pytest.mark.asyncio

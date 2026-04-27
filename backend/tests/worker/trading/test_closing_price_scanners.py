@@ -39,10 +39,10 @@ async def test_closing_price_scanner_uses_previous_day_volume():
         }
     )
     daily_prices = [_make_daily(1000, 1010, 500_000)] + [_make_daily(1000, 1010, 2_000_000) for _ in range(130)]
-    price_data = SimpleNamespace(current_price=1200, high_price=1250, volume=500_000, trading_value=600_000_000)
+    price_data = SimpleNamespace(current_price=1200, high_price=1200, volume=500_000, trading_value=600_000_000)
     kis = FakeKisStock(daily_prices, price_data)
 
-    candidate = await scanner._evaluate(kis, "005930", "삼성전자")
+    candidate, _rejected = await scanner._evaluate(kis, "005930", "삼성전자")
 
     assert candidate is not None
     assert candidate.prev_volume == 2_000_000
@@ -66,7 +66,7 @@ async def test_breakout_scanner_uses_previous_day_reference_and_prior_high():
     price_data = SimpleNamespace(current_price=1110, high_price=1115, volume=1_200_000, trading_value=700_000_000)
     kis = FakeKisStock(daily_prices, price_data)
 
-    candidate = await scanner._evaluate(kis, "005930", "삼성전자")
+    candidate, _rejected = await scanner._evaluate(kis, "005930", "삼성전자")
 
     assert candidate is not None
     assert candidate.prev_close == 1000

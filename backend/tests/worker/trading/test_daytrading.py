@@ -1,5 +1,6 @@
 """데이트레이딩 전략 단위 테스트"""
 
+from datetime import datetime, timedelta, timezone
 
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
@@ -105,12 +106,24 @@ class TestOrbDetector:
         orb.try_set_range("005930", candles)
 
         s1 = orb.check_breakout(
-            "005930", 105, 2000, 98, 2, 0.005, 105,
+            "005930",
+            105,
+            2000,
+            98,
+            2,
+            0.005,
+            105,
         )
         assert s1 is not None
 
         s2 = orb.check_breakout(
-            "005930", 110, 3000, 98, 2, 0.005, 110,
+            "005930",
+            110,
+            3000,
+            98,
+            2,
+            0.005,
+            110,
         )
         assert s2 is None  # 이미 트리거됨
 
@@ -144,10 +157,12 @@ class TestDayTradingExitManager:
         assert signal is None
 
     def test_partial_take_profit(self):
-        em = DayTradingExitManager({
-            "take_profit_1_pct": 0.025,
-            "take_profit_1_ratio": 0.5,
-        })
+        em = DayTradingExitManager(
+            {
+                "take_profit_1_pct": 0.025,
+                "take_profit_1_ratio": 0.5,
+            }
+        )
         em.record_entry("005930", 10000)
 
         signal = em.check_exit("005930", 10260, 10000)  # +2.6%
@@ -156,10 +171,12 @@ class TestDayTradingExitManager:
         assert signal.sell_ratio == 0.5
 
     def test_full_take_profit(self):
-        em = DayTradingExitManager({
-            "take_profit_1_pct": 0.025,
-            "take_profit_2_pct": 0.045,
-        })
+        em = DayTradingExitManager(
+            {
+                "take_profit_1_pct": 0.025,
+                "take_profit_2_pct": 0.045,
+            }
+        )
         em.record_entry("005930", 10000)
         # 1차 익절 먼저 트리거
         em.check_exit("005930", 10260, 10000)
@@ -174,8 +191,11 @@ class TestDayTradingExitManager:
         em.record_entry("005930", 10000)
         em.update_candle_low("005930", [9900, 9870, 9850])
 
-        # -1.5% (손절 -2.2% 미도달) + VWAP 아래 + 직전 저점(9850) 이탈
-        signal = em.check_exit("005930", 9840, 10000, intraday_vwap=9900)
+        # Fix D (2026-04-27): 그레이스 5분 + 봉 단위 confirm 2개 도입.
+        # 그레이스 통과 + 두 개의 다른 분에서 호출하여 vwap_exit 발동.
+        base = datetime.now(timezone.utc) + timedelta(minutes=6)
+        em.check_exit("005930", 9840, 10000, intraday_vwap=9900, now=base)
+        signal = em.check_exit("005930", 9840, 10000, intraday_vwap=9900, now=base + timedelta(minutes=1))
         assert signal is not None
         assert signal.reason == "vwap_exit"
 
@@ -190,10 +210,12 @@ class TestDayTradingExitManager:
 
     def test_atr_stop_loss_tighter_than_fixed(self):
         """ATR 손절이 고정 손절보다 좁을 때 ATR 기준 적용."""
-        em = DayTradingExitManager({
-            "stop_loss_pct": -0.022,
-            "stop_loss_atr_multiplier": 1.5,
-        })
+        em = DayTradingExitManager(
+            {
+                "stop_loss_pct": -0.022,
+                "stop_loss_atr_multiplier": 1.5,
+            }
+        )
         em.record_entry("005930", 10000)
         # ATR=100 → ATR 손절 = 10000 - 150 = 9850
         # 고정 손절 = 10000 * 0.978 = 9780
@@ -204,10 +226,12 @@ class TestDayTradingExitManager:
 
     def test_atr_stop_loss_wider_than_fixed(self):
         """ATR 손절이 고정 손절보다 넓을 때 고정 기준 적용."""
-        em = DayTradingExitManager({
-            "stop_loss_pct": -0.022,
-            "stop_loss_atr_multiplier": 1.5,
-        })
+        em = DayTradingExitManager(
+            {
+                "stop_loss_pct": -0.022,
+                "stop_loss_atr_multiplier": 1.5,
+            }
+        )
         em.record_entry("005930", 10000)
         # ATR=200 → ATR 손절 = 10000 - 300 = 9700
         # 고정 손절 = 9780
@@ -224,10 +248,15 @@ class TestVwapPullbackDetector:
     def _make_candles(self, prices: list[tuple[float, float, float, int]]) -> list[Candle]:
         """(high, low, close, volume) 튜플 리스트에서 Candle 리스트 생성."""
         from datetime import datetime, timezone
+
         return [
             Candle(
                 timestamp=datetime.now(timezone.utc),
-                open=close - 1, high=high, low=low, close=close, volume=vol,
+                open=close - 1,
+                high=high,
+                low=low,
+                close=close,
+                volume=vol,
             )
             for high, low, close, vol in prices
         ]
@@ -236,18 +265,20 @@ class TestVwapPullbackDetector:
         det = VwapPullbackDetector({"vwap_range_pct": 0.003, "pullback_volume_ratio": 0.5})
 
         # 상승 구간 (고거래량) → 고점 → 눌림 구간 (저거래량) → 재상승
-        candles = self._make_candles([
-            (1020, 1000, 1010, 5000),  # 상승
-            (1040, 1010, 1035, 6000),  # 상승
-            (1060, 1030, 1055, 7000),  # 상승
-            (1080, 1050, 1075, 8000),  # 고점
-            (1070, 1040, 1045, 2000),  # 눌림 시작
-            (1050, 1020, 1025, 1500),  # 눌림 (VWAP 근처)
-            (1040, 1015, 1020, 1000),  # 눌림 최저점
-            (1035, 1018, 1030, 1200),  # 반등 시작
-            (1045, 1025, 1040, 2000),  # 반등 양봉
-            (1055, 1035, 1050, 2500),  # 반등 양봉
-        ])
+        candles = self._make_candles(
+            [
+                (1020, 1000, 1010, 5000),  # 상승
+                (1040, 1010, 1035, 6000),  # 상승
+                (1060, 1030, 1055, 7000),  # 상승
+                (1080, 1050, 1075, 8000),  # 고점
+                (1070, 1040, 1045, 2000),  # 눌림 시작
+                (1050, 1020, 1025, 1500),  # 눌림 (VWAP 근처)
+                (1040, 1015, 1020, 1000),  # 눌림 최저점
+                (1035, 1018, 1030, 1200),  # 반등 시작
+                (1045, 1025, 1040, 2000),  # 반등 양봉
+                (1055, 1035, 1050, 2500),  # 반등 양봉
+            ]
+        )
 
         signal = det.check(
             stock_code="005930",
@@ -261,11 +292,14 @@ class TestVwapPullbackDetector:
 
     def test_vwap_pullback_blocked_below_vwap(self):
         det = VwapPullbackDetector()
-        candles = self._make_candles([
-            (1080, 1050, 1075, 8000),
-            (1070, 1040, 1045, 2000),
-            (1050, 1020, 1025, 1500),
-        ] + [(1040, 1015, 1020, 1000)] * 7)
+        candles = self._make_candles(
+            [
+                (1080, 1050, 1075, 8000),
+                (1070, 1040, 1045, 2000),
+                (1050, 1020, 1025, 1500),
+            ]
+            + [(1040, 1015, 1020, 1000)] * 7
+        )
 
         signal = det.check(
             stock_code="005930",
@@ -280,17 +314,19 @@ class TestVwapPullbackDetector:
         det = VwapPullbackDetector({"vwap_range_pct": 0.01, "pullback_volume_ratio": 0.8})
         # 상승 3봉(고거래량) → 고점 → 눌림 3봉(저거래량) → 재상승 4봉(양봉)
         candles = self._make_candles(
-            [(1040, 1010, 1035, 5000),   # 상승
-             (1060, 1030, 1055, 6000),   # 상승
-             (1080, 1050, 1075, 7000),   # 고점 (idx=2)
-             (1050, 1020, 1025, 500),    # 눌림
-             (1045, 1018, 1022, 400),    # 눌림
-             (1042, 1015, 1020, 300),    # 눌림 최저
-             (1048, 1025, 1045, 2000),   # 재상승 양봉
-             (1055, 1035, 1050, 2500),   # 재상승 양봉
-             (1058, 1040, 1055, 2500),   # 재상승 양봉
-             (1060, 1045, 1058, 2500),   # 재상승 양봉
-        ])
+            [
+                (1040, 1010, 1035, 5000),  # 상승
+                (1060, 1030, 1055, 6000),  # 상승
+                (1080, 1050, 1075, 7000),  # 고점 (idx=2)
+                (1050, 1020, 1025, 500),  # 눌림
+                (1045, 1018, 1022, 400),  # 눌림
+                (1042, 1015, 1020, 300),  # 눌림 최저
+                (1048, 1025, 1045, 2000),  # 재상승 양봉
+                (1055, 1035, 1050, 2500),  # 재상승 양봉
+                (1058, 1040, 1055, 2500),  # 재상승 양봉
+                (1060, 1045, 1058, 2500),  # 재상승 양봉
+            ]
+        )
         s1 = det.check("005930", candles, 1058, 1040, 1015)
         assert s1 is not None
         s2 = det.check("005930", candles, 1060, 1040, 1015)
