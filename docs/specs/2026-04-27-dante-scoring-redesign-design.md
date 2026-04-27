@@ -88,39 +88,38 @@ P0. 진입 시점 로깅            P1. 후행 분석              P2. 의사결
 {
   // 종목/세션 (모든 전략 동일)
   "captured_at": "2026-04-27T06:20:00Z",   // 컨텍스트 캡처 시각 (UTC)
-  "captured_phase": "candidate",           // candidate | ai_pass | entry_approved | entry
+  "captured_phase": "candidate",           // candidate | ai_pass | entry_approved | entry_rejected
   "session": {
-    "kospi_change_pct": -0.42,             // 당일 마감 등락률 (%)
-    "kosdaq_change_pct": -0.85,
-    "kospi_close": 2715.30,                // 일관성 검증/디버그용
-    "kosdaq_close": 855.10,
+    "kospi_change_pct": -0.42,             // 당일 마감 등락률 (%). KIS API 실패 시 null
+    "kosdaq_change_pct": -0.85,            // 당일 마감 등락률 (%). KIS API 실패 시 null
     "trading_minute_kst": "15:20"          // 진입 시각 (오전/오후 구분 + 미세 분석)
   },
 
   // 전략 score 구성요소 (전략별 키 다름)
   "score_components": {
-    // closing_price 예시
-    "volume_ratio": 0.42,
-    "high_change_pct": 0.082,
-    "bb_proximity": 0.35,
-    "volume_score": 23.2,
-    "high_score": 12.0,
-    "bb_score": 10.5
-    // breakout: change_rate / volume_ratio / close_vs_high / change_score / vol_score / close_score
-    // pullback: high_change_pct / pullback_deviation / trading_value / high_score / pullback_score / value_score
+    // closing_price: volume_ratio / high_change_pct / bb_proximity (P3까지 null) / trading_value / total_score
+    // breakout:      change_rate / volume_ratio / close_vs_high / trading_value / total_score
+    // pullback:      high_change_pct / pullback_pct / trading_value / total_score
+    // RestoredCandidate fallback: { "total_score": ..., "_restored": true } only
   },
 
-  // AI advisor 판단 (있을 때만)
+  // AI advisor 판단
   "ai": {
-    "decision": "buy",                     // buy | hold | reject
+    "verdict": "buy_ok",                   // buy_ok | skip
     "confidence": 0.78,                    // 0.0~1.0
-    "tier": "high"                         // high | base | low (이미 사용 중인 등급이 있으면 그대로)
+    "reason": "강한 마감 + 거래량 정상화",
+    "extra": { "gap_up_probability": "high" }  // closing_price/breakout
+    // pullback uses {"bounce_score": 82}
   },
 
   // (Phase 3에서 추가) Shadow 비교 키
   "shadow": null
 }
 ```
+
+> **참고 (구현 현황):** `kospi_change_pct` / `kosdaq_change_pct`는 KIS 지수 API가 일시적으로 실패하면 `null`로 기록된다. 매매 자체는 계속 진행되며, engine 로그에 `context 컨텍스트 준비 실패 — context는 부분/null로 기록됨` 경고가 함께 남는다 (P0 fail-safe 계약).
+
+> **개별 항목 점수(`volume_score`, `high_score` 등)는 P3에서 신 score 비교 시 추가.** 현재는 raw 입력과 `total_score`만 기록한다.
 
 ### 4.3 호출 지점
 
