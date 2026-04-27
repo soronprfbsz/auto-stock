@@ -1,7 +1,5 @@
 from datetime import datetime, timezone
 
-import pytest
-
 from app.common.market.index_session import IndexSession
 from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
 from app.worker.trading.strategy.closing_price.engine import _build_candidate_context
@@ -78,13 +76,27 @@ def test_breakout_candidate_context():
     assert ctx["score_components"]["close_vs_high"] == 0.99
 
 
-def test_unknown_candidate_raises():
-    with pytest.raises(TypeError, match="unexpected candidate type"):
-        _build_candidate_context(
-            candidate=object(),
-            session=_fake_session(),
-            captured_at=datetime(2026, 4, 28, 6, 20, 0, tzinfo=timezone.utc),
-            trading_minute_kst="15:20",
-            captured_phase="candidate",
-            ai_assessment=None,
-        )
+def test_restored_candidate_context_uses_fallback():
+    """_restore_candidates_from_db()가 만드는 lightweight candidate.
+
+    raw score 구성요소가 없으므로 score_components에 _restored 마커만 둔다.
+    """
+
+    class FakeRestored:
+        stock_code = "000990"
+        stock_name = "DB하이텍"
+        score = 88.0
+        detail = ""
+
+    ctx = _build_candidate_context(
+        candidate=FakeRestored(),
+        session=_fake_session(),
+        captured_at=datetime(2026, 4, 28, 6, 20, 0, tzinfo=timezone.utc),
+        trading_minute_kst="15:20",
+        captured_phase="entry_approved",
+        ai_assessment=None,
+    )
+    assert ctx["score_components"] == {"total_score": 88.0, "_restored": True}
+    assert ctx["captured_phase"] == "entry_approved"
+    assert ctx["session"]["kospi_change_pct"] == -1.42
+    assert ctx["ai"] is None

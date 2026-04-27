@@ -45,8 +45,17 @@ def _build_candidate_context(
     captured_phase: str,
     ai_assessment=None,
 ):
-    """build_entry_context 래퍼 — closing_price/breakout 분기를 isinstance로 결정."""
-    from app.worker.trading.strategy._shared.entry_context import build_entry_context
+    """build_entry_context 래퍼.
+
+    스캐너가 만든 Candidate(ClosingPriceCandidate / BreakoutCandidate)는 isinstance 분기로
+    원래 build_entry_context를 거친다. _restore_candidates_from_db()가 만든
+    RestoredCandidate처럼 score 구성요소(volume_ratio 등) 원본 입력이 없는 경량 객체는
+    session·ai·total_score만 채우고 score_components에 ``_restored=True`` 마커를 둔다.
+    """
+    from app.worker.trading.strategy._shared.entry_context import (
+        build_entry_context,
+        serialize_ai_assessment,
+    )
     from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
     from app.worker.trading.strategy.closing_price.scanner import ClosingPriceCandidate
 
@@ -55,7 +64,21 @@ def _build_candidate_context(
     elif isinstance(candidate, BreakoutCandidate):
         strategy_type = "breakout"
     else:
-        raise TypeError(f"unexpected candidate type: {type(candidate).__name__}")
+        return {
+            "captured_at": captured_at.isoformat(),
+            "captured_phase": captured_phase,
+            "session": {
+                "kospi_change_pct": session.kospi_change_pct,
+                "kosdaq_change_pct": session.kosdaq_change_pct,
+                "trading_minute_kst": trading_minute_kst,
+            },
+            "score_components": {
+                "total_score": float(getattr(candidate, "score", 0.0) or 0.0),
+                "_restored": True,
+            },
+            "ai": serialize_ai_assessment(ai_assessment),
+            "shadow": None,
+        }
 
     return build_entry_context(
         strategy_type=strategy_type,
@@ -88,6 +111,7 @@ class ClosingPriceEngine(EngineBase):
             default_strategy_type="closing_price",
         )
         self._risk_manager: RiskManager | None = None
+        self._index_session_provider = None  # type: ignore[assignment]
 
         self._cfg = dict(_DEFAULTS)
         self._scan_done_today: str = ""
@@ -244,7 +268,7 @@ class ClosingPriceEngine(EngineBase):
 
         from app.common.market.index_session import IndexSessionProvider
 
-        if not hasattr(self, "_index_session_provider") or self._index_session_provider is None:
+        if self._index_session_provider is None:
             self._index_session_provider = IndexSessionProvider(kis_stock)
         session = await self._index_session_provider.fetch()
         trading_minute_kst = datetime.now(KST).strftime("%H:%M")
@@ -487,7 +511,7 @@ class ClosingPriceEngine(EngineBase):
 
         # session/시각 재계산 — IndexSessionProvider 5분 캐시 덕분에 _scan_candidates 직후라면 재호출 비용 없음
         _kis_stock_for_session = await self._get_kis_stock()
-        if not hasattr(self, "_index_session_provider") or self._index_session_provider is None:
+        if self._index_session_provider is None:
             self._index_session_provider = IndexSessionProvider(_kis_stock_for_session)
         session = await self._index_session_provider.fetch()
         captured_at = datetime.now(timezone.utc)
@@ -495,6 +519,12 @@ class ClosingPriceEngine(EngineBase):
 
         # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
         self._candidates = await self._restore_candidates_from_db()
+
+        if not self._ai_assessments_by_code:
+            logger.warning(
+                "entry-phase: AI assessments cache empty (likely restart) — context.ai will be null",
+                strategy=self._strategy_type,
+            )
 
         if not self._candidates:
             logger.info("종가베팅: 매수 후보 없음", strategy=self._strategy_type)
