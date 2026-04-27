@@ -294,6 +294,7 @@ async def _run_closing_scan(
 
     candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
     await _record_manual_scan(db, strategy_type, candidates, diagnostics.total_checked, trading_mode)
+    await _register_manual_scan_disclosures(db, strategy_type, candidates, trading_mode)
 
     return ScanResponse(
         strategy_type=strategy_type,
@@ -364,6 +365,7 @@ async def _run_pullback_scan(
     scanner = PullbackScanner(scanner_cfg)
     candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
     await _record_manual_scan(db, "pullback", candidates, diagnostics.total_checked, trading_mode)
+    await _register_manual_scan_disclosures(db, "pullback", candidates, trading_mode)
 
     return ScanResponse(
         strategy_type="pullback",
@@ -385,6 +387,88 @@ async def _run_pullback_scan(
             for c in candidates
         ],
     )
+
+
+_MANUAL_SCAN_PREFIX_BY_STRATEGY = {
+    "closing_price": "closing",
+    "breakout": "breakout",
+    "pullback": "pullback",
+}
+_MANUAL_SCAN_TAG_BY_STRATEGY = {
+    "closing_price": "[종가베팅]",
+    "breakout": "[돌파추격]",
+    "pullback": "[눌림목반등]",
+}
+
+
+async def _register_manual_scan_disclosures(
+    db: AsyncSession,
+    strategy_type: str,
+    candidates: list,
+    trading_mode: str,
+) -> int:
+    """수동 스캔 결과를 Disclosure에 등록하여 entry 흐름이 픽업하게 한다.
+
+    자동 스캔(engine._scan_candidates)의 Disclosure 저장 로직과 동일 구조이며,
+    rcept_no가 같은 prefix(`closing|breakout|pullback`)를 사용해 entry 흐름의
+    `Disclosure.rcept_no.like(f"{prefix}_%_{today}")` 패턴에 매칭되도록 한다.
+
+    중복 방지: 같은 날 같은 종목이 자동 스캔으로 이미 등록되어 있으면 skip.
+    UPSERT 대신 사전 SELECT — `(rcept_no, trading_mode)` unique 제약 충돌 회피.
+    """
+    from datetime import datetime
+
+    from sqlalchemy import select
+
+    from app.common.market.timezone import KST
+    from app.common.stock.resolver import ensure_stock_registered
+    from app.domains.disclosure.models import Disclosure
+    from app.domains.setting.repositories import SettingRepository
+
+    if not candidates or strategy_type not in _MANUAL_SCAN_PREFIX_BY_STRATEGY:
+        return 0
+
+    prefix = _MANUAL_SCAN_PREFIX_BY_STRATEGY[strategy_type]
+    tag = _MANUAL_SCAN_TAG_BY_STRATEGY[strategy_type]
+    today_str = datetime.now(KST).strftime("%Y%m%d")
+    strategy_config_id = await SettingRepository(db).find_config_id_by_strategy_type(strategy_type)
+
+    existing = await db.execute(
+        select(Disclosure.stock_code).where(
+            Disclosure.rcept_no.like(f"{prefix}_%_{today_str}"),
+            Disclosure.trading_mode == trading_mode,
+        )
+    )
+    already = {row[0] for row in existing.all()}
+
+    registered = 0
+    for c in candidates:
+        if c.stock_code in already:
+            continue
+        normalized_score = int(clamp_score_100(c.score) or 0)
+        await ensure_stock_registered(db, c.stock_code, c.stock_name)
+        db.add(
+            Disclosure(
+                strategy_config_id=strategy_config_id,
+                stock_code=c.stock_code,
+                corp_name=c.stock_name,
+                corp_cls="Y",
+                report_nm=f"{tag} {c.detail[:60]}",
+                rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
+                rcept_dt=today_str,
+                ai_score=normalized_score,
+                ai_sentiment="positive",
+                ai_reasoning=c.detail[:500],
+                event_type="other",
+                entry_score=normalized_score,
+                scan_price=c.current_price,
+                is_actionable=True,
+                trading_mode=trading_mode,
+            )
+        )
+        registered += 1
+    await db.commit()
+    return registered
 
 
 async def _record_manual_scan(
