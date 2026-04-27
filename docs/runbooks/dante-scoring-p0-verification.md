@@ -19,7 +19,7 @@ ORDER BY 1,2;
 ```
 
 **합격선:** phase ∈ {`candidate`, `ai_pass`, `ai_block`, `score_pass`, `max_holdings_block`, `entry_approved`, `entry_rejected`, `already_holding`, `price_block`, `risk_block`, `capital_block`} 의 pct = 100.0%.
-`quality_block` phase는 Rejected 객체 기반이라 context = null 이 정상 (이번 task 범위 밖).
+`quality_block` phase는 Rejected 객체 기반이라 context = null 이 정상 (이번 task 범위 밖). (`quality_block`은 `Rejected` 객체에 raw score 구성요소가 없어 context 자체가 생성되지 않으므로 null이 정상.)
 
 ## SQL 2 — 키 셋 누락 없는가 (전략별)
 
@@ -75,6 +75,8 @@ WHERE strategy_type = 'pullback'
 
 **합격선:** 각 쿼리의 `missing` = 0.
 
+> `bb_proximity`는 P3 이전까지 항상 null (candidate dataclass에 raw 입력이 없음). SQL에서 `IS NOT NULL` 조건으로 거르지 말 것.
+
 ## SQL 3 — AI 키가 ai_pass 이후 phase에서 채워지는가
 
 ```sql
@@ -112,6 +114,10 @@ ORDER BY 1,2;
 ```
 
 **참고:** `restored=true` 자체는 합격/불합격 대상이 아니다. P0 후의 P1 분석(KIS 일봉 역산)에서 `_restored=true` 레코드는 score_components의 raw 입력이 비어 있으므로, 분석 시 별도 보정이 필요하다는 점을 기록하기 위함.
+
+## KIS 지수 API 실패 케이스
+
+KIS 지수 API가 일시적으로 실패하면 해당 사이클의 `context.session.kospi_change_pct` / `kosdaq_change_pct`가 `null`로 기록된다. 매매 자체는 계속 진행되며, engine 로그에 `context 컨텍스트 준비 실패 — context는 부분/null로 기록됨` 경고가 함께 남는다. 분석 SQL은 이 경우를 NULL-safe하게 다룰 것.
 
 ## 합격 후
 
