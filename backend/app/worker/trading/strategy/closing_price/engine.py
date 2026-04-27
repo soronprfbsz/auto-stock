@@ -36,6 +36,61 @@ _DEFAULTS = {
 }
 
 
+def _build_candidate_context(
+    *,
+    candidate,
+    session,
+    captured_at: datetime,
+    trading_minute_kst: str,
+    captured_phase: str,
+    ai_assessment=None,
+):
+    """build_entry_context 래퍼.
+
+    스캐너가 만든 Candidate(ClosingPriceCandidate / BreakoutCandidate)는 isinstance 분기로
+    원래 build_entry_context를 거친다. _restore_candidates_from_db()가 만든
+    RestoredCandidate처럼 score 구성요소(volume_ratio 등) 원본 입력이 없는 경량 객체는
+    session·ai·total_score만 채우고 score_components에 ``_restored=True`` 마커를 둔다.
+    """
+    from app.worker.trading.strategy._shared.entry_context import (
+        build_entry_context,
+        serialize_ai_assessment,
+    )
+    from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
+    from app.worker.trading.strategy.closing_price.scanner import ClosingPriceCandidate
+
+    if isinstance(candidate, ClosingPriceCandidate):
+        strategy_type = "closing_price"
+    elif isinstance(candidate, BreakoutCandidate):
+        strategy_type = "breakout"
+    else:
+        return {
+            "captured_at": captured_at.isoformat(),
+            "captured_phase": captured_phase,
+            "session": {
+                "kospi_change_pct": session.kospi_change_pct,
+                "kosdaq_change_pct": session.kosdaq_change_pct,
+                "trading_minute_kst": trading_minute_kst,
+            },
+            "score_components": {
+                "total_score": float(getattr(candidate, "score", 0.0) or 0.0),
+                "_restored": True,
+            },
+            "ai": serialize_ai_assessment(ai_assessment),
+            "shadow": None,
+        }
+
+    return build_entry_context(
+        strategy_type=strategy_type,
+        candidate=candidate,
+        session=session,
+        captured_phase=captured_phase,
+        captured_at=captured_at,
+        trading_minute_kst=trading_minute_kst,
+        ai_assessment=ai_assessment,
+    )
+
+
 class ClosingPriceEngine(EngineBase):
     """종가베팅 엔진 (단테 Core)"""
 
@@ -56,6 +111,7 @@ class ClosingPriceEngine(EngineBase):
             default_strategy_type="closing_price",
         )
         self._risk_manager: RiskManager | None = None
+        self._index_session_provider = None  # type: ignore[assignment]
 
         self._cfg = dict(_DEFAULTS)
         self._scan_done_today: str = ""
@@ -63,6 +119,7 @@ class ClosingPriceEngine(EngineBase):
         self._exit_done_today: str = ""
         self._non_business_day_logged: str = ""
         self._candidates: list = []
+        self._ai_assessments_by_code: dict = {}
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
         self._parse_common_position_sizing(
@@ -206,6 +263,27 @@ class ClosingPriceEngine(EngineBase):
 
         logger.info(f"{label} 스캔 시작", strategy=self._strategy_type)
         kis_stock = await self._get_kis_stock()
+
+        from datetime import timezone
+
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
+
+        if self._index_session_provider is None:
+            self._index_session_provider = IndexSessionProvider(kis_stock)
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
         if self._strategy_type == "breakout":
             scanner = BreakoutScanner(scanner_cfg)
@@ -229,6 +307,7 @@ class ClosingPriceEngine(EngineBase):
 
         filtered = []
         ai_results: dict[str, str] = {}  # stock_code → 'buy' | 'skip' | 'error'
+        self._ai_assessments_by_code = {}
         for c, result in zip(targets, assessments):
             if isinstance(result, BaseException):
                 logger.warning(
@@ -241,6 +320,7 @@ class ClosingPriceEngine(EngineBase):
                 filtered.append(c)  # AI 실패 시 기술적 시그널 우선
                 continue
             assessment = result
+            self._ai_assessments_by_code[c.stock_code] = assessment
             decision = "hold" if assessment.verdict == "skip" else "buy"
             await save_ai_decision(
                 self._db,
@@ -310,7 +390,6 @@ class ClosingPriceEngine(EngineBase):
             logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
 
         logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
-        from app.common.logging.scan_logger import record_scan
 
         status = "no_data" if not raw_candidates else "success"
         base_message = f"{diagnostics.total_checked}종목 스캔 → {len(self._candidates)}건 후보"
@@ -347,6 +426,14 @@ class ClosingPriceEngine(EngineBase):
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
+                context=_build_candidate_context(
+                    candidate=c,
+                    session=session,
+                    captured_at=captured_at,
+                    trading_minute_kst=trading_minute_kst,
+                    captured_phase="candidate",
+                    ai_assessment=None,
+                ),
             )
 
         self._pipeline_ids: dict[str, str] = {}
@@ -376,6 +463,14 @@ class ClosingPriceEngine(EngineBase):
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
+                context=_build_candidate_context(
+                    candidate=c,
+                    session=session,
+                    captured_at=captured_at,
+                    trading_minute_kst=trading_minute_kst,
+                    captured_phase=phase,
+                    ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                ),
             )
             # AI 통과했지만 max_holdings cap으로 탈락 → 후속 기록
             if c.stock_code in filtered_codes and c.stock_code not in final_codes:
@@ -390,6 +485,14 @@ class ClosingPriceEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     strategy_type=self._strategy_type,
                     pipeline_id=pipe_id,
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="max_holdings_block",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
         for r in diagnostics.rejected:
             await record_scan_detail(
@@ -411,10 +514,37 @@ class ClosingPriceEngine(EngineBase):
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        from datetime import timezone
+
         from app.common.logging.scan_detail_logger import record_entry_detail
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
+
+        # session/시각 재계산 — IndexSessionProvider 5분 캐시 덕분에 _scan_candidates 직후라면 재호출 비용 없음
+        _kis_stock_for_session = await self._get_kis_stock()
+        if self._index_session_provider is None:
+            self._index_session_provider = IndexSessionProvider(_kis_stock_for_session)
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
 
         # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
         self._candidates = await self._restore_candidates_from_db()
+
+        if not self._ai_assessments_by_code:
+            logger.warning(
+                "entry-phase: AI assessments cache empty (likely restart) — context.ai will be null",
+                strategy=self._strategy_type,
+            )
 
         if not self._candidates:
             logger.info("종가베팅: 매수 후보 없음", strategy=self._strategy_type)
@@ -450,6 +580,14 @@ class ClosingPriceEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
                     score=c.score,
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="max_holdings_block",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
                 break
 
@@ -464,6 +602,14 @@ class ClosingPriceEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     block_reason="이미 보유 중",
                     score=c.score,
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="already_holding",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
                 continue
 
@@ -480,6 +626,14 @@ class ClosingPriceEngine(EngineBase):
                         trading_mode=self._trading_mode,
                         block_reason="현재가 조회 실패",
                         score=c.score,
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="price_block",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
                     )
                     continue
 
@@ -524,6 +678,14 @@ class ClosingPriceEngine(EngineBase):
                             block_reason=f"배분액={allocated:,}<price={current_price:,}",
                             price_at_event=current_price,
                             score=c.score,
+                            context=_build_candidate_context(
+                                candidate=c,
+                                session=session,
+                                captured_at=captured_at,
+                                trading_minute_kst=trading_minute_kst,
+                                captured_phase="capital_block",
+                                ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                            ),
                         )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
@@ -563,6 +725,14 @@ class ClosingPriceEngine(EngineBase):
                             block_reason=reason,
                             price_at_event=current_price,
                             score=c.score,
+                            context=_build_candidate_context(
+                                candidate=c,
+                                session=session,
+                                captured_at=captured_at,
+                                trading_minute_kst=trading_minute_kst,
+                                captured_phase="risk_block",
+                                ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                            ),
                         )
                         continue
 
@@ -611,6 +781,14 @@ class ClosingPriceEngine(EngineBase):
                         detail=f"매수 체결 qty={trade.quantity} price={trade.price}",
                         price_at_event=trade.price,
                         score=c.score,
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="entry_approved",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
                     )
                 else:
                     await record_entry_detail(
@@ -623,6 +801,14 @@ class ClosingPriceEngine(EngineBase):
                         block_reason=f"주문 실패 status={trade.status}",
                         price_at_event=current_price,
                         score=c.score,
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="entry_rejected",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
                     )
             except Exception as e:
                 logger.error(
@@ -640,6 +826,14 @@ class ClosingPriceEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     block_reason=f"예외: {str(e)[:100]}",
                     score=c.score,
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="entry_rejected",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
 
     # ── 매도 ─────────────────────────────────────────────

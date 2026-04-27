@@ -25,6 +25,55 @@ from app.worker.trading.strategy.pullback.scanner import PullbackScanner
 
 logger = structlog.get_logger()
 
+
+def _build_candidate_context(
+    *,
+    candidate,
+    session,
+    captured_at: datetime,
+    trading_minute_kst: str,
+    captured_phase: str,
+    ai_assessment=None,
+):
+    """build_entry_context 래퍼 — pullback 전용.
+
+    PullbackCandidate(스캐너 산출)는 정상 분기, RestoredCandidate처럼 score 구성요소 원본
+    입력이 없는 경량 객체는 score_components에 ``_restored=True`` 마커만 둔다.
+    """
+    from app.worker.trading.strategy._shared.entry_context import (
+        build_entry_context,
+        serialize_ai_assessment,
+    )
+    from app.worker.trading.strategy.pullback.scanner import PullbackCandidate
+
+    if isinstance(candidate, PullbackCandidate):
+        return build_entry_context(
+            strategy_type="pullback",
+            candidate=candidate,
+            session=session,
+            captured_phase=captured_phase,
+            captured_at=captured_at,
+            trading_minute_kst=trading_minute_kst,
+            ai_assessment=ai_assessment,
+        )
+
+    return {
+        "captured_at": captured_at.isoformat(),
+        "captured_phase": captured_phase,
+        "session": {
+            "kospi_change_pct": session.kospi_change_pct,
+            "kosdaq_change_pct": session.kosdaq_change_pct,
+            "trading_minute_kst": trading_minute_kst,
+        },
+        "score_components": {
+            "total_score": float(getattr(candidate, "score", 0.0) or 0.0),
+            "_restored": True,
+        },
+        "ai": serialize_ai_assessment(ai_assessment),
+        "shadow": None,
+    }
+
+
 _DEFAULTS = {
     "stop_loss_pct": -0.04,
     "take_profit_pct": 0.05,
@@ -55,6 +104,8 @@ class PullbackEngine(EngineBase):
             default_strategy_type="pullback",
         )
         self._risk_manager: RiskManager | None = None
+        self._index_session_provider = None  # type: ignore[assignment]
+        self._ai_assessments_by_code: dict = {}
 
         self._cfg = dict(_DEFAULTS)
         self._scan_done_today: str = ""
@@ -204,6 +255,27 @@ class PullbackEngine(EngineBase):
 
         logger.info("눌림목 반등 스캔 시작", strategy=self._strategy_type)
         kis_stock = await self._get_kis_stock()
+
+        from datetime import timezone
+
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
+
+        if self._index_session_provider is None:
+            self._index_session_provider = IndexSessionProvider(kis_stock)
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
         scanner = PullbackScanner(scanner_cfg)
         raw_candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
@@ -224,6 +296,7 @@ class PullbackEngine(EngineBase):
 
         filtered = []
         ai_results: dict[str, str] = {}  # stock_code → 'buy' | 'skip' | 'error'
+        self._ai_assessments_by_code = {}
         for c, result in zip(targets, assessments):
             if isinstance(result, BaseException):
                 logger.warning(
@@ -236,6 +309,7 @@ class PullbackEngine(EngineBase):
                 filtered.append(c)
                 continue
             assessment = result
+            self._ai_assessments_by_code[c.stock_code] = assessment
             decision = "hold" if assessment.verdict == "skip" else "buy"
             await save_ai_decision(
                 self._db,
@@ -313,6 +387,7 @@ class PullbackEngine(EngineBase):
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
+        self._pipeline_ids: dict[str, str] = {}
         self._scan_log_id = scan_log.id
 
         from uuid import uuid4
@@ -335,9 +410,16 @@ class PullbackEngine(EngineBase):
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
+                context=_build_candidate_context(
+                    candidate=c,
+                    session=session,
+                    captured_at=captured_at,
+                    trading_minute_kst=trading_minute_kst,
+                    captured_phase="candidate",
+                    ai_assessment=None,
+                ),
             )
 
-        self._pipeline_ids: dict[str, str] = {}
         final_codes = {c.stock_code for c in self._candidates}
         filtered_codes = {c.stock_code for c in filtered}
         for c in raw_candidates:
@@ -362,6 +444,14 @@ class PullbackEngine(EngineBase):
                 trading_mode=self._trading_mode,
                 strategy_type=self._strategy_type,
                 pipeline_id=pipe_id,
+                context=_build_candidate_context(
+                    candidate=c,
+                    session=session,
+                    captured_at=captured_at,
+                    trading_minute_kst=trading_minute_kst,
+                    captured_phase=phase,
+                    ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                ),
             )
             # AI 통과했지만 max_holdings cap으로 탈락 → 후속 기록
             if c.stock_code in filtered_codes and c.stock_code not in final_codes:
@@ -376,6 +466,14 @@ class PullbackEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     strategy_type=self._strategy_type,
                     pipeline_id=pipe_id,
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="max_holdings_block",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
         for r in diagnostics.rejected:
             await record_scan_detail(
@@ -403,6 +501,7 @@ class PullbackEngine(EngineBase):
         block_reason: str | None = None,
         price_at_event: int | None = None,
         detail: str | None = None,
+        context: dict | None = None,
     ) -> None:
         """후보가 매수 단계에서 어디까지 진행됐는지 기록한다."""
         if not self._scan_log_id:
@@ -423,13 +522,42 @@ class PullbackEngine(EngineBase):
             price_at_event=price_at_event,
             strategy_type=self._strategy_type,
             pipeline_id=getattr(self, "_pipeline_ids", {}).get(candidate.stock_code),
+            context=context,
         )
         await self._db.commit()
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        from datetime import timezone
+
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
+
+        # session/시각 재계산 — IndexSessionProvider 5분 캐시 덕분에 _scan_candidates 직후라면 재호출 비용 없음
+        _kis_stock_for_session = await self._get_kis_stock()
+        if self._index_session_provider is None:
+            self._index_session_provider = IndexSessionProvider(_kis_stock_for_session)
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+
         # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
         self._candidates = await self._restore_candidates_from_db()
+
+        if not self._ai_assessments_by_code:
+            logger.warning(
+                "entry-phase: AI assessments cache empty (likely restart) — context.ai will be null",
+                strategy=self._strategy_type,
+            )
 
         if not self._candidates:
             logger.info("눌림목 반등: 매수 후보 없음", strategy=self._strategy_type)
@@ -460,19 +588,51 @@ class PullbackEngine(EngineBase):
                     c,
                     "max_holdings_block",
                     block_reason=f"최대 보유 종목 수 제한({max_holdings}개) 도달",
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="max_holdings_block",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
                 break
 
             existing = await self._portfolio.get_holding(c.stock_code)
             if existing:
-                await self._record_entry_detail(c, "already_holding", block_reason="이미 보유 중")
+                await self._record_entry_detail(
+                    c,
+                    "already_holding",
+                    block_reason="이미 보유 중",
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="already_holding",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
+                )
                 continue
 
             try:
                 price_data = await kis_stock.get_price(c.stock_code)
                 current_price = price_data.current_price
                 if current_price <= 0:
-                    await self._record_entry_detail(c, "price_block", block_reason="현재가 조회 실패")
+                    await self._record_entry_detail(
+                        c,
+                        "price_block",
+                        block_reason="현재가 조회 실패",
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="price_block",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
+                    )
                     continue
 
                 # entry_score 기반 3-tier 포지션 사이징
@@ -511,6 +671,14 @@ class PullbackEngine(EngineBase):
                             "capital_block",
                             block_reason=f"배분액={allocated:,}<price={current_price:,}",
                             price_at_event=current_price,
+                            context=_build_candidate_context(
+                                candidate=c,
+                                session=session,
+                                captured_at=captured_at,
+                                trading_minute_kst=trading_minute_kst,
+                                captured_phase="capital_block",
+                                ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                            ),
                         )
                         continue
                     total_asset = await self._portfolio.get_total_asset()
@@ -545,6 +713,14 @@ class PullbackEngine(EngineBase):
                             "risk_block",
                             block_reason=reason,
                             price_at_event=current_price,
+                            context=_build_candidate_context(
+                                candidate=c,
+                                session=session,
+                                captured_at=captured_at,
+                                trading_minute_kst=trading_minute_kst,
+                                captured_phase="risk_block",
+                                ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                            ),
                         )
                         continue
 
@@ -588,6 +764,14 @@ class PullbackEngine(EngineBase):
                         "entry",
                         price_at_event=trade.price,
                         detail=f"매수 완료 quantity={trade.quantity} price={trade.price}",
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="entry",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
                     )
                 else:
                     await self._record_entry_detail(
@@ -595,6 +779,14 @@ class PullbackEngine(EngineBase):
                         "order_failed",
                         block_reason=trade.error_message or trade.status,
                         price_at_event=current_price,
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="order_failed",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
                     )
             except Exception as e:
                 logger.error(
@@ -607,6 +799,14 @@ class PullbackEngine(EngineBase):
                     c,
                     "order_failed",
                     block_reason=str(e),
+                    context=_build_candidate_context(
+                        candidate=c,
+                        session=session,
+                        captured_at=captured_at,
+                        trading_minute_kst=trading_minute_kst,
+                        captured_phase="order_failed",
+                        ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                    ),
                 )
 
     # ── 매도 (분할 익절) ─────────────────────────────────

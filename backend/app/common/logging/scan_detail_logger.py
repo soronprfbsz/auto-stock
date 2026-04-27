@@ -93,6 +93,7 @@ async def record_entry_detail(
     detail: str = "",
     price_at_event: int | None = None,
     score: float | None = None,
+    context: dict | None = None,
 ) -> None:
     """매수 단계 이벤트를 기존 ai_pass 파이프라인에 이어 기록.
 
@@ -117,5 +118,6 @@ async def record_entry_detail(
         trading_mode=trading_mode,
         strategy_type=strategy_type,
         pipeline_id=pipeline_id,
+        context=context,
     )
     await db.commit()
