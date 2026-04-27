@@ -1327,10 +1327,13 @@ class SwingEngine(EngineBase):
                         sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
 
                     # 3. 분할 익절 (+6%에서 50%)
+                    # 단, 한 번에 전량 익절(take_profit) 임계까지 도달했으면 분할 건너뛰고
+                    # 전량 익절 직행. 시초가 갭 등으로 큰 폭 상승 시 다음 호출(다음 날 14:00)
+                    # 까지 잔여 보유하는 시간 노출을 막는다.
                     if (
                         not sell_reason
                         and partial_tp > 0
-                        and pnl_pct >= partial_tp
+                        and partial_tp <= pnl_pct < take_profit
                         and h.stock_code not in self._partial_done
                     ):
                         sell_reason = f"1차 익절 ({pnl_pct:.1%})"

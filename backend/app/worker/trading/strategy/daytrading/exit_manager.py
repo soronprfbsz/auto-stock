@@ -150,8 +150,10 @@ class DayTradingExitManager(ExitStateMixin):
             self._vwap_exit_confirm_count[stock_code] = 0
             self._last_confirm_minute.pop(stock_code, None)
 
-        # 4. 1차 분할 익절 (+2.5% → 50%)
-        if not self._is_partial_done(stock_code) and pnl_pct >= self._tp1_pct:
+        # 4. 1차 분할 익절 (+2.5% → 40%)
+        # 단, 한 번에 전량 익절(_tp2_pct) 임계까지 도달했으면 분할 건너뛰고 full_tp 직행.
+        # (시초가 갭 등으로 큰 폭 상승 시 분할 → 잔여라는 시간차 매도를 막음)
+        if not self._is_partial_done(stock_code) and self._tp1_pct <= pnl_pct < self._tp2_pct:
             if has_net_profit(buy_price, current_price, quantity=1):
                 self._mark_partial_done(stock_code)
                 logger.info("데이트레이딩 1차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
