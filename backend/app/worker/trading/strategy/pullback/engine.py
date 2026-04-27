@@ -86,6 +86,42 @@ _DEFAULTS = {
 }
 
 
+def compute_partial_exit_plan(
+    *,
+    quantity: int,
+    pnl_pct: float,
+    levels: list[tuple[float, float]],
+    done_level: int,
+) -> tuple[int, int, int]:
+    """현재 pnl이 도달한 최고 단계까지 한 번에 매도하는 계획을 반환한다.
+
+    시초가 갭 등으로 한 호출에 여러 단계를 동시 충족하면 누적 sell_ratio로 한 번에 매도.
+    마지막 단계 도달 시 sell_ratio 무시하고 잔여 전량 매도.
+
+    Returns:
+        (sell_qty, last_reached_index, next_done_level)
+        - sell_qty=0 이면 매도 없음 (어느 단계도 도달 못 함)
+        - last_reached_index: 마지막으로 도달한 단계 인덱스 (sell 발생 시에만 의미)
+        - next_done_level: 처리 완료 후 갱신할 done_level 값
+    """
+    max_reached = done_level - 1
+    for i in range(done_level, len(levels)):
+        if pnl_pct >= levels[i][0]:
+            max_reached = i
+        else:
+            break
+    if max_reached < done_level:
+        return 0, done_level, done_level
+
+    is_last = max_reached == len(levels) - 1
+    if is_last:
+        sell_qty = quantity
+    else:
+        cumulative_ratio = sum(levels[i][1] for i in range(done_level, max_reached + 1))
+        sell_qty = max(1, min(quantity, int(quantity * cumulative_ratio)))
+    return sell_qty, max_reached, max_reached + 1
+
+
 class PullbackEngine(EngineBase):
     """종가 눌림목 반등 엔진"""
 
@@ -844,33 +880,35 @@ class PullbackEngine(EngineBase):
                     await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}")
                     continue
 
-                # 분할 익절 체크 — levels는 (pct, sell_ratio) 튜플 리스트.
-                # 마지막 단계는 sell_ratio 무시하고 잔여 전량 매도.
+                # 분할 익절 체크 — 옵션 B 누적 매도:
+                # 한 호출에서 done_level부터 pnl이 도달한 최고 단계까지 한 번에 처리.
+                # 시초가 갭 등으로 마지막 단계까지 도달 시 sell_ratio 무시하고 잔여 전량.
                 done_level = self._partial_exit_done.get(h.stock_code, 0)
-                level_pct, level_ratio = levels[done_level] if done_level < len(levels) else (0.0, 0.0)
-                if done_level < len(levels) and pnl_pct >= level_pct:
+                sell_qty, last_reached, next_done = compute_partial_exit_plan(
+                    quantity=h.quantity,
+                    pnl_pct=pnl_pct,
+                    levels=levels,
+                    done_level=done_level,
+                )
+                if sell_qty > 0:
                     total_parts = len(levels)
-                    is_last_level = done_level == len(levels) - 1
-                    if is_last_level:
-                        sell_qty = h.quantity
-                    else:
-                        sell_qty = max(1, int(h.quantity * level_ratio))
-                        if sell_qty > h.quantity:
-                            sell_qty = h.quantity
-
+                    last_pct_pct = levels[last_reached][0] * 100
+                    step_label = (
+                        f"{done_level + 1}/{total_parts}"
+                        if last_reached == done_level
+                        else f"{done_level + 1}~{last_reached + 1}/{total_parts}"
+                    )
                     stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
-                    level_pct_pct = level_pct * 100
                     logger.info(
                         "눌림목 분할 익절",
                         stock_code=h.stock_code,
-                        level=f"+{level_pct_pct:.0f}%",
-                        step=f"{done_level + 1}/{total_parts}",
-                        ratio=f"{level_ratio * 100:.0f}%",
+                        level=f"+{last_pct_pct:.0f}%",
+                        step=step_label,
                         quantity=sell_qty,
                         pnl=f"{pnl_pct:.1%}",
                         strategy=self._strategy_type,
                     )
-                    sell_reason = f"분할익절 +{level_pct_pct:.0f}% ({done_level + 1}/{total_parts})"[:64]
+                    sell_reason = f"분할익절 +{last_pct_pct:.0f}% ({step_label})"[:64]
                     trade = await self._execute_sell(
                         h.stock_code,
                         sell_qty,
@@ -891,7 +929,7 @@ class PullbackEngine(EngineBase):
                                 profit,
                                 total_asset,
                             )
-                        self._partial_exit_done[h.stock_code] = done_level + 1
+                        self._partial_exit_done[h.stock_code] = next_done
                     continue
 
                 # 시간 만료: 잔여 전량 청산
