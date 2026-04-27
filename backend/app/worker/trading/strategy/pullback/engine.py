@@ -377,6 +377,7 @@ class PullbackEngine(EngineBase):
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
+        self._pipeline_ids: dict[str, str] = {}
         self._scan_log_id = scan_log.id
 
         from uuid import uuid4
@@ -409,7 +410,6 @@ class PullbackEngine(EngineBase):
                 ),
             )
 
-        self._pipeline_ids: dict[str, str] = {}
         final_codes = {c.stock_code for c in self._candidates}
         filtered_codes = {c.stock_code for c in filtered}
         for c in raw_candidates:

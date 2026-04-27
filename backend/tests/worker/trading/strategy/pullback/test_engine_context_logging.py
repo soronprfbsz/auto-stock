@@ -15,8 +15,8 @@ def _fake_pullback_candidate():
         high_change_pct=0.10,
         pullback_pct=0.07,
         trading_value=200_000_000_000,
-        ma5=13800.0,
-        ma20=13200.0,
+        ma5=13800.0,  # required by dataclass; not surfaced in score_components
+        ma20=13200.0,  # required by dataclass; not surfaced in score_components
         score=100.0,
         detail="",
     )
@@ -61,3 +61,4 @@ def test_restored_candidate_context_uses_fallback():
     )
     assert ctx["score_components"] == {"total_score": 88.0, "_restored": True}
     assert ctx["captured_phase"] == "entry_approved"
+    assert ctx["session"]["kospi_change_pct"] == +0.30
