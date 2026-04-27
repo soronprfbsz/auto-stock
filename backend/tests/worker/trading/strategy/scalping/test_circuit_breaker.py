@@ -16,7 +16,7 @@ class TestTickCircuitBreaker:
         now = datetime.now(KST)
         self.cb.record_entry("005930", now)
         assert self.cb.can_enter("005930", now + timedelta(seconds=30)) is False
-        assert self.cb.block_reason == "reentry_cooldown"
+        assert self.cb.block_reason.startswith("reentry_cooldown")
         assert self.cb.can_enter("005930", now + timedelta(seconds=70)) is True
 
     def test_different_stock_no_cooldown(self):

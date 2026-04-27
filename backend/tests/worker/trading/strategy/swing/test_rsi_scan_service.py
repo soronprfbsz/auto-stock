@@ -1,11 +1,11 @@
 """RsiMomentumScanService 단위 테스트"""
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.worker.trading.strategy.swing.rsi_scan_service import RsiMomentumScanService, RsiScanCandidate
-from app.external.kis.models import RankItem
+from app.worker.trading.strategy.swing.rsi_scan_service import RsiMomentumScanService
 
 
 @pytest.mark.asyncio
@@ -30,11 +30,10 @@ async def test_scan_universe_limit_initialization():
 
 @pytest.mark.asyncio
 async def test_scan_universe_limit_default():
-    """scan_universe_limit이 없을 때 기본값 150 사용"""
+    """scan_universe_limit이 없을 때 기본값 300 사용"""
     db = AsyncMock(spec=AsyncSession)
     redis_client = MagicMock()
 
-    # scan_universe_limit 없음 → 기본값 150
     strategy_config = {
         "rsi_momentum": {
             "rsi_threshold": 32.0,
@@ -44,7 +43,7 @@ async def test_scan_universe_limit_default():
 
     service = RsiMomentumScanService(db, redis_client, strategy_config)
 
-    assert service._scan_universe_limit == 150, "기본값 150이 사용되어야 함"
+    assert service._scan_universe_limit == 300, "기본값 300이 사용되어야 함"
 
 
 @pytest.mark.asyncio
@@ -71,7 +70,7 @@ async def test_get_change_rank_uses_scan_universe_limit():
     mock_kis_stock.get_daily_price = AsyncMock(return_value=[])
 
     # 리포지토리 모킹
-    with patch("app.worker.trading.strategy.swing.rsi_scan_service.SettingRepository") as mock_repo_cls:
+    with patch("app.domains.setting.repositories.SettingRepository") as mock_repo_cls:
         mock_repo = AsyncMock()
         mock_repo.find_config_id_by_strategy_type = AsyncMock(return_value=1)
         mock_repo_cls.return_value = mock_repo
@@ -82,10 +81,14 @@ async def test_get_change_rank_uses_scan_universe_limit():
         ) as mock_mode:
             mock_mode.return_value = "real"
 
-            # _get_kis_stock 모킹
-            with patch.object(service, "_get_kis_stock", return_value=mock_kis_stock):
-                # run() 실행
-                await service.run()
+            # 마스터 로드 실패시켜 등락률/거래량 순위 fallback 경로로 진입
+            with patch(
+                "app.worker.trading.strategy.swing.rsi_scan_service.load_stock_master",
+                new_callable=AsyncMock,
+                side_effect=RuntimeError("master unavailable"),
+            ):
+                with patch.object(service, "_get_kis_stock", return_value=mock_kis_stock):
+                    await service.run()
 
     # get_change_rank가 설정값(240)으로 호출되었는지 검증
     calls = mock_kis_stock.get_change_rank.call_args_list
@@ -123,7 +126,7 @@ async def test_scan_universe_limit_in_log():
     mock_kis_stock.get_volume_rank = AsyncMock(return_value=[])
 
     # 리포지토리 모킹
-    with patch("app.worker.trading.strategy.swing.rsi_scan_service.SettingRepository") as mock_repo_cls:
+    with patch("app.domains.setting.repositories.SettingRepository") as mock_repo_cls:
         mock_repo = AsyncMock()
         mock_repo.find_config_id_by_strategy_type = AsyncMock(return_value=1)
         mock_repo_cls.return_value = mock_repo

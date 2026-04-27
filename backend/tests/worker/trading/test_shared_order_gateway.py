@@ -53,7 +53,7 @@ async def test_same_stock_orders_serialized(gateway, mock_kis_stock):
     mock_kis_stock.sell_order = fast_sell
     gateway._db.execute.return_value = MagicMock(
         scalar_one_or_none=MagicMock(
-            return_value=SimpleNamespace(quantity=5, average_buy_price=70000)
+            return_value=SimpleNamespace(quantity=5, average_buy_price=70000, stock_name="삼성전자")
         )
     )
 
@@ -82,9 +82,7 @@ async def test_sell_rejected_without_strategy_holding(gateway, mock_kis_stock):
 async def test_sell_capped_to_strategy_holding_quantity(gateway, mock_kis_stock):
     """요청 수량이 해당 전략 holding보다 크면 자기 전략 수량까지만 매도한다."""
     gateway._db.execute.return_value = MagicMock(
-        scalar_one_or_none=MagicMock(
-            return_value=SimpleNamespace(quantity=3, average_buy_price=70000)
-        )
+        scalar_one_or_none=MagicMock(return_value=SimpleNamespace(quantity=3, average_buy_price=70000))
     )
 
     with patch("app.worker.trading.executor.base_executor.IS_DEV", False):

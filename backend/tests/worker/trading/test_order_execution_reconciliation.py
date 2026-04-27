@@ -15,16 +15,18 @@ async def test_execute_order_uses_kis_execution_fill_price_and_quantity(monkeypa
     monkeypatch.setattr(base_executor, "IS_DEV", False)
     kis = MagicMock()
     kis.buy_order = AsyncMock(return_value=SimpleNamespace(is_success=True, order_no="ORD123", message=""))
-    kis.get_executions = AsyncMock(return_value=[
-        SimpleNamespace(
-            order_no="ORD123",
-            quantity=8,
-            total_amount=8080,
-            price=1010,
-            order_date="20260407",
-            order_time="131021",
-        )
-    ])
+    kis.get_executions = AsyncMock(
+        return_value=[
+            SimpleNamespace(
+                order_no="ORD123",
+                quantity=8,
+                total_amount=8080,
+                price=1010,
+                order_date="20260407",
+                order_time="131021",
+            )
+        ]
+    )
     db = AsyncMock()
     db.add = MagicMock()
     db.commit = AsyncMock()
@@ -39,7 +41,7 @@ async def test_execute_order_uses_kis_execution_fill_price_and_quantity(monkeypa
         10,
         0,
         estimated_price=1000,
-        trading_mode="mock",
+        trading_mode="real",
     )
 
     assert trade.price == 1010
