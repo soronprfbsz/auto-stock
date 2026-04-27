@@ -35,3 +35,15 @@ async def test_fetch_refreshes_after_ttl():
     assert first.kospi_change_pct == -1.42
     assert second.kospi_change_pct == +0.30
     assert client.get_index_change_rate.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_fetch_returns_none_session_on_kis_failure(caplog):
+    client = AsyncMock()
+    client.get_index_change_rate = AsyncMock(side_effect=RuntimeError("KIS down"))
+    now = datetime(2026, 4, 28, 6, 20, 0, tzinfo=timezone.utc)
+    provider = IndexSessionProvider(client, ttl=timedelta(minutes=5), now_fn=lambda: now)
+
+    result = await provider.fetch()
+
+    assert result == IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)

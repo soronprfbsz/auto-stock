@@ -266,13 +266,23 @@ class ClosingPriceEngine(EngineBase):
 
         from datetime import timezone
 
-        from app.common.market.index_session import IndexSessionProvider
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
 
         if self._index_session_provider is None:
             self._index_session_provider = IndexSessionProvider(kis_stock)
-        session = await self._index_session_provider.fetch()
-        trading_minute_kst = datetime.now(KST).strftime("%H:%M")
-        captured_at = datetime.now(timezone.utc)
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
 
         scanner_cfg = (self._injected_config or {}).get("scanner", {})
         if self._strategy_type == "breakout":
@@ -507,15 +517,25 @@ class ClosingPriceEngine(EngineBase):
         from datetime import timezone
 
         from app.common.logging.scan_detail_logger import record_entry_detail
-        from app.common.market.index_session import IndexSessionProvider
+        from app.common.market.index_session import IndexSession, IndexSessionProvider
 
         # session/시각 재계산 — IndexSessionProvider 5분 캐시 덕분에 _scan_candidates 직후라면 재호출 비용 없음
         _kis_stock_for_session = await self._get_kis_stock()
         if self._index_session_provider is None:
             self._index_session_provider = IndexSessionProvider(_kis_stock_for_session)
-        session = await self._index_session_provider.fetch()
-        captured_at = datetime.now(timezone.utc)
-        trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        try:
+            session = await self._index_session_provider.fetch()
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
+        except Exception as e:
+            logger.warning(
+                "context 컨텍스트 준비 실패 — context는 부분/null로 기록됨",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+            session = IndexSession(kospi_change_pct=None, kosdaq_change_pct=None)
+            captured_at = datetime.now(timezone.utc)
+            trading_minute_kst = datetime.now(KST).strftime("%H:%M")
 
         # 항상 DB에서 대표 후보만 재조회 (대표 선정 배치 이후 상태 반영)
         self._candidates = await self._restore_candidates_from_db()
