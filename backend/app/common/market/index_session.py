@@ -6,10 +6,11 @@
 TTL 기본 5분으로 한 사이클당 1회만 실호출되도록 한다.
 """
 
-import structlog
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
+
+import structlog
 
 logger = structlog.get_logger()
 
