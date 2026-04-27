@@ -103,6 +103,30 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
       ? (() => { const v = cfg.minRsiMomentumScore ?? cfg.min_rsi_momentum_score; return v != null ? Math.round(Number(v)) : null; })()
       : normalizeScore(cfg.minAiScore ?? cfg.min_ai_score);
     const rsiThr: number = cfg.rsiThreshold ?? cfg.rsi_threshold ?? 30;
+
+    let sellTiming: string;
+    if (isRsi) {
+      sellTiming = `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`;
+    } else {
+      // swing(공시): 분할익절 / 무반응 정리도 코드 동작이므로 화면에 명시.
+      const parts: string[] = [`손절 ${pctText(sl)}`];
+      if (ex.partialTpPct != null && ex.partialTpRatio != null) {
+        const ratioPct = Math.round(Number(ex.partialTpRatio) * 100);
+        parts.push(`분할익절 ${pctText(ex.partialTpPct, 1, true)}(${ratioPct}%)`);
+      }
+      parts.push(`익절 ${pctText(tp, 1, true)}`);
+      const noReaction = exitRules.no_reaction ?? exitRules.noReaction;
+      const isNoReactionEnabled = noReaction?.is_enabled ?? noReaction?.isEnabled;
+      if (isNoReactionEnabled) {
+        const nrDays = noReaction.days ?? 3;
+        const nrMin = noReaction.min_profit_pct ?? noReaction.minProfitPct ?? 0.01;
+        const nrMinPct = (Number(nrMin) * 100).toFixed(0);
+        parts.push(`무반응 ${nrDays}일+${nrMinPct}%미만`);
+      }
+      parts.push(`최대 ${md}거래일`);
+      sellTiming = parts.join(" / ");
+    }
+
     return {
       summary: guide.summary || "후보 스캔과 점수 기준을 통과한 종목을 다음 거래일에 진입하는 스윙 전략입니다.",
       buyTiming: isRsi
@@ -111,7 +135,7 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
             ? `점수 ${score}/100 이상 통과 종목만 다음 거래일에 매수`
             : "점수 기준 통과 종목만 다음 거래일에 매수"),
       holdTiming: "매일 보유 종목의 손절, 익절, 기간만료 조건을 점검",
-      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / 최대 ${md}거래일`,
+      sellTiming,
     };
   }
 
