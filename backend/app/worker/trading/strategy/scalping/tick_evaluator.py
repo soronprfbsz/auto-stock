@@ -87,13 +87,14 @@ MAX_PULLBACK_ATTEMPTS_PER_WAVE = 1  # 1파만 허용
 # 당일 고가가 전일 종가 대비 이 비율 이상 상승해야 "대장주"로 간주
 MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
 
-# 5분봉 추세 게이트 (마하세븐: 5분봉 차트로 상승 추세 확인)
-# 직전 3개 5분봉 중 N개 이상 양봉 + 최근 종가 > 이전 종가 요구.
-# 장 시작 후 15분 미만(5분봉 3개 확보 전)은 엄격 차단.
-MIN_5M_UP_CANDLES = 2  # 3개 5분봉 중 2개 이상 양봉
-# 2026-04-27: range_bottom_entry(눌림목 진입) 신호와 모순되어 False로 변경.
-# 눌림목은 정의상 직전 봉이 음봉/횡보인데 last_close 상승을 강제하면 진입 시점이 항상 막힌다.
-REQUIRE_5M_RISING_CLOSE = False
+# 5분봉 추세 게이트 (옵션 B+D — 마하세븐 원칙 + 눌림목 호환)
+# 옵션 B: 직전 3개 5분봉이 모두 음봉이면 차단 (하락 가속)
+# 옵션 D: 직전 3개 5분봉의 종가가 strictly decreasing이면 차단 (거시 약세)
+# 그 외는 통과 — 눌림목 진입(1~2봉 음봉, 마지막 회복) 허용.
+# 2026-04-27: 기존 "양봉 N/3 이상 + last_close 상승" 강제는 마하세븐의 눌림목 매매 원칙과
+# 직접 모순되어 폐기. 아래 두 상수/파라미터는 후방 호환을 위해 유지하되 새 로직에서 사용 안 함.
+MIN_5M_UP_CANDLES = 2  # deprecated — 새 게이트는 옵션 B+D 사용
+REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D 사용
 
 
 @dataclass(slots=True)
@@ -283,19 +284,21 @@ class TickEventEvaluator:
         )
 
     def _check_5m_uptrend(self, stock_code: str) -> tuple[bool, str]:
-        """직전 3개 5분봉을 기반으로 상승 추세 판정. (통과, 실패사유).
+        """5분봉 거시 추세 게이트 (마하세븐 원칙 + 눌림목 호환).
 
-        조건:
-          1. 1분봉 최소 15개 확보 (=5분봉 3개)
-          2. 직전 3개 5분봉 중 `min_5m_up_candles`개 이상 양봉
-          3. require_5m_rising_close=True면 최근 5분봉 종가 > 이전 5분봉 종가
+        옵션 B+D 결합 (2026-04-27 재설계):
+          - B: 직전 3개 5분봉이 모두 음봉이면 차단 (하락 가속)
+          - D: 직전 3개 5분봉의 종가가 strictly decreasing이면 차단 (거시 우하향)
+          - 그 외 통과 — 눌림목 진입(1~2봉 음봉, 마지막 회복)은 허용
+
+        선행 조건: 1분봉 15개 이상(=5분봉 3개) 확보.
         """
         candles = self._minute_candles.get(stock_code, [])
         if len(candles) < 15:
             return False, f"minutes={len(candles)}<15_insufficient"
         # candles 는 최신 먼저 (index 0이 현재분). 오래된 순으로 정렬 후 최근 15분 추출
         recent15 = list(reversed(candles[:15]))  # 오래된 순 15개
-        # 5개씩 3그룹으로 묶기
+        # 5개씩 3그룹으로 묶어 5분봉 3개로 집계 (agg_5m[0]=oldest, agg_5m[2]=newest)
         groups = [recent15[i : i + 5] for i in range(0, 15, 5)]
         agg_5m: list[dict] = []
         for g in groups:
@@ -311,11 +314,18 @@ class TickEventEvaluator:
             )
         if len(agg_5m) < 3:
             return False, f"aggregated_5m={len(agg_5m)}<3"
-        up_count = sum(1 for c in agg_5m if c["close"] > c["open"])
-        if up_count < self._min_5m_up_candles:
-            return False, f"up={up_count}<min={self._min_5m_up_candles}"
-        if self._require_5m_rising_close and agg_5m[-1]["close"] <= agg_5m[-2]["close"]:
-            return False, (f"last_close={int(agg_5m[-1]['close'])}<=prev={int(agg_5m[-2]['close'])}_not_rising")
+
+        closes = [c["close"] for c in agg_5m]
+        bearish_count = sum(1 for c in agg_5m if c["close"] < c["open"])
+
+        # B: 3봉 모두 음봉 — 명백한 하락 가속
+        if bearish_count == 3:
+            return False, (f"5m_all_bearish(closes={int(closes[0])},{int(closes[1])},{int(closes[2])})")
+
+        # D: 종가 strictly decreasing — 거시 우하향
+        if closes[0] > closes[1] > closes[2]:
+            return False, (f"5m_decreasing_close({int(closes[0])}>{int(closes[1])}>{int(closes[2])})")
+
         return True, "ok"
 
     # ── 이벤트 주입 ───────────────────────────────────
@@ -448,14 +458,11 @@ class TickEventEvaluator:
             return None, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct}%)"
 
         # 1-1. 5일선 이탈 — 마하세븐 핵심 원칙 (일봉 추세 꺾임 종목 제외)
-        # 현재가가 5MA 아래면 당일 장마감까지 블랙리스트
+        # 5MA 아래면 1시간 블랙리스트 — 그 사이 5일선 회복 시 재진입 가능.
+        # (이전: 종일 차단. 약세장에서 종일 회복 못 한 종목과 일시 이탈을 구분 못 했음)
         ma5 = self._ma5.get(stock_code, 0.0)
         if ma5 > 0 and current_price < ma5:
-            # 장마감(15:30)까지 차단
-            end_of_day = now.replace(hour=15, minute=30, second=0, microsecond=0)
-            if end_of_day <= now:
-                end_of_day = now + timedelta(hours=1)
-            self._blacklist[stock_code] = end_of_day
+            self._blacklist[stock_code] = now + timedelta(hours=1)
             self._blacklist_reasons[stock_code] = "below_ma5"
             return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
 

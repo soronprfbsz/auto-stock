@@ -1,18 +1,17 @@
 """5분봉 추세 게이트 (`_check_5m_uptrend`) + range_bottom 우회 단위 테스트.
 
-2026-04-27 거래일에 5min_downtrend 898건 / 거래 0건이 관찰되어 적용한 fix:
-  - Fix 1: REQUIRE_5M_RISING_CLOSE 기본값을 False로 (last_close 강제 상승 조건 제거)
-  - Fix 2: range_bottom 후보일 때 5min gate 우회 (눌림목 신호와 모순 해소)
+2026-04-27 거래일에 5min_downtrend 898건 / 거래 0건이 관찰되어 마하세븐 원칙을
+재해석하고 게이트를 옵션 B+D로 재설계:
+  - 옵션 B: 직전 3개 5분봉 모두 음봉이면 차단 (하락 가속)
+  - 옵션 D: 직전 3개 5분봉의 종가가 strictly decreasing이면 차단 (거시 우하향)
+  - 그 외 통과 — 눌림목 진입(직전 1~2봉 음봉)을 허용해 range_bottom_entry 신호와의 모순 해소.
 """
 
 from datetime import datetime
 
 from app.common.market.timezone import KST
 from app.worker.trading.strategy.scalping.candle import Candle
-from app.worker.trading.strategy.scalping.tick_evaluator import (
-    REQUIRE_5M_RISING_CLOSE,
-    TickEventEvaluator,
-)
+from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
 from app.worker.trading.strategy.scalping.tick_window import TickWindow
 
 
@@ -42,11 +41,23 @@ def _make_15_candles_pattern(group_open_close: list[tuple[float, float]]) -> lis
     return list(reversed(candles))
 
 
-def test_default_does_not_require_rising_close():
-    """Fix 1: 기본 evaluator는 last_close 상승을 요구하지 않는다."""
-    assert REQUIRE_5M_RISING_CLOSE is False, "기본값이 False여야 한다 (Fix 1)"
+# ── 옵션 B+D 게이트 ──
+
+
+def test_passes_when_all_three_bars_bullish():
+    """3봉 모두 양봉 + 종가 우상향이면 통과 (정상 추세)."""
     e = TickEventEvaluator()
-    # 3개 5분봉 모두 양봉, 마지막 close == 직전 close (이전 동작에서는 not_rising으로 차단)
+    candles = _make_15_candles_pattern([(100, 105), (105, 108), (108, 110)])
+    e.update_minute_candles("000001", candles)
+
+    ok, reason = e._check_5m_uptrend("000001")
+
+    assert ok is True, f"통과해야 하지만 실패: {reason}"
+
+
+def test_passes_when_last_close_equal_to_prev():
+    """양봉 3/3 + 마지막 close == 직전 close — 옵션 B+D 모두 미발동, 통과."""
+    e = TickEventEvaluator()
     candles = _make_15_candles_pattern([(100, 105), (102, 108), (105, 108)])
     e.update_minute_candles("000001", candles)
 
@@ -55,20 +66,8 @@ def test_default_does_not_require_rising_close():
     assert ok is True, f"통과해야 하지만 실패: {reason}"
 
 
-def test_explicit_require_rising_close_still_blocks():
-    """후방 호환: 명시적으로 require_5m_rising_close=True를 주면 기존 동작 유지."""
-    e = TickEventEvaluator(require_5m_rising_close=True)
-    candles = _make_15_candles_pattern([(100, 105), (102, 108), (105, 108)])
-    e.update_minute_candles("000001", candles)
-
-    ok, reason = e._check_5m_uptrend("000001")
-
-    assert ok is False
-    assert "not_rising" in reason
-
-
-def test_5m_gate_blocks_when_zero_up_candles():
-    """3개 5분봉 모두 음봉이면 차단 — Fix 1이 이 동작을 깨지 않음."""
+def test_blocks_when_all_three_bars_bearish():
+    """옵션 B: 직전 3개 5분봉 모두 음봉이면 차단."""
     e = TickEventEvaluator()
     candles = _make_15_candles_pattern([(110, 105), (108, 102), (105, 100)])
     e.update_minute_candles("000001", candles)
@@ -76,22 +75,50 @@ def test_5m_gate_blocks_when_zero_up_candles():
     ok, reason = e._check_5m_uptrend("000001")
 
     assert ok is False
-    assert "up=0" in reason
+    assert "5m_all_bearish" in reason
 
 
-def test_5m_gate_blocks_when_only_one_up_candle():
-    """양봉이 1개뿐이면 차단 — Fix 1이 이 동작을 깨지 않음."""
+def test_blocks_when_closes_strictly_decreasing():
+    """옵션 D: 종가가 strictly decreasing이면 양봉 섞여 있어도 차단."""
     e = TickEventEvaluator()
-    candles = _make_15_candles_pattern([(110, 100), (102, 110), (110, 100)])
+    # 그룹별 open→close: (100→110, 양봉), (108→102, 음봉), (101→100, 음봉)
+    # closes = [110, 102, 100] — strict decreasing. bearish=2 (B 미발동)
+    candles = _make_15_candles_pattern([(100, 110), (108, 102), (101, 100)])
     e.update_minute_candles("000001", candles)
 
     ok, reason = e._check_5m_uptrend("000001")
 
     assert ok is False
-    assert "up=1" in reason
+    assert "5m_decreasing_close" in reason
 
 
-def test_5m_gate_blocks_when_minutes_insufficient():
+def test_passes_pullback_pattern():
+    """눌림목: 1~2봉 음봉이지만 마지막 종가가 회복하면 통과."""
+    e = TickEventEvaluator()
+    # 그룹별: (100→105, 양봉), (108→102, 음봉), (102→107, 양봉)
+    # closes = [105, 102, 107] — 단조감소 아님. bearish=1. 통과.
+    candles = _make_15_candles_pattern([(100, 105), (108, 102), (102, 107)])
+    e.update_minute_candles("000001", candles)
+
+    ok, reason = e._check_5m_uptrend("000001")
+
+    assert ok is True, f"눌림목 통과해야 하지만 실패: {reason}"
+
+
+def test_passes_when_one_up_no_decreasing():
+    """양봉 1개여도 종가가 단조감소 아니면 통과 (이전 게이트는 차단했음)."""
+    e = TickEventEvaluator()
+    # 그룹별: (110→100, 음봉), (102→110, 양봉), (110→100, 음봉)
+    # closes = [100, 110, 100] — 단조감소 아님. bearish=2. 통과.
+    candles = _make_15_candles_pattern([(110, 100), (102, 110), (110, 100)])
+    e.update_minute_candles("000001", candles)
+
+    ok, reason = e._check_5m_uptrend("000001")
+
+    assert ok is True, f"통과해야 하지만 실패: {reason}"
+
+
+def test_blocks_when_minutes_insufficient():
     """1분봉 15개 미만이면 차단."""
     e = TickEventEvaluator()
     candles = [_make_candle(100, 101, 99, 100) for _ in range(10)]
@@ -103,7 +130,7 @@ def test_5m_gate_blocks_when_minutes_insufficient():
     assert "insufficient" in reason
 
 
-# ── Fix 2: range_bottom 후보 사전 체크 ──
+# ── range_bottom 후보 사전 체크 ──
 
 
 def _push_tick(window: TickWindow, price: int, acc_vol: int, acc_val: int) -> None:
