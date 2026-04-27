@@ -91,7 +91,9 @@ MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
 # 직전 3개 5분봉 중 N개 이상 양봉 + 최근 종가 > 이전 종가 요구.
 # 장 시작 후 15분 미만(5분봉 3개 확보 전)은 엄격 차단.
 MIN_5M_UP_CANDLES = 2  # 3개 5분봉 중 2개 이상 양봉
-REQUIRE_5M_RISING_CLOSE = True  # 최근 5분봉 종가 > 이전 5분봉 종가 요구
+# 2026-04-27: range_bottom_entry(눌림목 진입) 신호와 모순되어 False로 변경.
+# 눌림목은 정의상 직전 봉이 음봉/횡보인데 last_close 상승을 강제하면 진입 시점이 항상 막힌다.
+REQUIRE_5M_RISING_CLOSE = False
 
 
 @dataclass(slots=True)
