@@ -12,6 +12,9 @@ from app.worker.trading.ai_advisor.base import (
     ClosingPriceAssessment,
     PullbackAssessment,
 )
+from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
+from app.worker.trading.strategy.closing_price.scanner import ClosingPriceCandidate
+from app.worker.trading.strategy.pullback.scanner import PullbackCandidate
 
 
 def serialize_ai_assessment(
@@ -38,3 +41,41 @@ def serialize_ai_assessment(
             "extra": {"bounce_score": assessment.bounce_score},
         }
     raise TypeError(f"Unsupported assessment type: {type(assessment).__name__}")
+
+
+def extract_score_components(strategy_type: str, candidate: Any) -> dict[str, Any]:
+    """전략별 candidate dataclass → spec §4.2 `context.score_components` dict.
+
+    raw 입력(거래량비/등락률 등)과 종합 점수(total_score)를 모두 포함한다.
+    개별 항목 점수(volume_score/high_score 등)는 P3에서 신 score 비교 시 추가.
+    """
+    if strategy_type == "closing_price":
+        if not isinstance(candidate, ClosingPriceCandidate):
+            raise TypeError(f"expected ClosingPriceCandidate, got {type(candidate).__name__}")
+        return {
+            "volume_ratio": candidate.volume_ratio,
+            "high_change_pct": candidate.high_change_pct,
+            "bb_proximity": None,  # P3에서 candidate dataclass 확장 시 채움
+            "trading_value": candidate.trading_value,
+            "total_score": candidate.score,
+        }
+    if strategy_type == "breakout":
+        if not isinstance(candidate, BreakoutCandidate):
+            raise TypeError(f"expected BreakoutCandidate, got {type(candidate).__name__}")
+        return {
+            "change_rate": candidate.change_rate,
+            "volume_ratio": candidate.volume_ratio,
+            "close_vs_high": candidate.close_vs_high,
+            "trading_value": candidate.trading_value,
+            "total_score": candidate.score,
+        }
+    if strategy_type == "pullback":
+        if not isinstance(candidate, PullbackCandidate):
+            raise TypeError(f"expected PullbackCandidate, got {type(candidate).__name__}")
+        return {
+            "high_change_pct": candidate.high_change_pct,
+            "pullback_pct": candidate.pullback_pct,
+            "trading_value": candidate.trading_value,
+            "total_score": candidate.score,
+        }
+    raise ValueError(f"unsupported strategy_type: {strategy_type}")
