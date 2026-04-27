@@ -6,8 +6,10 @@
 순수 함수 + 데이터 변환만 — DB · KIS API · 시간 의존성 없음.
 """
 
+from datetime import datetime
 from typing import Any
 
+from app.common.market.index_session import IndexSession
 from app.worker.trading.ai_advisor.base import (
     ClosingPriceAssessment,
     PullbackAssessment,
@@ -79,3 +81,31 @@ def extract_score_components(strategy_type: str, candidate: Any) -> dict[str, An
             "total_score": candidate.score,
         }
     raise ValueError(f"unsupported strategy_type: {strategy_type}")
+
+
+def build_entry_context(
+    *,
+    strategy_type: str,
+    candidate: Any,
+    session: IndexSession,
+    captured_phase: str,
+    captured_at: datetime,
+    trading_minute_kst: str,
+    ai_assessment: ClosingPriceAssessment | PullbackAssessment | None,
+) -> dict[str, Any]:
+    """spec §4.2의 `scan_detail.context` 스키마를 채워 반환.
+
+    P3에서 신 score / 신 게이트가 들어오면 `shadow` 키에 dict를 채울 예정 — 현재는 None.
+    """
+    return {
+        "captured_at": captured_at.isoformat(),
+        "captured_phase": captured_phase,
+        "session": {
+            "kospi_change_pct": session.kospi_change_pct,
+            "kosdaq_change_pct": session.kosdaq_change_pct,
+            "trading_minute_kst": trading_minute_kst,
+        },
+        "score_components": extract_score_components(strategy_type, candidate),
+        "ai": serialize_ai_assessment(ai_assessment),
+        "shadow": None,
+    }

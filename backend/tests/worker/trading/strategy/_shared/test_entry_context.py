@@ -1,10 +1,14 @@
+from datetime import datetime, timezone
+
 import pytest
 
+from app.common.market.index_session import IndexSession
 from app.worker.trading.ai_advisor.base import (
     ClosingPriceAssessment,
     PullbackAssessment,
 )
 from app.worker.trading.strategy._shared.entry_context import (
+    build_entry_context,
     extract_score_components,
     serialize_ai_assessment,
 )
@@ -184,3 +188,80 @@ def test_extract_pullback_rejects_wrong_candidate_type():
     )
     with pytest.raises(TypeError, match="expected PullbackCandidate"):
         extract_score_components("pullback", cc)
+
+
+def test_build_entry_context_candidate_phase_no_ai():
+    c = ClosingPriceCandidate(
+        stock_code="000990",
+        stock_name="DB하이텍",
+        current_price=126800,
+        prev_close=120000,
+        today_high=127000,
+        today_volume=100,
+        prev_volume=200,
+        volume_ratio=0.5,
+        high_change_pct=0.10,
+        ma120=110000,
+        bb_lower=115000,
+        trading_value=10_000_000_000,
+        score=72.5,
+        detail="",
+    )
+    session = IndexSession(kospi_change_pct=-1.42, kosdaq_change_pct=-0.85)
+    captured_at = datetime(2026, 4, 28, 6, 20, 0, tzinfo=timezone.utc)
+
+    result = build_entry_context(
+        strategy_type="closing_price",
+        candidate=c,
+        session=session,
+        captured_phase="candidate",
+        captured_at=captured_at,
+        trading_minute_kst="15:20",
+        ai_assessment=None,
+    )
+
+    assert result["captured_at"] == "2026-04-28T06:20:00+00:00"
+    assert result["captured_phase"] == "candidate"
+    assert result["session"] == {
+        "kospi_change_pct": -1.42,
+        "kosdaq_change_pct": -0.85,
+        "trading_minute_kst": "15:20",
+    }
+    assert result["score_components"]["volume_ratio"] == 0.5
+    assert result["ai"] is None
+    assert result["shadow"] is None  # P3에서 채움
+
+
+def test_build_entry_context_ai_pass_phase_with_assessment():
+    c = ClosingPriceCandidate(
+        stock_code="000990",
+        stock_name="DB하이텍",
+        current_price=126800,
+        prev_close=120000,
+        today_high=127000,
+        today_volume=100,
+        prev_volume=200,
+        volume_ratio=0.5,
+        high_change_pct=0.10,
+        ma120=110000,
+        bb_lower=115000,
+        trading_value=10_000_000_000,
+        score=72.5,
+        detail="",
+    )
+    session = IndexSession(kospi_change_pct=+0.30, kosdaq_change_pct=+0.10)
+    a = ClosingPriceAssessment(verdict="buy_ok", reason="강한 마감", confidence=0.78, gap_up_probability="high")
+
+    result = build_entry_context(
+        strategy_type="closing_price",
+        candidate=c,
+        session=session,
+        captured_phase="ai_pass",
+        captured_at=datetime(2026, 4, 28, 6, 22, 0, tzinfo=timezone.utc),
+        trading_minute_kst="15:22",
+        ai_assessment=a,
+    )
+
+    assert result["ai"]["verdict"] == "buy_ok"
+    assert result["ai"]["confidence"] == 0.78
+    assert result["captured_phase"] == "ai_pass"
