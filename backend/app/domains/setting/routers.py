@@ -236,14 +236,19 @@ async def _run_rsi_scan(
     redis: aioredis.Redis,
     cfg: dict,
 ) -> ScanResponse:
+    from app.external.kis.auth import get_trading_mode
     from app.worker.trading.strategy.swing.rsi_scan_service import RsiMomentumScanService
 
+    trading_mode = await get_trading_mode(redis)
     svc = RsiMomentumScanService(db, redis, cfg)
     candidates = await svc.run()
+    actionable = [c for c in candidates if c.ai_verdict != "already_registered"]
+    universe_limit = int(cfg.get("scan_universe_limit", 0)) or len(candidates)
+    await _record_manual_scan(db, "swing_rsi_momentum", actionable, universe_limit, trading_mode)
 
     return ScanResponse(
         strategy_type="swing_rsi_momentum",
-        count=len([c for c in candidates if c.ai_verdict != "already_registered"]),
+        count=len(actionable),
         candidates=[
             ScanCandidateResponse(
                 stock_code=c.stock_code,
@@ -271,8 +276,10 @@ async def _run_closing_scan(
     strategy_type: str,
 ) -> ScanResponse:
     """종가베팅/돌파추격 수동 스캔"""
+    from app.external.kis.auth import get_trading_mode
     from app.external.kis.factory import create_kis_stock
 
+    trading_mode = await get_trading_mode(redis)
     kis_stock = await create_kis_stock(redis)
     scanner_cfg = cfg.get("scanner", {})
 
@@ -285,7 +292,8 @@ async def _run_closing_scan(
 
         scanner = ClosingPriceScanner(scanner_cfg)
 
-    candidates = await scanner.scan(kis_stock)
+    candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
+    await _record_manual_scan(db, strategy_type, candidates, diagnostics.total_checked, trading_mode)
 
     return ScanResponse(
         strategy_type=strategy_type,
@@ -315,10 +323,12 @@ async def _run_disclosure_scan(db: AsyncSession, redis: aioredis.Redis, cfg: dic
     mode = await get_trading_mode(redis)
     svc = DisclosureScanService(db, cfg, trading_mode=mode)
     candidates = await svc.run()
+    actionable = [c for c in candidates if c.is_actionable]
+    await _record_manual_scan(db, "swing", actionable, len(candidates), mode)
 
     return ScanResponse(
         strategy_type="swing",
-        count=len([c for c in candidates if c.is_actionable]),
+        count=len(actionable),
         candidates=[
             ScanCandidateResponse(
                 stock_code=c.stock_code,
@@ -344,13 +354,16 @@ async def _run_pullback_scan(
     cfg: dict,
 ) -> ScanResponse:
     """눌림목 반등 수동 스캔"""
+    from app.external.kis.auth import get_trading_mode
     from app.external.kis.factory import create_kis_stock
     from app.worker.trading.strategy.pullback.scanner import PullbackScanner
 
+    trading_mode = await get_trading_mode(redis)
     kis_stock = await create_kis_stock(redis)
     scanner_cfg = cfg.get("scanner", {})
     scanner = PullbackScanner(scanner_cfg)
-    candidates = await scanner.scan(kis_stock)
+    candidates, diagnostics = await scanner.scan_with_diagnostics(kis_stock)
+    await _record_manual_scan(db, "pullback", candidates, diagnostics.total_checked, trading_mode)
 
     return ScanResponse(
         strategy_type="pullback",
@@ -372,3 +385,52 @@ async def _run_pullback_scan(
             for c in candidates
         ],
     )
+
+
+async def _record_manual_scan(
+    db: AsyncSession,
+    strategy_type: str,
+    candidates: list,
+    total_checked: int,
+    trading_mode: str,
+) -> None:
+    """수동 스캔 결과를 scan_log + scan_detail에 기록.
+
+    자동 스캔(engine._scan_candidates)과 동일 구조로 분석 페이지에 노출되도록 한다.
+    message에 "(수동)" 접두사로 자동/수동 구분.
+    """
+    from uuid import uuid4
+
+    from app.common.logging.scan_detail_logger import record_scan_detail
+    from app.common.logging.scan_logger import record_scan
+    from app.domains.setting.repositories import SettingRepository
+
+    strategy_config_id = await SettingRepository(db).find_config_id_by_strategy_type(strategy_type)
+    status = "no_data" if not candidates else "success"
+    message = f"(수동) {total_checked}종목 스캔 → {len(candidates)}건 후보"
+    scan_log = await record_scan(
+        db,
+        strategy_type,
+        total_checked=total_checked,
+        candidates_found=len(candidates),
+        candidates_passed=len(candidates),
+        filter_passed=len(candidates),
+        status=status,
+        message=message,
+        strategy_config_id=strategy_config_id,
+        trading_mode=trading_mode,
+    )
+    for c in candidates:
+        await record_scan_detail(
+            db,
+            scan_log_id=scan_log.id,
+            stock_code=c.stock_code,
+            stock_name=getattr(c, "stock_name", "") or getattr(c, "corp_name", ""),
+            phase="candidate",
+            score=getattr(c, "score", None) or getattr(c, "ai_score", None),
+            detail=(getattr(c, "detail", "") or getattr(c, "reasoning", ""))[:200],
+            trading_mode=trading_mode,
+            strategy_type=strategy_type,
+            pipeline_id=str(uuid4()),
+        )
+    await db.commit()
