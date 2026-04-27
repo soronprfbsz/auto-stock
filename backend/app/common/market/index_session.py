@@ -36,6 +36,12 @@ class IndexSessionProvider:
         self._cached_at: datetime | None = None
 
     async def fetch(self) -> IndexSession:
+        """캐시 TTL 내 즉시 반환, 만료 시 KIS API 2회 호출 후 캐싱.
+
+        동시 호출 안전성 없음 — 캐시 미스 상태에서 여러 코루틴이 동시에 진입하면
+        KIS API가 중복 호출된다(thundering herd). 현재 설계는 스캔 사이클당 1회
+        순차 호출을 가정한다. 호출 패턴이 바뀔 경우 asyncio.Lock을 추가할 것.
+        """
         now = self._now_fn()
         if self._cached and self._cached_at and (now - self._cached_at) < self._ttl:
             return self._cached
