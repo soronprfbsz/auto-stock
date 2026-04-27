@@ -77,7 +77,9 @@ def _build_candidate_context(
 _DEFAULTS = {
     "stop_loss_pct": -0.04,
     "take_profit_pct": 0.05,
-    "partial_exit_levels": [0.02, 0.04, 0.05],
+    # 분할익절 단계 (pct, sell_ratio). 마지막 단계는 sell_ratio 무시하고 잔여 전량.
+    # 화면 표시(exit_rules.partial_take_profit.levels)와 sell_ratio가 일치하도록 통합.
+    "partial_exit_levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)],
     "morning_exit_hour": 10,
     "morning_exit_minute": 30,
     "max_holdings": 5,
@@ -145,7 +147,7 @@ class PullbackEngine(EngineBase):
             self._cfg["stop_loss_pct"] = ec.stop_loss.pct
             self._cfg["take_profit_pct"] = ec.take_profit.pct
             if ec.partial_take_profit.is_enabled and ec.partial_take_profit.levels:
-                self._cfg["partial_exit_levels"] = [lv.pct for lv in ec.partial_take_profit.levels]
+                self._cfg["partial_exit_levels"] = [(lv.pct, lv.sell_ratio) for lv in ec.partial_take_profit.levels]
             if ec.force_exit.is_enabled:
                 self._cfg["morning_exit_hour"] = ec.force_exit.hour
                 self._cfg["morning_exit_minute"] = ec.force_exit.minute
@@ -842,30 +844,33 @@ class PullbackEngine(EngineBase):
                     await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}")
                     continue
 
-                # 분할 익절 체크
+                # 분할 익절 체크 — levels는 (pct, sell_ratio) 튜플 리스트.
+                # 마지막 단계는 sell_ratio 무시하고 잔여 전량 매도.
                 done_level = self._partial_exit_done.get(h.stock_code, 0)
-                if done_level < len(levels) and pnl_pct >= levels[done_level]:
+                level_pct, level_ratio = levels[done_level] if done_level < len(levels) else (0.0, 0.0)
+                if done_level < len(levels) and pnl_pct >= level_pct:
                     total_parts = len(levels)
-                    sell_qty = max(1, h.quantity // total_parts)
-
-                    if done_level == len(levels) - 1:
-                        sell_qty = h.quantity  # 마지막 단계: 잔여 전량
-
-                    if sell_qty > h.quantity:
+                    is_last_level = done_level == len(levels) - 1
+                    if is_last_level:
                         sell_qty = h.quantity
+                    else:
+                        sell_qty = max(1, int(h.quantity * level_ratio))
+                        if sell_qty > h.quantity:
+                            sell_qty = h.quantity
 
                     stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
-                    level_pct = levels[done_level] * 100
+                    level_pct_pct = level_pct * 100
                     logger.info(
                         "눌림목 분할 익절",
                         stock_code=h.stock_code,
-                        level=f"+{level_pct:.0f}%",
+                        level=f"+{level_pct_pct:.0f}%",
                         step=f"{done_level + 1}/{total_parts}",
+                        ratio=f"{level_ratio * 100:.0f}%",
                         quantity=sell_qty,
                         pnl=f"{pnl_pct:.1%}",
                         strategy=self._strategy_type,
                     )
-                    sell_reason = f"분할익절 +{level_pct:.0f}% ({done_level + 1}/{total_parts})"[:64]
+                    sell_reason = f"분할익절 +{level_pct_pct:.0f}% ({done_level + 1}/{total_parts})"[:64]
                     trade = await self._execute_sell(
                         h.stock_code,
                         sell_qty,
