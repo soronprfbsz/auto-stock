@@ -263,6 +263,25 @@ class TickEventEvaluator:
             # 최근 30분만 유지 (5분봉 6개 분량)
             self._minute_candles[stock_code] = candles_newest_first[:30]
 
+    def _is_range_bottom_candidate(self, stock_code: str, current_price: float) -> bool:
+        """range_bottom_entry 신호 후보인지 사전 체크 (게이트 우회 판단용).
+
+        evaluate() 본 평가 루틴(아래 line ~573)의 is_range_bottom 조건과 동일.
+        눌림목 후보 종목은 정의상 직전 봉이 음봉/횡보이므로 5분봉 상승 추세 게이트와 모순 —
+        후보면 게이트를 skip한다.
+        """
+        window = self._tick_windows.get(stock_code)
+        if window is None:
+            return False
+        range_width = window.range_width_pct()
+        position = window.price_position_in_range()
+        range_high = window.range_high()
+        return (
+            range_width >= RANGE_MIN_WIDTH_PCT
+            and position <= RANGE_BOTTOM_THRESHOLD
+            and range_high > current_price * 1.002
+        )
+
     def _check_5m_uptrend(self, stock_code: str) -> tuple[bool, str]:
         """직전 3개 5분봉을 기반으로 상승 추세 판정. (통과, 실패사유).
 
@@ -478,10 +497,13 @@ class TickEventEvaluator:
                 )
 
         # 1-5. 5분봉 상승 추세 확인 (마하세븐: "5분봉 차트로 추세 확인")
-        # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단 (사용자 요청).
-        ok_5m, fail_5m = self._check_5m_uptrend(stock_code)
-        if not ok_5m:
-            return None, f"5min_downtrend({fail_5m})"
+        # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단.
+        # 단, range_bottom_entry(눌림목) 후보면 게이트 자체를 skip — 신호 정의와 모순되기 때문.
+        # 어차피 range_bottom 아니면 line ~582에서 no_range_bottom으로 차단되므로 진입 안전.
+        if not self._is_range_bottom_candidate(stock_code, current_price):
+            ok_5m, fail_5m = self._check_5m_uptrend(stock_code)
+            if not ok_5m:
+                return None, f"5min_downtrend({fail_5m})"
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()

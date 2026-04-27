@@ -1,7 +1,8 @@
-"""5분봉 추세 게이트 (`_check_5m_uptrend`) 단위 테스트.
+"""5분봉 추세 게이트 (`_check_5m_uptrend`) + range_bottom 우회 단위 테스트.
 
 2026-04-27 거래일에 5min_downtrend 898건 / 거래 0건이 관찰되어 적용한 fix:
   - Fix 1: REQUIRE_5M_RISING_CLOSE 기본값을 False로 (last_close 강제 상승 조건 제거)
+  - Fix 2: range_bottom 후보일 때 5min gate 우회 (눌림목 신호와 모순 해소)
 """
 
 from datetime import datetime
@@ -12,6 +13,7 @@ from app.worker.trading.strategy.scalping.tick_evaluator import (
     REQUIRE_5M_RISING_CLOSE,
     TickEventEvaluator,
 )
+from app.worker.trading.strategy.scalping.tick_window import TickWindow
 
 
 def _make_candle(open_: float, high: float, low: float, close: float) -> Candle:
@@ -99,3 +101,50 @@ def test_5m_gate_blocks_when_minutes_insufficient():
 
     assert ok is False
     assert "insufficient" in reason
+
+
+# ── Fix 2: range_bottom 후보 사전 체크 ──
+
+
+def _push_tick(window: TickWindow, price: int, acc_vol: int, acc_val: int) -> None:
+    window.add_tick(
+        {
+            "type": "tick",
+            "current_price": str(price),
+            "accumulated_volume": str(acc_vol),
+            "accumulated_trade_value": str(acc_val),
+            "execution_strength": "100.0",
+            "trade_sign": "1",
+        }
+    )
+
+
+def test_is_range_bottom_candidate_true_at_low_position():
+    """현재가가 60초 윈도우의 하단 + 충분한 변동폭이면 range_bottom 후보."""
+    e = TickEventEvaluator()
+    window = TickWindow(window_sec=60.0)
+    # 가격 추이: 100 → 102 → 104 → 102 → 100. 윈도우 high=104, low=100, current=100
+    # range_width = (104-100)/100 = 4% > 0.3%, position = (100-100)/(104-100) = 0 < 0.3
+    for i, price in enumerate([100, 102, 104, 102, 100]):
+        _push_tick(window, price=price, acc_vol=(i + 1) * 100, acc_val=(i + 1) * 100 * price)
+    e._tick_windows["000001"] = window
+
+    assert e._is_range_bottom_candidate("000001", current_price=100.0) is True
+
+
+def test_is_range_bottom_candidate_false_at_top():
+    """현재가가 윈도우 상단이면 range_bottom 아님."""
+    e = TickEventEvaluator()
+    window = TickWindow(window_sec=60.0)
+    for i, price in enumerate([100, 102, 100, 102, 104]):
+        _push_tick(window, price=price, acc_vol=(i + 1) * 100, acc_val=(i + 1) * 100 * price)
+    e._tick_windows["000001"] = window
+
+    assert e._is_range_bottom_candidate("000001", current_price=104.0) is False
+
+
+def test_is_range_bottom_candidate_false_when_window_missing():
+    """tick 데이터가 없는 종목은 후보 아님 (False — 게이트가 정상 작동)."""
+    e = TickEventEvaluator()
+
+    assert e._is_range_bottom_candidate("000001", current_price=100.0) is False
