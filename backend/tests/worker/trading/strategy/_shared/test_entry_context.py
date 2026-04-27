@@ -1,10 +1,16 @@
+import pytest
+
 from app.worker.trading.ai_advisor.base import (
     ClosingPriceAssessment,
     PullbackAssessment,
 )
 from app.worker.trading.strategy._shared.entry_context import (
+    extract_score_components,
     serialize_ai_assessment,
 )
+from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
+from app.worker.trading.strategy.closing_price.scanner import ClosingPriceCandidate
+from app.worker.trading.strategy.pullback.scanner import PullbackCandidate
 
 
 def test_serialize_closing_price_assessment():
@@ -35,14 +41,6 @@ def test_serialize_pullback_assessment():
 
 def test_serialize_none_returns_none():
     assert serialize_ai_assessment(None) is None
-
-
-from app.worker.trading.strategy._shared.entry_context import (
-    extract_score_components,
-)
-from app.worker.trading.strategy.closing_price.scanner import ClosingPriceCandidate
-from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutCandidate
-from app.worker.trading.strategy.pullback.scanner import PullbackCandidate
 
 
 def test_extract_closing_price_components():
@@ -123,7 +121,5 @@ def test_extract_pullback_components():
 
 
 def test_extract_unknown_strategy_raises():
-    import pytest
-
     with pytest.raises(ValueError, match="unsupported strategy_type"):
         extract_score_components("unknown", object())
