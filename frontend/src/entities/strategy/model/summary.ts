@@ -202,12 +202,36 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const defaultBuyTiming = opposing != null
       ? `매수 신호 ${minSig}개 이상, 반대 신호 ${opposing}개 이하 시 진입 (점수 기준 없음, 신호 기반)`
       : `매수 신호 ${minSig}개 이상 시 진입 (점수 기준 없음, 신호 기반)`;
-    // 스캘핑은 신호별 차등 TP/SL (tick_exit_rules._SIGNAL_EXIT_PARAMS)
-    // DB exit_rules는 대표값만 유지하여 UI에 표시
+    // 스캘핑은 신호별 차등 TP/SL (tick_exit_rules._SIGNAL_EXIT_PARAMS).
+    // DB exit_rules의 대표값 대신 tick_exit 섹션의 실제 신호별 범위를 표시한다.
+    const tickExit = (cfg.tickExit ?? cfg.tick_exit ?? {}) as Record<string, unknown>;
+    const signalEntries = Object.values(tickExit).filter(
+      (v): v is Record<string, unknown> => v != null && typeof v === "object" && !Array.isArray(v),
+    );
+    const tps = signalEntries.map(p => Number(p.tp ?? p.tp_pct ?? p.tpPct)).filter(n => Number.isFinite(n));
+    const sls = signalEntries.map(p => Number(p.sl ?? p.sl_pct ?? p.slPct)).filter(n => Number.isFinite(n));
+    const tos = signalEntries.map(p => Number(p.timeout ?? p.timeout_sec ?? p.timeoutSec)).filter(n => Number.isFinite(n));
+
     const parts: string[] = [];
-    parts.push(`전량 ${pctText(ex.tpPct, 1, true)}`);
-    parts.push(`손절 ${pctText(ex.slPct ?? ex.minSlPct)}`);
-    if (ex.maxHoldMin != null) parts.push(`최대 ${ex.maxHoldMin}분`);
+    if (tps.length > 0) {
+      const lo = Math.min(...tps); const hi = Math.max(...tps);
+      parts.push(lo === hi ? `익절 ${pctText(lo, 1, true)}` : `익절 +${(lo * 100).toFixed(1)}~${(hi * 100).toFixed(1)}%`);
+    } else {
+      parts.push(`전량 ${pctText(ex.tpPct, 1, true)}`);
+    }
+    if (sls.length > 0) {
+      const lo = Math.min(...sls); const hi = Math.max(...sls);  // 음수: lo가 더 깊은 손절
+      parts.push(lo === hi ? `손절 ${pctText(lo)}` : `손절 ${(lo * 100).toFixed(1)}~${(hi * 100).toFixed(1)}%`);
+    } else {
+      parts.push(`손절 ${pctText(ex.slPct ?? ex.minSlPct)}`);
+    }
+    if (tos.length > 0) {
+      const loMin = Math.min(...tos) / 60; const hiMin = Math.max(...tos) / 60;
+      const fmt = (m: number) => Number.isInteger(m) ? `${m}` : m.toFixed(1);
+      parts.push(loMin === hiMin ? `최대 ${fmt(loMin)}분` : `최대 ${fmt(loMin)}~${fmt(hiMin)}분`);
+    } else if (ex.maxHoldMin != null) {
+      parts.push(`최대 ${ex.maxHoldMin}분`);
+    }
     const defaultSellTiming = `${parts.join(" / ")} (신호별 차등)`;
     const defaultHoldTiming = "실시간 품질 필터(스프레드·유동성) 통과 + 회로차단기(일일 손실·진입 한도) 점검";
     return {
