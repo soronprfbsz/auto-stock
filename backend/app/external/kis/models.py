@@ -40,6 +40,7 @@ class StockPrice(BaseModel):
     high_price: int = 0
     low_price: int = 0
     trading_value: int = 0  # 누적 거래대금 (원)
+    market_cap_oku: int = 0  # 시가총액 (억원). KIS hts_avls 매핑 — pump-dump 필터 등에서 사용
 
 
 class AskingPrice(BaseModel):

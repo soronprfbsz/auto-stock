@@ -319,10 +319,12 @@ async def _run_closing_scan(
 
 async def _run_disclosure_scan(db: AsyncSession, redis: aioredis.Redis, cfg: dict) -> ScanResponse:
     from app.external.kis.auth import get_trading_mode
+    from app.external.kis.factory import create_kis_stock
     from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
 
     mode = await get_trading_mode(redis)
-    svc = DisclosureScanService(db, cfg, trading_mode=mode)
+    kis_stock = await create_kis_stock(redis)
+    svc = DisclosureScanService(db, cfg, trading_mode=mode, kis_stock=kis_stock)
     candidates = await svc.run()
     actionable = [c for c in candidates if c.is_actionable]
     await _record_manual_scan(db, "swing", actionable, len(candidates), mode)

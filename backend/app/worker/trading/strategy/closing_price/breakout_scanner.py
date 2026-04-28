@@ -69,6 +69,10 @@ class BreakoutScanner:
         self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.93)
         self._close_vs_high_exclude: float = cfg.get("close_vs_high_exclude", 0.90)
         self._high_lookback: int = cfg.get("high_lookback", 20)
+        # 신고가 강도 가산점 — 더 긴 기간 신고가도 함께 돌파하면 통계적으로 익일 갭상승 확률 상승.
+        # 0이면 비활성. 동시 돌파 시 +10점, 둘 다 돌파 시 +20점 (max 100 cap에서 차감 없이 보너스).
+        self._high_lookback_strong: int = int(cfg.get("high_lookback_strong", 0))
+        self._high_lookback_strongest: int = int(cfg.get("high_lookback_strongest", 0))
         self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
@@ -305,12 +309,27 @@ class BreakoutScanner:
         # 종가 강도 (95%→0, 100%→30)
         close_score = (close_vs_high - self._close_vs_high_min) / 0.05 * 30
 
-        score = change_score + vol_score + close_score
+        # 신고가 강도 보너스 — 60일/120일 신고가 동시 돌파는 통계적으로 익일 갭 확률↑.
+        # 데이터가 부족하면(lookback < daily_prices 길이) 보너스 없음.
+        breakout_strength = ""
+        bonus = 0.0
+        if self._high_lookback_strong > 0 and len(daily_prices) > self._high_lookback_strong:
+            high_strong = max(p.high_price for p in daily_prices[1 : self._high_lookback_strong + 1])
+            if today_high >= high_strong:
+                bonus += 10.0
+                breakout_strength = f" {self._high_lookback_strong}일신고가↑"
+        if self._high_lookback_strongest > 0 and len(daily_prices) > self._high_lookback_strongest:
+            high_strongest = max(p.high_price for p in daily_prices[1 : self._high_lookback_strongest + 1])
+            if today_high >= high_strongest:
+                bonus += 10.0
+                breakout_strength += f" {self._high_lookback_strongest}일신고가↑"
+
+        score = change_score + vol_score + close_score + bonus
 
         detail = (
             f"등락률={change_rate:+.1%} 거래량비={volume_ratio:.1f}배 "
-            f"20일고가={high_20d:,} 종가/고가={close_vs_high:.1%} "
-            f"거래대금={trading_value / 1e8:.1f}억"
+            f"{self._high_lookback}일고가={high_20d:,} 종가/고가={close_vs_high:.1%} "
+            f"거래대금={trading_value / 1e8:.1f}억{breakout_strength}"
         )
 
         return (

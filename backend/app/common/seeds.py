@@ -133,7 +133,9 @@ SEED_CONFIGS = [
             # 틱 평가 스크리닝 임계값 (DB→tick_evaluator 주입)
             "tick_screening": {
                 "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
-                "min_exec_strength": 120.0,  # 체결강도 최소값 (120=매수 강한 우위, 110=우위 확실, 100=균형) — 마하세븐 150 기준 근접
+                # 체결강도 최소값. 130=매우 강한 우위, 120=강한 우위, 110=우위 확실, 100=균형.
+                # 120 → 130: 마하세븐 150에 한 단계 더 근접해 가짜 신호 추가 차단.
+                "min_exec_strength": 130.0,
                 "max_change_pct": 27.0,  # 전일대비 이 비율(%) 이상 상승 종목은 상한가 근접 차단. TP_max 2%+슬리피지 감안 1.30/1.02−1≈27.45% 이하
                 "min_volume_ratio": 0.005,  # 60초 거래량 / 일평균 거래량 최소 비율 (0.5%)
                 # 당일 추세 게이트 — 하락 추세 종목 진입 차단
@@ -162,8 +164,10 @@ SEED_CONFIGS = [
             "tick_exit": {
                 # 마하세븐 정렬 (A안): 왕복 비용 약 0.3% 반영 Net R:R 재검증.
                 # 모든 신호 R:R 2:1 유지, -1~2% 손절 원칙에 맞춰 체류 여유 확대.
-                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 90},
-                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 90},
+                # 보수신호(호가/체결강도)도 R:R 2:1 + 1분 추세 확인 시간 확보 위해 90→120초.
+                # 너무 짧으면 진입 직후 흔들림 구간에서 timeout 청산되어 재반등 기회를 놓침.
+                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 120},
+                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 120},
                 "range_bottom_entry": {"tp": 0.018, "sl": -0.009, "timeout": 120},
                 "tick_impulse": {"tp": 0.020, "sl": -0.010, "timeout": 180},
                 "volume_spike": {"tp": 0.020, "sl": -0.010, "timeout": 180},
@@ -277,8 +281,10 @@ SEED_CONFIGS = [
             "capital_allocation_pct": 0.10,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
-            "morning_exit_hour": 10,
-            "morning_exit_minute": 0,
+            # 종가베팅은 익일 갭상승 차익 실현이 09:00~09:30에 가장 강함 (학술/실무 통계).
+            # 09:30 시점 미상승 종목은 추가 보유로 갭 차익을 잃을 위험이 큼 → 10:00 → 09:30.
+            "morning_exit_hour": 9,
+            "morning_exit_minute": 30,
             "max_holdings": 6,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
@@ -288,7 +294,7 @@ SEED_CONFIGS = [
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": False},
-                "force_exit": {"is_enabled": True, "hour": 10, "minute": 0},
+                "force_exit": {"is_enabled": True, "hour": 9, "minute": 30},
             },
             "scanner": {
                 "volume_ratio_max": 1.0,
@@ -321,7 +327,7 @@ SEED_CONFIGS = [
                     "15:10 거래량 감소+당일 급등+이평선 위+볼린저 하단 조건으로 스캔. AI 필터 후 15:20~15:30 종가 매수."
                 ),
                 "holdTiming": "다음 날 09:00부터 손절(-5%)/익절(+3~5%) 체크",
-                "sellTiming": "손절 -5% / 익절 +3~5% / 10:00 미상승 시 전량 매도",
+                "sellTiming": "손절 -5% / 익절 +3~5% / 09:30 미상승 시 전량 매도",
             },
         },
     },
@@ -344,8 +350,13 @@ SEED_CONFIGS = [
             "max_holdings": 6,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.03},
-                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.07},
-                "partial_take_profit": {"is_enabled": False, "levels": []},
+                # 강한 돌파는 +10%까지 흐름 가능하므로 take_profit을 7→10%로 확장하고
+                # 1차 +5% 분할 익절(50%) + 2차 +10% 전량으로 R:R 개선.
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.10},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [{"pct": 0.05, "sell_ratio": 0.5}],
+                },
                 "trailing_stop": {"is_enabled": False},
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
@@ -359,7 +370,11 @@ SEED_CONFIGS = [
                 "close_vs_high_min": 0.93,
                 "close_vs_high_exclude": 0.90,
                 "high_lookback": 20,
-                "min_trading_value": 500000000,
+                # 신고가 강도 가산점 — 60일/120일 신고가도 함께 돌파하면 보너스 점수 부여.
+                "high_lookback_strong": 60,
+                "high_lookback_strongest": 120,
+                # 거래대금 필터 5억 → 30억: 코스닥 중소형 펌프 회피 + 신뢰도 강한 종목만.
+                "min_trading_value": 3000000000,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
@@ -381,8 +396,8 @@ SEED_CONFIGS = [
                 "buyTiming": (
                     "15:10 등락률/거래량 상위에서 전고점 돌파+강한 종가 스캔. AI가 돌파 강도 판단 후 15:20~15:30 매수."
                 ),
-                "holdTiming": "다음 날 09:00부터 손절(-3%)/익절(+5~10%) 체크",
-                "sellTiming": "손절 -3% / 익절 +5~10% / 10:00 미상승 시 전량 매도",
+                "holdTiming": "다음 날 09:00부터 손절(-3%) / 분할 익절 +5%(50%) / 전량 +10% 체크",
+                "sellTiming": "손절 -3% / 분할익절 +5%(50%) / 전량익절 +10% / 10:00 미상승 시 전량 매도",
             },
         },
     },
@@ -398,14 +413,16 @@ SEED_CONFIGS = [
             "strategy_type": "pullback",
             "engine_type": "pullback",
             "capital_allocation_pct": 0.30,
-            "stop_loss_pct": -0.04,
+            # 손절 -4 → -4.5%: R:R 1:1.11 → 1:1.25 으로 살짝 완화해 노이즈 흡수.
+            "stop_loss_pct": -0.045,
             "take_profit_pct": 0.05,
             "partial_exit_levels": [0.02, 0.04, 0.05],
-            "morning_exit_hour": 10,
-            "morning_exit_minute": 30,
+            # morning_exit 10:30 → 11:00: 눌림 반등 종목은 11:00 전후까지 추가 모멘텀 기회 흔함.
+            "morning_exit_hour": 11,
+            "morning_exit_minute": 0,
             "max_holdings": 6,
             "exit_rules": {
-                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.04},
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.045},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.05},
                 "partial_take_profit": {
                     "is_enabled": True,
@@ -419,7 +436,7 @@ SEED_CONFIGS = [
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": False},
-                "force_exit": {"is_enabled": True, "hour": 10, "minute": 30},
+                "force_exit": {"is_enabled": True, "hour": 11, "minute": 0},
             },
             "scanner": {
                 "high_change_min": 0.07,
@@ -451,8 +468,8 @@ SEED_CONFIGS = [
                 "buyTiming": (
                     "15:10 등락률/거래량 상위에서 눌림 패턴 스캔. AI가 눌림의 질 평가(70점 이상) 후 15:20~15:30 매수."
                 ),
-                "holdTiming": "다음 날 09:00부터 분할 익절(+2%/+4%/+5%) 또는 손절(-4%)",
-                "sellTiming": "손절 -4% / 분할 익절 3단계 / 10:30 미상승 시 전량 매도",
+                "holdTiming": "다음 날 09:00부터 분할 익절(+2%/+4%/+5%) 또는 손절(-4.5%)",
+                "sellTiming": "손절 -4.5% / 분할 익절 3단계 / 11:00 미상승 시 전량 매도",
             },
         },
     },
@@ -496,6 +513,9 @@ SEED_CONFIGS = [
                 # 상한가 근접 차단 — 고영 098460 +30% 체결 재발 방지.
                 # 데이트레이딩 full TP 4.5% 기준 이론 상한 1.30/1.045−1 ≈ 0.2440, 슬리피지 여유 반영 0.24.
                 "max_change_pct": 0.24,
+                # OR 폭 필터 — OR 폭이 OR 중앙가 대비 이 비율 미만이면 가짜 돌파 위험으로 당일 ORB 진입 차단.
+                # 0.005 = 0.5%. 변동성 큰 종목은 자연스럽게 통과, 횡보 종목만 차단.
+                "min_or_width_pct": 0.005,
             },
             "vwap_pullback": {
                 "vwap_range_pct": 0.005,  # A: 0.003 → 0.005 (VWAP 허용 범위 확장)
