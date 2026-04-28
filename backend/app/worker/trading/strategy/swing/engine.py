@@ -394,7 +394,13 @@ class SwingEngine(EngineBase):
 
         from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
 
-        await DisclosureScanService(self._db, self._cfg, trading_mode=self._trading_mode).run()
+        kis_stock = await self._get_kis_stock()
+        await DisclosureScanService(
+            self._db,
+            self._cfg,
+            trading_mode=self._trading_mode,
+            kis_stock=kis_stock,
+        ).run()
 
     # ── RSI 모멘텀 스캔/진입/청산 ─────────────────────────
 

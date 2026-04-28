@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from app.common.market.ticksize import krx_tick_size
 
@@ -33,8 +33,9 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     # 마하세븐 원칙 "단기 -1~2%에서 손절, 먹으면 튀어라" 에 맞춰 체결/거래량/구간하단
     # 은 -0.9~-1.0% 까지 노이즈 인내 허용. min_exec_strength=120 진입 필터와 결합해
     # 진입 빈도는 낮아도 개별 포지션 체류 기회를 넓힌다.
-    "orderbook_imbalance": {"timeout_sec": 90, "tp_pct": 0.012, "sl_pct": -0.006},  # 1.0→1.2, -0.5→-0.6
-    "strength_surge": {"timeout_sec": 90, "tp_pct": 0.012, "sl_pct": -0.006},  # 1.0→1.2, -0.4→-0.6
+    # 보수신호 timeout 90→120: 1분 추세 확인 + 진입 직후 흔들림 흡수.
+    "orderbook_imbalance": {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006},
+    "strength_surge": {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006},
     "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
     "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
     "volume_spike": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0

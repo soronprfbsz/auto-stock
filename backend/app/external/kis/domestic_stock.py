@@ -46,6 +46,7 @@ class KisDomesticStock:
             high_price=int(output.get("stck_hgpr", 0)),
             low_price=int(output.get("stck_lwpr", 0)),
             trading_value=int(output.get("acml_tr_pbmn", 0)),
+            market_cap_oku=int(output.get("hts_avls", 0) or 0),  # 시가총액 (억원 단위)
         )
 
     async def get_asking_price(self, stock_code: str) -> AskingPrice:

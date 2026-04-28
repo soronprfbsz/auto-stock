@@ -7,10 +7,39 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.disclosure.score_utils import normalize_score_100, normalize_threshold_100
+from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
 logger = structlog.get_logger()
+
+
+# 공시 종류별 점수 가산 — 학술 이벤트 스터디에서 효과가 강하게 확인되는 유형은 가산,
+# 모호한 'other'는 감점. 흑자전환·자기주식소각 키워드는 추가 보너스.
+_EVENT_TYPE_BONUS: dict[str, int] = {
+    "earnings": 5,  # 잠정실적·매출액 구조 — 흑자전환 D+5 +3~7%
+    "buyback": 5,  # 자기주식 취득 — 5거래일 평균 +1.5~3.0% CAR
+    "approval": 3,  # 승인·인허가
+    "contract": 0,  # 단일판매계약 — 매출 비중에 따라 변동 큼, AI 점수에 위임
+    "other": -5,  # 모호 공시는 감점
+}
+
+
+def _event_type_bonus(event_type: str | None, report_nm: str) -> int:
+    """공시 종류별 점수 가산. 강한 키워드(흑자전환/자기주식소각)는 추가 보너스."""
+    bonus = _EVENT_TYPE_BONUS.get(event_type or "", 0)
+    if "흑자전환" in report_nm:
+        bonus += 5
+    if "자기주식소각" in report_nm:
+        bonus += 3
+    return bonus
+
+
+# Pump-Dump 차단 임계값 — 시총 작은 종목이 공시일에 이미 큰 폭 상승했다면
+# insider 흐름 가능성 높아 D+1 진입은 위험. 학술적으로 small-cap+pre-event spike는
+# CAR 평균 음수 또는 noise 많음.
+_PUMP_DUMP_MARKET_CAP_OKU = 1000  # 1000억원 (KIS hts_avls 단위 = 억원)
+_PUMP_DUMP_CHANGE_RATE_PCT = 5.0  # 공시일 종가 기준 +5% 이상
 
 
 @dataclass
@@ -28,10 +57,17 @@ class DisclosureScanCandidate:
 class DisclosureScanService:
     """공시 기반 스윙 스캔 — 공시 수집 → AI 분석 → 후보 선정"""
 
-    def __init__(self, db: AsyncSession, strategy_config: dict, trading_mode: str = "mock") -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        strategy_config: dict,
+        trading_mode: str = "mock",
+        kis_stock: KisDomesticStock | None = None,
+    ) -> None:
         self._db = db
         self._cfg = strategy_config
         self._trading_mode = trading_mode
+        self._kis_stock = kis_stock  # pump-dump 필터에서 사용. 미주입 시 차단 skip
         self._collector = SwingDisclosureCollector(db, trading_mode=trading_mode)
 
         custom_prompt = strategy_config.get("ai_prompt")
@@ -99,13 +135,27 @@ class DisclosureScanService:
                 logger.warning("스윙 AI 분석 실패", stock_code=d.stock_code, error=str(result))
                 continue
             normalized_score = normalize_score_100(result.final_score)
-            d.ai_score = normalized_score
+            # 공시 종류별 차등 가산점 (학술 이벤트 스터디 효과 반영)
+            bonus = _event_type_bonus(result.event_type, d.report_nm)
+            adjusted_score = max(0, min(100, (normalized_score or 0) + bonus))
+            d.ai_score = adjusted_score
             d.ai_sentiment = result.sentiment
             d.ai_reasoning = result.reasoning
             d.event_type = result.event_type
             d.risk_flags = _json.dumps(result.risk_flags) if result.risk_flags else None
-            d.entry_score = normalized_score
-            d.is_actionable = (normalized_score or 0) >= min_score and not result.risk_flags
+            d.entry_score = adjusted_score
+            d.is_actionable = adjusted_score >= min_score and not result.risk_flags
+
+            # pump-dump 차단: 시총≤1000억 + 공시일 +5% 이상은 insider 흐름 의심
+            if d.is_actionable and await self._is_pump_dump_risk(d.stock_code):
+                d.is_actionable = False
+                d.exclude_reason = "pump_dump_risk"
+                logger.info(
+                    "pump-dump 위험 차단",
+                    strategy="swing",
+                    stock_code=d.stock_code,
+                    corp_name=d.corp_name,
+                )
 
             decision = "buy" if d.is_actionable else "hold"
             try:
@@ -129,7 +179,7 @@ class DisclosureScanService:
                     stock_code=d.stock_code,
                     corp_name=d.corp_name,
                     report_nm=d.report_nm,
-                    ai_score=int(normalized_score or 0),
+                    ai_score=int(adjusted_score),
                     event_type=result.event_type,
                     sentiment=result.sentiment,
                     reasoning=result.reasoning[:300],
@@ -143,7 +193,7 @@ class DisclosureScanService:
                     strategy="swing",
                     stock_code=d.stock_code,
                     corp_name=d.corp_name,
-                    score=normalized_score,
+                    score=adjusted_score,
                     event_type=d.event_type,
                 )
 
@@ -218,3 +268,19 @@ class DisclosureScanService:
         await self._db.commit()
 
         return candidates
+
+    async def _is_pump_dump_risk(self, stock_code: str) -> bool:
+        """시총 ≤1000억 + 공시일 종가 +5% 이상 → pump-dump 의심.
+
+        KIS get_price 호출 실패 시 False (안전한 차단 미적용).
+        """
+        if self._kis_stock is None:
+            return False
+        try:
+            price = await self._kis_stock.get_price(stock_code)
+            return (
+                0 < price.market_cap_oku < _PUMP_DUMP_MARKET_CAP_OKU and price.change_rate >= _PUMP_DUMP_CHANGE_RATE_PCT
+            )
+        except Exception as e:
+            logger.warning("pump-dump 위험 판정 실패 (차단 안 함)", stock_code=stock_code, error=str(e))
+            return False

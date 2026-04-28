@@ -82,6 +82,8 @@ class DayTradingEngine(EngineBase):
         self._orb = OrbDetector(
             orb_candle_count=self._cfg.get("orb_candle_count", 5),
             orb_volume_ratio=self._cfg.get("orb_volume_ratio", 1.5),
+            # OR 폭이 OR 중앙가 대비 이 비율 미만이면 가짜 돌파 회피 위해 차단
+            min_or_width_pct=self._cfg.get("entry_filters", {}).get("min_or_width_pct", 0.0),
         )
         self._exit_mgr = DayTradingExitManager(exit_cfg)
         self._order_filter = DayTradingOrderFilter({**entry_cfg, **risk_cfg, **screening_cfg})

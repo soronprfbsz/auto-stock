@@ -33,6 +33,7 @@ class RsiMomentumScore:
 
     performance_3m: float  # 3개월 수익률 (0.15 = +15%)
     performance_6m: float  # 6개월 수익률
+    performance_12m: float  # 12개월 수익률 — Jegadeesh-Titman 모멘텀 표준 기간
     from_high_pct: float  # 52주 고점 대비 낙폭 (0.20 = 20% 하락)
 
     bb_position: str  # "below_lower" | "at_lower" | "above_lower"
@@ -130,6 +131,11 @@ class RsiMomentumScorer:
         price_6m = daily_candles[lookback_6m]["close"]
         performance_6m = (current_price - price_6m) / price_6m if price_6m > 0 else 0.0
 
+        # 12개월 ≈ 260 거래일 — Jegadeesh-Titman(1993) 모멘텀 효과 기준 기간
+        lookback_12m = min(260, len(daily_candles) - 1)
+        price_12m = daily_candles[lookback_12m]["close"]
+        performance_12m = (current_price - price_12m) / price_12m if price_12m > 0 else 0.0
+
         # ── 52주 고점/저점 ─────────────────────────────────────
         lookback_52w = min(260, len(daily_candles))
         week52_highs = [c["high"] for c in daily_candles[:lookback_52w]]
@@ -158,13 +164,17 @@ class RsiMomentumScorer:
         # ── 종합 점수 계산 (0~100) ─────────────────────────────
         breakdown: dict[str, float] = {}
 
-        # 1. 3개월 성과 (0~25점): 0~30% 범위에서 선형
-        s_3m = min(25.0, max(0.0, performance_3m / 0.30 * 25))
-        breakdown["3m_performance"] = round(s_3m, 1)
-
-        # 2. 6개월 성과 (0~20점): 0~60% 범위에서 선형
-        s_6m = min(20.0, max(0.0, performance_6m / 0.60 * 20))
-        breakdown["6m_performance"] = round(s_6m, 1)
+        # 1. 모멘텀 가중 성과 (0~45점) — 3M/6M/12M 가중 결합
+        # 가중치: 3M 30% / 6M 30% / 12M 40% (장기 모멘텀 약간 더 무겁게,
+        # Jegadeesh-Titman 12개월 모멘텀 효과를 기준 축으로 두되 단기 추세도 반영).
+        # 학술 표준 12-1 momentum(최근 1개월 제외)은 미적용 — 단순화 버전.
+        # 가중 성과 0~50% 구간에서 0~45점 선형.
+        weighted_perf = 0.3 * performance_3m + 0.3 * performance_6m + 0.4 * performance_12m
+        s_momentum = min(45.0, max(0.0, weighted_perf / 0.50 * 45))
+        breakdown["momentum_weighted"] = round(s_momentum, 1)
+        breakdown["perf_3m"] = round(performance_3m * 100, 1)
+        breakdown["perf_6m"] = round(performance_6m * 100, 1)
+        breakdown["perf_12m"] = round(performance_12m * 100, 1)
 
         # 3. 52주 고점 대비 낙폭 (0~20점)
         # 최적 낙폭 15~35% (너무 안 빠지면 매력 없음, 너무 많이 빠지면 추세 전환)
@@ -193,13 +203,14 @@ class RsiMomentumScorer:
         s_vol = 10.0 if volume_ok else 3.0
         breakdown["volume"] = s_vol
 
-        momentum_score = min(100.0, max(0.0, s_3m + s_6m + s_drop + s_bb + s_cross + s_vol))
+        momentum_score = min(100.0, max(0.0, s_momentum + s_drop + s_bb + s_cross + s_vol))
         breakdown["total"] = round(momentum_score, 1)
 
         detail = (
             f"RSI={rsi_current:.1f}(전일={rsi_prev:.1f}, "
             f"{'신규크로스' if is_new_crossover else '지속'}) | "
-            f"3M={performance_3m:+.1%} | 6M={performance_6m:+.1%} | "
+            f"3M={performance_3m:+.1%} 6M={performance_6m:+.1%} 12M={performance_12m:+.1%} "
+            f"(가중={weighted_perf:+.1%}) | "
             f"고점대비-{from_high_pct:.1%} | BB={bb_position} | "
             f"점수={momentum_score:.0f}/100"
         )
@@ -213,6 +224,7 @@ class RsiMomentumScorer:
             momentum_score=momentum_score,
             performance_3m=performance_3m,
             performance_6m=performance_6m,
+            performance_12m=performance_12m,
             from_high_pct=from_high_pct,
             bb_position=bb_position,
             bb_upper=bb_upper,

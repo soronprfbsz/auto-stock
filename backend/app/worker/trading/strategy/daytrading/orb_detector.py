@@ -23,27 +23,53 @@ class OrbSignal:
 class OrbDetector:
     """종목별 오프닝 레인지를 추적하고 돌파 시점을 감지한다."""
 
-    def __init__(self, orb_candle_count: int = 5, orb_volume_ratio: float = 1.5) -> None:
+    def __init__(
+        self,
+        orb_candle_count: int = 5,
+        orb_volume_ratio: float = 1.5,
+        min_or_width_pct: float = 0.0,
+    ) -> None:
         self._orb_candle_count = orb_candle_count
         self._volume_ratio = orb_volume_ratio
+        # OR 폭이 OR 중앙가 대비 이 비율 미만이면 "너무 좁은 OR"로 판단,
+        # 가짜 돌파 위험이 높다고 보고 당일 ORB 진입을 차단한다.
+        # 0이면 비활성, 0.005=0.5% 등.
+        self._min_or_width_pct = max(0.0, float(min_or_width_pct))
         # 종목별 상태
         self._or_ranges: dict[str, tuple[float, float, float]] = {}  # stock → (high, low, avg_vol)
         self._triggered: set[str] = set()  # 당일 돌파 발생한 종목 (중복 방지)
+        self._narrow_or: set[str] = set()  # OR 폭 부족으로 당일 차단된 종목
 
     def try_set_range(self, stock_code: str, candles: list[Candle]) -> bool:
-        """첫 N개 캔들이 모이면 OR을 확정한다. 이미 설정됐으면 False."""
+        """첫 N개 캔들이 모이면 OR을 확정한다. 이미 설정됐으면 False.
+
+        OR 폭이 너무 좁으면(min_or_width_pct 미만) 등록을 거부하고
+        당일 narrow_or 차단 목록에 등록한다 — 가짜 돌파 회피.
+        """
         if stock_code in self._or_ranges:
             return False
         if len(candles) < self._orb_candle_count:
             return False
 
-        or_candles = candles[-self._orb_candle_count:]
+        or_candles = candles[-self._orb_candle_count :]
         or_high = max(c.high for c in or_candles)
         or_low = min(c.low for c in or_candles)
         or_avg_volume = sum(c.volume for c in or_candles) / self._orb_candle_count
 
+        # OR 폭 비율 검증
+        if self._min_or_width_pct > 0:
+            or_mid = (or_high + or_low) / 2 if or_high > 0 and or_low > 0 else 0
+            if or_mid > 0:
+                width_pct = (or_high - or_low) / or_mid
+                if width_pct < self._min_or_width_pct:
+                    self._narrow_or.add(stock_code)
+                    return False
+
         self._or_ranges[stock_code] = (or_high, or_low, or_avg_volume)
         return True
+
+    def is_narrow_or(self, stock_code: str) -> bool:
+        return stock_code in self._narrow_or
 
     def has_range(self, stock_code: str) -> bool:
         return stock_code in self._or_ranges
@@ -67,7 +93,7 @@ class OrbDetector:
         min_up_candles: int = 2,
     ) -> OrbSignal | None:
         """ORB 돌파 조건을 모두 체크하고, 충족 시 OrbSignal을 반환한다."""
-        if stock_code in self._triggered:
+        if stock_code in self._triggered or stock_code in self._narrow_or:
             return None
 
         rng = self._or_ranges.get(stock_code)
@@ -123,8 +149,10 @@ class OrbDetector:
         """장 시작 시 호출 — 전일 상태 초기화."""
         self._or_ranges.clear()
         self._triggered.clear()
+        self._narrow_or.clear()
 
     def remove_stock(self, stock_code: str) -> None:
         """구독 종목 제거 시 상태 정리."""
         self._or_ranges.pop(stock_code, None)
         self._triggered.discard(stock_code)
+        self._narrow_or.discard(stock_code)
