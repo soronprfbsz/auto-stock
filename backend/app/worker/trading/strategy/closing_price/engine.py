@@ -774,7 +774,7 @@ class ClosingPriceEngine(EngineBase):
                         stock_code=c.stock_code,
                         stock_name=stock_name,
                         strategy_type=self._strategy_type,
-                        phase="entry_approved",
+                        phase="entry",
                         trading_mode=self._trading_mode,
                         detail=f"매수 체결 qty={trade.quantity} price={trade.price}",
                         price_at_event=trade.price,
@@ -784,7 +784,7 @@ class ClosingPriceEngine(EngineBase):
                             session=session,
                             captured_at=captured_at,
                             trading_minute_kst=trading_minute_kst,
-                            captured_phase="entry_approved",
+                            captured_phase="entry",
                             ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
                         ),
                     )

@@ -31,7 +31,7 @@ async def get_funnel_summary(
     repo = ScanLogRepository(db, trading_mode=mode)
 
     target_strategies = REALTIME_STRATEGIES if tab == "realtime" else SCHEDULED_STRATEGIES
-    rows = await repo.get_funnel_summary(from_dt, to_dt, list(target_strategies))
+    rows, entries_map = await repo.get_funnel_summary(from_dt, to_dt, list(target_strategies))
     config_map = await repo.get_strategy_config_map()
 
     items = []
@@ -48,6 +48,7 @@ async def get_funnel_summary(
                 candidates_found=data.get("candidates_found") or 0,
                 filter_passed=data.get("filter_passed") or 0,
                 candidates_passed=data.get("candidates_passed") or 0,
+                entries=entries_map.get(st, 0),
                 latest_scanned_at=data.get("latest_scanned_at"),
             )
         )
@@ -69,10 +70,10 @@ async def get_scan_logs(
     mode = await get_trading_mode(redis)
     repo = ScanLogRepository(db, trading_mode=mode)
 
-    logs, total = await repo.find_paginated(page, per_page, strategy_type, from_dt, to_dt)
+    rows, total = await repo.find_paginated(page, per_page, strategy_type, from_dt, to_dt)
 
     # strategy_config에서 라벨/색상 join
-    config_map = await repo.get_strategy_config_map() if logs else {}
+    config_map = await repo.get_strategy_config_map() if rows else {}
 
     items = [
         ScanLogResponse(
@@ -84,12 +85,13 @@ async def get_scan_logs(
             candidates_found=log.candidates_found,
             filter_passed=log.filter_passed,
             candidates_passed=log.candidates_passed,
+            entries=entries,
             status=log.status,
             message=log.message,
             strategy_label=config_map.get(log.strategy_type, None) and config_map[log.strategy_type].display_name,
             strategy_color=config_map.get(log.strategy_type, None) and config_map[log.strategy_type].color,
         )
-        for log in logs
+        for log, entries in rows
     ]
 
     return PaginatedResponse(

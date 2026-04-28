@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.utils.strategy_filter import apply_strategy_filter
+from app.domains.scan_detail.models import ScanDetail
 from app.domains.scan_log.models import ScanLog
 from app.domains.setting.models import StrategyConfig
 
@@ -22,8 +23,8 @@ class ScanLogRepository:
         strategy_type: str | None = None,
         from_dt: datetime | None = None,
         to_dt: datetime | None = None,
-    ) -> tuple[list[ScanLog], int]:
-        """스크리닝 로그 페이징 조회"""
+    ) -> tuple[list[tuple[ScanLog, int]], int]:
+        """스크리닝 로그 페이징 조회. 각 로그에 매수 체결(phase='entry') 카운트를 함께 반환."""
         query = select(ScanLog).where(ScanLog.trading_mode == self._trading_mode)
         count_query = select(func.count()).select_from(ScanLog).where(ScanLog.trading_mode == self._trading_mode)
 
@@ -48,7 +49,24 @@ class ScanLogRepository:
             .all()
         )
 
-        return list(logs), total
+        # 페이지에 포함된 scan_log_id들에 대해서만 entry 카운트를 집계 (페이지당 N건만, 인덱스 활용)
+        log_ids = [log.id for log in logs]
+        entries_map: dict[str, int] = {}
+        if log_ids:
+            entries_stmt = (
+                select(ScanDetail.scan_log_id, func.count(ScanDetail.id))
+                .where(
+                    ScanDetail.scan_log_id.in_(log_ids),
+                    ScanDetail.phase == "entry",
+                    ScanDetail.trading_mode == self._trading_mode,
+                )
+                .group_by(ScanDetail.scan_log_id)
+            )
+            for scan_log_id, cnt in (await self._db.execute(entries_stmt)).all():
+                entries_map[scan_log_id] = int(cnt or 0)
+
+        rows = [(log, entries_map.get(log.id, 0)) for log in logs]
+        return rows, total
 
     async def get_funnel_summary(
         self,
@@ -83,8 +101,31 @@ class ScanLogRepository:
         if strategy_types:
             stmt = stmt.where(ScanLog.strategy_type.in_(strategy_types))
 
-        result = await self._db.execute(stmt)
-        return result.all()
+        rows = (await self._db.execute(stmt)).all()
+
+        # 전략별 매수 체결(phase='entry') 카운트를 같은 기간 조건으로 별도 집계
+        entries_stmt = (
+            select(ScanDetail.strategy_type, func.count(ScanDetail.id))
+            .join(ScanLog, ScanDetail.scan_log_id == ScanLog.id)
+            .where(
+                ScanDetail.phase == "entry",
+                ScanDetail.trading_mode == self._trading_mode,
+                ScanLog.trading_mode == self._trading_mode,
+            )
+            .group_by(ScanDetail.strategy_type)
+        )
+        if from_dt:
+            entries_stmt = entries_stmt.where(ScanLog.scanned_at >= from_dt)
+        if to_dt:
+            entries_stmt = entries_stmt.where(ScanLog.scanned_at <= to_dt)
+        if strategy_types:
+            entries_stmt = entries_stmt.where(ScanDetail.strategy_type.in_(strategy_types))
+
+        entries_map: dict[str, int] = {
+            st: int(cnt or 0) for st, cnt in (await self._db.execute(entries_stmt)).all() if st
+        }
+
+        return rows, entries_map
 
     async def get_strategy_config_map(self) -> dict[str, StrategyConfig]:
         """전략 타입 → StrategyConfig 매핑"""

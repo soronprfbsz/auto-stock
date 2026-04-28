@@ -21,6 +21,7 @@ interface ScanLog {
   totalChecked: number;
   candidatesFound: number;
   candidatesPassed: number;
+  entries: number;
   status: string;
   message: string;
   strategyLabel: string | null;
@@ -116,16 +117,22 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
         <div className="space-y-1.5">
           {logs.map((log) => {
             const hasPassed = log.candidatesPassed > 0;
+            const hasEntries = log.entries > 0;
             const { listMessage } = splitMessageForList(log.message || "");
             // 드릴다운 허용 조건:
             // - 후보가 있거나
             // - 통과가 있거나
             // - 스캔 대상이 1건 이상인 경우(0건 통과 원인 분석용)
             const canDrilldown = log.candidatesFound > 0 || log.candidatesPassed > 0 || log.totalChecked > 0;
-            const statusColor = log.status === "no_data" ? "text-tx-3" : log.status === "error" ? "text-red-400" : hasPassed ? "text-gold" : "text-tx-2";
+            const statusColor =
+              log.status === "no_data" ? "text-tx-3"
+              : log.status === "error" ? "text-red-400"
+              : hasEntries ? "text-gold"
+              : "text-tx-2";
+            const borderClass = hasEntries ? "border-gold/40" : hasPassed ? "border-gold/15" : "";
 
             const content = (
-              <div className={`ui-card overflow-hidden ${canDrilldown ? `cursor-pointer hover:bg-elevated ${hasPassed ? "border-gold/20" : ""}` : ""}`}>
+              <div className={`ui-card overflow-hidden ${canDrilldown ? `cursor-pointer hover:bg-elevated ${borderClass}` : ""}`}>
                 <div className="p-3 md:p-4">
                   {/* 모바일: 세로 스택 / 데스크톱: 가로 */}
                   <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
@@ -139,7 +146,8 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
                     <div className="flex items-center justify-between md:justify-end gap-3">
                       <div className="flex items-center gap-3 text-[11px] num">
                         <span className="text-tx-3">스캔 <span className="text-tx-2 font-medium">{log.totalChecked}</span></span>
-                        <span className="text-tx-3">후보 <span className={`font-medium ${hasPassed ? "text-gold" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
+                        <span className="text-tx-3">후보 <span className={`font-medium ${hasPassed ? "text-tx-2" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
+                        <span className="text-tx-3">체결 <span className={`font-medium ${hasEntries ? "text-gold" : "text-tx-3"}`}>{log.entries}</span></span>
                       </div>
                       {canDrilldown && <ChevronRight size={14} className="text-tx-3 shrink-0" />}
                     </div>
