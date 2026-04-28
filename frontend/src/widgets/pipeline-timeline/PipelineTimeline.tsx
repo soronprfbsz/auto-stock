@@ -9,6 +9,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { formatKrw } from "@/shared/lib/format-number";
+import { getStrategyColor, getStrategyColorValue, getStrategyLabel } from "@/shared/lib/strategy-label";
 import dayjs from "dayjs";
 
 // ── 타입 ──
@@ -90,6 +91,7 @@ interface Pipeline {
   endPhase: string;
   steps: PipelineEntry[];
   isBlocked: boolean;
+  strategyType: string | null;
 }
 
 export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
@@ -171,6 +173,8 @@ function buildPipeline(steps: PipelineEntry[]): Pipeline {
     return phaseA - phaseB;
   });
   const endPhase = steps[steps.length - 1].phase;
+  // 한 파이프라인은 단일 전략 소속이므로 첫 step의 strategyType 채택
+  const strategyType = steps.find((s) => s.strategyType)?.strategyType ?? null;
   return {
     id: steps[0].id,
     startTime: steps[0].createdAt,
@@ -178,6 +182,7 @@ function buildPipeline(steps: PipelineEntry[]): Pipeline {
     endPhase,
     steps,
     isBlocked: endPhase.includes("block") || endPhase === "ai_sell",
+    strategyType,
   };
 }
 
@@ -288,11 +293,16 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
   const stepCount = collapsed.length;
   const isComplete = pipeline.endPhase === "entry" || pipeline.endPhase === "entry_approved";
   const progressPct = isComplete ? 100 : Math.min(90, (stepCount / 6) * 100);
+  // strategyColor prop이 미지정이면 파이프라인의 strategyType으로 자동 매칭
+  // (여러 전략이 섞여 있는 화면에서 카드별 색상 구분이 가능하도록)
+  const effectiveStrategyColor = strategyColor ?? (pipeline.strategyType ? getStrategyColorValue(pipeline.strategyType) : undefined);
+  const strategyLabel = getStrategyLabel(pipeline.strategyType);
+  const strategyTextColor = getStrategyColor(pipeline.strategyType);
 
   return (
     <div
       className={`ui-card overflow-hidden ${pipeline.isBlocked ? "opacity-75" : ""}`}
-      style={strategyColor ? { borderLeftWidth: 2, borderLeftColor: `${strategyColor}60` } : undefined}
+      style={effectiveStrategyColor ? { borderLeftWidth: 2, borderLeftColor: `${effectiveStrategyColor}60` } : undefined}
     >
       <button onClick={() => setExpanded(!expanded)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-elevated/30 transition-colors">
         <div className="flex items-center gap-2 text-xs">
@@ -300,10 +310,13 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
           <span className="num text-tx-3">{startTime}</span>
           {startTime !== endTime && (<><span className="text-tx-4">→</span><span className="num text-tx-3">{endTime}</span></>)}
           <Badge variant={endInfo.variant}>{endInfo.label}</Badge>
+          {strategyLabel && (
+            <span className={`text-[10px] font-medium ${strategyTextColor}`}>{strategyLabel}</span>
+          )}
           <span className="text-tx-4">{stepCount}단계</span>
         </div>
         <div className="w-16 h-1 bg-border rounded-full overflow-hidden hidden sm:block">
-          <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: pipeline.isBlocked ? "#ef4444" : (strategyColor ?? "#22c55e") }} />
+          <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: pipeline.isBlocked ? "#ef4444" : (effectiveStrategyColor ?? "#22c55e") }} />
         </div>
       </button>
 
