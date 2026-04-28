@@ -31,8 +31,9 @@ export const strategyApi = {
       `/settings/strategy-configs/${id}/scan`,
     );
 
-    // 2. 폴링: 2초 간격, 최대 120초
-    const maxWait = 120_000;
+    // 2. 폴링: 2초 간격, 최대 300초
+    // (60종목 스캔 + KIS rate limit hit 시 backend가 2분 이상 걸리는 케이스 관찰됨)
+    const maxWait = 300_000;
     const interval = 2_000;
     const start = Date.now();
 
@@ -53,6 +54,6 @@ export const strategyApi = {
       }
       // status === "pending" | "running" → 계속 폴링
     }
-    throw new Error("스캔 시간 초과 (2분)");
+    throw new Error("스캔 시간 초과 (5분)");
   },
 };
