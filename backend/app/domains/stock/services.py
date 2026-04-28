@@ -23,7 +23,7 @@ from app.external.kis.factory import create_kis_stock
 _PERIOD_DAYS: dict[ChartPeriod, int] = {
     ChartPeriod.ONE_WEEK: 7,
     ChartPeriod.ONE_MONTH: 30,
-    ChartPeriod.THREE_MONTHS: 90,
+    ChartPeriod.ONE_YEAR: 365,
 }
 
 
@@ -32,10 +32,7 @@ class StockService:
     async def search_stocks(query: str) -> list[StockSearchResult]:
         """종목명/코드로 검색 (KIS 마스터 파일 기반)"""
         results = await master_loader.search_stocks(query)
-        return [
-            StockSearchResult(stock_code=s["code"], stock_name=s["name"], market=s["market"])
-            for s in results
-        ]
+        return [StockSearchResult(stock_code=s["code"], stock_name=s["name"], market=s["market"]) for s in results]
 
     def __init__(self, db: AsyncSession) -> None:
         self._repo = StockRepository(db)
@@ -63,7 +60,8 @@ class StockService:
 
     @staticmethod
     async def get_price(
-        stock_code: str, redis_client: aioredis.Redis,
+        stock_code: str,
+        redis_client: aioredis.Redis,
     ) -> StockPriceResponse:
         """KIS API를 통해 현재가 조회"""
         kis_stock = await create_kis_stock(redis_client)
@@ -86,7 +84,9 @@ class StockService:
 
     @staticmethod
     async def get_chart_data(
-        stock_code: str, period: ChartPeriod, redis_client: aioredis.Redis,
+        stock_code: str,
+        period: ChartPeriod,
+        redis_client: aioredis.Redis,
         db: AsyncSession | None = None,
     ) -> list[ChartPointResponse]:
         """KIS API를 통해 차트 데이터 조회"""
@@ -116,8 +116,10 @@ class StockService:
 
             return []
 
-        # 일봉 데이터 (1w, 1m, 3m)
-        daily_prices = await kis_stock.get_daily_price(stock_code)
+        # 일봉 데이터 (1w, 1m) / 주봉 데이터 (1y)
+        # 1년치는 일봉 250+개 → KIS API 단일 호출 한계 회피 위해 주봉으로 집계.
+        kis_period = "W" if period == ChartPeriod.ONE_YEAR else "D"
+        daily_prices = await kis_stock.get_daily_price(stock_code, period=kis_period)
         cutoff = datetime.now(timezone.utc) - timedelta(days=_PERIOD_DAYS[period])
         cutoff_str = cutoff.strftime("%Y%m%d")
 
@@ -140,6 +142,7 @@ def _format_minute_time(time_str: str) -> str:
     if len(time_str) < 6:
         return time_str
     from app.common.market.timezone import KST as _KST
+
     today = datetime.now(_KST).strftime("%Y-%m-%d")
     return f"{today}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}+09:00"
 
