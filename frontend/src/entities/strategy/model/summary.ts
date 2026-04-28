@@ -304,11 +304,13 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   if (st === "scalping") {
     const ew = cfg.screener?.entry_window;
     // 15:00~15:05 동안 다른 전략들의 일괄 청산으로 KIS 부하가 크므로 스캘핑은
-    // 15:05까지만 신규 진입을 받고 그 이후 강제 청산을 시작한다.
+    // 15:05까지만 신규 진입을 받고 그 이후 5분간 강제 청산을 시도한다.
+    // (실제 코드는 매 tick 시도하므로 보유 0이 되면 자동 종료. 데이트레이딩의
+    // 15:00~15:05 강제청산 표시와 일관성 유지.)
     return {
       scanTime: "상시",
       entryWindow: `${ew?.start ?? "09:00"} ~ ${ew?.end ?? "15:05"}`,
-      exitTime: "15:05 ~ 15:30 강제청산",
+      exitTime: "15:05 ~ 15:10 강제청산",
       mode: "realtime",
     };
   }
