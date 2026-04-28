@@ -23,28 +23,25 @@ interface PriceLineChartProps {
 
 const PERIODS = [
   { key: "1d", label: "1일" },
-  { key: "tick", label: "틱" },
   { key: "1w", label: "1주" },
   { key: "1m", label: "1달" },
-  { key: "3m", label: "3달" },
+  { key: "1y", label: "1년" },
 ] as const;
 
 type Period = (typeof PERIODS)[number]["key"];
 
 const MAX_POINTS: Record<Period, number> = {
   "1d": 500,
-  "tick": 1500,
   "1w": 7,
   "1m": 30,
-  "3m": 90,
+  "1y": 60,  // 주봉 1년 ≈ 52주
 };
 
 const DISPLAY_POINTS: Record<Period, number> = {
   "1d": 500,
-  "tick": 700,
   "1w": 7,
   "1m": 30,
-  "3m": 90,
+  "1y": 60,
 };
 
 function sortAndMergePoints(points: ChartPoint[]): ChartPoint[] {
@@ -66,19 +63,12 @@ function samplePoints(points: ChartPoint[], limit: number): ChartPoint[] {
 
 function formatXAxis(datetime: string, period: Period): string {
   const d = dayjs(datetime);
-  if (period === "tick") return d.format("HH:mm:ss");
   if (period === "1d") return d.format("HH:mm");
+  if (period === "1y") return d.format("YY/MM");
   return d.format("MM/DD");
 }
 
 function mergeRealtimePoint(prev: ChartPoint[], nextPoint: ChartPoint, period: Period): ChartPoint[] {
-  if (period === "tick") {
-    const updated = sortAndMergePoints([...prev, nextPoint]);
-    return updated.length > MAX_POINTS[period]
-      ? updated.slice(-MAX_POINTS[period])
-      : updated;
-  }
-
   const minuteKey = dayjs(nextPoint.datetime).startOf("minute").toISOString();
   const nextMinutePoint: ChartPoint = {
     datetime: minuteKey,
@@ -132,37 +122,25 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
   const [liveData, setLiveData] = useState<ChartPoint[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
-  const tickSessionStartedAtRef = useRef<string | null>(null);
 
   // 초기 차트 데이터 로드
   const { data, isLoading } = useQuery({
     queryKey: ["stockChart", stockCode, period],
     queryFn: () => stockApi.getChart(stockCode, period).then((r) => r.data),
-    enabled: period !== "tick",
   });
 
   // 기간별 초기 데이터 반영
   useEffect(() => {
-    if (period === "tick") {
-      setLiveData([]);
-      return;
-    }
-
     if (data?.items) {
       setLiveData(sortAndMergePoints(data.items));
     }
   }, [data, period]);
 
-  // 1일/틱 차트에서만 WebSocket 실시간 업데이트
+  // 1일 차트에서만 WebSocket 실시간 업데이트
   useEffect(() => {
-    if (period !== "1d" && period !== "tick") {
+    if (period !== "1d") {
       setWsConnected(false);
       return;
-    }
-
-    if (period === "tick") {
-      tickSessionStartedAtRef.current = dayjs().toISOString();
-      setLiveData([]);
     }
 
     const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
@@ -189,16 +167,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
           volume: Number(msg.volume || 0),
         };
 
-        setLiveData((prev) => {
-          if (
-            period === "tick"
-            && tickSessionStartedAtRef.current
-            && dayjs(newPoint.datetime).isBefore(dayjs(tickSessionStartedAtRef.current))
-          ) {
-            return prev;
-          }
-          return mergeRealtimePoint(prev, newPoint, period);
-        });
+        setLiveData((prev) => mergeRealtimePoint(prev, newPoint, period));
       } catch {
         /* ignore */
       }
@@ -239,7 +208,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
             </button>
           ))}
         </div>
-        {(period === "1d" || period === "tick") && (
+        {period === "1d" && (
           <Badge variant={wsConnected ? "live" : "default"} className="ml-auto">
             {wsConnected ? "실시간" : "오프라인"}
           </Badge>
