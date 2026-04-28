@@ -12,7 +12,9 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
   const label = funnel.strategyLabel || getStrategyLabel(funnel.strategyType);
   const scanned = funnel.totalScanned;
   const candidates = funnel.candidatesPassed;
+  const entries = funnel.entries;
   const passRatio = scanned > 0 ? Math.max((candidates / scanned) * 100, 4) : 0;
+  const entryRatio = scanned > 0 && entries > 0 ? Math.max((entries / scanned) * 100, 4) : 0;
 
   return (
     <button
@@ -27,7 +29,7 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
         )}
       </div>
 
-      {/* 2-stage funnel bar: 스캔 → 후보 */}
+      {/* 3-stage funnel bar: 스캔 → 후보 → 체결 */}
       <div className="flex items-center gap-1.5 mb-2">
         <div className="flex-1 min-w-0">
           <div
@@ -41,6 +43,12 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
             style={{ width: `${passRatio}%`, backgroundColor: candidates > 0 ? color : `${color}30` }}
           />
         </div>
+        <div className="flex-1 min-w-0">
+          <div
+            className="h-1.5 rounded-full transition-all"
+            style={{ width: `${entryRatio}%`, backgroundColor: entries > 0 ? "var(--color-gold, #f5c451)" : `${color}30` }}
+          />
+        </div>
       </div>
 
       {/* Numbers — matches scan log message format */}
@@ -49,11 +57,18 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
           <span className="text-tx-3">스캔</span>
           <span className="num font-medium text-tx-2">{scanned.toLocaleString()}</span>
         </div>
-        <span className="text-tx-4 mx-2">&rarr;</span>
+        <span className="text-tx-4 mx-1">&rarr;</span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <span className="text-tx-3">후보</span>
-          <span className={`num font-medium ${candidates > 0 ? "text-gold" : "text-tx-3"}`}>
+          <span className={`num font-medium ${candidates > 0 ? "text-tx-2" : "text-tx-3"}`}>
             {candidates.toLocaleString()}
+          </span>
+        </div>
+        <span className="text-tx-4 mx-1">&rarr;</span>
+        <div className="flex items-center gap-1 flex-1 min-w-0">
+          <span className="text-tx-3">체결</span>
+          <span className={`num font-medium ${entries > 0 ? "text-gold" : "text-tx-3"}`}>
+            {entries.toLocaleString()}
           </span>
         </div>
       </div>

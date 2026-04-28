@@ -6,6 +6,7 @@ export interface StrategyFunnel {
   candidatesFound: number;
   filterPassed: number;
   candidatesPassed: number;
+  entries: number;
   latestScannedAt: string | null;
 }
 

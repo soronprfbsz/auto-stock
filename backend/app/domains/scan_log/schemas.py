@@ -13,6 +13,7 @@ class StrategyFunnelResponse(CamelModel):
     candidates_found: int = 0
     filter_passed: int = 0
     candidates_passed: int = 0
+    entries: int = 0
     latest_scanned_at: datetime | None = None
 
 
@@ -25,6 +26,7 @@ class ScanLogResponse(CamelModel):
     candidates_found: int = 0
     filter_passed: int = 0
     candidates_passed: int = 0
+    entries: int = 0
     status: str = "success"
     message: str = ""
     # 프론트에서 표시할 전략 라벨 (join)

@@ -1064,6 +1064,23 @@ class DayTradingEngine(EngineBase):
                 quantity=trade.quantity,
                 strategy="daytrading",
             )
+            if self._scan_log_id:
+                try:
+                    await record_scan_detail(
+                        self._db,
+                        scan_log_id=self._scan_log_id,
+                        stock_code=stock_code,
+                        stock_name=stock_name or "",
+                        phase="entry",
+                        detail=f"{trade_reason or ''} qty={trade.quantity}",
+                        price_at_event=int(actual_price),
+                        strategy_type="daytrading",
+                        trading_mode=self._trading_mode,
+                        pipeline_id=self._pipeline_ids.get(stock_code),
+                    )
+                    await self._db.commit()
+                except Exception as log_err:
+                    logger.warning("entry 기록 실패", stock_code=stock_code, error=str(log_err))
             return
 
         # 주문 실패 → scan_detail에 entry_rejected 기록 (UI에서 사유 확인 가능)
