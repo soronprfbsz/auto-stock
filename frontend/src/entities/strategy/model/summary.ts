@@ -185,13 +185,57 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const orbEnd: string = tw.orb_end ?? tw.orbEnd ?? "10:30";
     const pbStart: string = tw.pullback_start ?? tw.pullbackStart ?? "13:00";
     const pbEnd: string = tw.pullback_end ?? tw.pullbackEnd ?? "14:20";
-    const sl = ex.minSlPct ?? ex.slPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
+    const feStart: string = tw.force_exit_start ?? tw.forceExitStart ?? "15:00";
+    const feEnd: string = tw.force_exit_end ?? tw.forceExitEnd ?? "15:05";
+
+    const sl = ex.slPct ?? ex.minSlPct ?? cfg.stopLossPct ?? cfg.stop_loss_pct;
     const tp = ex.tpPct ?? cfg.takeProfitPct ?? cfg.take_profit_pct;
+    const slAtrMult = ex.slAtrMult;
+
+    // exit_rules에서 enabled 항목만 동적으로 조립 (실제 코드 동작과 일치)
+    const partial = (exitRules.partial_take_profit ?? exitRules.partialTakeProfit ?? {}) as Record<string, unknown>;
+    const partialEnabled = Boolean(partial.is_enabled ?? partial.isEnabled);
+    const levels = Array.isArray(partial.levels) ? (partial.levels as Record<string, unknown>[]) : [];
+
+    const fastFail = (exitRules.fast_fail ?? exitRules.fastFail ?? {}) as Record<string, unknown>;
+    const fastFailEnabled = Boolean(fastFail.is_enabled ?? fastFail.isEnabled);
+    const fastFailMin = Number(fastFail.minutes ?? 0);
+
+    const custom = (exitRules.custom ?? {}) as Record<string, unknown>;
+    const vwapExit = Boolean(custom.vwap_exit ?? custom.vwapExit);
+    const postPartialVwapExit = Boolean(custom.post_partial_vwap_exit ?? custom.postPartialVwapExit);
+
+    const slParts: string[] = [];
+    slParts.push(slAtrMult ? `손절 ${pctText(sl)}(ATR×${slAtrMult} 중 좁은 쪽)` : `손절 ${pctText(sl)}`);
+    if (vwapExit) slParts.push("VWAP+저점 이탈");
+    if (fastFailEnabled && fastFailMin > 0) slParts.push(`빠른 실패 ${fastFailMin}분`);
+
+    const tpParts: string[] = [];
+    if (partialEnabled && levels.length > 0) {
+      levels.forEach((l) => {
+        const pct = l.pct as number;
+        const ratio = Number(l.sell_ratio ?? l.sellRatio ?? 0);
+        const ratioPct = Math.round(ratio * 100);
+        tpParts.push(`분할익절 ${pctText(pct, 1, true)}(${ratioPct}%)`);
+      });
+    }
+    tpParts.push(`전량익절 ${pctText(tp, 1, true)}`);
+    if (partialEnabled && postPartialVwapExit) tpParts.push("분할 후 VWAP/저점 이탈 잔량 청산");
+
+    const sellTiming = `${slParts.join(" / ")} / ${tpParts.join(" / ")} / ${feStart}~${feEnd} 장마감 강제청산`;
+
+    const holdParts: string[] = [];
+    if (partialEnabled) holdParts.push("분할 익절");
+    holdParts.push("전량 익절");
+    if (vwapExit) holdParts.push("VWAP+저점 이탈");
+    holdParts.push("장마감 강제청산");
+    const holdTiming = `${holdParts.join(" / ")} 순차 평가`;
+
     return {
       summary: guide.summary || "ORB 돌파 또는 VWAP 눌림 복귀 신호를 기반으로 장중 진입하는 데이트레이딩 전략입니다.",
       buyTiming: `ORB ${orbStart}~${orbEnd} 돌파 또는 VWAP ${pbStart}~${pbEnd} 이탈 복귀 시 신호 기반 진입 (점수 기준 없음)`,
-      holdTiming: "분할 익절, 전량 익절, 트레일링, 시간 청산 규칙을 순차 적용",
-      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)} / ${ex.maxHoldMin != null ? `최대 ${ex.maxHoldMin}분` : "장마감 강제청산"}`,
+      holdTiming,
+      sellTiming,
     };
   }
 
