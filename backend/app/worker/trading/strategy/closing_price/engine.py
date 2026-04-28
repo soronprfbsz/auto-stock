@@ -116,7 +116,6 @@ class ClosingPriceEngine(EngineBase):
         self._cfg = dict(_DEFAULTS)
         self._scan_done_today: str = ""
         self._entry_done_today: str = ""
-        self._exit_done_today: str = ""
         self._non_business_day_logged: str = ""
         self._candidates: list = []
         self._ai_assessments_by_code: dict = {}
@@ -200,21 +199,20 @@ class ClosingPriceEngine(EngineBase):
                     self._entry_done_today = today
                     continue
 
-                # 09:00~10:00 — 다음 날 오전 매도
-                if 9 <= hour < self._cfg["morning_exit_hour"] or (
-                    hour == self._cfg["morning_exit_hour"] and minute <= self._cfg["morning_exit_minute"]
-                ):
-                    if self._exit_done_today != today:
-                        await self._morning_exit()
-                        # 10:00까지 반복 체크 (09:00에 한번, 이후 1분마다)
-                        if hour == self._cfg["morning_exit_hour"] and minute >= self._cfg["morning_exit_minute"]:
-                            self._exit_done_today = today
+                # 09:00 ~ 14:30 — 미청산 보유 종목 매도. 매 cycle 시도.
+                # _morning_exit 내부에 sell_pending guard + 손익절/시간만료 평가가 있어
+                # 보유 0이면 즉시 return, 매 분 호출 안전. 09:00~morning_exit_time 사이는
+                # 손익절 평가, morning_exit_time 도달 후엔 시간만료 강제 매도.
+                # 14:30까지 catchup 윈도우를 두어 trading-engine 재기동 등으로 윈도우를
+                # 놓쳐도 그날 청산이 영구 누락되지 않도록 한다.
+                t = hour * 60 + minute
+                if 9 * 60 <= t < 14 * 60 + 30:
+                    await self._morning_exit()
 
                 # 활성 시간대 외 → 다음 활성 시간까지 sleep
-                # 활성: 09:00~10:30 (매도), 15:10~15:30 (스캔/매수)
-                t = hour * 60 + minute
-                if t > 10 * 60 + 30 and t < 15 * 60 + 10:
-                    # 10:30~15:10 사이: 15:10까지 sleep
+                # 활성: 09:00~14:30 (매도), 15:10~15:30 (스캔/매수)
+                if t >= 14 * 60 + 30 and t < 15 * 60 + 10:
+                    # 14:30~15:10 사이: 15:10까지 sleep
                     from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(15, 10)

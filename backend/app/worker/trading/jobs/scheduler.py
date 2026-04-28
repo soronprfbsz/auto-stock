@@ -145,23 +145,39 @@ async def run_representative_selector(
 
     last_group1_date = ""
     last_group2_date = ""
+    last_group1_minute = ""
+    last_group2_minute = ""
+    last_group1_count = -1
+    last_group2_count = -1
     while True:
         try:
             now = now_kst()
             today = now.strftime("%Y%m%d")
             hhmm = now.hour * 100 + now.minute
+            minute_key = f"{today}-{hhmm}"
 
-            if hhmm == 1519 and last_group1_date != today:
-                if not await selector.already_selected(GROUP_1, today):
-                    count = await selector.select_for_group(GROUP_1, today)
-                    logger.info("그룹1 대표 선정 완료", count=count, date=today)
-                last_group1_date = today
+            # 그룹1 (closing/breakout/pullback): 15:19~15:25 매 분 재시도.
+            # KIS rate limit 등으로 closing/breakout 스캔이 15:19에 끝나지 못한 경우,
+            # 늦게 저장된 후보도 1525까지 catch. select_for_group은 idempotent라
+            # 이미 representative=True인 종목은 update no-op.
+            if 1519 <= hhmm <= 1525 and last_group1_date != today and last_group1_minute != minute_key:
+                last_group1_minute = minute_key
+                count = await selector.select_for_group(GROUP_1, today)
+                if count != last_group1_count:
+                    logger.info("그룹1 대표 선정 (retry)", count=count, hhmm=hhmm, date=today)
+                    last_group1_count = count
+                if hhmm >= 1525:
+                    last_group1_date = today
 
-            if hhmm == 1610 and last_group2_date != today:
-                if not await selector.already_selected(GROUP_2, today):
-                    count = await selector.select_for_group(GROUP_2, today)
-                    logger.info("그룹2 대표 선정 완료", count=count, date=today)
-                last_group2_date = today
+            # 그룹2 (swing/swing_rsi_momentum): 16:10~16:20 매 분 재시도.
+            if 1610 <= hhmm <= 1620 and last_group2_date != today and last_group2_minute != minute_key:
+                last_group2_minute = minute_key
+                count = await selector.select_for_group(GROUP_2, today)
+                if count != last_group2_count:
+                    logger.info("그룹2 대표 선정 (retry)", count=count, hhmm=hhmm, date=today)
+                    last_group2_count = count
+                if hhmm >= 1620:
+                    last_group2_date = today
         except asyncio.CancelledError:
             return
         except Exception as e:
@@ -178,21 +194,13 @@ async def _catchup_selection(selector: EntryRepresentativeSelector) -> None:
     hhmm = now.hour * 100 + now.minute
 
     try:
+        # 재시작 시 보정 — already_selected 검사 제거(select_for_group이 idempotent라
+        # 이미 representative된 종목은 no-op). 단순히 호출만.
         if 1519 <= hhmm <= 1530:
-            if not await selector.already_selected(GROUP_1, today):
-                count = await selector.select_for_group(GROUP_1, today)
-                logger.warning(
-                    "catchup 그룹1 대표 선정",
-                    count=count,
-                    hhmm=hhmm,
-                )
+            count = await selector.select_for_group(GROUP_1, today)
+            logger.warning("catchup 그룹1 대표 선정", count=count, hhmm=hhmm)
         if 1610 <= hhmm <= 2359:
-            if not await selector.already_selected(GROUP_2, today):
-                count = await selector.select_for_group(GROUP_2, today)
-                logger.warning(
-                    "catchup 그룹2 대표 선정",
-                    count=count,
-                    hhmm=hhmm,
-                )
+            count = await selector.select_for_group(GROUP_2, today)
+            logger.warning("catchup 그룹2 대표 선정", count=count, hhmm=hhmm)
     except Exception as e:
         logger.error("catchup 대표 선정 오류", error=str(e))
