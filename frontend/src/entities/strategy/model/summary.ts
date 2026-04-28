@@ -329,8 +329,31 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
       mode: "realtime",
     };
   }
-  if (st === "swing") return { scanTime: "16:00 ~ 16:05 (장 마감 후)", entryWindow: "익일 09:45~09:55 / 13:00~13:15", exitTime: "14:00 ~ 14:05", mode: "scheduled" };
-  if (st === "swing_rsi_momentum") return { scanTime: "15:40 ~ 15:50", entryWindow: "익일 09:10 ~ 09:20", exitTime: "14:00 ~ 14:10", mode: "scheduled" };
+  if (st === "swing") {
+    // 실제 코드 흐름 (swing/engine.py):
+    // - 16:00~16:05  DART 공시 수집 + AI 분석 → 매수 후보 (당일 발표 공시만)
+    // - 익일 09:45~09:55  1차 진입 (긴급 손절 후 신규 진입)
+    // - 익일 13:00~13:15  2차 진입 (오전에 못 들어간 후보만 재평가, afternoon fallback)
+    // - 매일 14:00~14:05  보유 종목 손절/분할익절/익절/무반응/만료 평가 (최대 10거래일)
+    return {
+      scanTime: "16:00 ~ 16:05 (장 마감 후 DART)",
+      entryWindow: "익일 09:45~09:55 (1차) · 13:00~13:15 (오전 미진입 fallback)",
+      exitTime: "매일 14:00~14:05 손익절·만료 체크 (최대 10거래일 보유)",
+      mode: "scheduled",
+    };
+  }
+  if (st === "swing_rsi_momentum") {
+    // 실제 코드 흐름 (swing/engine.py):
+    // - 15:20~15:30  KOSPI 일봉 RSI(14) 계산 + 모멘텀 점수 → 매수 후보
+    // - 익일 09:10~09:20  진입 (VKOSPI 높으면 50% 축소)
+    // - 매일 14:00~14:10  손절/익절/만료/RSI≥70/볼린저상단 평가 (최대 10거래일)
+    return {
+      scanTime: "15:20 ~ 15:30 (장 마감 직전)",
+      entryWindow: "익일 09:10 ~ 09:20",
+      exitTime: "매일 14:00~14:10 손익절·RSI/BB 청산 평가 (최대 10거래일 보유)",
+      mode: "scheduled",
+    };
+  }
   if (st === "closing_price" || st === "breakout") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:00", mode: "scheduled" };
   if (st === "pullback") return { scanTime: "14:30 ~ 14:40", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:30", mode: "scheduled" };
   return { scanTime: "-", entryWindow: "-", exitTime: "-", mode: "scheduled" };
