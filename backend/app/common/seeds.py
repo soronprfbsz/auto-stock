@@ -1,6 +1,7 @@
 """기본 전략 설정 시드 데이터"""
 
 from sqlalchemy import select
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.setting.models import StrategyConfig

@@ -148,7 +148,6 @@ class PullbackEngine(EngineBase):
         self._cfg = dict(_DEFAULTS)
         self._scan_done_today: str = ""
         self._entry_done_today: str = ""
-        self._exit_done_today: str = ""
         self._non_business_day_logged: str = ""
         self._candidates: list = []
 
@@ -235,30 +234,17 @@ class PullbackEngine(EngineBase):
                     self._entry_done_today = today
                     continue
 
-                # 09:00~10:30 — 익일 분할 익절/손절
-                exit_hour = self._cfg["morning_exit_hour"]
-                exit_min = self._cfg["morning_exit_minute"]
-                if 9 <= hour < exit_hour or (hour == exit_hour and minute <= exit_min):
-                    if self._exit_done_today != today:
-                        await self._morning_exit()
-                        if hour == exit_hour and minute >= exit_min:
-                            self._exit_done_today = today
+                # 09:00 ~ 14:30 — 미청산 보유 종목 매도. 매 cycle 시도.
+                # _morning_exit 는 sell_pending guard + 손익절/시간만료 평가가 있어
+                # 보유 0이면 즉시 return, 매 분 호출 안전. 14:30(scan 직전)까지
+                # catchup 윈도우를 두어 trading-engine 재기동 등으로 윈도우를 놓쳐도
+                # 그날 청산이 영구 누락되지 않도록 한다.
+                t = hour * 60 + minute
+                if 9 * 60 <= t < 14 * 60 + 30:
+                    await self._morning_exit()
 
                 # 활성 시간대 외 → 다음 활성 시간까지 sleep
-                # 활성: 09:00~10:30 (매도), 14:30~14:40 (스캔), 15:20~15:30 (매수)
-                t = hour * 60 + minute
-                if t > 10 * 60 + 30 and t < 14 * 60 + 30:
-                    from app.common.market.hours import seconds_until_kst
-
-                    wait = seconds_until_kst(14, 30)
-                    logger.info(
-                        "활성 시간 대기",
-                        strategy_type=self._strategy_type,
-                        next_active="14:30",
-                        wait_minutes=round(wait / 60),
-                    )
-                    await asyncio.sleep(wait)
-                    continue
+                # 활성: 09:00~14:30 (매도/catchup), 14:30~14:40 (스캔), 15:20~15:30 (매수)
                 if t >= 15 * 60 + 30:
                     from app.common.market.hours import seconds_until_kst
 

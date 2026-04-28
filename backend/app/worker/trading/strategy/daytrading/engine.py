@@ -124,7 +124,6 @@ class DayTradingEngine(EngineBase):
         self._last_scan: float = 0.0
         self._scan_interval_sec: int = 300
         self._state_date: str = ""
-        self._force_exit_done_today: bool = False
         self._preloaded_stocks: set[str] = set()
         self._preload_attempts: dict[str, float] = {}  # stock_code -> monotonic timestamp
         self._scan_log_id: str | None = None
@@ -191,7 +190,6 @@ class DayTradingEngine(EngineBase):
             self._daily_trade_count = 0
             self._consecutive_losses = 0
             self._cooldown_until = 0.0
-            self._force_exit_done_today = False
             self._preloaded_stocks.clear()
             self._preload_attempts.clear()
             self._orb.reset_daily()
@@ -325,14 +323,16 @@ class DayTradingEngine(EngineBase):
                     await asyncio.sleep(300)
                     continue
 
-                # 강제 청산 (15:00~15:05)
-                if self._in_window(now_min, self._force_exit_start, self._force_exit_end):
-                    if not self._force_exit_done_today:
-                        await self._force_exit_all()
-                        self._force_exit_done_today = True
+                # 강제 청산 — 15:00(force_exit_start) 부터 15:30(장 마감) 직전까지
+                # 매 cycle 시도. _force_exit_all 은 sell_pending 종목 skip 하므로
+                # 중복 매도 위험 없음. KIS rate limit 등으로 한 cycle 실패해도
+                # 다음 cycle 재시도 → race condition 회피.
+                force_exit_start_min = self._to_minutes(*self._force_exit_start)
+                if force_exit_start_min <= now_min < self._to_minutes(15, 30):
+                    await self._force_exit_all()
 
-                # 장 외 시간 대기 → 다음 활성 시간까지 sleep
-                if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 5):
+                # 장 외 시간 대기 → 다음 활성 시간까지 sleep (force_exit 종료 후)
+                if now_min < self._to_minutes(9, 0) or now_min >= self._to_minutes(15, 30):
                     from app.common.market.hours import seconds_until_kst
 
                     wait = seconds_until_kst(9, 0)
@@ -1171,9 +1171,16 @@ class DayTradingEngine(EngineBase):
     # ─── 강제 청산 ────────────────────────────────────────
 
     async def _force_exit_all(self) -> None:
-        """15:15~15:20 미청산 포지션 전량 시장가 매도."""
+        """미청산 포지션 전량 시장가 매도. 매 cycle 호출 안전 (sell_pending skip).
+
+        매 분 호출되어도 이미 매도 주문 보낸 종목은 sell_pending 으로 표시되어 skip.
+        보유 0이면 자연스럽게 no-op.
+        """
         holdings = await self._portfolio.get_holdings()
         for h in holdings:
+            # sell_pending: 직전 cycle 매도 주문 보낸 종목 — 중복 매도 방지
+            if self._is_sell_pending(h.stock_code):
+                continue
             try:
                 stock_name = await resolve_stock_name(self._db, h.stock_code, self._kis_stock)
                 logger.warning("강제 청산", stock_code=h.stock_code, quantity=h.quantity, strategy="daytrading")
