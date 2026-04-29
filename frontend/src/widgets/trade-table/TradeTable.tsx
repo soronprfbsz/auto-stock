@@ -23,9 +23,23 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
 
   useEffect(() => { setPage(1); }, [dateRange?.from, dateRange?.to]);
 
+  // 기본 모드: 오늘 KIS 당일 체결 + 오늘 DB trade union.
+  // KIS 모의는 일부 매수가 체결 내역에 안 잡히는 한계가 있어 DB 로 보완한다.
+  const todayStr = new Date().toISOString().slice(0, 10);
+
   const { data: kisExecutions, isLoading: kisLoading } = useQuery({
     queryKey: ["portfolio", "executions"],
     queryFn: () => portfolioApi.getExecutions().then((r) => r.data),
+    refetchInterval: 30_000,
+    enabled: !dateRange,
+  });
+
+  const { data: todayDbTrades, isLoading: todayDbLoading } = useQuery({
+    queryKey: ["trades", "today"],
+    queryFn: () =>
+      tradeApi
+        .getList({ from: todayStr, to: todayStr, perPage: 200 })
+        .then((r) => r.data.items),
     refetchInterval: 30_000,
     enabled: !dateRange,
   });
@@ -37,23 +51,45 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
     enabled: !!dateRange,
   });
 
-  const isLoading = dateRange ? tradeLoading : kisLoading;
+  const isLoading = dateRange ? tradeLoading : kisLoading || todayDbLoading;
 
   // Trade와 Execution 모두 동일한 필드(stockCode, stockName, side, price, quantity, totalAmount, executedAt, strategyType)를 공유
-  const executions = dateRange
-    ? (tradeData ?? []).map((t) => ({
-        orderNo: t.kisOrderNo ?? t.id,
-        stockCode: t.stockCode,
-        stockName: t.stockName,
-        side: t.side,
-        quantity: t.quantity,
-        price: t.price,
-        totalAmount: t.totalAmount,
-        executedAt: t.executedAt ?? t.createdAt,
-        strategyType: t.strategyType,
-        tradeReason: t.tradeReason,
-      }))
-    : (kisExecutions ?? []);
+  const mapTradeToExecution = (t: import("@/entities/trade/model/types").Trade) => ({
+    orderNo: t.kisOrderNo ?? t.id,
+    stockCode: t.stockCode,
+    stockName: t.stockName,
+    side: t.side,
+    quantity: t.quantity,
+    price: t.price,
+    totalAmount: t.totalAmount,
+    executedAt: t.executedAt ?? t.createdAt,
+    strategyType: t.strategyType,
+    tradeReason: t.tradeReason,
+  });
+
+  let executions;
+  if (dateRange) {
+    executions = (tradeData ?? []).map(mapTradeToExecution);
+  } else {
+    // KIS 체결 (권위 있는 출처) + DB 보완 (KIS 가 누락한 체결을 채움)
+    const kisItems = kisExecutions ?? [];
+    const kisOrderNoSet = new Set(
+      kisItems.map((e) => e.orderNo).filter((n): n is string => Boolean(n)),
+    );
+    const FILLED_STATUSES = new Set(["filled", "simulated", "unconfirmed"]);
+    const dbOnly = (todayDbTrades ?? [])
+      .filter(
+        (t) =>
+          FILLED_STATUSES.has(t.status) &&
+          !(t.kisOrderNo && kisOrderNoSet.has(t.kisOrderNo)),
+      )
+      .map(mapTradeToExecution);
+    executions = [...kisItems, ...dbOnly].sort((a, b) => {
+      const aT = a.executedAt ?? "";
+      const bT = b.executedAt ?? "";
+      return bT.localeCompare(aT);
+    });
+  }
   const items = executions;
   const totalPages = Math.ceil(items.length / PER_PAGE);
   const pageItems = items.slice((page - 1) * PER_PAGE, page * PER_PAGE);
@@ -62,7 +98,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
     <div className="ui-card">
       <div className="flex items-center px-5 py-3 border-b border-border">
         <span className="text-sm font-semibold text-tx-2">체결 내역</span>
-        <span className="text-[10px] text-tx-3 ml-2">{dateRange ? "DB 기간 조회" : "KIS 당일 체결"}</span>
+        <span className="text-[10px] text-tx-3 ml-2">{dateRange ? "DB 기간 조회" : "KIS 당일 + DB 보완"}</span>
       </div>
       {isLoading ? (
         <Spinner />
