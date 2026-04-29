@@ -137,6 +137,7 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
         stockName={props.stockName || props.stockCode}
         strategyType={props.strategyType || null}
         pipelineId={props.pipelineId}
+        scanLogId={null}
         onBack={props.onBack}
       />
     );
@@ -159,12 +160,16 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
   if (isLoading) return <Spinner />;
 
   if (selectedStock) {
+    // 실시간 전략은 한 종목 pipeline 이 하루 종일 누적되므로 현재 ScanLog 시점으로
+    // 슬라이스해 보여준다 — 백엔드가 scanLogId 받으면 다음 같은 전략의 ScanLog
+    // 직전까지로 잘라 반환.
     return (
       <StockPipelineView
         stockCode={selectedStock.code}
         stockName={selectedStock.name}
         strategyType={selectedStock.strategyType ?? strategyType}
         pipelineId={selectedStock.pipelineId}
+        scanLogId={scanLogId || null}
         onBack={() => setSelectedStock(null)}
       />
     );
@@ -241,17 +246,22 @@ interface StockPipelineViewProps {
   stockName: string;
   strategyType: string | null;
   pipelineId: string | null;
+  // 실시간 전략에서 한 종목의 누적 파이프라인을 특정 스크리닝 사이클 윈도우로
+  // 슬라이스. null/undefined 면 전체 파이프라인 (예약형 호환).
+  scanLogId?: string | null;
   onBack: () => void;
 }
 
-function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, onBack }: StockPipelineViewProps) {
+function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, scanLogId, onBack }: StockPipelineViewProps) {
   const strategyColor = strategyType ? getStrategyColorValue(strategyType) : undefined;
 
   const { data, isLoading } = useQuery({
-    queryKey: ["scan-details-by-pipeline", pipelineId],
+    queryKey: ["scan-details-by-pipeline", pipelineId, scanLogId ?? null],
     queryFn: () =>
       apiClient
-        .get<{ items: PipelineDetailEntry[] }>(`/scan-details/by-pipeline/${pipelineId}`)
+        .get<{ items: PipelineDetailEntry[] }>(`/scan-details/by-pipeline/${pipelineId}`, {
+          params: scanLogId ? { scanLogId } : undefined,
+        })
         .then((r) => r.data),
     enabled: !!pipelineId,
   });
