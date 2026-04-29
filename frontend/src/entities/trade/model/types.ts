@@ -7,7 +7,14 @@ export interface Trade {
     quantity: number;
     price: number;
     totalAmount: number;
-    status: "pending" | "submitted" | "filled" | "rejected" | "cancelled";
+    status:
+        | "pending"
+        | "submitted"
+        | "filled"
+        | "simulated"
+        | "unconfirmed"
+        | "rejected"
+        | "cancelled";
     strategyType: string | null;
     tradeReason: string | null;
     aiDecisionId: string | null;
