@@ -48,7 +48,7 @@ RANGE_TOP_THRESHOLD = 0.7  # 상단 30% 이내에서 매도 (exit에서 사용)
 # 1. 우상향 추세: 전일 대비 최소 상승률
 DEFAULT_MIN_CHANGE_PCT = 1.0  # +1.0% 이상 확실한 상승 중
 # 2. 추적 매수세: 체결강도 임계 (120 이상 = 매수 체결 강한 우위 — 마하세븐 원칙 근접)
-DEFAULT_MIN_EXEC_STRENGTH = 120.0
+DEFAULT_MIN_EXEC_STRENGTH = 115.0
 # 2-b. 상한가 근접 차단 — 한국 ±30% 일일 제한.
 # 정확한 임계: buy × (1+TP) ≤ 1.30 × prev_close → entry_cap = 1.30/(1+TP) − 1.
 # 스캘핑 TP_max=2.0% 기준 이론 상한은 27.45%, 슬리피지 0.5%p 반영해 27%로 설정.
