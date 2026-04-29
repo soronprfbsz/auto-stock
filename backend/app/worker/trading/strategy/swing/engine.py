@@ -305,11 +305,12 @@ class SwingEngine(EngineBase):
                     continue
 
                 # 진입 시각: 두 전략 모두 익일 09:45 단일 매수.
-                # 갭상승 흡수 후 학술/실무 표준 진입 시간. 09:45~10:00 catchup 윈도우 안에
-                # 1회만 시도(_entry_attempted_today 마킹) — trading-engine 재기동 시에도
-                # 윈도우 안이면 즉시 진입.
+                # 갭상승 흡수 후 학술/실무 표준 진입 시간. 09:45~10:00 윈도우 안에서
+                # 매분 재시도 (매수 루프 idempotent — already_holding/사전 예약 거절 가드).
+                # 일시적 KIS 오류로 누락된 후보를 다음 분에서 다시 시도해 윈도우 안에 모두 매수.
+                # _entry_attempted_today 는 그날 한 번이라도 시도했음을 기록하는 로깅용.
                 if self._is_rsi_momentum:
-                    if hour == 9 and 45 <= minute < 60 and self._entry_attempted_today != today:
+                    if hour == 9 and 45 <= minute < 60:
                         await self._rsi_momentum_entry()
                         self._entry_attempted_today = today
                         continue
@@ -319,9 +320,11 @@ class SwingEngine(EngineBase):
                         await asyncio.sleep(300)
                         continue
                 else:
-                    # 09:45~10:00 — 긴급 손절 체크 + 단일 진입 (오후 fallback 제거)
-                    if hour == 9 and 45 <= minute < 60 and self._entry_attempted_today != today:
-                        await self._check_emergency_stop()  # 기존 보유 긴급 손절 먼저
+                    # 09:45~10:00 — 긴급 손절 체크 + 진입 (윈도우 내 매분 재시도)
+                    if hour == 9 and 45 <= minute < 60:
+                        if self._entry_attempted_today != today:
+                            # 그날 첫 사이클에만 긴급 손절 체크 (반복 호출 방지)
+                            await self._check_emergency_stop()
                         await self._conditional_entry()
                         self._entry_attempted_today = today
                         continue
@@ -452,9 +455,8 @@ class SwingEngine(EngineBase):
         if not rsi_candidates:
             return
 
-        current_holdings = await self._portfolio.get_holdings_count()
         max_holdings = self._cfg["max_holdings"]
-        if current_holdings >= max_holdings:
+        if (await self._portfolio.get_holdings_count()) >= max_holdings:
             return
 
         # 시장 레짐 체크 (당일 캐시 없으면 skip하지 않고 진행)
@@ -485,6 +487,8 @@ class SwingEngine(EngineBase):
             batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_rsi)
 
         for candidate in rsi_candidates:
+            # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소
+            current_holdings = await self._portfolio.get_holdings_count()
             if current_holdings >= max_holdings:
                 await record_entry_detail(
                     self._db,
@@ -634,6 +638,30 @@ class SwingEngine(EngineBase):
                         )
                         continue
 
+                # 사전 예약: 다른 전략의 동시 매수와의 race 차단
+                reserve_amount = quantity * current_price
+                reserved_ok = True
+                if self._capital_manager and reserve_amount > 0:
+                    reserved_ok = await self._capital_manager.try_reserve(self._strategy_type, reserve_amount)
+                if not reserved_ok:
+                    logger.info(
+                        "RSI 모멘텀 사전 예약 실패",
+                        stock_code=candidate.stock_code,
+                        reserve_amount=reserve_amount,
+                        strategy=self._strategy_type,
+                    )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="capital_block",
+                        trading_mode=self._trading_mode,
+                        block_reason=f"사전 예약 거절(reserve={reserve_amount:,})",
+                        price_at_event=current_price,
+                    )
+                    continue
+
                 trade = await self._execute_buy(
                     candidate.stock_code,
                     quantity,
@@ -649,8 +677,14 @@ class SwingEngine(EngineBase):
                         trade.quantity,
                         trade.price,
                     )
+                    # 사전 예약과 실 체결 금액 차이 보정
                     if self._capital_manager:
-                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
+                        actual_amount = trade.price * trade.quantity
+                        diff = actual_amount - reserve_amount
+                        if diff > 0:
+                            await self._capital_manager.reserve(self._strategy_type, diff)
+                        elif diff < 0:
+                            await self._capital_manager.release(self._strategy_type, -diff)
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
@@ -693,8 +727,11 @@ class SwingEngine(EngineBase):
                         price_at_event=trade.price,
                         score=score,
                     )
-                    current_holdings += 1
+                    # current_holdings 는 다음 iteration 시작 시 재조회 — 로컬 +1 불필요
                 else:
+                    # 매수 실패 → 사전 예약 롤백
+                    if self._capital_manager and reserve_amount > 0:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
                     await record_entry_detail(
                         self._db,
                         stock_code=candidate.stock_code,
@@ -706,6 +743,12 @@ class SwingEngine(EngineBase):
                         price_at_event=current_price,
                     )
             except Exception as e:
+                # 예외 → 사전 예약이 있었다면 롤백
+                if self._capital_manager and "reserve_amount" in locals() and reserve_amount > 0 and reserved_ok:
+                    try:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
+                    except Exception:
+                        pass
                 logger.error(
                     "RSI 모멘텀 매수 실패",
                     strategy=self._strategy_type,
@@ -839,7 +882,7 @@ class SwingEngine(EngineBase):
                     if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
-                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                            await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         if self._risk_manager:
                             from app.worker.trading.executor.risk_manager import calculate_net_profit
 
@@ -968,9 +1011,8 @@ class SwingEngine(EngineBase):
         if not candidates:
             return
 
-        current_holdings = await self._portfolio.get_holdings_count()
         max_holdings = self._cfg["max_holdings"]
-        if current_holdings >= max_holdings:
+        if (await self._portfolio.get_holdings_count()) >= max_holdings:
             return
 
         # 방안 A: 점수 비례 정규화로 전략자본 100% 배분
@@ -989,6 +1031,8 @@ class SwingEngine(EngineBase):
             batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_sw)
 
         for candidate in candidates:
+            # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소
+            current_holdings = await self._portfolio.get_holdings_count()
             if current_holdings >= max_holdings:
                 await record_entry_detail(
                     self._db,
@@ -1133,6 +1177,30 @@ class SwingEngine(EngineBase):
                         )
                         continue
 
+                # 사전 예약: 다른 전략의 동시 매수와의 race 차단
+                reserve_amount = quantity * current_price
+                reserved_ok = True
+                if self._capital_manager and reserve_amount > 0:
+                    reserved_ok = await self._capital_manager.try_reserve(self._strategy_type, reserve_amount)
+                if not reserved_ok:
+                    logger.info(
+                        "스윙 사전 예약 실패",
+                        stock_code=candidate.stock_code,
+                        reserve_amount=reserve_amount,
+                        strategy=self._strategy_type,
+                    )
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=candidate.stock_code,
+                        stock_name=candidate.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="capital_block",
+                        trading_mode=self._trading_mode,
+                        block_reason=f"사전 예약 거절(reserve={reserve_amount:,})",
+                        price_at_event=current_price,
+                    )
+                    continue
+
                 trade = await self._execute_buy(
                     candidate.stock_code,
                     quantity,
@@ -1148,8 +1216,14 @@ class SwingEngine(EngineBase):
                         trade.quantity,
                         trade.price,
                     )
+                    # 사전 예약과 실 체결 금액 차이 보정
                     if self._capital_manager:
-                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
+                        actual_amount = trade.price * trade.quantity
+                        diff = actual_amount - reserve_amount
+                        if diff > 0:
+                            await self._capital_manager.reserve(self._strategy_type, diff)
+                        elif diff < 0:
+                            await self._capital_manager.release(self._strategy_type, -diff)
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             candidate.stock_code,
@@ -1199,8 +1273,11 @@ class SwingEngine(EngineBase):
                         price_at_event=trade.price,
                         score=score,
                     )
-                    current_holdings += 1
+                    # current_holdings 는 다음 iteration 시작 시 재조회 — 로컬 +1 불필요
                 else:
+                    # 매수 실패 → 사전 예약 롤백
+                    if self._capital_manager and reserve_amount > 0:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
                     await record_entry_detail(
                         self._db,
                         stock_code=candidate.stock_code,
@@ -1212,6 +1289,12 @@ class SwingEngine(EngineBase):
                         price_at_event=current_price,
                     )
             except Exception as e:
+                # 예외 → 사전 예약이 있었다면 롤백
+                if self._capital_manager and "reserve_amount" in locals() and reserve_amount > 0 and reserved_ok:
+                    try:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
+                    except Exception:
+                        pass
                 logger.error(
                     "스윙 매수 실패",
                     strategy=self._strategy_type,
@@ -1348,7 +1431,7 @@ class SwingEngine(EngineBase):
                     if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
-                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                            await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         if self._risk_manager:
                             profit = calculate_net_profit(
                                 float(h.average_buy_price),

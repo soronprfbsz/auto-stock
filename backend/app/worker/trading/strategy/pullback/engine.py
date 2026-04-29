@@ -228,8 +228,11 @@ class PullbackEngine(EngineBase):
                     self._scan_done_today = today
                     continue
 
-                # 15:20~15:30 — 종가 매수
-                if hour == 15 and 20 <= minute < 30 and self._entry_done_today != today:
+                # 15:20~15:30 — 종가 매수.
+                # 매분 재시도: 매수 루프는 already_holding/사전 예약 거절 가드로 idempotent하므로
+                # 일시적 KIS 오류·rate limit 등으로 누락된 후보를 다음 분에서 다시 시도한다.
+                # _entry_done_today 는 그날 한 번이라도 시도했음을 기록하는 로깅용으로 유지.
+                if hour == 15 and 20 <= minute < 30:
                     await self._closing_price_entry()
                     self._entry_done_today = today
                     continue
@@ -587,7 +590,6 @@ class PullbackEngine(EngineBase):
             logger.info("눌림목 반등: 매수 후보 없음", strategy=self._strategy_type)
             return
 
-        current_holdings = await self._portfolio.get_holdings_count()
         max_holdings = self._cfg["max_holdings"]
         kis_stock = await self._get_kis_stock()
 
@@ -607,6 +609,8 @@ class PullbackEngine(EngineBase):
             batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights)
 
         for c in self._candidates:
+            # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소
+            current_holdings = await self._portfolio.get_holdings_count()
             if current_holdings >= max_holdings:
                 await self._record_entry_detail(
                     c,
@@ -750,6 +754,35 @@ class PullbackEngine(EngineBase):
 
                 stock_name = await resolve_stock_name(self._db, c.stock_code, kis_stock)
                 buy_reason = f"눌림목 (score:{c.score:.0f})"[:64]
+
+                # 사전 예약: 다른 전략의 동시 매수와의 race 차단
+                reserve_amount = quantity * current_price
+                reserved_ok = True
+                if self._capital_manager and reserve_amount > 0:
+                    reserved_ok = await self._capital_manager.try_reserve(self._strategy_type, reserve_amount)
+                if not reserved_ok:
+                    logger.info(
+                        "사전 예약 실패 — 잔여 배분 부족",
+                        stock_code=c.stock_code,
+                        reserve_amount=reserve_amount,
+                        strategy=self._strategy_type,
+                    )
+                    await self._record_entry_detail(
+                        c,
+                        "capital_block",
+                        block_reason=f"사전 예약 거절(reserve={reserve_amount:,})",
+                        price_at_event=current_price,
+                        context=_build_candidate_context(
+                            candidate=c,
+                            session=session,
+                            captured_at=captured_at,
+                            trading_minute_kst=trading_minute_kst,
+                            captured_phase="capital_block",
+                            ai_assessment=self._ai_assessments_by_code.get(c.stock_code),
+                        ),
+                    )
+                    continue
+
                 trade = await self._execute_buy(
                     c.stock_code,
                     quantity,
@@ -765,8 +798,14 @@ class PullbackEngine(EngineBase):
                         trade.quantity,
                         trade.price,
                     )
+                    # 사전 예약과 실 체결 금액 차이 보정
                     if self._capital_manager:
-                        self._capital_manager.reserve(self._strategy_type, trade.price * trade.quantity)
+                        actual_amount = trade.price * trade.quantity
+                        diff = actual_amount - reserve_amount
+                        if diff > 0:
+                            await self._capital_manager.reserve(self._strategy_type, diff)
+                        elif diff < 0:
+                            await self._capital_manager.release(self._strategy_type, -diff)
                     self._partial_exit_done[c.stock_code] = 0
                     if self._risk_manager:
                         self._risk_manager.record_trade(
@@ -774,7 +813,7 @@ class PullbackEngine(EngineBase):
                             trade.total_amount,
                             total_asset=risk_total_asset,
                         )
-                    current_holdings += 1
+                    # current_holdings 는 다음 iteration 시작 시 재조회 — 로컬 +1 불필요
                     logger.info(
                         "눌림목 매수",
                         stock_code=c.stock_code,
@@ -798,6 +837,9 @@ class PullbackEngine(EngineBase):
                         ),
                     )
                 else:
+                    # 매수 실패 → 사전 예약 롤백
+                    if self._capital_manager and reserve_amount > 0:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
                     await self._record_entry_detail(
                         c,
                         "order_failed",
@@ -813,6 +855,12 @@ class PullbackEngine(EngineBase):
                         ),
                     )
             except Exception as e:
+                # 예외 → 사전 예약이 있었다면 롤백
+                if self._capital_manager and "reserve_amount" in locals() and reserve_amount > 0 and reserved_ok:
+                    try:
+                        await self._capital_manager.release(self._strategy_type, reserve_amount)
+                    except Exception:
+                        pass
                 logger.error(
                     "눌림목 매수 실패",
                     stock_code=c.stock_code,
@@ -905,7 +953,7 @@ class PullbackEngine(EngineBase):
                     if trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
-                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                            await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                         profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
                         total_asset = await self._portfolio.get_total_asset()
                         if self._risk_manager:
@@ -949,7 +997,7 @@ class PullbackEngine(EngineBase):
             buy_price = float(holding.average_buy_price)
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
-                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
             total_asset = await self._portfolio.get_total_asset()
             if self._risk_manager:

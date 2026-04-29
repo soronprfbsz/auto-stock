@@ -1,4 +1,12 @@
-"""중앙 집중형 자금 관리 — 전략별 배분 + 수량 계산 + 로컬 차감 추적"""
+"""중앙 집중형 자금 관리 — 전략별 배분 + 수량 계산 + 로컬 차감 추적
+
+여러 전략 엔진이 동일 인스턴스를 공유하므로 _used dict 변경은
+asyncio.Lock으로 보호한다. 잔여 확인 + 차감을 분리해서 호출하면
+다른 전략의 reserve가 사이에 끼어드는 race가 발생하므로,
+원자적 try_reserve / allocate_and_reserve_batch 메서드를 제공한다.
+"""
+
+import asyncio
 
 import structlog
 
@@ -19,12 +27,14 @@ class CapitalManager:
         self._allocations = allocations
         self._total_available: int = 0
         self._used: dict[str, int] = {}
+        self._lock = asyncio.Lock()
 
     async def initialize(self) -> None:
         """KIS API로 예수금 조회하여 초기화. 실패 시 예외 전파."""
         balance = await self._kis.get_balance()
-        self._total_available = balance.deposit
-        self._used = {strategy: 0 for strategy in self._allocations}
+        async with self._lock:
+            self._total_available = balance.deposit
+            self._used = {strategy: 0 for strategy in self._allocations}
         logger.info(
             "자금 관리 초기화 완료",
             deposit=self._total_available,
@@ -41,11 +51,15 @@ class CapitalManager:
         return int(self._total_available * pct)
 
     def get_remaining_capital(self, strategy: str) -> int:
-        """전략의 잔여 가용금액 (배분금 - 사용 중)"""
+        """전략의 잔여 가용금액 (배분금 - 사용 중).
+
+        스냅샷 값이며 호출 직후 다른 task의 reserve로 변할 수 있다.
+        매수 직전 정확한 차감이 필요하면 try_reserve를 사용할 것.
+        """
         return self.get_allocated_capital(strategy) - self._used.get(strategy, 0)
 
     def calculate_quantity(self, strategy: str, current_price: int, position_ratio: float) -> int:
-        """매수 수량 계산: 잔여금 × position_ratio / 현재가"""
+        """매수 수량 계산: 잔여금 × position_ratio / 현재가 (스냅샷 기반)"""
         remaining = self.get_remaining_capital(strategy)
         invest_amount = int(remaining * position_ratio)
         if invest_amount < current_price:
@@ -63,6 +77,10 @@ class CapitalManager:
         max_holdings 까지 매수하지 못하는 구조적 문제가 있다. 이 메서드는 스캔 직후
         한 번만 호출해 각 종목에 **고정 금액**을 미리 할당한다 → 항상 전략자본 100%
         사용 + 선정된 모든 종목 매수 가능.
+
+        주의: 이 메서드는 _used 를 변경하지 않는다. 동시에 두 전략 엔진이 호출해도
+        각자의 _allocated_capital 안에서만 분배하므로 안전하지만, 분배 결과를 실제로
+        매수에 사용할 때는 try_reserve 로 원자적 차감을 권장한다.
 
         Args:
             strategy: 전략명
@@ -146,12 +164,62 @@ class CapitalManager:
         position_ratio = tier_ratios.get(signal_tier, 0.25)
         return self.calculate_quantity(strategy, current_price, position_ratio)
 
-    def reserve(self, strategy: str, amount: int) -> None:
-        """매수 체결 후 사용금액 차감"""
-        self._used[strategy] = self._used.get(strategy, 0) + amount
-        logger.debug("자금 차감", strategy=strategy, amount=amount, remaining=self.get_remaining_capital(strategy))
+    async def try_reserve(self, strategy: str, amount: int) -> bool:
+        """원자적 사전 예약: 잔여 가용금 확인 + 차감을 한번에.
 
-    def release(self, strategy: str, amount: int) -> None:
-        """매도 체결 후 사용금액 복원"""
-        self._used[strategy] = max(0, self._used.get(strategy, 0) - amount)
-        logger.debug("자금 복원", strategy=strategy, amount=amount, remaining=self.get_remaining_capital(strategy))
+        매수 주문 전에 호출해서 자금을 미리 잡아두고, 주문이 실패하면
+        release 로 되돌린다. 동시 실행되는 다른 전략의 reserve와 인터리빙
+        되어도 안전하다.
+
+        Returns:
+            True: 예약 성공 (amount 만큼 _used 증가)
+            False: 잔여 부족으로 거절 (변경 없음)
+        """
+        if amount <= 0:
+            return True
+        async with self._lock:
+            allocated = self.get_allocated_capital(strategy)
+            used = self._used.get(strategy, 0)
+            remaining = allocated - used
+            if remaining < amount:
+                logger.debug(
+                    "자금 사전 예약 거절",
+                    strategy=strategy,
+                    amount=amount,
+                    remaining=remaining,
+                )
+                return False
+            self._used[strategy] = used + amount
+            logger.debug(
+                "자금 사전 예약",
+                strategy=strategy,
+                amount=amount,
+                remaining=remaining - amount,
+            )
+            return True
+
+    async def reserve(self, strategy: str, amount: int) -> None:
+        """매수 체결 후 사용금액 차감 (잔여 검증 없이 무조건 차감).
+
+        try_reserve 로 사전 예약했다면 이 메서드를 호출하지 말 것.
+        스캘핑/데이트레이딩처럼 사전 예약 없이 즉시 차감하는 흐름에서만 사용.
+        """
+        async with self._lock:
+            self._used[strategy] = self._used.get(strategy, 0) + amount
+            logger.debug(
+                "자금 차감",
+                strategy=strategy,
+                amount=amount,
+                remaining=self.get_allocated_capital(strategy) - self._used[strategy],
+            )
+
+    async def release(self, strategy: str, amount: int) -> None:
+        """매도 체결 또는 사전 예약 롤백 시 사용금액 복원"""
+        async with self._lock:
+            self._used[strategy] = max(0, self._used.get(strategy, 0) - amount)
+            logger.debug(
+                "자금 복원",
+                strategy=strategy,
+                amount=amount,
+                remaining=self.get_allocated_capital(strategy) - self._used[strategy],
+            )

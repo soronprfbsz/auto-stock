@@ -220,7 +220,7 @@ class TickEntryExecutor:
         self._cb.record_entry(stock_code, now)
 
         if capital_manager:
-            capital_manager.reserve(strategy_type, trade.price * trade.quantity)
+            await capital_manager.reserve(strategy_type, trade.price * trade.quantity)
 
         # 5.5. KIS 체결 확인(filled/simulated) 시만 holding 즉시 반영
         # unconfirmed는 60초 후 KIS sync가 담당 (Source of Truth 단순화)

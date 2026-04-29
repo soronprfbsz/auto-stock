@@ -278,7 +278,7 @@ class TradingEngine(EngineBase):
             self._clear_exit_retry(holding.stock_code)
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
-                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             # 전량 매도 시 DB holding 즉시 제거 (KIS sync 60초 대기 없이)
             if sell_qty >= holding.quantity:
                 try:
@@ -1204,7 +1204,7 @@ class TradingEngine(EngineBase):
                     self._clear_exit_retry(h.stock_code)
                     self._mark_sell_pending(h.stock_code)
                     if self._capital_manager:
-                        self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                        await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                 elif trade.status == "rejected":
                     err = trade.error_message or ""
                     if "장종료" in err or "장마감" in err:
@@ -1508,7 +1508,7 @@ class TradingEngine(EngineBase):
                 self._clear_exit_retry(stock_code)
                 self._mark_sell_pending(stock_code)
                 if self._capital_manager:
-                    self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                    await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             elif trade.status == "rejected":
                 self._schedule_exit_retry(stock_code, trade.error_message or "market_close_rejected")
             return
