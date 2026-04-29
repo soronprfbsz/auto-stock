@@ -15,9 +15,18 @@ class ScanDetailService:
         self._repo = ScanDetailRepository(db, trading_mode=trading_mode)
         self._disclosure_repo = DisclosureRepository(db, trading_mode=trading_mode)
 
-    async def get_pipeline_entries(self, pipeline_id: str) -> list[PipelineEntryResponse]:
-        """파이프라인 단일 그룹의 엔트리들 + 매칭 Disclosure 결합 (서비스 레이어 2쿼리)."""
-        entries = await self._repo.find_by_pipeline(pipeline_id)
+    async def get_pipeline_entries(
+        self,
+        pipeline_id: str,
+        scan_log_id: str | None = None,
+    ) -> list[PipelineEntryResponse]:
+        """파이프라인 단일 그룹의 엔트리들 + 매칭 Disclosure 결합.
+
+        scan_log_id 를 주면 해당 ScanLog 의 시간 윈도우(다음 같은 전략의 ScanLog
+        직전까지)로 슬라이스해 반환한다 — 실시간 전략에서 한 종목의 하루 누적
+        파이프라인을 특정 스크리닝 사이클로 잘라 보여줄 때 사용.
+        """
+        entries = await self._repo.find_by_pipeline(pipeline_id, scan_log_id=scan_log_id)
         if not entries:
             return []
 

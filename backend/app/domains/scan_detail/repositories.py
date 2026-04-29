@@ -2,8 +2,8 @@
 
 from datetime import datetime
 
-from sqlalchemy import case, func as sa_func
-from sqlalchemy import select
+from sqlalchemy import case, select
+from sqlalchemy import func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.utils.strategy_filter import parse_strategy_types
@@ -208,14 +208,66 @@ class ScanDetailRepository:
         result = await self._db.execute(query)
         return result.all(), total
 
-    async def find_by_pipeline(self, pipeline_id: str) -> list[ScanDetail]:
-        """pipeline_id에 속한 모든 ScanDetail 조회 (시간 오름차순)"""
-        query = (
-            select(ScanDetail)
-            .where(
-                ScanDetail.pipeline_id == pipeline_id,
-                ScanDetail.trading_mode == self._trading_mode,
+    async def find_by_pipeline(
+        self,
+        pipeline_id: str,
+        scan_log_id: str | None = None,
+    ) -> list[ScanDetail]:
+        """pipeline_id 에 속한 ScanDetail 을 시간 오름차순으로 반환.
+
+        scan_log_id 가 주어지면 해당 ScanLog.scanned_at 부터 같은 strategy_type 의
+        다음 ScanLog.scanned_at 직전까지로 시간 범위를 슬라이스한다. 같은 종목이
+        여러 스크리닝 사이클에 걸쳐 누적된 파이프라인을 특정 사이클의 윈도우로
+        잘라 보여줄 때 사용 (실시간 전략 — scalping/daytrading).
+
+        scan_log_id 가 없으면 기존처럼 전체 파이프라인 반환 (예약형 호환).
+        """
+        if scan_log_id is None:
+            query = (
+                select(ScanDetail)
+                .where(
+                    ScanDetail.pipeline_id == pipeline_id,
+                    ScanDetail.trading_mode == self._trading_mode,
+                )
+                .order_by(ScanDetail.created_at.asc())
             )
-            .order_by(ScanDetail.created_at.asc())
-        )
+            return list((await self._db.execute(query)).scalars().all())
+
+        # 시작 시각 + 같은 strategy_type 의 다음 scan_log scanned_at 조회
+        anchor = (
+            await self._db.execute(
+                select(ScanLog.scanned_at, ScanLog.strategy_type, ScanLog.trading_mode).where(
+                    ScanLog.id == scan_log_id,
+                )
+            )
+        ).first()
+        if anchor is None:
+            return []
+        start_at, strategy_type, anchor_mode = anchor
+        # trading_mode 가 다르면 슬라이스 의미 없음 — 빈 결과 (보안 가드)
+        if anchor_mode != self._trading_mode:
+            return []
+
+        next_scanned_at = (
+            await self._db.execute(
+                select(ScanLog.scanned_at)
+                .where(
+                    ScanLog.strategy_type == strategy_type,
+                    ScanLog.trading_mode == self._trading_mode,
+                    ScanLog.scanned_at > start_at,
+                )
+                .order_by(ScanLog.scanned_at.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+        conditions = [
+            ScanDetail.pipeline_id == pipeline_id,
+            ScanDetail.trading_mode == self._trading_mode,
+            ScanDetail.created_at >= start_at,
+        ]
+        if next_scanned_at is not None:
+            conditions.append(ScanDetail.created_at < next_scanned_at)
+
+        query = select(ScanDetail).where(*conditions).order_by(ScanDetail.created_at.asc())
         return list((await self._db.execute(query)).scalars().all())

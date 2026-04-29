@@ -166,11 +166,17 @@ async def get_scan_details_by_stock(
 @router.get("/by-pipeline/{pipeline_id}", response_model=ListResponse[PipelineEntryResponse])
 async def get_scan_details_by_pipeline(
     pipeline_id: str,
+    scan_log_id: str | None = Query(default=None, alias="scanLogId"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """단일 pipeline_id에 속한 모든 PipelineEntry + 결합된 Disclosure 필드 반환"""
+    """pipeline_id 에 속한 PipelineEntry + 결합된 Disclosure 필드 반환.
+
+    scanLogId 를 주면 해당 ScanLog 의 시간 윈도우(같은 전략의 다음 ScanLog
+    직전까지)로 슬라이스. 실시간 전략에서 한 종목의 하루 누적 파이프라인을
+    특정 스크리닝 사이클로 잘라 보여줄 때 사용.
+    """
     mode = await get_trading_mode(redis)
     service = ScanDetailService(db, trading_mode=mode)
-    items = await service.get_pipeline_entries(pipeline_id)
+    items = await service.get_pipeline_entries(pipeline_id, scan_log_id=scan_log_id)
     return ListResponse(items=items)

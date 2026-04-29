@@ -50,7 +50,7 @@ async def test_get_pipeline_entries_merges_disclosure_fields(monkeypatch):
     ]
 
     service = ScanDetailService.__new__(ScanDetailService)
-    service._repo = SimpleNamespace(find_by_pipeline=lambda pid: _async_return(entries))
+    service._repo = SimpleNamespace(find_by_pipeline=lambda pid, **kw: _async_return(entries))
     service._disclosure_repo = SimpleNamespace(
         find_latest_by_stock_codes=lambda codes, before=None: _async_return({"005930": _disclosure("005930")})
     )
@@ -70,7 +70,7 @@ async def test_get_pipeline_entries_returns_null_disclosure_fields_when_no_match
     entries = [_entry("000660", "signal", now)]
 
     service = ScanDetailService.__new__(ScanDetailService)
-    service._repo = SimpleNamespace(find_by_pipeline=lambda pid: _async_return(entries))
+    service._repo = SimpleNamespace(find_by_pipeline=lambda pid, **kw: _async_return(entries))
     service._disclosure_repo = SimpleNamespace(find_latest_by_stock_codes=lambda codes, before=None: _async_return({}))
 
     result = await service.get_pipeline_entries("pipe-1")
@@ -85,11 +85,30 @@ async def test_get_pipeline_entries_returns_null_disclosure_fields_when_no_match
 @pytest.mark.asyncio
 async def test_get_pipeline_entries_empty_when_no_entries():
     service = ScanDetailService.__new__(ScanDetailService)
-    service._repo = SimpleNamespace(find_by_pipeline=lambda pid: _async_return([]))
+    service._repo = SimpleNamespace(find_by_pipeline=lambda pid, **kw: _async_return([]))
     service._disclosure_repo = SimpleNamespace(find_latest_by_stock_codes=lambda codes, before=None: _async_return({}))
 
     result = await service.get_pipeline_entries("missing")
     assert result == []
+
+
+@pytest.mark.asyncio
+async def test_get_pipeline_entries_passes_scan_log_id_to_repo():
+    """scan_log_id 인자가 repository 까지 그대로 전달된다."""
+    captured: dict = {}
+
+    async def fake_find(pid: str, scan_log_id: str | None = None):
+        captured["pid"] = pid
+        captured["scan_log_id"] = scan_log_id
+        return []
+
+    service = ScanDetailService.__new__(ScanDetailService)
+    service._repo = SimpleNamespace(find_by_pipeline=fake_find)
+    service._disclosure_repo = SimpleNamespace(find_latest_by_stock_codes=lambda codes, before=None: _async_return({}))
+
+    await service.get_pipeline_entries("pipe-9", scan_log_id="log-42")
+
+    assert captured == {"pid": "pipe-9", "scan_log_id": "log-42"}
 
 
 async def _async_return(value):
