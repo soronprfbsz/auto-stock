@@ -143,12 +143,14 @@ async def void_unfilled_buys(
       - status ∈ {filled, simulated, unconfirmed}
       - created_at이 min_age_seconds 이상 경과
       - KIS 잔고에 stock_code 자체가 존재하지 않음
+      - 같은 종목·전략의 매수 이후 매도 trade가 존재하지 않음
     인 건을 'rejected'로 강등하고, 같은 종목·전략의 당일 scan_detail.phase='entry'를
     'entry_rejected'로 강등한다.
 
-    부분 체결/복수 전략 보유처럼 KIS 잔고에 일부라도 존재하는 종목은 손대지 않는다
-    (holding_sync가 수량 매칭을 담당). 모의는 KIS 체결내역 매칭이 불가능해 본 함수가
-    유일한 보정 경로.
+    네 번째 조건이 핵심 가드: 매수 후 단타로 손절/익절된 종목은 KIS 잔고에서도
+    사라지지만 매수는 정상이었으므로 강등하면 안 된다. 부분 체결/복수 전략 보유는
+    잔고에 일부라도 존재하므로 첫 번째 잔고 조건에서 보호됨 (holding_sync가
+    수량 매칭 담당). 모의는 KIS 체결내역 매칭이 불가능해 본 함수가 유일한 보정 경로.
 
     Returns: 강등된 trade 건수.
     """
@@ -186,6 +188,25 @@ async def void_unfilled_buys(
         normalized = normalize_stock_code(trade.stock_code)
         if normalized in kis_codes:
             continue  # KIS 잔고에 존재 → holding_sync가 수량 매칭 담당, 손대지 않음
+
+        # 매수 이후 같은 종목·전략의 매도 trade가 있으면 정상 매수→매도 (단타 손절/익절 등).
+        # KIS 잔고에서 빠진 이유가 매도 때문이므로 강등하면 안 된다.
+        sell_after = (
+            await db.execute(
+                select(Trade.id)
+                .where(
+                    Trade.side == "sell",
+                    Trade.stock_code.in_({normalized, trade.stock_code}),
+                    Trade.strategy_type == trade.strategy_type,
+                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                    Trade.trading_mode == trading_mode,
+                    Trade.created_at > trade.created_at,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if sell_after is not None:
+            continue
 
         old_status = trade.status
         age_min = int((now_utc - trade.created_at).total_seconds() // 60)

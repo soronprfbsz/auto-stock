@@ -149,24 +149,38 @@ def _kis_with_balance(codes: list[str]):
     return kis
 
 
-def _db_for_void(trades):
-    """void_unfilled_buys용 mock — Trade select + ScanDetail update 둘 다 처리."""
+def _db_for_void(trades, *, sell_after_exists: bool = False):
+    """void_unfilled_buys용 mock — Trade select + ScanDetail update 모두 처리.
+
+    sell_after_exists=True면 "매수 이후 매도 trade 존재 여부" 조회에 1을 반환
+    → 정상 매수→매도로 인식되어 강등 안 됨.
+    """
     db = AsyncMock()
-    scalars_result = MagicMock()
-    scalars_result.all = MagicMock(return_value=trades)
-    select_result = MagicMock()
-    select_result.scalars = MagicMock(return_value=scalars_result)
+    # 첫 번째 select: 후보 매수 trade 리스트
+    candidate_result = MagicMock()
+    candidate_scalars = MagicMock()
+    candidate_scalars.all = MagicMock(return_value=trades)
+    candidate_result.scalars = MagicMock(return_value=candidate_scalars)
+
+    # 두 번째 select: 매수 이후 매도 trade 존재 여부 (scalar_one_or_none)
+    sell_after_result = MagicMock()
+    sell_after_result.scalar_one_or_none = MagicMock(return_value=1 if sell_after_exists else None)
 
     update_result = MagicMock()
     update_result.rowcount = 0
 
+    call_count = {"select": 0}
+
     async def _execute(stmt):
-        # stmt가 Select면 trades 반환, Update면 update_result 반환
         from sqlalchemy.sql.dml import Update
 
         if isinstance(stmt, Update):
             return update_result
-        return select_result
+        # 첫 select는 후보 리스트, 그 다음 select(들)은 sell_after 조회
+        call_count["select"] += 1
+        if call_count["select"] == 1:
+            return candidate_result
+        return sell_after_result
 
     db.execute = AsyncMock(side_effect=_execute)
     db.commit = AsyncMock()
@@ -231,4 +245,21 @@ async def test_void_returns_zero_on_balance_fetch_failure():
     voided = await void_unfilled_buys(db, kis, trading_mode="mock")
 
     assert voided == 0
+    db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_void_skips_when_sell_exists_after_buy():
+    """매수 후 단타로 매도된 종목(잔고에서 빠짐)은 정상 매매로 인식해 강등 안 함."""
+    old = datetime.now(timezone.utc) - timedelta(minutes=10)
+    trade = _make_trade(
+        "ORD400", side="buy", status="filled", price=44000, quantity=7, stock_code="098460", created_at=old
+    )
+    db = _db_for_void([trade], sell_after_exists=True)  # 매수 이후 매도 trade 있음
+    kis = _kis_with_balance([])  # 매도되어 잔고에서 빠진 상태
+
+    voided = await void_unfilled_buys(db, kis, trading_mode="mock")
+
+    assert voided == 0
+    assert trade.status == "filled"  # 강등 안 됨
     db.commit.assert_not_called()
