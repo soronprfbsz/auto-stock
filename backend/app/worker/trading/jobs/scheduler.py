@@ -12,9 +12,9 @@ import structlog
 from app.external.kis.auth import get_trading_mode
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.executor.entry_selector import (
-    EntryRepresentativeSelector,
     GROUP_1,
     GROUP_2,
+    EntryRepresentativeSelector,
 )
 from app.worker.trading.executor.holding_sync import HoldingSync
 
@@ -109,7 +109,11 @@ async def periodic_trade_reconciliation(
     is_mock: bool = False,
 ) -> None:
     """장중 60초마다 체결가 보정. 미체결 매수 강등은 10분(=10사이클) 주기."""
-    from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades, void_unfilled_buys
+    from app.worker.trading.jobs.trade_reconciler import (
+        promote_back_voided_buys,
+        reconcile_today_trades,
+        void_unfilled_buys,
+    )
 
     VOID_EVERY_N_CYCLES = 10  # 60초 사이클 × 10 = 10분
     cycle = 0
@@ -125,11 +129,14 @@ async def periodic_trade_reconciliation(
             updated = await reconcile_today_trades(db, kis_stock, mode)
             cycle += 1
             voided = 0
+            promoted = 0
             if cycle >= VOID_EVERY_N_CYCLES:
+                # 잘못 강등된 매수 복원 → 강등 사이클 순으로: 먼저 복원, 그 후 신규 강등
+                promoted = await promote_back_voided_buys(db, kis_stock, mode)
                 voided = await void_unfilled_buys(db, kis_stock, mode)
                 cycle = 0
-            if updated or voided:
-                logger.info("체결가 보정 완료", updated=updated, voided=voided)
+            if updated or voided or promoted:
+                logger.info("체결가 보정 완료", updated=updated, voided=voided, promoted=promoted)
         except asyncio.CancelledError:
             return
         except Exception as e:

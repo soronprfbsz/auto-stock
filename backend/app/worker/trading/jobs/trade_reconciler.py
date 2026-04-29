@@ -15,8 +15,10 @@ from app.external.kis.domestic_stock import KisDomesticStock
 logger = structlog.get_logger()
 
 # 매수 후 KIS 잔고에 반영될 때까지의 정산 지연을 허용하는 기본 윈도우.
-# 모의/실전 모두 5분이면 충분 — 일반 정산 지연은 수 초~수십 초.
-DEFAULT_VOID_MIN_AGE_SEC = 300
+# 모의는 mock 정산 사이클이 수 분에 한 번 돌아 5분으로는 부족 — 정상 매수가
+# 일시적으로 잔고 미반영으로 강등되고 holding_sync 가 unknown 으로 재INSERT 되는
+# 사이클을 만들었다. 15분으로 늘려 정상 매수의 잘못된 강등을 줄인다.
+DEFAULT_VOID_MIN_AGE_SEC = 900
 
 
 async def reconcile_today_trades(
@@ -244,3 +246,109 @@ async def void_unfilled_buys(
         await db.commit()
 
     return voided
+
+
+async def promote_back_voided_buys(
+    db: AsyncSession,
+    kis_stock: KisDomesticStock,
+    trading_mode: str,
+) -> int:
+    """이전에 'rejected'로 강등된 today's 매수 trade 중 KIS 잔고에 정상 반영된 건을
+    'filled'로 복원한다.
+
+    void_unfilled_buys 가 KIS 잔고 반영 지연으로 정상 매수를 잘못 강등했을 때
+    이후 사이클에서 자동 복원하기 위한 보정 경로. 같은 종목·전략의 매도 trade가
+    그 사이에 들어오지 않았고, KIS 잔고에 종목이 존재하면 복원 대상이다.
+
+    같은 종목·전략의 scan_detail.phase='entry_rejected' (block_reason 에 'reconciler'
+    포함) 도 함께 'entry'로 되돌린다.
+
+    Returns: 복원된 trade 건수.
+    """
+
+    try:
+        balance = await kis_stock.get_balance()
+    except Exception as e:
+        logger.warning("KIS 잔고 조회 실패 (promote_back)", strategy="reconciler", error=str(e))
+        return 0
+
+    kis_codes = {normalize_stock_code(item.stock_code) for item in balance.items}
+    if not kis_codes:
+        return 0
+
+    today_start = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    rejected_trades = (
+        (
+            await db.execute(
+                select(Trade).where(
+                    Trade.side == "buy",
+                    Trade.status == "rejected",
+                    Trade.created_at >= today_start,
+                    Trade.trading_mode == trading_mode,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    promoted = 0
+    for trade in rejected_trades:
+        normalized = normalize_stock_code(trade.stock_code)
+        if normalized not in kis_codes:
+            continue
+        # reconciler 가 강등한 흔적이 있는 trade 만 복원 (사용자/엔진의 명시적 거부는 유지)
+        err = (trade.error_message or "").lower()
+        if "reconciler" not in err:
+            continue
+
+        # 같은 종목·전략의 매도가 사이에 들어왔으면 복원 의미 없음
+        sell_after = (
+            await db.execute(
+                select(Trade.id)
+                .where(
+                    Trade.side == "sell",
+                    Trade.stock_code.in_({normalized, trade.stock_code}),
+                    Trade.strategy_type == trade.strategy_type,
+                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                    Trade.trading_mode == trading_mode,
+                    Trade.created_at > trade.created_at,
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if sell_after is not None:
+            continue
+
+        trade.status = "filled"
+        trade.error_message = (
+            f"{trade.error_message} | reconciler: KIS 잔고 반영 확인 — 복원" if trade.error_message else None
+        )
+
+        await db.execute(
+            update(ScanDetail)
+            .where(
+                ScanDetail.stock_code.in_({normalized, trade.stock_code}),
+                ScanDetail.strategy_type == trade.strategy_type,
+                ScanDetail.phase == "entry_rejected",
+                ScanDetail.trading_mode == trading_mode,
+                ScanDetail.created_at >= today_start,
+                ScanDetail.block_reason.like("%reconciler%"),
+            )
+            .values(phase="entry", block_reason=None)
+        )
+
+        promoted += 1
+        logger.info(
+            "매수 Trade 복원 (KIS 잔고 반영 확인)",
+            strategy="reconciler",
+            stock_code=trade.stock_code,
+            strategy_type=trade.strategy_type,
+            kis_order_no=trade.kis_order_no,
+        )
+
+    if promoted:
+        await db.commit()
+
+    return promoted

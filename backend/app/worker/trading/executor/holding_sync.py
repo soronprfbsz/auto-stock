@@ -44,17 +44,81 @@ class HoldingSync:
         self._redis = redis_client
 
     async def _find_recent_strategy_type(self, stock_code: str, trading_mode: str) -> str | None:
-        """최근 체결 이력으로 전략 타입을 추정.
+        """전략 타입을 추정 — 우선순위 기반 매핑.
 
-        정규화 이전에 저장된 trade 레코드(예: Q530107)도 매칭하기 위해
-        원본 코드와 정규화된 코드 양쪽으로 검색한다.
+        매수 trade가 reconciler에 의해 일시적으로 'rejected'로 강등된 케이스에도
+        오늘 매수 시도가 있었던 전략을 정확히 찾을 수 있도록 다음 순서로 본다:
+
+        1) 오늘 disclosure 의 is_representative=True 항목 (가장 신뢰)
+           — 예약형 전략(closing/breakout/pullback/swing)의 매수 후보로 선정된 종목은
+             rcept_no prefix 로 strategy_type 을 정확히 도출할 수 있다.
+        2) 오늘 trade (status 무관) 의 가장 최근 시도
+           — reconciler 가 rejected 로 강등했어도 매수 의도가 있었던 전략으로 매핑.
+        3) 과거 filled/simulated/unconfirmed trade 의 가장 최근 (기존 fallback)
+
+        정규화 이전에 저장된 trade 레코드(예: Q530107)도 매칭하기 위해 원본 코드와
+        정규화된 코드 양쪽으로 검색한다.
         """
+        from datetime import datetime, timezone
+
         from sqlalchemy import select
 
+        from app.common.market.timezone import KST
+        from app.domains.disclosure.models import Disclosure
         from app.domains.trade.models import Trade
 
         normalized_code = normalize_stock_code(stock_code)
         code_candidates = {stock_code.strip(), normalized_code}
+        today_kst = datetime.now(KST)
+        today_str = today_kst.strftime("%Y%m%d")
+        today_start_utc = today_kst.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+        # 1) 오늘 disclosure 의 representative 매핑
+        rep = (
+            await self._db.execute(
+                select(Disclosure)
+                .where(
+                    Disclosure.stock_code.in_(code_candidates),
+                    Disclosure.rcept_dt == today_str,
+                    Disclosure.is_representative == True,  # noqa: E712
+                    Disclosure.trading_mode == trading_mode,
+                )
+                .order_by(Disclosure.entered_at.desc().nulls_last())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if rep is not None and rep.rcept_no:
+            rcept = rep.rcept_no
+            for prefix, strategy in (
+                ("closing_", "closing_price"),
+                ("breakout_", "breakout"),
+                ("pullback_", "pullback"),
+            ):
+                if rcept.startswith(prefix):
+                    return strategy
+            if rep.report_nm and "[RSI모멘텀" in rep.report_nm:
+                return "swing_rsi_momentum"
+            return "swing"
+
+        # 2) 오늘 trade — status 무관 (rejected 포함)
+        today_trade = (
+            await self._db.execute(
+                select(Trade)
+                .where(
+                    Trade.stock_code.in_(code_candidates),
+                    Trade.side == "buy",
+                    Trade.strategy_type.isnot(None),
+                    Trade.trading_mode == trading_mode,
+                    Trade.created_at >= today_start_utc,
+                )
+                .order_by(Trade.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if today_trade is not None:
+            return today_trade.strategy_type
+
+        # 3) 과거 체결 이력 (기존 fallback)
         recent_trade = (
             await self._db.execute(
                 select(Trade)
@@ -110,12 +174,15 @@ class HoldingSync:
                     if is_during_market:
                         from sqlalchemy import func as _func
 
+                        # 매수 의도 보호: filled/simulated/unconfirmed 뿐 아니라 rejected 도 포함.
+                        # reconciler 가 KIS 잔고 반영 지연으로 일시적으로 강등한 today's trade 까지
+                        # 보호해야 holding 이 잘못 삭제되어 unknown 으로 재INSERT 되는 사이클을 끊는다.
                         buy_qty = (
                             await self._db.execute(
                                 select(_func.coalesce(_func.sum(Trade.quantity), 0)).where(
                                     Trade.stock_code.in_(code_variants),
                                     Trade.side == "buy",
-                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                                    Trade.status.in_(["filled", "simulated", "unconfirmed", "rejected"]),
                                     Trade.created_at >= today_start,
                                     Trade.trading_mode == trading_mode,
                                     Trade.strategy_type == h.strategy_type,
@@ -159,6 +226,12 @@ class HoldingSync:
                     from sqlalchemy import func as _func2
 
                     code_variants = {code, h.stock_code}
+                    from sqlalchemy import and_ as _and_
+                    from sqlalchemy import or_ as _or_
+
+                    # 매수 의도 보호: rejected 도 포함하여 reconciler 가 일시적으로 강등한
+                    # today's 매수 시도까지 net_buy 계산에 반영. 매도는 status 가 분명한
+                    # filled/simulated/unconfirmed 만 카운트해 잘못된 보호 회피를 막는다.
                     net_buy = (
                         await self._db.execute(
                             select(
@@ -173,7 +246,16 @@ class HoldingSync:
                                 )
                             ).where(
                                 Trade.stock_code.in_(code_variants),
-                                Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                                _or_(
+                                    _and_(
+                                        Trade.side == "buy",
+                                        Trade.status.in_(["filled", "simulated", "unconfirmed", "rejected"]),
+                                    ),
+                                    _and_(
+                                        Trade.side == "sell",
+                                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                                    ),
+                                ),
                                 Trade.created_at >= today_start,
                                 Trade.trading_mode == trading_mode,
                                 Trade.strategy_type == h.strategy_type,
