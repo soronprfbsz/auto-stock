@@ -821,7 +821,10 @@ class DayTradingEngine(EngineBase):
             # 우선순위: ORB 윈도우 안이면 orb_reason, 아니면 vwap_reason. 평가 자체가 없었으면 skip.
             primary_reason = orb_reason or vwap_reason
             if primary_reason and self._scan_log_id:
-                reject_key = f"{stock_code}:{primary_reason}"
+                # cache key는 reason의 카테고리(괄호 앞)만 사용. 가격 등 동적 값이 매번
+                # 달라져 cooldown이 무력화되는 것을 방지.
+                reason_category = primary_reason.split("(", 1)[0]
+                reject_key = f"{stock_code}:{reason_category}"
                 prev = self._entry_reject_cache.get(reject_key, 0.0)
                 now_sec = time.monotonic()
                 if now_sec - prev >= 30.0:
