@@ -24,6 +24,7 @@ from app.external.kis.constants import (
 from app.external.kis.ws_client import KisWebSocketClient
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
+from app.worker.trading.core.constants import MARKET_CLOSE_EXIT_HOUR, MARKET_CLOSE_EXIT_MIN
 
 logger = structlog.get_logger().bind(strategy="collector")
 
@@ -150,12 +151,19 @@ class DataCollector:
                 await self._db.rollback()
 
     def _is_trading_hours(self) -> bool:
-        """스크리닝 가능 시간: 장 개장(09:00) ~ 장 마감(15:30)"""
+        """스크리너 호출 가능 시간: 장 개장(09:00) ~ 스캘핑 진입 차단 시각(15:05).
+
+        스캘핑은 MARKET_CLOSE_EXIT(15:05) 이후 신규 진입을 차단하므로 그 시각
+        이후의 스크리닝/구독 갱신은 무의미하고 KIS rate limit 만 소모한다.
+        장 마감(15:30)이 아니라 진입 차단 시각으로 윈도우를 맞춰 불필요한
+        스캔을 멈춘다. 기존 보유 종목의 시세 구독은 sub_manager 가 유지하므로
+        매도 평가에는 영향 없다.
+        """
         from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
         t = now_kst.hour * 60 + now_kst.minute
-        return MARKET_OPEN_HOUR * 60 <= t <= MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE
+        return MARKET_OPEN_HOUR * 60 <= t < MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
 
     async def _sync_subscription_loop(self) -> None:
         """구독 동기화 루프 — 스크리너 결과 기반 (시작 시 즉시 1회 실행)"""
@@ -229,8 +237,8 @@ class DataCollector:
 
     async def _external_subscribe_loop(self) -> None:
         """외부 전략 엔진의 구독 요청 수신 — Redis Pub/Sub 기반"""
-        import json
         import hashlib
+        import json
         from time import time as time_now
 
         from app.external.kis.constants import MAX_WS_SUBSCRIPTIONS
