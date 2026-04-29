@@ -93,40 +93,69 @@ class OrbDetector:
         min_up_candles: int = 2,
     ) -> OrbSignal | None:
         """ORB 돌파 조건을 모두 체크하고, 충족 시 OrbSignal을 반환한다."""
-        if stock_code in self._triggered or stock_code in self._narrow_or:
-            return None
+        signal, _ = self.check_breakout_with_reason(
+            stock_code,
+            current_price,
+            current_volume,
+            intraday_vwap,
+            recent_up_candles,
+            spread_pct,
+            intraday_high,
+            max_spread_pct=max_spread_pct,
+            max_pullback_pct=max_pullback_pct,
+            min_up_candles=min_up_candles,
+        )
+        return signal
+
+    def check_breakout_with_reason(
+        self,
+        stock_code: str,
+        current_price: float,
+        current_volume: float,
+        intraday_vwap: float,
+        recent_up_candles: int,
+        spread_pct: float,
+        intraday_high: float,
+        *,
+        max_spread_pct: float = 0.01,
+        max_pullback_pct: float = 0.04,
+        min_up_candles: int = 2,
+    ) -> tuple[OrbSignal | None, str | None]:
+        """ORB 돌파 체크 + 차단 사유 반환. (signal, reason) 튜플."""
+        if stock_code in self._triggered:
+            return None, "orb_already_triggered"
+        if stock_code in self._narrow_or:
+            return None, "narrow_or"
 
         rng = self._or_ranges.get(stock_code)
         if rng is None:
-            return None
+            return None, "no_or_range"
 
         or_high, or_low, or_avg_volume = rng
 
-        # 1. OR 고가 상향 돌파
         if current_price <= or_high:
-            return None
+            gap = (or_high - current_price) / or_high * 100 if or_high > 0 else 0
+            return None, f"below_or_high(price={int(current_price)}<={int(or_high)} -{gap:.2f}%)"
 
-        # 2. 돌파 시점 거래량 >= OR 평균의 volume_ratio배
         if or_avg_volume > 0 and current_volume < or_avg_volume * self._volume_ratio:
-            return None
+            return None, (
+                f"volume_low(vol={int(current_volume)}<min={int(or_avg_volume * self._volume_ratio)} "
+                f"={self._volume_ratio:.1f}×OR_avg)"
+            )
 
-        # 3. VWAP 위
         if intraday_vwap > 0 and current_price <= intraday_vwap:
-            return None
+            return None, f"below_vwap(price={int(current_price)}<=vwap={int(intraday_vwap)})"
 
-        # 4. 최근 3분봉 중 양봉 수
         if recent_up_candles < min_up_candles:
-            return None
+            return None, f"not_enough_up_candles({recent_up_candles}<{min_up_candles})"
 
-        # 5. 스프레드
         if spread_pct > max_spread_pct:
-            return None
+            return None, f"spread_wide({spread_pct * 100:.2f}%>{max_spread_pct * 100:.2f}%)"
 
-        # 6. 고점 대비 눌림
         if intraday_high > 0:
             pullback = (intraday_high - current_price) / intraday_high
             if pullback > max_pullback_pct:
-                return None
+                return None, f"pullback_deep({pullback * 100:.2f}%>{max_pullback_pct * 100:.2f}%)"
 
         self._triggered.add(stock_code)
 
@@ -135,14 +164,17 @@ class OrbDetector:
             f"거래량={current_volume:,.0f}(OR평균×{current_volume / or_avg_volume:.1f}) "
             f"VWAP={intraday_vwap:,.0f}"
         )
-        return OrbSignal(
-            stock_code=stock_code,
-            or_high=or_high,
-            or_low=or_low,
-            breakout_price=current_price,
-            or_avg_volume=or_avg_volume,
-            breakout_volume=current_volume,
-            detail=detail,
+        return (
+            OrbSignal(
+                stock_code=stock_code,
+                or_high=or_high,
+                or_low=or_low,
+                breakout_price=current_price,
+                or_avg_volume=or_avg_volume,
+                breakout_volume=current_volume,
+                detail=detail,
+            ),
+            None,
         )
 
     def reset_daily(self) -> None:

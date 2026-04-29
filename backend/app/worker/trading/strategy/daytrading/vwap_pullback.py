@@ -39,56 +39,63 @@ class VwapPullbackDetector:
         intraday_low: float,
     ) -> VwapPullbackSignal | None:
         """VWAP 눌림 재개 조건을 모두 체크한다."""
-        if stock_code in self._triggered:
-            return None
-        if not candles or len(candles) < 10 or intraday_vwap <= 0:
-            return None
+        signal, _ = self.check_with_reason(stock_code, candles, current_price, intraday_vwap, intraday_low)
+        return signal
 
-        # 1. 장중 한 차례 추세 고점 형성 확인
+    def check_with_reason(
+        self,
+        stock_code: str,
+        candles: list[Candle],
+        current_price: float,
+        intraday_vwap: float,
+        intraday_low: float,
+    ) -> tuple[VwapPullbackSignal | None, str | None]:
+        """VWAP 눌림 재개 체크 + 차단 사유 반환. (signal, reason) 튜플."""
+        if stock_code in self._triggered:
+            return None, "vwap_already_triggered"
+        if not candles:
+            return None, "no_candles"
+        if len(candles) < 10:
+            return None, f"insufficient_candles({len(candles)}<10)"
+        if intraday_vwap <= 0:
+            return None, "no_vwap"
+
         highs = [c.high for c in candles]
         swing_high = max(highs)
         swing_high_idx = highs.index(swing_high)
 
-        # 고점 이후 최소 3봉이 지나야 함 (눌림 확인)
         candles_after_high = len(candles) - 1 - swing_high_idx
         if candles_after_high < 3:
-            return None
+            return None, f"no_swing_formed(after_high={candles_after_high}<3)"
 
-        # 2. 현재가가 VWAP 근처 (-0.3% ~ +0.3%)까지 눌렸다가 복귀
         vwap_upper = intraday_vwap * (1 + self._vwap_range_pct)
-
-        # 고점 이후 캔들에서 VWAP 근처까지 눌린 적이 있는지
-        post_high_candles = candles[swing_high_idx + 1:]
+        post_high_candles = candles[swing_high_idx + 1 :]
         pullback_lows = [c.low for c in post_high_candles]
         if not pullback_lows:
-            return None
+            return None, "no_post_high_candles"
         pullback_low = min(pullback_lows)
 
-        # 눌림이 VWAP 범위에 들어왔는지
         if pullback_low > vwap_upper:
-            return None  # VWAP까지 내려오지 않음
+            gap = (pullback_low - vwap_upper) / vwap_upper * 100 if vwap_upper > 0 else 0
+            return None, f"pullback_above_vwap(low={int(pullback_low)}>vwap_upper={int(vwap_upper)} +{gap:.2f}%)"
 
-        # 3. 눌림 구간 거래량 < 상승 구간의 50%
-        rise_candles = candles[:swing_high_idx + 1]
+        rise_candles = candles[: swing_high_idx + 1]
         fall_candles = post_high_candles
         rise_vol = sum(c.volume for c in rise_candles) if rise_candles else 1
         fall_vol = sum(c.volume for c in fall_candles)
         if rise_vol > 0 and fall_vol / rise_vol > self._pullback_volume_ratio:
-            return None
+            return None, (f"pullback_vol_high(fall/rise={fall_vol / rise_vol:.1%}>{self._pullback_volume_ratio:.0%})")
 
-        # 4. 재상승: 현재가가 VWAP 위로 복귀
         if current_price <= intraday_vwap:
-            return None
+            return None, f"below_vwap(price={int(current_price)}<=vwap={int(intraday_vwap)})"
 
-        # 5. 당일 저가 이탈 금지
         if current_price <= intraday_low:
-            return None
+            return None, f"below_intraday_low(price={int(current_price)}<=low={int(intraday_low)})"
 
-        # 6. 최근 3봉 중 2개 이상 양봉
         recent = candles[-3:] if len(candles) >= 3 else candles
         up_count = sum(1 for c in recent if c.close > c.open)
         if up_count < self._min_up_candles:
-            return None
+            return None, f"not_enough_up_candles({up_count}<{self._min_up_candles})"
 
         self._triggered.add(stock_code)
 
@@ -97,13 +104,16 @@ class VwapPullbackDetector:
             f"현재={current_price:,.0f} VWAP={intraday_vwap:,.0f} "
             f"하락거래량비={fall_vol / rise_vol:.1%}"
         )
-        return VwapPullbackSignal(
-            stock_code=stock_code,
-            swing_high=swing_high,
-            pullback_low=pullback_low,
-            recovery_price=current_price,
-            vwap=intraday_vwap,
-            detail=detail,
+        return (
+            VwapPullbackSignal(
+                stock_code=stock_code,
+                swing_high=swing_high,
+                pullback_low=pullback_low,
+                recovery_price=current_price,
+                vwap=intraday_vwap,
+                detail=detail,
+            ),
+            None,
         )
 
     def reset_daily(self) -> None:
