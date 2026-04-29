@@ -306,16 +306,15 @@ class SwingEngine(EngineBase):
 
                 # 진입 시각: 두 전략 모두 익일 09:45 단일 매수.
                 # 갭상승 흡수 후 학술/실무 표준 진입 시간. 09:45~10:00 윈도우 안에서
-                # 매분 재시도 (매수 루프 idempotent — already_holding/사전 예약 거절 가드).
-                # 일시적 KIS 오류로 누락된 후보를 다음 분에서 다시 시도해 윈도우 안에 모두 매수.
-                # _entry_attempted_today 는 그날 한 번이라도 시도했음을 기록하는 로깅용.
+                # 매분 재시도. 매수 루프는 disclosure.entered_at 마킹 + already_holding 가드로
+                # idempotent하므로, 일시적 KIS 오류로 누락된 후보만 다음 분에 재시도된다.
+                # `continue` 를 쓰면 while 끝의 sleep(60)을 건너뛰어 폭주가 발생 — 사용 금지.
                 if self._is_rsi_momentum:
                     if hour == 9 and 45 <= minute < 60:
                         await self._rsi_momentum_entry()
                         self._entry_attempted_today = today
-                        continue
                     # 14:00~14:10 청산 체크
-                    if hour == 14 and minute < 10:
+                    elif hour == 14 and minute < 10:
                         await self._rsi_momentum_check_exits()
                         await asyncio.sleep(300)
                         continue
@@ -327,7 +326,6 @@ class SwingEngine(EngineBase):
                             await self._check_emergency_stop()
                         await self._conditional_entry()
                         self._entry_attempted_today = today
-                        continue
 
                     # 14:00~14:05 — 보유 종목 청산 체크
                     if hour == 14 and minute < 5:
