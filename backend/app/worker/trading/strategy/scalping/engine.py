@@ -1307,9 +1307,12 @@ class TradingEngine(EngineBase):
                 # 신호 평가 → 파이프라인 기록 → 매수
                 event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)
 
-                # 파이프라인 추적: 같은 종목+같은 사유 반복 기록 방지
-                if reason != "cooldown" and reason != "no_ticks":
-                    reject_key = f"{stock_code}:{reason}"
+                # 파이프라인 추적: 같은 종목+같은 사유 카테고리 반복 기록 방지
+                # cache key는 reason의 괄호 앞(카테고리)만 사용. strength_low(99...)처럼
+                # 가변 값이 매번 달라져 cooldown이 무력화되는 것을 방지.
+                if reason and reason != "cooldown" and reason != "no_ticks":
+                    reason_category = reason.split("(", 1)[0]
+                    reject_key = f"{stock_code}:{reason_category}"
                     prev = self._tick_reject_cache.get(reject_key)
                     now_sec = int(time.monotonic())
                     if prev is None or now_sec - prev >= 30:
