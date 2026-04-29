@@ -531,28 +531,30 @@ class PullbackEngine(EngineBase):
         detail: str | None = None,
         context: dict | None = None,
     ) -> None:
-        """후보가 매수 단계에서 어디까지 진행됐는지 기록한다."""
-        if not self._scan_log_id:
-            return
+        """후보가 매수 단계에서 어디까지 진행됐는지 기록한다.
 
-        from app.common.logging.scan_detail_logger import record_scan_detail
+        스캔(14:30~14:40)과 매수(15:20~15:30) 사이의 1시간 가까운 텀 동안
+        trading-engine 재시작이 한 번이라도 일어나면 self._scan_log_id 가
+        None 으로 reset 되어 매수 단계 phase 기록이 모두 누락된다. 이를
+        막기 위해 closing_price/breakout/swing 과 동일하게 공용 헬퍼
+        record_entry_detail 을 사용한다 — DB 에서 최근 ai_pass 파이프라인을
+        조회해 자동 매칭하므로 인스턴스 상태에 무관하다.
+        """
+        from app.common.logging.scan_detail_logger import record_entry_detail
 
-        await record_scan_detail(
+        await record_entry_detail(
             self._db,
-            scan_log_id=self._scan_log_id,
             stock_code=candidate.stock_code,
             stock_name=candidate.stock_name,
-            phase=phase,
-            block_reason=block_reason,
-            score=candidate.score,
-            detail=(detail or candidate.detail)[:200],
-            trading_mode=self._trading_mode,
-            price_at_event=price_at_event,
             strategy_type=self._strategy_type,
-            pipeline_id=getattr(self, "_pipeline_ids", {}).get(candidate.stock_code),
+            phase=phase,
+            trading_mode=self._trading_mode,
+            block_reason=block_reason,
+            detail=(detail or candidate.detail)[:200],
+            price_at_event=price_at_event,
+            score=candidate.score,
             context=context,
         )
-        await self._db.commit()
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
