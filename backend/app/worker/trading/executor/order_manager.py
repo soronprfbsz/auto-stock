@@ -9,7 +9,7 @@ from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.core import defaults as trading_defaults
-from app.worker.trading.executor.base_executor import BaseOrderExecutor
+from app.worker.trading.executor.base_executor import DEFAULT_BUY_MAX_RETRIES, BaseOrderExecutor
 
 SELL_SUCCESS_STATUSES = getattr(
     trading_defaults,
@@ -40,6 +40,7 @@ class OrderManager(BaseOrderExecutor):
         ai_decision_id: str | None = None,
         estimated_price: int = 0,
         stock_name: str | None = None,
+        max_retries: int = DEFAULT_BUY_MAX_RETRIES,
     ):
         stock_name = await self.resolve_name(stock_code, stock_name)
         await self.register_stock(stock_code, stock_name)
@@ -53,6 +54,7 @@ class OrderManager(BaseOrderExecutor):
             ai_decision_id,
             estimated_price,
             trading_mode=self._trading_mode,
+            max_buy_retries=max_retries,
         )
 
     async def execute_sell(

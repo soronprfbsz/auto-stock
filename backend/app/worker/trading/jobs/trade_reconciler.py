@@ -1,16 +1,22 @@
-"""체결가 보정 — KIS 당일 체결 내역으로 DB Trade 가격/수량 보정"""
+"""체결가 보정 — KIS 당일 체결 내역으로 DB Trade 가격/수량 보정 + 미체결 매수 강등"""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.timezone import KST
+from app.common.stock.code import normalize_stock_code
+from app.domains.scan_detail.models import ScanDetail
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
+
+# 매수 후 KIS 잔고에 반영될 때까지의 정산 지연을 허용하는 기본 윈도우.
+# 모의/실전 모두 5분이면 충분 — 일반 정산 지연은 수 초~수십 초.
+DEFAULT_VOID_MIN_AGE_SEC = 300
 
 
 async def reconcile_today_trades(
@@ -122,3 +128,98 @@ async def reconcile_today_trades(
             logger.info("체결 보정 사이클 완료", strategy="reconciler", updated=updated, promoted=promoted)
 
     return updated
+
+
+async def void_unfilled_buys(
+    db: AsyncSession,
+    kis_stock: KisDomesticStock,
+    trading_mode: str,
+    *,
+    min_age_seconds: int = DEFAULT_VOID_MIN_AGE_SEC,
+) -> int:
+    """KIS 잔고에 반영되지 않은 매수 Trade를 'rejected'로 강등.
+
+    당일 매수 trade 중:
+      - status ∈ {filled, simulated, unconfirmed}
+      - created_at이 min_age_seconds 이상 경과
+      - KIS 잔고에 stock_code 자체가 존재하지 않음
+    인 건을 'rejected'로 강등하고, 같은 종목·전략의 당일 scan_detail.phase='entry'를
+    'entry_rejected'로 강등한다.
+
+    부분 체결/복수 전략 보유처럼 KIS 잔고에 일부라도 존재하는 종목은 손대지 않는다
+    (holding_sync가 수량 매칭을 담당). 모의는 KIS 체결내역 매칭이 불가능해 본 함수가
+    유일한 보정 경로.
+
+    Returns: 강등된 trade 건수.
+    """
+
+    try:
+        balance = await kis_stock.get_balance()
+    except Exception as e:
+        logger.warning("KIS 잔고 조회 실패 (void)", strategy="reconciler", error=str(e))
+        return 0
+
+    kis_codes = {normalize_stock_code(item.stock_code) for item in balance.items}
+
+    now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc - timedelta(seconds=min_age_seconds)
+    today_start = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    trades = (
+        (
+            await db.execute(
+                select(Trade).where(
+                    Trade.side == "buy",
+                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                    Trade.created_at >= today_start,
+                    Trade.created_at < cutoff,
+                    Trade.trading_mode == trading_mode,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    voided = 0
+    for trade in trades:
+        normalized = normalize_stock_code(trade.stock_code)
+        if normalized in kis_codes:
+            continue  # KIS 잔고에 존재 → holding_sync가 수량 매칭 담당, 손대지 않음
+
+        old_status = trade.status
+        age_min = int((now_utc - trade.created_at).total_seconds() // 60)
+        reason = f"KIS 잔고 미반영 ({age_min}분 경과)"
+        trade.status = "rejected"
+        trade.error_message = (
+            f"{trade.error_message} | reconciler: {reason}" if trade.error_message else f"reconciler: {reason}"
+        )
+
+        # 같은 종목·전략의 당일 scan_detail.phase='entry'를 'entry_rejected'로 강등
+        await db.execute(
+            update(ScanDetail)
+            .where(
+                ScanDetail.stock_code.in_({normalized, trade.stock_code}),
+                ScanDetail.strategy_type == trade.strategy_type,
+                ScanDetail.phase == "entry",
+                ScanDetail.trading_mode == trading_mode,
+                ScanDetail.created_at >= today_start,
+            )
+            .values(phase="entry_rejected", block_reason=f"reconciler: {reason}")
+        )
+
+        voided += 1
+        logger.warning(
+            "매수 Trade 강등 (KIS 잔고 미반영)",
+            strategy="reconciler",
+            stock_code=trade.stock_code,
+            strategy_type=trade.strategy_type,
+            old_status=old_status,
+            kis_order_no=trade.kis_order_no,
+            age_min=age_min,
+        )
+
+    if voided:
+        await db.commit()
+
+    return voided

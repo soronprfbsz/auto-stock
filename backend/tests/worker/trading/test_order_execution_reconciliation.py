@@ -117,3 +117,160 @@ async def test_portfolio_buy_updates_weighted_average_price():
     assert holding.quantity == 15
     assert holding.average_buy_price == 1033
     assert db.committed is True
+
+
+# ── _buy_with_retry / max_buy_retries 가드 ─────────────────────
+
+
+@pytest.mark.asyncio
+async def test_buy_succeeds_first_try_does_not_retry(monkeypatch):
+    """첫 시도가 성공이면 재시도 안 함 (이중 체결 방지)."""
+    monkeypatch.setattr(base_executor, "IS_DEV", False)
+    kis = MagicMock()
+    kis.buy_order = AsyncMock(return_value=SimpleNamespace(is_success=True, order_no="ORD1", message=""))
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    executor = BaseOrderExecutor(kis, db)
+    trade = await executor.execute_order(
+        "scalping",
+        "005930",
+        "삼성전자",
+        "buy",
+        10,
+        1000,
+        estimated_price=1000,
+        trading_mode="mock",
+        max_buy_retries=2,
+    )
+
+    assert trade.status == "filled"
+    assert kis.buy_order.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_buy_fails_then_succeeds_on_retry(monkeypatch):
+    """첫 시도 실패 → 재시도 성공 시 filled."""
+    monkeypatch.setattr(base_executor, "IS_DEV", False)
+    monkeypatch.setattr(base_executor, "_BUY_RETRY_BACKOFFS", [0.0, 0.0])
+    kis = MagicMock()
+    kis.buy_order = AsyncMock(
+        side_effect=[
+            SimpleNamespace(is_success=False, order_no="", message="temp error"),
+            SimpleNamespace(is_success=True, order_no="ORD2", message=""),
+        ]
+    )
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    executor = BaseOrderExecutor(kis, db)
+    trade = await executor.execute_order(
+        "scalping",
+        "005930",
+        "삼성전자",
+        "buy",
+        10,
+        1000,
+        estimated_price=1000,
+        trading_mode="mock",
+        max_buy_retries=2,
+    )
+
+    assert trade.status == "filled"
+    assert trade.kis_order_no == "ORD2"
+    assert kis.buy_order.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_buy_all_retries_fail_returns_rejected(monkeypatch):
+    """max_buy_retries 모두 실패 시 rejected, 호출 횟수 = 1 + max_retries."""
+    monkeypatch.setattr(base_executor, "IS_DEV", False)
+    monkeypatch.setattr(base_executor, "_BUY_RETRY_BACKOFFS", [0.0, 0.0])
+    kis = MagicMock()
+    kis.buy_order = AsyncMock(return_value=SimpleNamespace(is_success=False, order_no="", message="rejected"))
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    executor = BaseOrderExecutor(kis, db)
+    trade = await executor.execute_order(
+        "scalping",
+        "005930",
+        "삼성전자",
+        "buy",
+        10,
+        1000,
+        estimated_price=1000,
+        trading_mode="mock",
+        max_buy_retries=2,
+    )
+
+    assert trade.status == "rejected"
+    assert kis.buy_order.await_count == 3  # 첫 시도 + 2회 재시도
+
+
+@pytest.mark.asyncio
+async def test_buy_retries_on_exception(monkeypatch):
+    """exception 발생 시도도 재시도 카운트에 포함, 다음에 성공하면 filled."""
+    monkeypatch.setattr(base_executor, "IS_DEV", False)
+    monkeypatch.setattr(base_executor, "_BUY_RETRY_BACKOFFS", [0.0, 0.0])
+    kis = MagicMock()
+    kis.buy_order = AsyncMock(
+        side_effect=[
+            RuntimeError("network"),
+            SimpleNamespace(is_success=True, order_no="ORD3", message=""),
+        ]
+    )
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    executor = BaseOrderExecutor(kis, db)
+    trade = await executor.execute_order(
+        "scalping",
+        "005930",
+        "삼성전자",
+        "buy",
+        10,
+        1000,
+        estimated_price=1000,
+        trading_mode="mock",
+        max_buy_retries=2,
+    )
+
+    assert trade.status == "filled"
+    assert kis.buy_order.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_sell_does_not_retry_even_with_retries_kwarg(monkeypatch):
+    """매도는 retry 적용 안 됨 (max_buy_retries는 buy에만 의미)."""
+    monkeypatch.setattr(base_executor, "IS_DEV", False)
+    kis = MagicMock()
+    kis.sell_order = AsyncMock(return_value=SimpleNamespace(is_success=False, order_no="", message="rej"))
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    executor = BaseOrderExecutor(kis, db)
+    trade = await executor.execute_order(
+        "scalping",
+        "005930",
+        "삼성전자",
+        "sell",
+        10,
+        1000,
+        estimated_price=1000,
+        trading_mode="real",
+        max_buy_retries=5,
+    )
+
+    assert trade.status == "rejected"
+    assert kis.sell_order.await_count == 1

@@ -1,6 +1,7 @@
-"""trade_reconciler.reconcile_today_trades 단위 테스트.
+"""trade_reconciler 단위 테스트.
 
-실전 모드 전환 안전성을 위한 unconfirmed → filled 승격 동작 검증.
+- reconcile_today_trades: KIS 체결가/수량 보정 + unconfirmed → filled 승격
+- void_unfilled_buys: KIS 잔고에 반영되지 않은 매수 Trade 강등
 """
 
 from datetime import datetime, timedelta, timezone
@@ -9,19 +10,33 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades
+from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades, void_unfilled_buys
 
 
-def _make_trade(kis_order_no: str, side: str, status: str, price: int, quantity: int):
+def _make_trade(
+    kis_order_no: str,
+    side: str,
+    status: str,
+    price: int,
+    quantity: int,
+    *,
+    stock_code: str = "005930",
+    strategy_type: str = "scalping",
+    created_at: datetime | None = None,
+    error_message: str | None = None,
+):
     return SimpleNamespace(
         kis_order_no=kis_order_no,
-        stock_code="005930",
+        stock_code=stock_code,
+        stock_name="삼성전자",
+        strategy_type=strategy_type,
         side=side,
         status=status,
         price=price,
         quantity=quantity,
         total_amount=price * quantity,
-        created_at=datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(timezone.utc),
+        error_message=error_message,
     )
 
 
@@ -118,3 +133,102 @@ async def test_filled_trade_gets_price_corrected_but_not_status_changed():
     assert updated == 1
     assert trade.status == "filled"
     assert trade.price == 10100
+
+
+# ── void_unfilled_buys ───────────────────────────────────────
+
+
+def _balance_with(codes: list[str]):
+    items = [SimpleNamespace(stock_code=c) for c in codes]
+    return SimpleNamespace(items=items)
+
+
+def _kis_with_balance(codes: list[str]):
+    kis = MagicMock()
+    kis.get_balance = AsyncMock(return_value=_balance_with(codes))
+    return kis
+
+
+def _db_for_void(trades):
+    """void_unfilled_buys용 mock — Trade select + ScanDetail update 둘 다 처리."""
+    db = AsyncMock()
+    scalars_result = MagicMock()
+    scalars_result.all = MagicMock(return_value=trades)
+    select_result = MagicMock()
+    select_result.scalars = MagicMock(return_value=scalars_result)
+
+    update_result = MagicMock()
+    update_result.rowcount = 0
+
+    async def _execute(stmt):
+        # stmt가 Select면 trades 반환, Update면 update_result 반환
+        from sqlalchemy.sql.dml import Update
+
+        if isinstance(stmt, Update):
+            return update_result
+        return select_result
+
+    db.execute = AsyncMock(side_effect=_execute)
+    db.commit = AsyncMock()
+    return db
+
+
+@pytest.mark.asyncio
+async def test_void_demotes_buy_when_not_in_kis_balance():
+    """매수 후 충분히 경과 + KIS 잔고에 없음 → rejected 강등."""
+    old = datetime.now(timezone.utc) - timedelta(minutes=10)
+    trade = _make_trade(
+        "ORD300", side="buy", status="filled", price=10000, quantity=10, stock_code="222080", created_at=old
+    )
+    db = _db_for_void([trade])
+    kis = _kis_with_balance(["047040"])  # 다른 종목만 잔고에 있음
+
+    voided = await void_unfilled_buys(db, kis, trading_mode="mock")
+
+    assert voided == 1
+    assert trade.status == "rejected"
+    assert "KIS 잔고 미반영" in (trade.error_message or "")
+    db.commit.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_void_skips_when_stock_in_kis_balance():
+    """KIS 잔고에 종목이 존재하면 강등하지 않음 (holding_sync가 수량 매칭)."""
+    old = datetime.now(timezone.utc) - timedelta(minutes=10)
+    trade = _make_trade(
+        "ORD301", side="buy", status="filled", price=10000, quantity=10, stock_code="047040", created_at=old
+    )
+    db = _db_for_void([trade])
+    kis = _kis_with_balance(["047040"])  # 같은 종목 잔고에 있음
+
+    voided = await void_unfilled_buys(db, kis, trading_mode="mock")
+
+    assert voided == 0
+    assert trade.status == "filled"
+    db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_void_skips_recent_buys_within_grace_window():
+    """min_age_seconds 경과 전 매수는 정산 지연일 수 있으니 손대지 않음."""
+    # cutoff에 못 미친 trade — DB select 자체가 빈 결과를 반환하는 시나리오
+    db = _db_for_void([])  # cutoff 적용 결과로 빈 list가 들어왔다고 가정
+    kis = _kis_with_balance([])
+
+    voided = await void_unfilled_buys(db, kis, trading_mode="mock", min_age_seconds=300)
+
+    assert voided == 0
+    db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_void_returns_zero_on_balance_fetch_failure():
+    """KIS 잔고 조회 실패 시 안전하게 0 반환 (잘못된 강등 방지)."""
+    db = _db_for_void([])
+    kis = MagicMock()
+    kis.get_balance = AsyncMock(side_effect=RuntimeError("network"))
+
+    voided = await void_unfilled_buys(db, kis, trading_mode="mock")
+
+    assert voided == 0
+    db.commit.assert_not_called()

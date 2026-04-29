@@ -11,7 +11,7 @@ from app.domains.portfolio.models import Holding
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.worker.trading.core.defaults import SELL_SUCCESS_STATUSES
-from app.worker.trading.executor.base_executor import BaseOrderExecutor
+from app.worker.trading.executor.base_executor import DEFAULT_BUY_MAX_RETRIES, BaseOrderExecutor
 
 
 class SharedOrderGateway:
@@ -39,6 +39,7 @@ class SharedOrderGateway:
         estimated_price: int = 0,
         stock_name: str | None = None,
         trade_reason: str | None = None,
+        max_retries: int = DEFAULT_BUY_MAX_RETRIES,
     ):
         async with self._get_lock(stock_code):
             stock_name = await self._executor.resolve_name(stock_code, stock_name)
@@ -54,6 +55,7 @@ class SharedOrderGateway:
                 estimated_price,
                 trading_mode=self._trading_mode,
                 trade_reason=trade_reason,
+                max_buy_retries=max_retries,
             )
 
     async def execute_sell(

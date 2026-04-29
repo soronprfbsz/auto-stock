@@ -108,9 +108,11 @@ async def periodic_trade_reconciliation(
     *,
     is_mock: bool = False,
 ) -> None:
-    """장중 60초마다 KIS 체결 내역으로 DB Trade 가격/수량 보정."""
-    from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades
+    """장중 60초마다 체결가 보정. 미체결 매수 강등은 10분(=10사이클) 주기."""
+    from app.worker.trading.jobs.trade_reconciler import reconcile_today_trades, void_unfilled_buys
 
+    VOID_EVERY_N_CYCLES = 10  # 60초 사이클 × 10 = 10분
+    cycle = 0
     while True:
         if not is_engine_active_hours():
             wait_sec = seconds_until_engine_active()
@@ -121,8 +123,13 @@ async def periodic_trade_reconciliation(
         try:
             mode = await get_trading_mode(redis_client)
             updated = await reconcile_today_trades(db, kis_stock, mode)
-            if updated:
-                logger.info("체결가 보정 완료", updated=updated)
+            cycle += 1
+            voided = 0
+            if cycle >= VOID_EVERY_N_CYCLES:
+                voided = await void_unfilled_buys(db, kis_stock, mode)
+                cycle = 0
+            if updated or voided:
+                logger.info("체결가 보정 완료", updated=updated, voided=voided)
         except asyncio.CancelledError:
             return
         except Exception as e:
