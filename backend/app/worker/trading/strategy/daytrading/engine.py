@@ -129,6 +129,8 @@ class DayTradingEngine(EngineBase):
         self._scan_log_id: str | None = None
         self._pipeline_ids: dict[str, str] = {}  # stock_code -> pipeline_id
         self._pipeline_reset_date: str = ""  # 당일 리셋용
+        # 진입 거부 사유 30초 cooldown — 같은 종목·같은 사유 반복 기록 방지 (스캘핑과 동일 패턴)
+        self._entry_reject_cache: dict[str, float] = {}
 
     async def _get_or_create_pipeline_id(self, stock_code: str) -> str:
         """종목별 당일 단일 pipeline_id를 유지해 반복 candidate가 40개 파이프라인으로 쪼개지는 문제 해결.
@@ -765,8 +767,9 @@ class DayTradingEngine(EngineBase):
 
         # ORB 돌파 체크 (ORB range가 설정된 경우에만)
         orb_signal = None
+        orb_reason: str | None = None
         if self._orb.has_range(stock_code):
-            orb_signal = self._orb.check_breakout(
+            orb_signal, orb_reason = self._orb.check_breakout_with_reason(
                 stock_code=stock_code,
                 current_price=current_price,
                 current_volume=volume,
@@ -781,10 +784,11 @@ class DayTradingEngine(EngineBase):
 
         # 2차 윈도우: VWAP 눌림 재개 체크 (ORB 없어도 독립 동작)
         vwap_pb_signal = None
+        vwap_reason: str | None = None
         is_vwap_fallback = False
         if not orb_signal and in_pb_window:
             intraday_low = min(c.low for c in candles) if candles else current_price
-            vwap_pb_signal = self._vwap_pullback.check(
+            vwap_pb_signal, vwap_reason = self._vwap_pullback.check_with_reason(
                 stock_code,
                 candles,
                 current_price,
@@ -813,6 +817,31 @@ class DayTradingEngine(EngineBase):
                     vwap_pb_signal = None
 
         if not orb_signal and not vwap_pb_signal:
+            # 차단 사유 기록 — 같은 종목+같은 사유 30초 cooldown (스캘핑 패턴과 동일)
+            # 우선순위: ORB 윈도우 안이면 orb_reason, 아니면 vwap_reason. 평가 자체가 없었으면 skip.
+            primary_reason = orb_reason or vwap_reason
+            if primary_reason and self._scan_log_id:
+                reject_key = f"{stock_code}:{primary_reason}"
+                prev = self._entry_reject_cache.get(reject_key, 0.0)
+                now_sec = time.monotonic()
+                if now_sec - prev >= 30.0:
+                    self._entry_reject_cache[reject_key] = now_sec
+                    try:
+                        await record_scan_detail(
+                            self._db,
+                            scan_log_id=self._scan_log_id,
+                            stock_code=stock_code,
+                            stock_name="",
+                            phase="entry_rejected",
+                            block_reason=primary_reason,
+                            price_at_event=current_price,
+                            strategy_type="daytrading",
+                            trading_mode=self._trading_mode,
+                            pipeline_id=self._pipeline_ids.get(stock_code),
+                        )
+                        await self._db.commit()
+                    except Exception as e:
+                        logger.debug("daytrading entry_rejected 기록 실패", error=str(e))
             return
 
         signal_detail = orb_signal.detail if orb_signal else vwap_pb_signal.detail if vwap_pb_signal else ""
