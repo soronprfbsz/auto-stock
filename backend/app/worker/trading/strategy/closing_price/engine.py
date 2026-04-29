@@ -8,7 +8,7 @@ from datetime import datetime
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
@@ -194,13 +194,13 @@ class ClosingPriceEngine(EngineBase):
                     continue
 
                 # 15:20~15:30 — 종가 매수.
-                # 매분 재시도: 매수 루프는 already_holding/사전 예약 거절 가드로 idempotent하므로
-                # 일시적 KIS 오류·rate limit 등으로 누락된 후보를 다음 분에서 다시 시도한다.
-                # _entry_done_today 는 그날 한 번이라도 시도했음을 기록하는 로깅용으로 유지.
+                # 매분 재시도: while 루프 끝의 sleep(60)을 거쳐 1분 간격으로 다시 진입.
+                # `continue` 를 쓰면 sleep 을 건너뛰어 폭주가 발생하므로 사용 금지.
+                # 매수 루프는 disclosure.entered_at 마킹 + already_holding/사전 예약 거절 가드로
+                # idempotent하므로, 일시적 실패 종목만 다음 분에서 재시도된다.
                 if hour == 15 and 20 <= minute < 30:
                     await self._closing_price_entry()
                     self._entry_done_today = today
-                    continue
 
                 # 09:00 ~ 14:30 — 미청산 보유 종목 매도. 매 cycle 시도.
                 # _morning_exit 내부에 sell_pending guard + 손익절/시간만료 평가가 있어
@@ -805,6 +805,24 @@ class ClosingPriceEngine(EngineBase):
                             trade.total_amount,
                             total_asset=risk_total_asset,
                         )
+                    # disclosure.entered_at 마킹 — 다음 iteration의 _restore_candidates_from_db에서
+                    # entered_at IS NULL 조건으로 제외되어야 같은 종목 반복 매수 폭주를 방지한다.
+                    today_str = datetime.now(KST).strftime("%Y%m%d")
+                    prefix = "breakout" if self._strategy_type == "breakout" else "closing"
+                    await self._db.execute(
+                        update(Disclosure)
+                        .where(
+                            Disclosure.stock_code == c.stock_code,
+                            Disclosure.rcept_no.like(f"{prefix}_%_{today_str}"),
+                            Disclosure.trading_mode == self._trading_mode,
+                            Disclosure.entered_at.is_(None),
+                        )
+                        .values(
+                            entered_at=datetime.now(timezone.utc),
+                            entered_price=trade.price,
+                        )
+                    )
+                    await self._db.commit()
                     # current_holdings 는 다음 iteration 시작 시 재조회 — 로컬 +1 불필요
                     logger.info(
                         "종가베팅 매수",
