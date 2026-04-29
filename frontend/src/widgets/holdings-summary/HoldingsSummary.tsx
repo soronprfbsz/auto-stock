@@ -11,13 +11,16 @@ export function HoldingsSummary() {
     refetchInterval: 30_000,
   });
 
-  const items: StockListItem[] = (data?.items ?? []).map((h) => ({
-    stockCode: h.stockCode,
-    stockName: h.stockName,
-    strategies: h.strategyType ? [h.strategyType] : [],
-    rate: h.profitRate,
-    subText: `${formatKrw(h.averagePrice)} · ${h.quantity}주`,
-  }));
+  const items: StockListItem[] = (data?.items ?? []).map((h) => {
+    const totalCost = h.averagePrice * h.quantity;
+    return {
+      stockCode: h.stockCode,
+      stockName: h.stockName,
+      strategies: h.strategyType ? [h.strategyType] : [],
+      rate: h.profitRate,
+      subText: `${formatKrw(h.averagePrice)} · ${h.quantity}주 = ${formatKrw(totalCost)}`,
+    };
+  });
 
   return (
     <StockListCard
