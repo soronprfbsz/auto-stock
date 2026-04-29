@@ -1085,7 +1085,7 @@ class DayTradingEngine(EngineBase):
             actual_price = trade.price or current_price
             await self._portfolio.update_after_buy(stock_code, stock_name, trade.quantity, actual_price)
             if self._capital_manager:
-                self._capital_manager.reserve(self._strategy_type, actual_price * trade.quantity)
+                await self._capital_manager.reserve(self._strategy_type, actual_price * trade.quantity)
             self._exit_mgr.record_entry(stock_code, float(actual_price))
             self._daily_trade_count += 1
             logger.info(
@@ -1160,7 +1160,7 @@ class DayTradingEngine(EngineBase):
         if trade and trade.status in SELL_SUCCESS_STATUSES:
             self._mark_sell_pending(holding.stock_code)
             if self._capital_manager:
-                self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
             profit = calculate_net_profit(float(holding.average_buy_price), float(trade.price), trade.quantity)
 
             # 손실 기록
@@ -1246,7 +1246,7 @@ class DayTradingEngine(EngineBase):
                     if trade and trade.status in SELL_SUCCESS_STATUSES:
                         self._mark_sell_pending(h.stock_code)
                         if self._capital_manager:
-                            self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                            await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
                     elif trade and trade.status == "rejected":
                         err = trade.error_message or ""
                         if "장종료" in err or "장마감" in err:

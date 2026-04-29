@@ -92,14 +92,20 @@ class EntryRepresentativeSelector:
         group: frozenset[str],
         today: str,
     ) -> int:
-        """그룹 내 종목 대표 선정 → is_representative=True 마킹. 선정 수 반환."""
+        """그룹 내 종목 대표 선정 → is_representative=True 마킹. 선정 수 반환.
+
+        동시성: 후보 row를 SELECT ... FOR UPDATE 로 잠근 뒤 update + commit.
+        다른 트랜잭션의 동일 row 동시 처리(중복 대표 선정)를 차단한다.
+        """
         rows = (
             (
                 await self._db.execute(
-                    select(Disclosure).where(
+                    select(Disclosure)
+                    .where(
                         Disclosure.rcept_dt == today,
                         Disclosure.is_actionable == True,  # noqa: E712
                     )
+                    .with_for_update()
                 )
             )
             .scalars()
@@ -124,7 +130,8 @@ class EntryRepresentativeSelector:
             await self._db.execute(
                 update(Disclosure).where(Disclosure.id.in_(representative_ids)).values(is_representative=True)
             )
-            await self._db.commit()
+        # 락은 commit 시점에 해제 — representative_ids 가 비어 있어도 commit 호출
+        await self._db.commit()
         logger.info(
             "대표 선정 실행",
             group=sorted(group),
