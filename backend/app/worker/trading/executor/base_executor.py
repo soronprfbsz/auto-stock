@@ -15,6 +15,11 @@ from app.worker.trading.core.defaults import IS_DEV
 
 logger = structlog.get_logger()
 
+# 매수 주문 실패 시 재시도 백오프 (초). rate limit은 rest_client에서 이미 4회 처리하므로
+# 그 외 일시 실패(KIS 거부, 네트워크 등)에만 짧게 1~2회 재시도하면 충분.
+_BUY_RETRY_BACKOFFS = [0.5, 1.5]
+DEFAULT_BUY_MAX_RETRIES = len(_BUY_RETRY_BACKOFFS)
+
 
 class BaseOrderExecutor:
     """OrderManager/SharedOrderGateway 공통 주문 실행 로직"""
@@ -104,6 +109,41 @@ class BaseOrderExecutor:
     async def register_stock(self, stock_code: str, stock_name: str) -> None:
         await ensure_stock_registered(self._db, stock_code, stock_name, self._kis)
 
+    async def _buy_with_retry(self, stock_code: str, quantity: int, order_price: int, max_retries: int):
+        """매수 KIS 호출에만 적용되는 retry helper.
+
+        - 첫 시도가 is_success=True면 즉시 반환 (이중 체결 방지)
+        - is_success=False 또는 exception일 때만 재시도
+        - rate limit은 rest_client에서 이미 4회 처리되므로 그 외 일시 실패용
+        """
+        last_result = None
+        last_exc: Exception | None = None
+        for attempt in range(max_retries + 1):
+            if attempt > 0:
+                await asyncio.sleep(_BUY_RETRY_BACKOFFS[attempt - 1])
+                logger.info(
+                    "buy 주문 재시도",
+                    stock_code=stock_code,
+                    quantity=quantity,
+                    attempt=attempt + 1,
+                    max_attempts=max_retries + 1,
+                )
+            try:
+                result = await self._kis.buy_order(stock_code, quantity, order_price)
+            except Exception as e:
+                last_exc = e
+                continue
+            if result.is_success:
+                return result
+            last_result = result
+
+        if last_result is not None:
+            return last_result
+        if last_exc is not None:
+            raise last_exc
+        # unreachable — for type checker
+        return await self._kis.buy_order(stock_code, quantity, order_price)
+
     async def execute_order(
         self,
         strategy_type: str,
@@ -116,6 +156,8 @@ class BaseOrderExecutor:
         estimated_price: int = 0,
         trading_mode: str = "mock",
         trade_reason: str | None = None,
+        *,
+        max_buy_retries: int = 0,
     ) -> Trade:
         order_price = self._normalize_limit_price(side, price)
         record_price = estimated_price if estimated_price > 0 else order_price
@@ -149,7 +191,7 @@ class BaseOrderExecutor:
                 price=order_price,
             )
             if side == "buy":
-                result = await self._kis.buy_order(stock_code, quantity, order_price)
+                result = await self._buy_with_retry(stock_code, quantity, order_price, max_buy_retries)
             else:
                 result = await self._kis.sell_order(stock_code, quantity, order_price)
             fill_price = record_price
