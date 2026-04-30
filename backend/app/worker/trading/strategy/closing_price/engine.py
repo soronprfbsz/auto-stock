@@ -24,6 +24,7 @@ from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.closing_price.breakout_scanner import BreakoutScanner
 from app.worker.trading.strategy.closing_price.scanner import ClosingPriceScanner
+from app.worker.trading.strategy.pullback.engine import compute_partial_exit_plan
 
 logger = structlog.get_logger()
 
@@ -33,6 +34,9 @@ _DEFAULTS = {
     "morning_exit_hour": 10,
     "morning_exit_minute": 0,
     "max_holdings": 5,
+    # 분할 익절 단계 — [(pct, sell_ratio), ...]. 비어 있으면 take_profit_pct 단일 익절.
+    # closing_price 는 기본 비활성, breakout 은 DB exit_rules.partial_take_profit 으로 활성화.
+    "partial_exit_levels": [],
 }
 
 
@@ -119,6 +123,8 @@ class ClosingPriceEngine(EngineBase):
         self._non_business_day_logged: str = ""
         self._candidates: list = []
         self._ai_assessments_by_code: dict = {}
+        # 분할 익절 진행 단계 — stock_code → 다음에 처리할 levels 인덱스(0..n)
+        self._partial_exit_done: dict[str, int] = {}
 
         # position_sizing 기본값 (_load_config에서 덮어씀)
         self._parse_common_position_sizing(
@@ -146,6 +152,8 @@ class ClosingPriceEngine(EngineBase):
             ec = resolve_exit_config(config, strategy_type=self._strategy_type)
             self._cfg["stop_loss_pct"] = ec.stop_loss.pct
             self._cfg["take_profit_pct"] = ec.take_profit.pct
+            if ec.partial_take_profit.is_enabled and ec.partial_take_profit.levels:
+                self._cfg["partial_exit_levels"] = [(lv.pct, lv.sell_ratio) for lv in ec.partial_take_profit.levels]
             if ec.force_exit.is_enabled:
                 self._cfg["morning_exit_hour"] = ec.force_exit.hour
                 self._cfg["morning_exit_minute"] = ec.force_exit.minute
@@ -799,6 +807,8 @@ class ClosingPriceEngine(EngineBase):
                             await self._capital_manager.reserve(self._strategy_type, diff)
                         elif diff < 0:
                             await self._capital_manager.release(self._strategy_type, -diff)
+                    # 분할 익절 진행 단계 초기화 (재매수 케이스 포함)
+                    self._partial_exit_done[c.stock_code] = 0
                     if self._risk_manager:
                         self._risk_manager.record_trade(
                             c.stock_code,
@@ -909,7 +919,12 @@ class ClosingPriceEngine(EngineBase):
     # ── 매도 ─────────────────────────────────────────────
 
     async def _morning_exit(self) -> None:
-        """다음 날 오전 매도 — 손절/익절/시간 만료"""
+        """다음 날 오전 매도 — 손절(전량) / 분할 익절 / 단일 익절 / 시간만료(잔여 전량).
+
+        partial_exit_levels 가 비어 있지 않으면 pullback 과 동일 패턴의 누적 분할
+        익절을 사용한다. 마지막 단계 도달 시 sell_ratio 무시하고 잔여 전량.
+        levels 가 비어 있으면 기존 take_profit_pct 단일 익절(전량) 동작 유지.
+        """
         holdings = await self._portfolio.get_holdings()
         if not holdings:
             return
@@ -919,6 +934,8 @@ class ClosingPriceEngine(EngineBase):
         exit_hour = self._cfg["morning_exit_hour"]
         exit_min = self._cfg["morning_exit_minute"]
         force_exit = now.hour > exit_hour or (now.hour == exit_hour and now.minute >= exit_min)
+
+        levels: list[tuple[float, float]] = self._cfg.get("partial_exit_levels") or []
 
         for h in holdings:
             if self._is_sell_pending(h.stock_code):
@@ -932,48 +949,119 @@ class ClosingPriceEngine(EngineBase):
                 buy_price = float(h.average_buy_price)
                 pnl_pct = (current_price - buy_price) / buy_price
 
-                reason = None
+                # 손절 — 전량 청산
                 if pnl_pct <= self._cfg["stop_loss_pct"]:
-                    reason = f"손절 {pnl_pct:.1%}"
-                elif pnl_pct >= self._cfg["take_profit_pct"]:
+                    await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}")
+                    continue
+
+                # 분할 익절 (levels 활성화 시) — 누적 매도 패턴 (pullback 과 동일)
+                if levels:
+                    done_level = self._partial_exit_done.get(h.stock_code, 0)
+                    sell_qty, last_reached, next_done = compute_partial_exit_plan(
+                        quantity=h.quantity,
+                        pnl_pct=pnl_pct,
+                        levels=levels,
+                        done_level=done_level,
+                    )
+                    if sell_qty > 0:
+                        total_parts = len(levels)
+                        last_pct_pct = levels[last_reached][0] * 100
+                        step_label = (
+                            f"{done_level + 1}/{total_parts}"
+                            if last_reached == done_level
+                            else f"{done_level + 1}~{last_reached + 1}/{total_parts}"
+                        )
+                        stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
+                        label = "종가돌파 분할 익절" if self._strategy_type == "breakout" else "종가베팅 분할 익절"
+                        logger.info(
+                            label,
+                            stock_code=h.stock_code,
+                            level=f"+{last_pct_pct:.0f}%",
+                            step=step_label,
+                            quantity=sell_qty,
+                            pnl=f"{pnl_pct:.1%}",
+                            strategy=self._strategy_type,
+                        )
+                        sell_reason = f"분할익절 +{last_pct_pct:.0f}% ({step_label})"[:64]
+                        trade = await self._execute_sell(
+                            h.stock_code,
+                            sell_qty,
+                            current_price,
+                            stock_name=stock_name,
+                            trade_reason=sell_reason,
+                        )
+                        if trade.status in SELL_SUCCESS_STATUSES:
+                            self._mark_sell_pending(h.stock_code)
+                            if self._capital_manager:
+                                await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+                            profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
+                            total_asset = await self._portfolio.get_total_asset()
+                            if self._risk_manager:
+                                self._risk_manager.record_trade(
+                                    h.stock_code,
+                                    trade.total_amount,
+                                    profit,
+                                    total_asset,
+                                )
+                            self._partial_exit_done[h.stock_code] = next_done
+                        continue
+
+                    # 분할 단계 도달 안 함 — 시간만료만 평가, 단일 take_profit 은 적용 안 함
+                    if force_exit:
+                        await self._sell_all(
+                            h,
+                            current_price,
+                            kis_stock,
+                            f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}",
+                        )
+                    continue
+
+                # levels 비활성 — 기존 단일 take_profit 또는 시간만료 (전량)
+                reason = None
+                if pnl_pct >= self._cfg["take_profit_pct"]:
                     reason = f"익절 {pnl_pct:.1%}"
                 elif force_exit:
                     reason = f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}"
 
                 if reason:
-                    stock_name = await resolve_stock_name(self._db, h.stock_code, kis_stock)
-                    logger.info(
-                        "종가베팅 매도",
-                        stock_code=h.stock_code,
-                        reason=reason,
-                        strategy=self._strategy_type,
-                    )
-                    trade = await self._execute_sell(
-                        h.stock_code,
-                        h.quantity,
-                        current_price,
-                        stock_name=stock_name,
-                        trade_reason=reason[:64],
-                    )
-                    if trade.status in SELL_SUCCESS_STATUSES:
-                        self._mark_sell_pending(h.stock_code)
-                        if self._capital_manager:
-                            await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
-                        profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
-                        total_asset = await self._portfolio.get_total_asset()
-                        if self._risk_manager:
-                            self._risk_manager.record_trade(
-                                h.stock_code,
-                                trade.total_amount,
-                                profit,
-                                total_asset,
-                            )
+                    await self._sell_all(h, current_price, kis_stock, reason)
             except Exception as e:
                 logger.error(
                     "종가베팅 매도 실패",
                     stock_code=h.stock_code,
                     error=str(e),
                     strategy=self._strategy_type,
+                )
+
+    async def _sell_all(self, holding, current_price: int, kis_stock, reason: str) -> None:
+        """전량 매도 헬퍼 — 손절/시간만료/단일 익절 시 사용."""
+        stock_name = await resolve_stock_name(self._db, holding.stock_code, kis_stock)
+        logger.info(
+            "종가베팅 매도",
+            stock_code=holding.stock_code,
+            reason=reason,
+            strategy=self._strategy_type,
+        )
+        trade = await self._execute_sell(
+            holding.stock_code,
+            holding.quantity,
+            current_price,
+            stock_name=stock_name,
+            trade_reason=reason[:64],
+        )
+        if trade.status in SELL_SUCCESS_STATUSES:
+            buy_price = float(holding.average_buy_price)
+            self._mark_sell_pending(holding.stock_code)
+            if self._capital_manager:
+                await self._capital_manager.release(self._strategy_type, trade.price * trade.quantity)
+            profit = calculate_net_profit(buy_price, float(trade.price), trade.quantity)
+            total_asset = await self._portfolio.get_total_asset()
+            if self._risk_manager:
+                self._risk_manager.record_trade(
+                    holding.stock_code,
+                    trade.total_amount,
+                    profit,
+                    total_asset,
                 )
 
     async def _restore_candidates_from_db(self) -> list:
