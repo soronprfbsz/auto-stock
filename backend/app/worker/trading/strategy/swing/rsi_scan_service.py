@@ -10,7 +10,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.timezone import KST
-from app.common.notification.telegram import send_telegram
 from app.domains.disclosure.models import Disclosure
 from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.auth import KisAuth, get_trading_mode
@@ -376,18 +375,6 @@ class RsiMomentumScanService:
             )
 
         await self._db.commit()
-
-        new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]
-        if new_candidates:
-            msg = f"📉🔄 RSI 모멘텀 매수 후보 {len(new_candidates)}건\n"
-            msg += f"시장레짐: {self._market_regime}\n\n"
-            for c in new_candidates:
-                msg += (
-                    f"• {c.corp_name}({c.stock_code})\n"
-                    f"  RSI={c.rsi:.1f}({'신규' if c.is_new_crossover else '지속'}) "
-                    f"3M={c.performance_3m:+.1%} 점수={c.momentum_score:.0f}\n"
-                )
-            await send_telegram(msg)
 
         logger.info("RSI 모멘텀 스캔 완료", strategy="swing_rsi_momentum", candidates=len(candidates))
         new_candidates = [c for c in candidates if c.ai_verdict != "already_registered"]

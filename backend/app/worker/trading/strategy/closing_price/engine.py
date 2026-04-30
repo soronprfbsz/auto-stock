@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
-from app.common.notification.telegram import send_telegram
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
@@ -389,13 +388,7 @@ class ClosingPriceEngine(EngineBase):
             )
         await self._db.commit()
 
-        if self._candidates:
-            emoji = "🚀" if self._strategy_type == "breakout" else "🌅"
-            msg = f"{emoji} {label} 매수 후보 {len(self._candidates)}건\n\n"
-            for c in self._candidates:
-                msg += f"• {c.stock_name}({c.stock_code}) 점수={c.score:.0f}\n  {c.detail[:60]}\n"
-            await send_telegram(msg)
-        elif not raw_candidates:
+        if not raw_candidates:
             logger.info(f"{label}: 조건 충족 종목 없음", strategy=self._strategy_type)
 
         logger.info(f"{label} 스캔 완료", candidates=len(self._candidates), strategy=self._strategy_type)
