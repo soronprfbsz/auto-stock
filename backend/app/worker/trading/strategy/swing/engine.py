@@ -28,6 +28,14 @@ from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
 
 logger = structlog.get_logger()
 
+# 매수 윈도우: 09:45 ~ 10:30 (분 단위). 갭 흡수 후 표준 진입 시점부터 45분간
+# 매분 재시도. 윈도우 통째로 놓치는 경우는 start() 의 catchup 이 처리한다.
+_SWING_ENTRY_START_MIN = 9 * 60 + 45  # 585
+_SWING_ENTRY_END_MIN = 10 * 60 + 30  # 630
+# 늦은 컨테이너 시작 시 catchup 가능 한도. 12:00 이후는 갭 흡수 의미가 사라져
+# 그 날 매수를 포기하고 다음 날로 이월한다 (entered_at NULL 후보는 다음 날에도 살아 있음).
+_SWING_CATCHUP_END_MIN = 12 * 60  # 720
+
 _DEFAULTS = {
     "max_hold_days": 10,
     "stop_loss_pct": -0.04,
@@ -260,6 +268,14 @@ class SwingEngine(EngineBase):
         strategy_label = "스윙(RSI)" if self._is_rsi_momentum else "스윙(공시)"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
+        # 매수 윈도우 catchup — 늦은 시작/재기동으로 09:45~10:30 윈도우를 놓친
+        # 케이스에서 12:00 이전이면 1회 매수 시도. 정상 시작(<09:45) 이거나
+        # 12:00 이후 시작은 catchup 안 함 (다음 날 윈도우로 이월).
+        try:
+            await self._catchup_entry_on_start()
+        except Exception as e:
+            logger.error("스윙 catchup 매수 실패 (엔진은 계속 실행)", strategy=self._strategy_type, error=str(e))
+
         _status_counter = 0
         while self._is_running:
             try:
@@ -305,12 +321,14 @@ class SwingEngine(EngineBase):
                     continue
 
                 # 진입 시각: 두 전략 모두 익일 09:45 단일 매수.
-                # 갭상승 흡수 후 학술/실무 표준 진입 시간. 09:45~10:00 윈도우 안에서
+                # 갭상승 흡수 후 학술/실무 표준 진입 시간. 09:45~10:30 윈도우 안에서
                 # 매분 재시도. 매수 루프는 disclosure.entered_at 마킹 + already_holding 가드로
                 # idempotent하므로, 일시적 KIS 오류로 누락된 후보만 다음 분에 재시도된다.
                 # `continue` 를 쓰면 while 끝의 sleep(60)을 건너뛰어 폭주가 발생 — 사용 금지.
+                # 윈도우를 통째로 놓친 케이스(서버 재기동 등)는 start() 의 catchup 이 처리.
+                now_min = hour * 60 + minute
                 if self._is_rsi_momentum:
-                    if hour == 9 and 45 <= minute < 60:
+                    if _SWING_ENTRY_START_MIN <= now_min < _SWING_ENTRY_END_MIN:
                         await self._rsi_momentum_entry()
                         self._entry_attempted_today = today
                     # 14:00~14:10 청산 체크
@@ -319,8 +337,8 @@ class SwingEngine(EngineBase):
                         await asyncio.sleep(300)
                         continue
                 else:
-                    # 09:45~10:00 — 긴급 손절 체크 + 진입 (윈도우 내 매분 재시도)
-                    if hour == 9 and 45 <= minute < 60:
+                    # 09:45~10:30 — 긴급 손절 체크 + 진입 (윈도우 내 매분 재시도)
+                    if _SWING_ENTRY_START_MIN <= now_min < _SWING_ENTRY_END_MIN:
                         if self._entry_attempted_today != today:
                             # 그날 첫 사이클에만 긴급 손절 체크 (반복 호출 방지)
                             await self._check_emergency_stop()
@@ -383,6 +401,38 @@ class SwingEngine(EngineBase):
             except Exception as e:
                 logger.error("스윙 엔진 오류", strategy=self._strategy_type, error=str(e))
                 await asyncio.sleep(60)
+
+    async def _catchup_entry_on_start(self) -> None:
+        """늦은 컨테이너 시작/재기동으로 매수 윈도우(09:45~10:30) 를 놓친 경우의 보정.
+
+        조건: 영업일 + 09:45 ≤ 현재 시각 < 12:00 + 그 날 진입 시도 안 함.
+        12:00 이후 시작은 갭 흡수 의미가 사라져 catchup 하지 않고 다음 날로 이월
+        (entered_at NULL 후보는 _conditional_entry SQL 에 날짜 조건이 없어
+        다음 날 윈도우에서도 자연스럽게 잡힘).
+        """
+        now_kst = datetime.now(KST)
+        if not is_kr_business_day(now_kst):
+            return
+        today = now_kst.strftime("%Y-%m-%d")
+        if self._entry_attempted_today == today:
+            return  # 이미 그날 시도됨
+        now_min = now_kst.hour * 60 + now_kst.minute
+        if not (_SWING_ENTRY_START_MIN <= now_min < _SWING_CATCHUP_END_MIN):
+            return  # 정상 시작 (<09:45) 또는 너무 늦음 (≥12:00)
+
+        is_within_window = now_min < _SWING_ENTRY_END_MIN
+        logger.info(
+            "스윙 catchup 매수 시도",
+            strategy_type=self._strategy_type,
+            time=now_kst.strftime("%H:%M"),
+            within_window=is_within_window,
+        )
+        if self._is_rsi_momentum:
+            await self._rsi_momentum_entry()
+        else:
+            await self._check_emergency_stop()
+            await self._conditional_entry()
+        self._entry_attempted_today = today
 
     # ── 분석 ──────────────────────────────────────────────
 
