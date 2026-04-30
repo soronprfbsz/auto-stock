@@ -50,6 +50,8 @@ class TickExitRules:
         no_momentum_sec: float = 150.0,
         no_momentum_min_loss_pct: float = -0.002,
         min_sl_ticks: int = 3,
+        be_plus_sec: float = 90.0,
+        be_plus_pct: float = 0.005,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -62,6 +64,12 @@ class TickExitRules:
         # 노이즈에 쉽게 튕기는 문제 방지 (예: 2,280원 -0.5% = 2.3틱).
         # effective_sl = min(configured_sl, -min_sl_ticks × tick / price)
         self._min_sl_ticks = max(0, int(min_sl_ticks))
+        # 마하세븐 "먹으면 튀어라" — time-based BE+ 익절.
+        # be_plus_sec 경과 + pnl >= be_plus_pct 이면 tp 도달 안 했어도 즉시 익절.
+        # 운영 데이터상 timeout 종료의 평균 pnl이 +0.8%로 양수에 머물지만 tp(+1.2~2.0%)
+        # 도달은 드물어, 수수료(~0.3%) 흡수 후 +α 영역에서 BE+ 익절을 확정한다.
+        self._be_plus_sec = be_plus_sec
+        self._be_plus_pct = be_plus_pct
 
     def configure(
         self,
@@ -69,6 +77,8 @@ class TickExitRules:
         no_momentum_sec: float | None = None,
         no_momentum_min_loss_pct: float | None = None,
         min_sl_ticks: int | None = None,
+        be_plus_sec: float | None = None,
+        be_plus_pct: float | None = None,
     ) -> None:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
@@ -79,6 +89,10 @@ class TickExitRules:
             self._no_momentum_min_loss_pct = float(no_momentum_min_loss_pct)
         if min_sl_ticks is not None:
             self._min_sl_ticks = max(0, int(min_sl_ticks))
+        if be_plus_sec is not None:
+            self._be_plus_sec = float(be_plus_sec)
+        if be_plus_pct is not None:
+            self._be_plus_pct = float(be_plus_pct)
 
     def _effective_sl_pct(self, buy_price: float, configured_sl_pct: float) -> float:
         """설정 SL과 호가단위 최소 여유 중 더 느슨한 쪽(더 음수) 반환.
@@ -132,6 +146,18 @@ class TickExitRules:
                 reason="tick_take_profit",
                 current_price=current_price,
                 target_price=state.buy_price * (1 + state.tp_pct),
+            )
+
+        # Time-based BE+ 익절 (마하세븐: "먹으면 튀어라")
+        # be_plus_sec 경과 + pnl >= be_plus_pct 이면 tp 미도달이라도 즉시 익절.
+        # tp 라인이 모멘텀 평균보다 멀어 timeout 으로 끝나는 케이스가 양수 영역에서
+        # 자주 발생 → 수수료 흡수 후 +α 에서 확정해 expectancy 를 끌어올린다.
+        if elapsed >= self._be_plus_sec and pnl_pct >= self._be_plus_pct:
+            return TickExitSignal(
+                stock_code=stock_code,
+                reason="tick_be_plus_exit",
+                current_price=current_price,
+                target_price=current_price,
             )
 
         # 모멘텀 소멸 조기 탈출 (마하세븐: 1~2분 상승 못하면 손절)

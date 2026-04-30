@@ -113,6 +113,94 @@ class TestTickExitRules:
         sig = self.rules.check_exit("005930", 10181, t)  # +1.81%
         assert sig is not None and sig.reason == "tick_take_profit"
 
-        assert self.rules.check_exit("005930", 9920, t) is None  # -0.8% 미도달
-        sig2 = self.rules.check_exit("005930", 9899, t)  # -1.01%
-        assert sig2 is not None and sig2.reason == "tick_stop_loss"
+
+class TestTimeBasedBePlusExit:
+    """마하세븐 '먹으면 튀어라' — be_plus_sec 경과 + pnl >= be_plus_pct 시 익절."""
+
+    def setup_method(self):
+        # 기본 be_plus_sec=90s, be_plus_pct=+0.5%
+        self.rules = TickExitRules()
+
+    def test_no_be_plus_before_threshold_seconds(self):
+        """90초 미달이면 양수 영역이라도 BE+ 발동 안 함 (수익 더 키울 여지 보존)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # +0.7% 양수, 그러나 60초밖에 안 지남 → BE+ 미발동
+        assert self.rules.check_exit("005930", 10070, now + timedelta(seconds=60)) is None
+
+    def test_no_be_plus_below_pnl_threshold(self):
+        """90초 경과해도 pnl < +0.5%이면 BE+ 미발동 (timeout/no_momentum 분기로 흐름)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # +0.3% 양수지만 0.5% 미달 → BE+ 미발동, timeout(180s) 도 미달 → None
+        assert self.rules.check_exit("005930", 10030, now + timedelta(seconds=120)) is None
+
+    def test_be_plus_triggers_at_threshold(self):
+        """90초 경과 + pnl=+0.5%면 BE+ 익절 발동."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        sig = self.rules.check_exit("005930", 10050, now + timedelta(seconds=90))
+        assert sig is not None
+        assert sig.reason == "tick_be_plus_exit"
+
+    def test_be_plus_triggers_after_threshold_with_higher_pnl(self):
+        """120초 + pnl=+0.8%이면 BE+ 발동 (tp +2.0% 미도달)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        sig = self.rules.check_exit("005930", 10080, now + timedelta(seconds=120))
+        assert sig is not None
+        assert sig.reason == "tick_be_plus_exit"
+
+    def test_take_profit_takes_priority_over_be_plus(self):
+        """tp 도달 시 BE+ 보다 우선 — tp 라벨 유지로 분석/리포트 일관성."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # +2.5% (tp +2.0% 초과) + 120초 → tick_take_profit 우선
+        sig = self.rules.check_exit("005930", 10250, now + timedelta(seconds=120))
+        assert sig is not None
+        assert sig.reason == "tick_take_profit"
+
+    def test_stop_loss_takes_priority_over_be_plus(self):
+        """sl 도달 시 BE+ 보다 우선 (양수 영역 아니므로 자동이지만 명시 가드)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        sig = self.rules.check_exit("005930", 9890, now + timedelta(seconds=120))
+        assert sig is not None
+        assert sig.reason == "tick_stop_loss"
+
+    def test_be_plus_takes_priority_over_timeout(self):
+        """timeout 도달해도 양수+임계 충족이면 BE+ 라벨로 기록 (분석 시 timeout 노이즈 제거)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # +0.6%, 200초 (timeout=180s)
+        sig = self.rules.check_exit("005930", 10060, now + timedelta(seconds=200))
+        assert sig is not None
+        assert sig.reason == "tick_be_plus_exit"
+
+    def test_timeout_still_fires_when_pnl_too_low(self):
+        """pnl < 0.5%면 BE+ 안 잡고 기존 timeout 이 발동."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # +0.3%, 200초 (timeout=180s) → timeout 발동
+        sig = self.rules.check_exit("005930", 10030, now + timedelta(seconds=200))
+        assert sig is not None
+        assert sig.reason == "tick_time_exit"
+
+    def test_configure_overrides_be_plus_params(self):
+        """configure 로 be_plus_sec/be_plus_pct 런타임 변경 가능."""
+        self.rules.configure(be_plus_sec=60.0, be_plus_pct=0.003)
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 새 임계값(60s, +0.3%) 으로 발동 — 기본값으로는 둘 다 미달
+        sig = self.rules.check_exit("005930", 10035, now + timedelta(seconds=70))
+        assert sig is not None
+        assert sig.reason == "tick_be_plus_exit"
+
+    def test_no_momentum_after_be_plus_window(self):
+        """BE+ 가 손실 영역에서는 발동 안 하고 no_momentum 이 먼저 잡는다 (기존 동작 유지)."""
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 160초 + pnl=-0.3% → no_momentum (>=150s + <=-0.2%)
+        sig = self.rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"

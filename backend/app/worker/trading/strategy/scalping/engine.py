@@ -244,6 +244,8 @@ class TradingEngine(EngineBase):
                 no_momentum_sec=tick_exit_cfg.get("no_momentum_sec"),
                 no_momentum_min_loss_pct=tick_exit_cfg.get("no_momentum_min_loss_pct"),
                 min_sl_ticks=tick_exit_cfg.get("min_sl_ticks"),
+                be_plus_sec=tick_exit_cfg.get("be_plus_sec"),
+                be_plus_pct=tick_exit_cfg.get("be_plus_pct"),
             )
             if signal_params:
                 logger.info(
@@ -252,6 +254,8 @@ class TradingEngine(EngineBase):
                     no_momentum_sec=tick_exit_cfg.get("no_momentum_sec"),
                     no_momentum_min_loss_pct=tick_exit_cfg.get("no_momentum_min_loss_pct"),
                     min_sl_ticks=tick_exit_cfg.get("min_sl_ticks"),
+                    be_plus_sec=tick_exit_cfg.get("be_plus_sec"),
+                    be_plus_pct=tick_exit_cfg.get("be_plus_pct"),
                 )
 
         # 당일 시가 캐시 (장중 재시작 복원 용)
