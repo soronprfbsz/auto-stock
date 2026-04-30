@@ -353,7 +353,8 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
       mode: "scheduled",
     };
   }
-  if (st === "closing_price" || st === "breakout") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:00", mode: "scheduled" };
-  if (st === "pullback") return { scanTime: "14:30 ~ 14:40", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:00 ~ 10:30", mode: "scheduled" };
+  if (st === "closing_price") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:30 강제청산", mode: "scheduled" };
+  if (st === "breakout") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 10:00 강제청산", mode: "scheduled" };
+  if (st === "pullback") return { scanTime: "14:30 ~ 14:40", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 11:00 강제청산", mode: "scheduled" };
   return { scanTime: "-", entryWindow: "-", exitTime: "-", mode: "scheduled" };
 }
