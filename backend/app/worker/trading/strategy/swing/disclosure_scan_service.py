@@ -199,19 +199,7 @@ class DisclosureScanService:
 
         await self._db.commit()
 
-        from app.common.notification.telegram import send_telegram
-
         actionable = [c for c in candidates if c.is_actionable]
-        if actionable:
-            msg = f"📋 스윙 매수 후보 {len(actionable)}건\n\n"
-            for c in actionable:
-                msg += (
-                    f"• {c.corp_name}({c.stock_code})\n"
-                    f"  {c.report_nm[:35]}\n"
-                    f"  점수: {c.ai_score}/100 | 유형: {c.event_type}\n"
-                )
-            await send_telegram(msg)
-
         logger.info("공시 스캔 완료", strategy="swing", total=len(candidates), actionable=len(actionable))
         from app.common.logging.scan_logger import record_scan
 
