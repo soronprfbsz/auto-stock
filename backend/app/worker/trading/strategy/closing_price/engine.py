@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
+from app.common.notification.telegram import send_telegram
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
@@ -834,6 +835,12 @@ class ClosingPriceEngine(EngineBase):
                         price=current_price,
                         quantity=quantity,
                         strategy=self._strategy_type,
+                    )
+                    entry_label = "[종가돌파추격 매수]" if self._strategy_type == "breakout" else "[Dante(Core) 매수]"
+                    await send_telegram(
+                        f"{entry_label} {stock_name}({c.stock_code})\n"
+                        f"  수량: {trade.quantity:,}주 | 가격: {trade.price:,}원\n"
+                        f"  금액: {trade.price * trade.quantity:,}원 | 점수: {c.score:.0f}"
                     )
                     await record_entry_detail(
                         self._db,

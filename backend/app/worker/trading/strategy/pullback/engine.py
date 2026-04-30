@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
+from app.common.notification.telegram import send_telegram
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.disclosure.models import Disclosure
 from app.domains.disclosure.score_utils import clamp_score_100
@@ -835,6 +836,11 @@ class PullbackEngine(EngineBase):
                         price=current_price,
                         quantity=quantity,
                         strategy=self._strategy_type,
+                    )
+                    await send_telegram(
+                        f"[Dante(눌림목반등) 매수] {stock_name}({c.stock_code})\n"
+                        f"  수량: {trade.quantity:,}주 | 가격: {trade.price:,}원\n"
+                        f"  금액: {trade.price * trade.quantity:,}원 | 점수: {c.score:.0f}"
                     )
                     await self._record_entry_detail(
                         c,
