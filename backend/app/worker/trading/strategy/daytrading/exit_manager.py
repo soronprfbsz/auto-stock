@@ -23,7 +23,7 @@ from app.worker.trading.exit import (
     compute_take_profit_price,
     has_net_profit,
     load_exit_rules,
-    narrower_stop_price,
+    wider_stop_price,
 )
 
 logger = structlog.get_logger()
@@ -62,11 +62,22 @@ class DayTradingExitManager(ExitStateMixin):
         self._last_confirm_minute: dict[str, datetime] = {}
         # Fix D-B: 매수 직후 그레이스 — 매수가 근처 spread 노이즈로 즉시 발동되는 것을 방지.
         self._vwap_exit_grace_minutes: int = 5
+        # 보유 중 최고 pnl 추적 — 짧은 spike 가 tick eval 사이에 묻혀 partial 미발동되는
+        # 케이스 방어 (운영 데이터 #9 보성파워텍: hold_max +3.69% 후 SL hit + 폭등).
+        self._max_pnl_pct: dict[str, float] = {}
+        # post_partial_exit 확인봉 카운터 — 잔여 청산도 main vwap_exit 와 동일하게
+        # 연속 2개 분봉 확인 후 발동. 잔여를 일시 dip 에서 너무 일찍 cut 하던 패턴 방어.
+        self._post_partial_confirm_count: dict[str, int] = {}
+        self._last_post_partial_minute: dict[str, datetime] = {}
+        self._post_partial_confirm_required: int = 2
 
     def record_entry(self, stock_code: str, buy_price: float) -> None:
         self._record_entry_time(stock_code)
         self._entry_prices[stock_code] = buy_price
         self._recent_lows.pop(stock_code, None)
+        self._max_pnl_pct.pop(stock_code, None)
+        self._post_partial_confirm_count.pop(stock_code, None)
+        self._last_post_partial_minute.pop(stock_code, None)
 
     def update_candle_low(self, stock_code: str, recent_candle_lows: list[float]) -> None:
         """최근 3봉 저점을 갱신한다 (분할 익절 후 청산용)."""
@@ -87,12 +98,17 @@ class DayTradingExitManager(ExitStateMixin):
             return None
 
         pnl_pct = (current_price - buy_price) / buy_price
+        # 보유 중 최고 pnl 갱신 — partial 단기 spike 방어용 latched trigger 에 사용.
+        prev_max = self._max_pnl_pct.get(stock_code, 0.0)
+        if pnl_pct > prev_max:
+            self._max_pnl_pct[stock_code] = pnl_pct
+        max_pnl_pct = self._max_pnl_pct.get(stock_code, 0.0)
 
-        # 1. 고정 손절 (ATR 손절과 좁은 쪽 적용)
+        # 1. 고정 손절 (ATR 손절과 더 넓은 쪽 적용 — 변동성 큰 종목 일시 후퇴 흡수)
         stop_price = compute_fixed_stop_price(buy_price, self._stop_loss_pct)
         if atr is not None and atr > 0 and self._atr_sl_mult > 0:
             atr_stop = buy_price - atr * self._atr_sl_mult
-            stop_price = narrower_stop_price(stop_price, atr_stop)  # 좁은 쪽 (높은 가격)
+            stop_price = wider_stop_price(stop_price, atr_stop)  # 더 넓은 쪽 (낮은 가격)
         if current_price <= stop_price:
             logger.info("데이트레이딩 손절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
             return DayExitSignal(
@@ -151,12 +167,26 @@ class DayTradingExitManager(ExitStateMixin):
             self._last_confirm_minute.pop(stock_code, None)
 
         # 4. 1차 분할 익절 (+2.5% → 40%)
+        # Direct: pnl 이 분할 임계 도달 (기존 동작 유지).
+        # Latched: max_pnl 이 분할 임계 도달 후 retracement — 짧은 spike 가 tick eval
+        #   사이에 묻혀 direct 가 미발동 됐어도 다음 eval 에서 잡음 (운영 데이터 #9 방어).
+        #   현재 pnl 이 양수 영역(>0%) 으로 남아 있어야 latched 발동 — 손실권으로 떨어진
+        #   상태에서 굳이 partial 매도하지 않도록 보호. full_tp 임계 이상이면 다음 분기.
         # 단, 한 번에 전량 익절(_tp2_pct) 임계까지 도달했으면 분할 건너뛰고 full_tp 직행.
-        # (시초가 갭 등으로 큰 폭 상승 시 분할 → 잔여라는 시간차 매도를 막음)
-        if not self._is_partial_done(stock_code) and self._tp1_pct <= pnl_pct < self._tp2_pct:
-            if has_net_profit(buy_price, current_price, quantity=1):
+        if not self._is_partial_done(stock_code) and pnl_pct < self._tp2_pct:
+            direct = self._tp1_pct <= pnl_pct
+            latched = max_pnl_pct >= self._tp1_pct and pnl_pct > 0
+            if (direct or latched) and has_net_profit(buy_price, current_price, quantity=1):
                 self._mark_partial_done(stock_code)
-                logger.info("데이트레이딩 1차 익절", stock_code=stock_code, pnl=f"{pnl_pct:.2%}", strategy="daytrading")
+                trigger = "direct" if direct else "latched"
+                logger.info(
+                    "데이트레이딩 1차 익절",
+                    stock_code=stock_code,
+                    pnl=f"{pnl_pct:.2%}",
+                    max_pnl=f"{max_pnl_pct:.2%}",
+                    trigger=trigger,
+                    strategy="daytrading",
+                )
                 return DayExitSignal(
                     stock_code=stock_code,
                     reason="partial_tp",
@@ -176,25 +206,42 @@ class DayTradingExitManager(ExitStateMixin):
                     target_price=compute_take_profit_price(buy_price, self._tp2_pct),
                 )
 
-        # 6. 분할 익절 후 잔량 청산 (VWAP 이탈 또는 3봉 저점 이탈)
+        # 6. 분할 익절 후 잔량 청산 — VWAP 이탈 또는 3봉 저점 이탈 + 연속 2분봉 확인.
+        # 기존엔 즉시 발동 → 일시 dip 에서 잔여를 너무 일찍 cut. main vwap_exit 와 동일한
+        # 분 단위 confirm 정책으로 통일해 #8 같은 케이스 (잔여 후 추가 모멘텀 잡기) 방어.
         if self._is_partial_done(stock_code):
-            if intraday_vwap > 0 and current_price < intraday_vwap:
-                logger.info("분할 후 VWAP 이탈 청산", stock_code=stock_code, strategy="daytrading")
-                return DayExitSignal(
-                    stock_code=stock_code,
-                    reason="post_partial_exit",
-                    current_price=current_price,
-                    target_price=intraday_vwap,
-                )
+            below_vwap = intraday_vwap > 0 and current_price < intraday_vwap
             recent_low = self._recent_lows.get(stock_code)
-            if recent_low and current_price < recent_low:
-                logger.info("분할 후 저점 이탈 청산", stock_code=stock_code, strategy="daytrading")
-                return DayExitSignal(
-                    stock_code=stock_code,
-                    reason="post_partial_exit",
-                    current_price=current_price,
-                    target_price=recent_low,
-                )
+            below_low = recent_low is not None and current_price < recent_low
+            if below_vwap or below_low:
+                current_minute = now_eval.replace(second=0, microsecond=0)
+                last_minute = self._last_post_partial_minute.get(stock_code)
+                if last_minute != current_minute:
+                    pp_count = self._post_partial_confirm_count.get(stock_code, 0) + 1
+                    self._post_partial_confirm_count[stock_code] = pp_count
+                    self._last_post_partial_minute[stock_code] = current_minute
+                else:
+                    pp_count = self._post_partial_confirm_count.get(stock_code, 0)
+                if pp_count >= self._post_partial_confirm_required:
+                    target = intraday_vwap if below_vwap else (recent_low or current_price)
+                    logger.info(
+                        "분할 후 잔량 청산 (확인봉 충족)",
+                        stock_code=stock_code,
+                        below_vwap=below_vwap,
+                        below_low=below_low,
+                        confirm_count=pp_count,
+                        strategy="daytrading",
+                    )
+                    return DayExitSignal(
+                        stock_code=stock_code,
+                        reason="post_partial_exit",
+                        current_price=current_price,
+                        target_price=target,
+                    )
+            else:
+                # VWAP+저점 위로 복귀 → 카운트 리셋
+                self._post_partial_confirm_count[stock_code] = 0
+                self._last_post_partial_minute.pop(stock_code, None)
 
         return None
 
@@ -204,6 +251,9 @@ class DayTradingExitManager(ExitStateMixin):
         self._recent_lows.pop(stock_code, None)
         self._vwap_exit_confirm_count.pop(stock_code, None)
         self._last_confirm_minute.pop(stock_code, None)
+        self._max_pnl_pct.pop(stock_code, None)
+        self._post_partial_confirm_count.pop(stock_code, None)
+        self._last_post_partial_minute.pop(stock_code, None)
 
     def reset_daily(self) -> None:
         self._entry_times.clear()
@@ -212,3 +262,6 @@ class DayTradingExitManager(ExitStateMixin):
         self._recent_lows.clear()
         self._vwap_exit_confirm_count.clear()
         self._last_confirm_minute.clear()
+        self._max_pnl_pct.clear()
+        self._post_partial_confirm_count.clear()
+        self._last_post_partial_minute.clear()

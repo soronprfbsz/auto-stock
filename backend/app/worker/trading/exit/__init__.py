@@ -12,6 +12,7 @@ from app.worker.trading.exit.manager import (
     load_exit_rules,
     narrower_stop_price,
     seconds_since,
+    wider_stop_price,
 )
 from app.worker.trading.exit.parser import resolve_exit_config
 from app.worker.trading.exit.schema import ExitRulesConfig
@@ -30,4 +31,5 @@ __all__ = [
     "narrower_stop_price",
     "resolve_exit_config",
     "seconds_since",
+    "wider_stop_price",
 ]

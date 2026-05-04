@@ -89,6 +89,15 @@ def narrower_stop_price(fixed_stop: float, atr_stop: float) -> float:
     return max(fixed_stop, atr_stop)
 
 
+def wider_stop_price(fixed_stop: float, atr_stop: float) -> float:
+    """고정 손절가와 ATR 손절가 중 "더 넓은 쪽"(가격이 낮은 쪽)을 선택한다.
+
+    변동성 큰 종목에서 ATR×N 으로 자동 확장된 손절을 우선 사용해 일시 후퇴를 흡수.
+    narrower 정책이 변동성 종목을 너무 일찍 cut 한다는 운영 데이터 기반 선택지.
+    """
+    return min(fixed_stop, atr_stop)
+
+
 def compute_take_profit_price(buy_price: float, pct: float) -> float:
     return buy_price * (1 + pct)
 

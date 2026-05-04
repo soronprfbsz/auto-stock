@@ -209,7 +209,12 @@ class TestDayTradingExitManager:
         assert signal is None or signal.reason == "stop_loss"
 
     def test_atr_stop_loss_tighter_than_fixed(self):
-        """ATR 손절이 고정 손절보다 좁을 때 ATR 기준 적용."""
+        """ATR 손절이 고정 손절보다 좁을 때 → wider 정책으로 고정(더 넓은) 채택.
+
+        2026-05 정책 전환: narrower → wider. 변동성 큰 종목 일시 후퇴 흡수가 목적.
+        ATR 가 작아 ATR 손절이 고정보다 위에 있으면 고정(-2.2%) 가 채택되어
+        평소와 같은 손절 깊이 유지.
+        """
         em = DayTradingExitManager(
             {
                 "stop_loss_pct": -0.022,
@@ -217,15 +222,20 @@ class TestDayTradingExitManager:
             }
         )
         em.record_entry("005930", 10000)
-        # ATR=100 → ATR 손절 = 10000 - 150 = 9850
-        # 고정 손절 = 10000 * 0.978 = 9780
-        # 좁은 쪽 = 9850 (ATR)
-        signal = em.check_exit("005930", 9840, 10000, atr=100)
-        assert signal is not None
-        assert signal.reason == "stop_loss"
+        # ATR=100 → ATR 손절 9850 (-1.5%, 좁음). 고정 9780 (-2.2%, 넓음). wider=9780.
+        # 9800: 9780 위 → SL 미발동
+        sig1 = em.check_exit("005930", 9800, 10000, atr=100)
+        assert sig1 is None
+        # 9770: 9780 아래 → SL 발동
+        sig2 = em.check_exit("005930", 9770, 10000, atr=100)
+        assert sig2 is not None and sig2.reason == "stop_loss"
 
     def test_atr_stop_loss_wider_than_fixed(self):
-        """ATR 손절이 고정 손절보다 넓을 때 고정 기준 적용."""
+        """ATR 손절이 고정 손절보다 넓을 때 → wider 정책으로 ATR(더 넓은) 채택.
+
+        변동성 큰 종목: ATR 가 커서 ATR 손절이 고정보다 아래(더 깊은 손절)에 위치 →
+        ATR 채택. 일시 후퇴를 흡수해 회복 기회 확보 (운영 데이터 #9 대응).
+        """
         em = DayTradingExitManager(
             {
                 "stop_loss_pct": -0.022,
@@ -233,12 +243,13 @@ class TestDayTradingExitManager:
             }
         )
         em.record_entry("005930", 10000)
-        # ATR=200 → ATR 손절 = 10000 - 300 = 9700
-        # 고정 손절 = 9780
-        # 좁은 쪽 = 9780 (고정)
-        signal = em.check_exit("005930", 9770, 10000, atr=200)
-        assert signal is not None
-        assert signal.reason == "stop_loss"
+        # ATR=200 → ATR 손절 9700 (-3%, 넓음). 고정 9780 (-2.2%, 좁음). wider=9700.
+        # 9750: 9700 위 → SL 미발동 (이전 narrower 정책에선 9780 적용으로 발동했었음)
+        sig1 = em.check_exit("005930", 9750, 10000, atr=200)
+        assert sig1 is None
+        # 9690: 9700 아래 → SL 발동
+        sig2 = em.check_exit("005930", 9690, 10000, atr=200)
+        assert sig2 is not None and sig2.reason == "stop_loss"
 
 
 # ── VWAP Pullback Detector ────────────────────────────────
