@@ -33,6 +33,12 @@ class DayTradingOrderFilter:
         # 즉시 -2.26% SL hit. "되돌림 진입" 신호가 추세 지속을 못 거름.
         # 0 (기본) = 비활성. 권장 -0.015 (-1.5%) — VWAP 되돌림 신호의 추세 검증용.
         self._min_pre5m_change_pct: float = cfg.get("min_pre5m_change_pct", 0.0)
+        # 신선한 모멘텀 게이트 — 진입 직전 N분 안에 일중 신고가 갱신된 종목만 통과.
+        # 운영 데이터(2026-05-04) 분석에서 LOSS 다수가 일중 변동 5~12% 거의 끝낸 후
+        # 모멘텀 소진된 후반(직전 30분 변동 2.5~5.4%, 매수 후 hold 변동 1.7~3.2%)에
+        # 진입한 패턴. 신고가가 N분 이전에 형성된 후 횡보 중인 "스테일" 종목 차단.
+        # 0 (기본) = 비활성. 권장 45 — 30분(가설 근거)보다 살짝 느슨해 풀 보호.
+        self._min_recent_high_window_min: int = cfg.get("min_recent_high_window_min", 0)
 
         # 종목별 손절 기록
         self._loss_times: dict[str, list[datetime]] = {}
@@ -51,11 +57,15 @@ class DayTradingOrderFilter:
         recent_up_candles: int,
         prev_close: float = 0.0,
         pre5m_change_pct: float | None = None,
+        recent_high_is_fresh: bool | None = None,
     ) -> tuple[bool, str]:
         """진입 가능 여부를 반환한다. (통과 여부, 사유)
 
         pre5m_change_pct: 매수 시점 직전 5분간 가격 변화율 (예: -0.022 = -2.2%).
             None 이면 게이트 평가 skip. min_pre5m_change_pct=0 도 비활성.
+        recent_high_is_fresh: 진입 직전 min_recent_high_window_min분 안에 일중 신고가가
+            갱신되었는지 여부. None 이면 게이트 평가 skip (데이터 부족).
+            min_recent_high_window_min=0 도 비활성.
         """
 
         # 1. 동일 종목 재진입 제한
@@ -96,6 +106,10 @@ class DayTradingOrderFilter:
             return False, (
                 f"직전 5분 하락 추세 {pre5m_change_pct * 100:.2f}%<min={self._min_pre5m_change_pct * 100:.2f}%"
             )
+
+        # 4-c. 신선한 모멘텀 — 직전 N분 안에 신고가 갱신 없으면 차단 (스테일 종목)
+        if self._min_recent_high_window_min > 0 and recent_high_is_fresh is False:
+            return False, (f"스테일 모멘텀: 직전 {self._min_recent_high_window_min}분 신고가 미형성")
 
         # 5. 실시간 스프레드 재확인
         try:

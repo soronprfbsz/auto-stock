@@ -953,6 +953,16 @@ class DayTradingEngine(EngineBase):
             if ref > 0:
                 pre5m_change_pct = (current_price - ref) / ref
 
+        # 신선한 모멘텀 — 직전 N분 안에 일중 신고가 갱신됐는지.
+        # max(candles[-N:].high) > max(candles[:-N].high) → fresh.
+        # 데이터 부족(len <= N)이면 None 으로 게이트 skip.
+        recent_high_is_fresh: bool | None = None
+        recent_high_window = self._cfg.get("entry_filters", {}).get("min_recent_high_window_min", 0)
+        if recent_high_window > 0 and len(candles) > recent_high_window:
+            recent_max = max(c.high for c in candles[-recent_high_window:])
+            prior_max = max(c.high for c in candles[:-recent_high_window])
+            recent_high_is_fresh = recent_max > prior_max
+
         ok, reason = await self._order_filter.check(
             self._kis_stock,
             stock_code,
@@ -962,6 +972,7 @@ class DayTradingEngine(EngineBase):
             recent_up,
             prev_close=prev_close,
             pre5m_change_pct=pre5m_change_pct,
+            recent_high_is_fresh=recent_high_is_fresh,
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
