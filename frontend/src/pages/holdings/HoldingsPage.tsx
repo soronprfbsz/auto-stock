@@ -21,8 +21,6 @@ interface HoldingDetail {
   profitRate: number;
   daysHeld: number;
   exitDueAt: string | null;
-  stopLossPrice: number;
-  takeProfitPrice: number;
   eventType: string | null;
   reportNm: string | null;
   aiScore: number | null;
@@ -46,7 +44,7 @@ export function Component() {
   const holdingsCostBasis = items.reduce((sum, h) => sum + (h.averagePrice * h.quantity), 0);
   const holdingsPnlRate = holdingsCostBasis > 0 ? (holdingsPnl / holdingsCostBasis) * 100 : 0;
 
-  const summaryText = `총 평가금액 ${formatKrw(holdingsEval)} · 평가손익 ${formatSignedKrwWithRate(holdingsPnl, holdingsPnlRate)}`;
+  const summaryText = `총 매수금액 ${formatKrw(holdingsCostBasis)} · 평가금액 ${formatKrw(holdingsEval)} · 평가손익 ${formatSignedKrwWithRate(holdingsPnl, holdingsPnlRate)}`;
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -95,14 +93,6 @@ export function Component() {
                       <p className="text-tx-3 mb-1">현재가</p>
                       <p className="num">{formatKrw(h.currentPrice)}</p>
                     </div>
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">손절선</p>
-                      <p className="num">{formatKrw(h.stopLossPrice)}</p>
-                    </div>
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">익절선</p>
-                      <p className="num">{formatKrw(h.takeProfitPrice)}</p>
-                    </div>
                   </div>
                 </div>
               );
@@ -120,15 +110,11 @@ export function Component() {
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
                   <th className="text-right">손익</th>
-                  <th className="text-right">손절선</th>
-                  <th className="text-right">익절선</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((h) => {
                   const plColor = getPnlClass(h.profitLoss);
-                  const nearStopLoss = h.currentPrice <= h.stopLossPrice * 1.02;
-                  const nearTakeProfit = h.currentPrice >= h.takeProfitPrice * 0.98;
 
                   return (
                     <tr key={h.stockCode}>
@@ -159,12 +145,6 @@ export function Component() {
                         <span className={`num font-semibold ${plColor}`}>
                           {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
                         </span>
-                      </td>
-                      <td className={`text-right num ${nearStopLoss ? "c-down font-semibold" : "text-tx-3"}`}>
-                        {formatKrw(h.stopLossPrice)}
-                      </td>
-                      <td className={`text-right num ${nearTakeProfit ? "c-up font-semibold" : "text-tx-3"}`}>
-                        {formatKrw(h.takeProfitPrice)}
                       </td>
                     </tr>
                   );

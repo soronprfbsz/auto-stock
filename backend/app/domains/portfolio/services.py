@@ -17,7 +17,6 @@ from app.domains.portfolio.schemas import (
     HoldingDetailResponse,
     TodayTradesSummaryResponse,
 )
-from app.domains.setting.repositories import SettingRepository
 from app.external.kis.auth import get_trading_mode
 from app.external.kis.factory import create_kis_stock
 from app.worker.trading.core.defaults import EXECUTED_TRADE_STATUSES
@@ -523,20 +522,6 @@ class PortfolioService:
             holding_strategy_map[h.stock_code] = h.strategy_type
             holding_created_map[h.stock_code] = h.created_at
 
-        # 전략별 exit_rules에서 손절/익절 비율 로드
-        repo = SettingRepository(db)
-        all_configs = await repo.find_all_strategy_configs()
-        strategy_exit_map: dict[str, tuple[float, float]] = {}  # strategy_type → (sl_pct, tp_pct)
-        for sc in all_configs:
-            cfg = sc.config or {}
-            st = cfg.get("strategy_type", "")
-            er = cfg.get("exit_rules", {})
-            sl = er.get("stop_loss", {})
-            tp = er.get("take_profit", {})
-            sl_pct = sl.get("pct") or sl.get("min_pct") or cfg.get("stop_loss_pct", -0.05)
-            tp_pct = tp.get("pct") or cfg.get("take_profit_pct", 0.10)
-            strategy_exit_map[st] = (float(sl_pct), float(tp_pct))
-
         # 종목별 최근 매수 사유 조회
         from app.domains.trade.models import Trade
 
@@ -579,11 +564,6 @@ class PortfolioService:
             buy_dt = (disc.entered_at if disc and disc.entered_at else None) or holding_created_map.get(item.stock_code)
             days_held = (now - buy_dt).days if buy_dt else 0
 
-            st = holding_strategy_map.get(item.stock_code, "")
-            sl_pct, tp_pct = strategy_exit_map.get(st, (-0.05, 0.10))
-            stop_price = int(item.average_price * (1 + sl_pct))
-            tp_price = int(item.average_price * (1 + tp_pct))
-
             result.append(
                 HoldingDetailResponse(
                     stock_code=item.stock_code,
@@ -598,8 +578,6 @@ class PortfolioService:
                     profit_rate=item.profit_rate,
                     days_held=days_held,
                     exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
-                    stop_loss_price=stop_price,
-                    take_profit_price=tp_price,
                     event_type=disc.event_type if disc else None,
                     report_nm=disc.report_nm if disc else None,
                     ai_score=normalize_score_100(disc.ai_score, disc.entry_score) if disc else None,

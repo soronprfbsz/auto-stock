@@ -44,8 +44,6 @@ class HoldingDetailResponse(CamelModel):
     # 청산 조건
     days_held: int = 0
     exit_due_at: str | None = None
-    stop_loss_price: int = 0
-    take_profit_price: int = 0
     # 공시 정보
     event_type: str | None = None
     report_nm: str | None = None
