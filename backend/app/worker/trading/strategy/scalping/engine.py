@@ -183,6 +183,7 @@ class TradingEngine(EngineBase):
         require_5m_rising_close = tick_screening.get("require_5m_rising_close")
         min_tick_rate_per_min = tick_screening.get("min_tick_rate_per_min")
         min_price = tick_screening.get("min_price") or screener_cfg.get("min_price")
+        max_tick_size_pct = tick_screening.get("max_tick_size_pct") or screener_cfg.get("max_tick_size_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             max_change_pct=max_change_pct,
@@ -198,6 +199,7 @@ class TradingEngine(EngineBase):
             require_5m_rising_close=require_5m_rising_close,
             min_tick_rate_per_min=min_tick_rate_per_min,
             min_price=min_price,
+            max_tick_size_pct=max_tick_size_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
@@ -214,6 +216,7 @@ class TradingEngine(EngineBase):
             "require_5m_rising_close": require_5m_rising_close,
             "min_tick_rate_per_min": min_tick_rate_per_min,
             "min_price": min_price,
+            "max_tick_size_pct": max_tick_size_pct,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
