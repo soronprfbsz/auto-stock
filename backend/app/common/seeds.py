@@ -124,7 +124,14 @@ SEED_CONFIGS = [
                 "min_change_rate": 2.0,
                 "max_change_rate": 15.0,
                 "max_price": 500000,
-                "min_trading_value": 300000000,
+                # 저가주 차단 (호가단위 비율 큰 종목 — 1800원+5원호가 = 0.28%/tick →
+                # 시장가 매수 슬리피지가 TP threshold 의 큰 부분을 까먹음).
+                # 운영 데이터(2026-05-04 대창 012800 6진입 5손실) 기반.
+                "min_price": 3000,
+                # 300M → 1B: 저가주가 거래량 많아 통과하던 패턴 차단.
+                "min_trading_value": 1000000000,
+                # momentum_exception 우회 경로의 거래대금도 100M → 300M 로 강화.
+                "momentum_exception_min_trading_value": 300000000,
                 "max_spread_pct": 0.015,
                 "quality_check_limit": 4,
                 "quality_cache_ttl_sec": 180,
@@ -156,6 +163,12 @@ SEED_CONFIGS = [
                 # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단.
                 "min_5m_up_candles": 2,  # 직전 3개 5분봉 중 N개 이상 양봉 (2=느슨, 3=엄격)
                 "require_5m_rising_close": True,  # 최근 종가 > 이전 종가 요구
+                # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 호가 갱신 멈춘 종목으로 간주.
+                # 운영 데이터(2026-05-04) 분석에서 대창 30~50 ticks/min 구간 손실 누적 →
+                # 60(1tick/sec) 미만 차단. 1분 블랙리스트 후 활성화되면 자동 재평가.
+                "min_tick_rate_per_min": 60,
+                # 저가주 차단 (실시간 — screener 우회 momentum_exception 보호)
+                "min_price": 3000,
                 # 종목별 연속 손절 단계별 cooldown (마하세븐: "꺾인 종목 대기")
                 # 2회=N분, 3회=2N분, 4회 이상=장마감까지. 수익 시 즉시 리셋.
                 "loss_streak_cooldown_min": 15,  # 2회째 cooldown 시작 단위 (분)

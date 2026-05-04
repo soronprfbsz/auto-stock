@@ -38,6 +38,7 @@ class StockScreener:
                 min_change_rate=cfg.get("min_change_rate", 2.0),
                 max_change_rate=cfg.get("max_change_rate", 15.0),
                 max_price=cfg.get("max_price", 500000),
+                min_price=cfg.get("min_price", 0),
             ),
         ]
         self._candidates: list[RankItem] = []

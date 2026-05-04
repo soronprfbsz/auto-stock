@@ -96,6 +96,17 @@ MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
 MIN_5M_UP_CANDLES = 2  # deprecated — 새 게이트는 옵션 B+D 사용
 REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D 사용
 
+# 실시간 유동성 필터 — 60초 동안 N틱 미만이면 "호가 갱신 멈춤" 으로 보고 진입 차단.
+# 운영 데이터(2026-05-04) 분석에서 대창(012800)이 30~50 ticks/min 구간에서 손실 누적.
+# 0 = 비활성. 권장: 60 (= 1 tick/sec).
+DEFAULT_MIN_TICK_RATE_PER_MIN = 0
+TICK_RATE_WINDOW_SEC = 60.0  # 측정 윈도우 (60초)
+
+# 저가주 실시간 차단 — 호가단위 비율 큰 종목 진입 거부.
+# screener (StockScreener) 단계에서 1차 차단되지만, momentum_exception 우회로 통과한
+# 종목을 tick 단계에서 한 번 더 거른다.
+DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -150,6 +161,8 @@ class TickEventEvaluator:
         min_day_high_change_pct: float = MIN_DAY_HIGH_CHANGE_PCT,
         min_5m_up_candles: int = MIN_5M_UP_CANDLES,
         require_5m_rising_close: bool = REQUIRE_5M_RISING_CLOSE,
+        min_tick_rate_per_min: int = DEFAULT_MIN_TICK_RATE_PER_MIN,
+        min_price: int = DEFAULT_MIN_PRICE,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -164,6 +177,8 @@ class TickEventEvaluator:
         self._min_day_high_change_pct = min_day_high_change_pct
         self._min_5m_up_candles = min_5m_up_candles
         self._require_5m_rising_close = require_5m_rising_close
+        self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
+        self._min_price = max(0, int(min_price))
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -206,6 +221,8 @@ class TickEventEvaluator:
         min_day_high_change_pct: float | None = None,
         min_5m_up_candles: int | None = None,
         require_5m_rising_close: bool | None = None,
+        min_tick_rate_per_min: int | None = None,
+        min_price: int | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -232,6 +249,10 @@ class TickEventEvaluator:
             self._min_5m_up_candles = int(min_5m_up_candles)
         if require_5m_rising_close is not None:
             self._require_5m_rising_close = bool(require_5m_rising_close)
+        if min_tick_rate_per_min is not None:
+            self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
+        if min_price is not None:
+            self._min_price = max(0, int(min_price))
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -433,6 +454,23 @@ class TickEventEvaluator:
         current_price = window.latest_price()
         if current_price <= 0:
             return None, "invalid_price"
+
+        # 0-a. 저가주 차단 (호가단위 비율 큰 종목 — 슬리피지 누적으로 net 기댓값 음수)
+        # 매수가 저가주를 5분간 평가에서 배제 → 가격 회복 시 자동 재평가.
+        if self._min_price > 0 and current_price < self._min_price:
+            self._blacklist[stock_code] = now + timedelta(minutes=5)
+            self._blacklist_reasons[stock_code] = "low_price"
+            return None, f"low_price(price={current_price}<min={self._min_price})"
+
+        # 0-b. 실시간 유동성 — 60초 동안 N틱 미만이면 호가 갱신 멈춘 종목으로 간주.
+        # 신호 측정(exec_strength, imbalance) 노이즈가 커서 가짜 신호 위험.
+        # 짧게 1분 블랙리스트 → 다시 활성화되면 자동 재평가.
+        if self._min_tick_rate_per_min > 0:
+            tick_rate = window.tick_count_last(TICK_RATE_WINDOW_SEC)
+            if tick_rate < self._min_tick_rate_per_min:
+                self._blacklist[stock_code] = now + timedelta(minutes=1)
+                self._blacklist_reasons[stock_code] = "low_tick_rate"
+                return None, f"low_tick_rate(60s={tick_rate}<min={self._min_tick_rate_per_min})"
 
         # ── 스크리닝 사전 게이트 (3대 원칙) ──────────────────
 
