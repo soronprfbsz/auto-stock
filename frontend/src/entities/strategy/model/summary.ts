@@ -146,11 +146,40 @@ export function getStrategyGuide(config: StrategyConfig): StrategyGuide {
     const defaultSummary = st === "breakout"
       ? "거래량·급등 신호 포착 후 동시호가 진입하는 브레이크아웃 전략입니다."
       : "장 후반 눌림 + 거래량 감소 종목을 동시호가 매수하는 종가베팅 전략입니다.";
+
+    // 분할 익절: engine은 levels 활성 시 take_profit_pct 평가를 건너뛰고 levels의
+    // 마지막 단계에서 잔여 전량을 매도한다. 표시도 같은 의미를 따라 분할 단계들 +
+    // 마지막 "전량익절" 만 보여준다.
+    const partial = (exitRules.partial_take_profit ?? exitRules.partialTakeProfit ?? {}) as Record<string, unknown>;
+    const partialEnabled = Boolean(partial.is_enabled ?? partial.isEnabled);
+    const levels = Array.isArray(partial.levels) ? (partial.levels as Record<string, unknown>[]) : [];
+    const hasPartial = partialEnabled && levels.length > 0;
+
+    let sellTiming: string;
+    if (hasPartial) {
+      const parts: string[] = [`손절 ${pctText(sl)}`];
+      // 마지막 레벨은 잔여 전량 매도이므로 "전량익절"로 표기 — 이전 단계는 "분할익절(비율%)"
+      levels.forEach((l, idx) => {
+        const isLast = idx === levels.length - 1;
+        const pct = l.pct as number;
+        if (isLast) {
+          parts.push(`전량익절 ${pctText(pct, 1, true)}`);
+        } else {
+          const ratio = Number(l.sell_ratio ?? l.sellRatio ?? 0);
+          const ratioPct = Math.round(ratio * 100);
+          parts.push(`분할익절 ${pctText(pct, 1, true)}(${ratioPct}%)`);
+        }
+      });
+      sellTiming = parts.join(" / ");
+    } else {
+      sellTiming = `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`;
+    }
+
     return {
       summary: guide.summary || defaultSummary,
       buyTiming: `스캐너 통과 즉시 동시호가 진입 (점수 무관 매수 — 점수 ${tierBase}↑ 기본 · ${tierMax}↑ 최대 수량)`,
       holdTiming: "다음날 오전 지정가 매도, 손절·익절 조건 도달 시 즉시 청산",
-      sellTiming: `손절 ${pctText(sl)} / 익절 ${pctText(tp, 1, true)}`,
+      sellTiming,
     };
   }
 

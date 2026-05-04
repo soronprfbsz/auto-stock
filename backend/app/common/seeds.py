@@ -345,18 +345,24 @@ SEED_CONFIGS = [
             "engine_type": "breakout",
             "capital_allocation_pct": 0.30,
             "stop_loss_pct": -0.03,
-            "take_profit_pct": 0.07,
+            # 분할 익절 levels 활성화 시 engine이 사용하지 않는 legacy 필드. 화면/API 표기
+            # 일관성을 위해 levels 마지막 단계(+10%)와 같은 값으로 유지.
+            "take_profit_pct": 0.10,
             "morning_exit_hour": 10,
             "morning_exit_minute": 0,
             "max_holdings": 6,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.03},
-                # 강한 돌파는 +10%까지 흐름 가능하므로 take_profit을 7→10%로 확장하고
-                # 1차 +5% 분할 익절(50%) + 2차 +10% 전량으로 R:R 개선.
+                # 강한 돌파는 +10%까지 흐름 가능하므로 1차 +5%(50%) + 2차 +10%(잔여 전량)으로
+                # R:R 개선. levels에 마지막 단계까지 명시해야 compute_partial_exit_plan의
+                # "is_last → 잔여 전량" 룰이 +10%에서 발동된다 (단일 레벨이면 +5%에서 전량 매도).
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.10},
                 "partial_take_profit": {
                     "is_enabled": True,
-                    "levels": [{"pct": 0.05, "sell_ratio": 0.5}],
+                    "levels": [
+                        {"pct": 0.05, "sell_ratio": 0.5},
+                        {"pct": 0.10, "sell_ratio": 1.0},
+                    ],
                 },
                 "trailing_stop": {"is_enabled": False},
                 "max_hold": {"is_enabled": False},
