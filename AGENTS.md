@@ -3,7 +3,6 @@
 한국투자증권(KIS) Open API 기반 AI 자동매매 시스템. FastAPI + React + PostgreSQL + Redis + Docker.
 
 ## 참조 문서
-- 아키텍처: [docs/architecture.md](docs/architecture.md)
 - 백엔드 컨벤션: [.claude/rules/convention-backend.md](.claude/rules/convention-backend.md) (backend/ 작업 시 자동 주입)
 - 프론트엔드 컨벤션: [.claude/rules/convention-frontend.md](.claude/rules/convention-frontend.md) (frontend/ 작업 시 자동 주입)
 
@@ -12,6 +11,7 @@
 ### Backend
 ```bash
 cd backend && source .venv/bin/activate
+uv sync                                       # 의존성 설치/동기화
 pytest tests/ -v                              # 테스트
 pytest --cov=app tests/                       # 커버리지
 alembic upgrade head                          # 마이그레이션 적용
@@ -39,11 +39,14 @@ docker compose down                           # 중지
 ```
 
 ## 아키텍처 경로
-- `backend/app/api/{domain}/` — 도메인별 router/schema/service/repository/model
-- `backend/app/worker/trading/` — 매매 엔진 (scalping, daytrading, swing, closing_price, pullback, breakout)
+- `backend/app/domains/{name}/` — 도메인별 routers/schemas/services/repositories/models (복수형)
+  - 도메인: ai_log, dashboard, disclosure, portfolio, scan_detail, scan_log, screener, setting, stock, system, trade
+- `backend/app/worker/trading/` — 매매 엔진 (`strategy/{scalping,daytrading,swing,closing_price,pullback}` + core/executor/exit/jobs/ai_advisor)
+  - `breakout`은 별도 폴더 아님 — `engine_factory.py`에서 `closing_price` 엔진의 별칭으로 매핑
 - `backend/app/worker/collector/` — 실시간 시세 수집 (WebSocket → Redis Streams)
 - `backend/app/external/kis/` — 한투 API 클라이언트 (REST + WebSocket)
 - `backend/app/external/dart/` — DART 공시 수집
+- `backend/tests/` — `backend/app/` 미러 구조
 - `frontend/src/` — React FSD 구조 (app/pages/widgets/features/entities/shared)
 
 ## 공통 컨벤션 (skills 미포함 영역)
@@ -66,3 +69,4 @@ docker compose down                           # 중지
 - Alembic 마이그레이션: api-server 시작 시 자동 실행
 - 배포: GitLab CI → main push → Oracle 서버 docker compose
 - Python 패키지: uv (pyproject.toml + uv.lock)
+- Write/Edit 시 `.claude/hooks/{pre,post}_write.py` 자동 실행 (포매팅/검증) — 실패 시 hook 메시지 확인
