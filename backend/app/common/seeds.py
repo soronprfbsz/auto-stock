@@ -526,7 +526,7 @@ SEED_CONFIGS = [
             },
             "screening": {
                 "min_trading_value": 5_000_000_000,  # 300억 → 50억 (현실 시장 반영)
-                "min_volume_change_ratio": 1.5,
+                "min_volume_change_ratio": 2.0,
                 "min_change_rate": 0.02,
                 "max_change_rate": 0.10,
                 "max_spread_pct": 0.015,
