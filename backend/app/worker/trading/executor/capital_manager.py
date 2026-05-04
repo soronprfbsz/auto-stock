@@ -82,17 +82,21 @@ class CapitalManager:
         각자의 _allocated_capital 안에서만 분배하므로 안전하지만, 분배 결과를 실제로
         매수에 사용할 때는 try_reserve 로 원자적 차감을 권장한다.
 
+        분배 기준: **잔여 자본** (allocated - used). 절대 자본으로 분배하면 후속
+        사이클에서 try_reserve 와 기준 불일치로 거절이 발생한다 (allocate 는 100% 분배,
+        reserve 는 잔여 검사).
+
         Args:
             strategy: 전략명
             candidates: [(stock_code, tier_weight), ...]
                         tier_weight = 점수 기반 0.3 / 0.4 / 0.5 등
 
         Returns:
-            {stock_code: allocated_amount (원)} — 합계는 전략자본
+            {stock_code: allocated_amount (원)} — 합계는 잔여 자본
         """
         if not candidates:
             return {}
-        total_capital = self.get_allocated_capital(strategy)
+        total_capital = self.get_remaining_capital(strategy)
         if total_capital <= 0:
             return {code: 0 for code, _ in candidates}
         total_weight = sum(max(0.0, w) for _, w in candidates)

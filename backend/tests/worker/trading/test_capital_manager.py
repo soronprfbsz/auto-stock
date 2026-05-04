@@ -257,6 +257,78 @@ class TestTryReserve:
         assert cm.get_remaining_capital("pullback") == 0
 
 
+class TestAllocateBatch:
+    """후보 종목별 자본 분배 — 잔여 자본 기준으로 분배해야 try_reserve 와 일관."""
+
+    @pytest.mark.asyncio
+    async def test_distributes_full_capital_when_no_used(self, cm):
+        """첫 사이클(_used=0): 전략자본 100% 를 후보에 분배."""
+        await cm.initialize()
+        # scalping 배분 2,500,000
+        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        assert result == {"A": 1_250_000, "B": 1_250_000}
+
+    @pytest.mark.asyncio
+    async def test_distributes_remaining_capital_when_used(self, cm):
+        """후속 사이클(_used>0): 잔여 자본만 후보에 분배.
+
+        과거 버그: 절대 자본으로 분배해서 try_reserve 와 불일치 → 거절 발생.
+        """
+        await cm.initialize()
+        # scalping 배분 2,500,000 중 1,500,000 사용 → 잔여 1,000,000
+        await cm.reserve("scalping", 1_500_000)
+        result = cm.allocate_batch("scalping", [("A", 0.4), ("B", 0.6)])
+        assert result == {"A": 400_000, "B": 600_000}
+
+    @pytest.mark.asyncio
+    async def test_returns_zero_when_fully_used(self, cm):
+        """_used 가 배분 한도와 같으면 잔여 0 → 모두 0 분배."""
+        await cm.initialize()
+        await cm.reserve("scalping", 2_500_000)
+        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        assert result == {"A": 0, "B": 0}
+
+    @pytest.mark.asyncio
+    async def test_single_candidate_gets_full_remaining(self, cm):
+        """단일 후보 — 잔여 전액을 그 종목에 할당."""
+        await cm.initialize()
+        await cm.reserve("scalping", 800_000)
+        # 잔여 1,700,000
+        result = cm.allocate_batch("scalping", [("A", 0.3)])
+        assert result["A"] == 1_700_000
+
+    @pytest.mark.asyncio
+    async def test_zero_weights_fallback_to_equal_split(self, cm):
+        """모든 가중치가 0이면 균등 분배 (잔여 기준)."""
+        await cm.initialize()
+        await cm.reserve("scalping", 1_000_000)
+        # 잔여 1,500,000
+        result = cm.allocate_batch("scalping", [("A", 0.0), ("B", 0.0), ("C", 0.0)])
+        assert result == {"A": 500_000, "B": 500_000, "C": 500_000}
+
+    @pytest.mark.asyncio
+    async def test_allocations_sum_does_not_exceed_remaining(self, cm):
+        """분배 합계는 잔여 자본을 초과하지 않는다 (반올림 손실은 허용)."""
+        await cm.initialize()
+        await cm.reserve("scalping", 700_000)
+        result = cm.allocate_batch("scalping", [("A", 0.3), ("B", 0.3), ("C", 0.4)])
+        total = sum(result.values())
+        assert total <= 1_800_000  # 잔여
+        assert total >= 1_800_000 - 3  # 정수 반올림 손실 허용
+
+    @pytest.mark.asyncio
+    async def test_subsequent_reserve_after_allocate_succeeds(self, cm):
+        """allocate_batch 결과를 try_reserve 로 잡을 때 모두 성공해야 일관."""
+        await cm.initialize()
+        await cm.reserve("scalping", 1_500_000)
+        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        # 분배: 각 500_000 — 모두 try_reserve 가능해야 함
+        ok_a = await cm.try_reserve("scalping", result["A"])
+        ok_b = await cm.try_reserve("scalping", result["B"])
+        assert ok_a is True
+        assert ok_b is True
+
+
 class TestConcurrentReserveRelease:
     @pytest.mark.asyncio
     async def test_concurrent_reserve_release_consistent(self, cm):
