@@ -93,6 +93,14 @@ export function Component() {
                       <p className="text-tx-3 mb-1">현재가</p>
                       <p className="num">{formatKrw(h.currentPrice)}</p>
                     </div>
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">매입금액</p>
+                      <p className="num">{formatKrw(h.averagePrice * h.quantity)}</p>
+                    </div>
+                    <div className="rounded-md bg-card px-2.5 py-2">
+                      <p className="text-tx-3 mb-1">평가금액</p>
+                      <p className="num">{formatKrw(h.evalAmount)}</p>
+                    </div>
                   </div>
                 </div>
               );
@@ -109,6 +117,8 @@ export function Component() {
                   <th className="text-right">수량</th>
                   <th className="text-right">평균매입가</th>
                   <th className="text-right">현재가</th>
+                  <th className="text-right">매입금액</th>
+                  <th className="text-right">평가금액</th>
                   <th className="text-right">손익</th>
                 </tr>
               </thead>
@@ -141,6 +151,8 @@ export function Component() {
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>
                       <td className="text-right num">{formatKrw(h.currentPrice)}</td>
+                      <td className="text-right num">{formatKrw(h.averagePrice * h.quantity)}</td>
+                      <td className="text-right num">{formatKrw(h.evalAmount)}</td>
                       <td className="text-right">
                         <span className={`num font-semibold ${plColor}`}>
                           {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
