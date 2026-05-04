@@ -164,9 +164,10 @@ SEED_CONFIGS = [
                 "min_5m_up_candles": 2,  # 직전 3개 5분봉 중 N개 이상 양봉 (2=느슨, 3=엄격)
                 "require_5m_rising_close": True,  # 최근 종가 > 이전 종가 요구
                 # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 호가 갱신 멈춘 종목으로 간주.
-                # 운영 데이터(2026-05-04) 분석에서 대창 30~50 ticks/min 구간 손실 누적 →
-                # 60(1tick/sec) 미만 차단. 1분 블랙리스트 후 활성화되면 자동 재평가.
-                "min_tick_rate_per_min": 60,
+                # 운영 데이터(2026-05-04) 분석에서 LOSS 평균 117.6 ticks/min vs WIN 평균
+                # 205.4 ticks/min 으로 유동성이 win/loss 의 강한 구분자임이 확인됨 → 60→120
+                # 으로 상향. 1분 블랙리스트 후 활성화되면 자동 재평가.
+                "min_tick_rate_per_min": 120,
                 # 저가주 차단 (실시간 — screener 우회 momentum_exception 보호)
                 "min_price": 3000,
                 # 종목별 연속 손절 단계별 cooldown (마하세븐: "꺾인 종목 대기")
