@@ -113,6 +113,29 @@ class TestTickExitRules:
         sig = self.rules.check_exit("005930", 10181, t)  # +1.81%
         assert sig is not None and sig.reason == "tick_take_profit"
 
+    def test_default_params_momentum_breakout_boundary_tp_1_2pct_sl_neg0_6pct(self):
+        """_DEFAULT_PARAMS: signal_params 미등록 신호 fallback → TP +1.2%, SL -0.6% 경계.
+
+        2026-05-04 default TP +1.0%/SL -0.5% → +1.2%/-0.6% 상향. 운영 데이터에서
+        default 적용 trade가 +0.82~+0.95% 에 조기 cut 되고 직후 +1.65~+2.48% 까지
+        상승한 케이스 다수 → 보수신호와 동일하게 정렬.
+        """
+        now = datetime.now(KST)
+        self.rules.register_entry("005930", "momentum_breakout", 10000, now)
+        t = now + timedelta(seconds=30)
+
+        # +1.0% (이전 기본 TP) → 새 설정에서 미발동
+        assert self.rules.check_exit("005930", 10100, t) is None
+        # +1.21% → 새 설정에서 TP 발동
+        sig = self.rules.check_exit("005930", 10121, t)
+        assert sig is not None and sig.reason == "tick_take_profit"
+
+        # -0.5% (이전 기본 SL) → 새 설정에서 미발동
+        assert self.rules.check_exit("005930", 9950, t) is None
+        # -0.61% → 새 설정에서 SL 발동
+        sig2 = self.rules.check_exit("005930", 9939, t)
+        assert sig2 is not None and sig2.reason == "tick_stop_loss"
+
 
 class TestTimeBasedBePlusExit:
     """마하세븐 '먹으면 튀어라' — be_plus_sec 경과 + pnl >= be_plus_pct 시 익절."""

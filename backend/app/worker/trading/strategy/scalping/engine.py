@@ -1091,7 +1091,7 @@ class TradingEngine(EngineBase):
             try:
                 # 고아 holding 방어: 반복된 exit 실패로 엔트리가 사라졌거나
                 # 엔진 재시작 직후 등 어떤 이유로든 tick_exit_rules에 엔트리가 없으면
-                # momentum_breakout(기본 TP 1%/SL -0.5%/timeout 120s)으로 재등록해 exit 복구
+                # momentum_breakout(_DEFAULT_PARAMS = TP +1.2%/SL -0.6%/timeout 120s)으로 재등록해 exit 복구
                 if self._ensure_exit_registered(h):
                     logger.info(
                         "고아 holding exit 재등록",

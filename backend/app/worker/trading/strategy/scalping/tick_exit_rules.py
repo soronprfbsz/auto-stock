@@ -40,7 +40,10 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
     "volume_spike": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
 }
-_DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.010, "sl_pct": -0.005}
+# momentum_breakout 자동 등록 등 _SIGNAL_EXIT_PARAMS에 없는 신호의 fallback.
+# 운영 데이터(2026-04-30~05-04)에서 default TP=+1.0% 적용 trade가 +0.82~+0.95%에 cut되고
+# 5분 내 +1.65~+2.48% 까지 상승한 케이스 다수 → 보수신호와 동일한 +1.2%/-0.6%로 정렬.
+_DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006}
 
 
 class TickExitRules:
