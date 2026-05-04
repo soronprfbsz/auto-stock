@@ -945,6 +945,14 @@ class DayTradingEngine(EngineBase):
         except Exception as e:
             logger.debug("prev_close 조회 실패", stock_code=stock_code, error=str(e), strategy="daytrading")
 
+        # 직전 5분 가격 변화율 — 5분 전 종가(또는 그 직전 봉) 대비 현재가.
+        # candles 는 1분봉 리스트 (오래된 순). 5분 전 봉 = candles[-6] 의 close.
+        pre5m_change_pct: float | None = None
+        if len(candles) >= 6:
+            ref = candles[-6].close
+            if ref > 0:
+                pre5m_change_pct = (current_price - ref) / ref
+
         ok, reason = await self._order_filter.check(
             self._kis_stock,
             stock_code,
@@ -953,6 +961,7 @@ class DayTradingEngine(EngineBase):
             intraday_high,
             recent_up,
             prev_close=prev_close,
+            pre5m_change_pct=pre5m_change_pct,
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")

@@ -28,6 +28,11 @@ class DayTradingOrderFilter:
         # TP_max=4.5% 기준 이론 상한 1.30/1.045−1 = 24.40%, 슬리피지 0.4%p 반영해 24%.
         # (스캘핑은 TP_max 가 작아 별도로 27%.)
         self._max_change_pct: float = cfg.get("max_change_pct", 0.24)
+        # 직전 5분 추세 게이트 — 매수 시점 직전 N분간 가격이 임계 이상 하락 중이면 진입 차단.
+        # 운영 데이터(2026-05-04) 분석에서 한온시스템 직전 5분 -2.21% 하락 추세 중 진입 →
+        # 즉시 -2.26% SL hit. "되돌림 진입" 신호가 추세 지속을 못 거름.
+        # 0 (기본) = 비활성. 권장 -0.015 (-1.5%) — VWAP 되돌림 신호의 추세 검증용.
+        self._min_pre5m_change_pct: float = cfg.get("min_pre5m_change_pct", 0.0)
 
         # 종목별 손절 기록
         self._loss_times: dict[str, list[datetime]] = {}
@@ -45,8 +50,13 @@ class DayTradingOrderFilter:
         intraday_high: int,
         recent_up_candles: int,
         prev_close: float = 0.0,
+        pre5m_change_pct: float | None = None,
     ) -> tuple[bool, str]:
-        """진입 가능 여부를 반환한다. (통과 여부, 사유)"""
+        """진입 가능 여부를 반환한다. (통과 여부, 사유)
+
+        pre5m_change_pct: 매수 시점 직전 5분간 가격 변화율 (예: -0.022 = -2.2%).
+            None 이면 게이트 평가 skip. min_pre5m_change_pct=0 도 비활성.
+        """
 
         # 1. 동일 종목 재진입 제한
         losses = self._loss_times.get(stock_code, [])
@@ -76,6 +86,16 @@ class DayTradingOrderFilter:
         # 4. 분봉 모멘텀
         if recent_up_candles < self._min_up_candles:
             return False, f"최근 양봉 {recent_up_candles}<min={self._min_up_candles}"
+
+        # 4-b. 직전 5분 추세 — 임계 이상 하락 중이면 진입 차단 (추세 지속 위험)
+        if (
+            self._min_pre5m_change_pct < 0
+            and pre5m_change_pct is not None
+            and pre5m_change_pct < self._min_pre5m_change_pct
+        ):
+            return False, (
+                f"직전 5분 하락 추세 {pre5m_change_pct * 100:.2f}%<min={self._min_pre5m_change_pct * 100:.2f}%"
+            )
 
         # 5. 실시간 스프레드 재확인
         try:

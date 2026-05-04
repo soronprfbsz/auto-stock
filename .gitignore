@@ -22,6 +22,7 @@ CLAUDE.local.md
 .claude/worktrees/
 .serena/
 analysis/
+session-report-*.html
 docs/superpowers
 
 # OS
