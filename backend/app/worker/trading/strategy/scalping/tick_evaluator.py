@@ -20,7 +20,6 @@ from datetime import datetime, timedelta
 
 import structlog
 
-from app.common.market.ticksize import krx_tick_size
 from app.common.market.timezone import KST
 from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
 from app.worker.trading.strategy.scalping.tick_window import TickWindow
@@ -108,13 +107,6 @@ TICK_RATE_WINDOW_SEC = 60.0  # 측정 윈도우 (60초)
 # 종목을 tick 단계에서 한 번 더 거른다.
 DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
 
-# 호가단위 비율(tick/price) 차단 — 호가 점프 직후 종목(예: 50000원 100원호가=0.20%) 들의
-# 왕복 비용이 TP 의 큰 부분을 차지해 BE 승률 70%+ 요구. 비현실.
-# 0 = 비활성. 권장: 0.002 (0.20%) — BE 승률 73% 임계.
-# 1원호가 적용 가격대(1000~1999원) 는 비율상 통과되지만 절대값/슬리피지 문제로
-# min_price 와 함께 이중 보호 사용 권장.
-DEFAULT_MAX_TICK_SIZE_PCT = 0.0
-
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -171,7 +163,6 @@ class TickEventEvaluator:
         require_5m_rising_close: bool = REQUIRE_5M_RISING_CLOSE,
         min_tick_rate_per_min: int = DEFAULT_MIN_TICK_RATE_PER_MIN,
         min_price: int = DEFAULT_MIN_PRICE,
-        max_tick_size_pct: float = DEFAULT_MAX_TICK_SIZE_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -188,7 +179,6 @@ class TickEventEvaluator:
         self._require_5m_rising_close = require_5m_rising_close
         self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         self._min_price = max(0, int(min_price))
-        self._max_tick_size_pct = max(0.0, float(max_tick_size_pct))
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         self._prev_close: dict[str, float] = {}
@@ -233,7 +223,6 @@ class TickEventEvaluator:
         require_5m_rising_close: bool | None = None,
         min_tick_rate_per_min: int | None = None,
         min_price: int | None = None,
-        max_tick_size_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -264,8 +253,6 @@ class TickEventEvaluator:
             self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         if min_price is not None:
             self._min_price = max(0, int(min_price))
-        if max_tick_size_pct is not None:
-            self._max_tick_size_pct = max(0.0, float(max_tick_size_pct))
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -484,19 +471,6 @@ class TickEventEvaluator:
                 self._blacklist[stock_code] = now + timedelta(minutes=1)
                 self._blacklist_reasons[stock_code] = "low_tick_rate"
                 return None, f"low_tick_rate(60s={tick_rate}<min={self._min_tick_rate_per_min})"
-
-        # 0-c. 호가단위 비율 차단 — KRX 호가 점프 직후 종목(예: 50000원/100원호가=0.20%)
-        # 들의 왕복 비용이 TP 의 큰 부분을 차지해 BE 승률 70%+ 요구. 비현실적.
-        # min_price 와 다른 가격대 영역(2000-2499 / 5000-5499 / 20000-24999 / 50000 /
-        # 200000-249999 등 호가 점프 직후) 을 추가로 차단. 5분 블랙리스트.
-        if self._max_tick_size_pct > 0:
-            tick_pct = krx_tick_size(int(current_price)) / current_price
-            if tick_pct >= self._max_tick_size_pct:
-                self._blacklist[stock_code] = now + timedelta(minutes=5)
-                self._blacklist_reasons[stock_code] = "high_tick_pct"
-                return None, (
-                    f"high_tick_pct(tick/price={tick_pct * 100:.3f}%>=max={self._max_tick_size_pct * 100:.3f}%)"
-                )
 
         # ── 스크리닝 사전 게이트 (3대 원칙) ──────────────────
 
