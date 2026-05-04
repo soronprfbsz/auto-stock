@@ -165,17 +165,23 @@ SEED_CONFIGS = [
             "tick_exit": {
                 # 마하세븐 정렬 (A안): 왕복 비용 약 0.3% 반영 Net R:R 재검증.
                 # 모든 신호 R:R 2:1 유지, -1~2% 손절 원칙에 맞춰 체류 여유 확대.
-                # 보수신호(호가/체결강도)도 R:R 2:1 + 1분 추세 확인 시간 확보 위해 90→120초.
-                # 너무 짧으면 진입 직후 흔들림 구간에서 timeout 청산되어 재반등 기회를 놓침.
-                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 120},
-                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 120},
-                "range_bottom_entry": {"tp": 0.018, "sl": -0.009, "timeout": 120},
-                "tick_impulse": {"tp": 0.020, "sl": -0.010, "timeout": 180},
-                "volume_spike": {"tp": 0.020, "sl": -0.010, "timeout": 180},
+                # timeout: 운영 데이터(2026-04-30~05-04) 분석에서 timeout 직후 5분 내
+                # +2~3.86% 추가 상승 케이스 다수 → 보수 120→180s, 공격 180→240s 로
+                # 모멘텀 시작 직전 cut 차단. 진입 직후 흔들림 흡수 + 추세 확인 시간 확보.
+                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 180},
+                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 180},
+                "range_bottom_entry": {"tp": 0.018, "sl": -0.009, "timeout": 180},
+                "tick_impulse": {"tp": 0.020, "sl": -0.010, "timeout": 240},
+                "volume_spike": {"tp": 0.020, "sl": -0.010, "timeout": 240},
                 # 모멘텀 소멸 청산: N초 경과 + 손실이 임계 이하일 때만 발동.
                 # 기존(90s/pnl≤0)은 pnl=0 근처에서도 즉시 청산해 반등 기회를 놓쳤음.
                 "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
                 "no_momentum_min_loss_pct": -0.002,  # 0 → -0.2% (손실 확장 시에만)
+                # Time-based BE+ 익절 ("먹으면 튀어라"): be_plus_sec 경과 + pnl ≥ be_plus_pct
+                # 이면 즉시 익절. 0.5% 임계는 +0.41~0.47% 작은 수익에서 끊어 직후 +1.6~2.2%
+                # 추가 상승을 놓치는 패턴 다수 → 0.8% 로 상향해 의미 있는 수익에서만 발동.
+                "be_plus_sec": 90,
+                "be_plus_pct": 0.008,
                 # 호가단위 기반 SL 최소 여유 (저가주 노이즈 튕김 방지)
                 # effective_sl = min(설정 SL %, -min_sl_ticks × 호가단위 / 매수가)
                 # 예) 2,280원(5원 tick) + sl_pct=-0.5% + min_sl_ticks=3:

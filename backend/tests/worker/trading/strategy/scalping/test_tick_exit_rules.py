@@ -36,7 +36,8 @@ class TestTickExitRules:
     def test_timeout_triggers(self):
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        signal = self.rules.check_exit("005930", 10010, now + timedelta(seconds=200))
+        # tick_impulse timeout=240s, +0.1% (BE+ 0.8% 미달, no_momentum 손실 영역 아님)
+        signal = self.rules.check_exit("005930", 10010, now + timedelta(seconds=250))
         assert signal is not None
         assert signal.reason == "tick_time_exit"
 
@@ -141,36 +142,36 @@ class TestTimeBasedBePlusExit:
     """마하세븐 '먹으면 튀어라' — be_plus_sec 경과 + pnl >= be_plus_pct 시 익절."""
 
     def setup_method(self):
-        # 기본 be_plus_sec=90s, be_plus_pct=+0.5%
+        # 기본 be_plus_sec=90s, be_plus_pct=+0.8%
         self.rules = TickExitRules()
 
     def test_no_be_plus_before_threshold_seconds(self):
         """90초 미달이면 양수 영역이라도 BE+ 발동 안 함 (수익 더 키울 여지 보존)."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # +0.7% 양수, 그러나 60초밖에 안 지남 → BE+ 미발동
-        assert self.rules.check_exit("005930", 10070, now + timedelta(seconds=60)) is None
+        # +1.0% 양수, 그러나 60초밖에 안 지남 → BE+ 미발동
+        assert self.rules.check_exit("005930", 10100, now + timedelta(seconds=60)) is None
 
     def test_no_be_plus_below_pnl_threshold(self):
-        """90초 경과해도 pnl < +0.5%이면 BE+ 미발동 (timeout/no_momentum 분기로 흐름)."""
+        """90초 경과해도 pnl < +0.8%이면 BE+ 미발동 (timeout/no_momentum 분기로 흐름)."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # +0.3% 양수지만 0.5% 미달 → BE+ 미발동, timeout(180s) 도 미달 → None
-        assert self.rules.check_exit("005930", 10030, now + timedelta(seconds=120)) is None
+        # +0.7% 양수지만 0.8% 미달 → BE+ 미발동, timeout(240s) 도 미달 → None
+        assert self.rules.check_exit("005930", 10070, now + timedelta(seconds=120)) is None
 
     def test_be_plus_triggers_at_threshold(self):
-        """90초 경과 + pnl=+0.5%면 BE+ 익절 발동."""
+        """90초 경과 + pnl=+0.8%면 BE+ 익절 발동."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        sig = self.rules.check_exit("005930", 10050, now + timedelta(seconds=90))
+        sig = self.rules.check_exit("005930", 10080, now + timedelta(seconds=90))
         assert sig is not None
         assert sig.reason == "tick_be_plus_exit"
 
     def test_be_plus_triggers_after_threshold_with_higher_pnl(self):
-        """120초 + pnl=+0.8%이면 BE+ 발동 (tp +2.0% 미도달)."""
+        """120초 + pnl=+1.0%이면 BE+ 발동 (tp +2.0% 미도달)."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        sig = self.rules.check_exit("005930", 10080, now + timedelta(seconds=120))
+        sig = self.rules.check_exit("005930", 10100, now + timedelta(seconds=120))
         assert sig is not None
         assert sig.reason == "tick_be_plus_exit"
 
@@ -195,17 +196,17 @@ class TestTimeBasedBePlusExit:
         """timeout 도달해도 양수+임계 충족이면 BE+ 라벨로 기록 (분석 시 timeout 노이즈 제거)."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # +0.6%, 200초 (timeout=180s)
-        sig = self.rules.check_exit("005930", 10060, now + timedelta(seconds=200))
+        # +0.9%, 250초 (timeout=240s) → BE+ 우선
+        sig = self.rules.check_exit("005930", 10090, now + timedelta(seconds=250))
         assert sig is not None
         assert sig.reason == "tick_be_plus_exit"
 
     def test_timeout_still_fires_when_pnl_too_low(self):
-        """pnl < 0.5%면 BE+ 안 잡고 기존 timeout 이 발동."""
+        """pnl < 0.8%면 BE+ 안 잡고 기존 timeout 이 발동."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # +0.3%, 200초 (timeout=180s) → timeout 발동
-        sig = self.rules.check_exit("005930", 10030, now + timedelta(seconds=200))
+        # +0.5%, 250초 (timeout=240s) → timeout 발동 (BE+ 0.8% 미달)
+        sig = self.rules.check_exit("005930", 10050, now + timedelta(seconds=250))
         assert sig is not None
         assert sig.reason == "tick_time_exit"
 

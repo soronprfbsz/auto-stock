@@ -33,17 +33,19 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     # 마하세븐 원칙 "단기 -1~2%에서 손절, 먹으면 튀어라" 에 맞춰 체결/거래량/구간하단
     # 은 -0.9~-1.0% 까지 노이즈 인내 허용. min_exec_strength=120 진입 필터와 결합해
     # 진입 빈도는 낮아도 개별 포지션 체류 기회를 넓힌다.
-    # 보수신호 timeout 90→120: 1분 추세 확인 + 진입 직후 흔들림 흡수.
-    "orderbook_imbalance": {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006},
-    "strength_surge": {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006},
-    "range_bottom_entry": {"timeout_sec": 120, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
-    "tick_impulse": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
-    "volume_spike": {"timeout_sec": 180, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+    # timeout: 운영 데이터(2026-04-30~05-04)에서 timeout 직후 5분 내 +2~3.86% 추가
+    # 상승 케이스 다수 → 보수 120→180s, 공격 180→240s 로 모멘텀 시작 직전 cut 차단.
+    "orderbook_imbalance": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006},
+    "strength_surge": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006},
+    "range_bottom_entry": {"timeout_sec": 180, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
+    "tick_impulse": {"timeout_sec": 240, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+    "volume_spike": {"timeout_sec": 240, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
 }
 # momentum_breakout 자동 등록 등 _SIGNAL_EXIT_PARAMS에 없는 신호의 fallback.
 # 운영 데이터(2026-04-30~05-04)에서 default TP=+1.0% 적용 trade가 +0.82~+0.95%에 cut되고
 # 5분 내 +1.65~+2.48% 까지 상승한 케이스 다수 → 보수신호와 동일한 +1.2%/-0.6%로 정렬.
-_DEFAULT_PARAMS = {"timeout_sec": 120, "tp_pct": 0.012, "sl_pct": -0.006}
+# timeout 도 보수신호와 동일하게 120→180s.
+_DEFAULT_PARAMS = {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006}
 
 
 class TickExitRules:
@@ -54,7 +56,7 @@ class TickExitRules:
         no_momentum_min_loss_pct: float = -0.002,
         min_sl_ticks: int = 3,
         be_plus_sec: float = 90.0,
-        be_plus_pct: float = 0.005,
+        be_plus_pct: float = 0.008,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -69,8 +71,9 @@ class TickExitRules:
         self._min_sl_ticks = max(0, int(min_sl_ticks))
         # 마하세븐 "먹으면 튀어라" — time-based BE+ 익절.
         # be_plus_sec 경과 + pnl >= be_plus_pct 이면 tp 도달 안 했어도 즉시 익절.
-        # 운영 데이터상 timeout 종료의 평균 pnl이 +0.8%로 양수에 머물지만 tp(+1.2~2.0%)
-        # 도달은 드물어, 수수료(~0.3%) 흡수 후 +α 영역에서 BE+ 익절을 확정한다.
+        # 운영 데이터(2026-05) 분석: BE+ 0.5% 임계가 +0.41~0.47% 의 작은 수익에서
+        # 끊어 청산 후 5분 내 +1.6~2.2% 추가 상승을 놓치는 패턴 다수 → 0.8% 로 상향
+        # 해 의미 있는 +0.8%↑ 수익에서만 발동. tp(+1.2~2.0%) 까지의 중간 구간 확보.
         self._be_plus_sec = be_plus_sec
         self._be_plus_pct = be_plus_pct
 
