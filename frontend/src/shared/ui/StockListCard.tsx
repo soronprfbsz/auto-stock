@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "@/shared/ui/Card";
 import { EmptyState } from "@/shared/ui/EmptyState";
+import { Spinner } from "@/shared/ui/Spinner";
 import { formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
@@ -66,9 +67,10 @@ function StockRow({ item }: { item: StockListItem }) {
   );
 }
 
-export function StockListCard({ title, items, emptyIcon, emptyMessage, emptyDesc }: {
+export function StockListCard({ title, items, isLoading, emptyIcon, emptyMessage, emptyDesc }: {
   title: string;
   items: StockListItem[];
+  isLoading?: boolean;
   emptyIcon?: string;
   emptyMessage?: string;
   emptyDesc?: string;
@@ -79,7 +81,9 @@ export function StockListCard({ title, items, emptyIcon, emptyMessage, emptyDesc
 
   return (
     <Card title={title} className="h-full [&>div:last-child]:pt-0 [&>div:last-child]:px-4 [&>div:last-child]:md:px-5 [&>div:last-child]:pb-3">
-      {!items.length ? (
+      {isLoading ? (
+        <Spinner />
+      ) : !items.length ? (
         <EmptyState icon={emptyIcon ?? "📊"} message={emptyMessage ?? "데이터 없음"} description={emptyDesc} className="py-4" />
       ) : (
         <>

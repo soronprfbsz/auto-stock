@@ -5,7 +5,7 @@ import { StockListCard } from "@/shared/ui/StockListCard";
 import type { StockListItem } from "@/shared/ui/StockListCard";
 
 export function TodaySummary() {
-  const { data: stockStats } = useQuery({
+  const { data: stockStats, isLoading } = useQuery({
     queryKey: ["trades", "stats-by-stock", "today"],
     queryFn: () => tradeApi.getStatsByStock({ period: "today" }).then((r) => r.data),
     refetchInterval: 60_000,
@@ -25,6 +25,7 @@ export function TodaySummary() {
     <StockListCard
       title="종목별 손익"
       items={items}
+      isLoading={isLoading}
       emptyIcon="📊"
       emptyMessage="매매 데이터 없음"
       emptyDesc="체결이 완료되면 종목별 손익이 표시됩니다"

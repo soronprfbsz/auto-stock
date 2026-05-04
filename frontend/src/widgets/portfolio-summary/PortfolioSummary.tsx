@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { portfolioApi } from "@/entities/portfolio";
+import { Spinner } from "@/shared/ui/Spinner";
 import { formatKrw, formatSignedKrw } from "@/shared/lib/format-number";
 
 export function PortfolioSummary() {
-  const { data: balanceData } = useQuery({
+  const { data: balanceData, isLoading } = useQuery({
     queryKey: ["portfolio", "balance"],
     queryFn: () => portfolioApi.getBalance().then((r) => r.data),
     refetchInterval: 30_000,
@@ -15,6 +16,14 @@ export function PortfolioSummary() {
   const profitLoss = balanceData?.totalProfitLoss ?? 0;
 
   const plColor = profitLoss > 0 ? "c-up" : profitLoss < 0 ? "c-down" : "";
+
+  if (isLoading) {
+    return (
+      <div className="ui-card">
+        <Spinner />
+      </div>
+    );
+  }
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-3">

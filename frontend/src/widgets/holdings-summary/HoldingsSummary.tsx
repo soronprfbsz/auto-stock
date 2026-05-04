@@ -5,7 +5,7 @@ import { StockListCard } from "@/shared/ui/StockListCard";
 import type { StockListItem } from "@/shared/ui/StockListCard";
 
 export function HoldingsSummary() {
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ["portfolio", "balance"],
     queryFn: () => portfolioApi.getBalance().then((r) => r.data),
     refetchInterval: 30_000,
@@ -26,6 +26,7 @@ export function HoldingsSummary() {
     <StockListCard
       title="보유 종목"
       items={items}
+      isLoading={isLoading}
       emptyIcon="💼"
       emptyMessage="보유 종목 없음"
       emptyDesc="매수가 체결되면 표시됩니다"
