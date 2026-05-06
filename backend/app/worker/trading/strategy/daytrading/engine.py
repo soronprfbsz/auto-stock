@@ -709,9 +709,15 @@ class DayTradingEngine(EngineBase):
         if self._daily_trade_count >= self._daily_soft_trade_limit:
             return
 
+        # scan_detail 기록은 본 전략의 candidate(=pipeline_id 보유) 종목에 한정.
+        # collector 가 다른 전략(scalping 등) 후보까지 구독해 그 틱이 함께 들어오는데,
+        # 가드가 없으면 본 scan_log 의 candidates_passed=N 과 scan_detail 종목 수가
+        # 어긋나 UI 카운트 불일치를 만든다 (스캘핑 tick_entry 패턴과 정합).
+        pipe_id = self._pipeline_ids.get(stock_code)
+
         # 동시 보유 한도
         if len(holdings) >= self._max_holdings:
-            if self._scan_log_id:
+            if self._scan_log_id and pipe_id:
                 await record_scan_detail(
                     self._db,
                     scan_log_id=self._scan_log_id,
@@ -722,7 +728,7 @@ class DayTradingEngine(EngineBase):
                     price_at_event=current_price,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
-                    pipeline_id=self._pipeline_ids.get(stock_code),
+                    pipeline_id=pipe_id,
                 )
             return
 
@@ -734,7 +740,7 @@ class DayTradingEngine(EngineBase):
             risk_total_asset = total_asset
         can_trade, risk_reason = self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))
         if not can_trade:
-            if self._scan_log_id:
+            if self._scan_log_id and pipe_id:
                 await record_scan_detail(
                     self._db,
                     scan_log_id=self._scan_log_id,
@@ -745,7 +751,7 @@ class DayTradingEngine(EngineBase):
                     price_at_event=current_price,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
-                    pipeline_id=self._pipeline_ids.get(stock_code),
+                    pipeline_id=pipe_id,
                 )
             return
 
@@ -820,7 +826,7 @@ class DayTradingEngine(EngineBase):
             # 차단 사유 기록 — 같은 종목+같은 사유 30초 cooldown (스캘핑 패턴과 동일)
             # 우선순위: ORB 윈도우 안이면 orb_reason, 아니면 vwap_reason. 평가 자체가 없었으면 skip.
             primary_reason = orb_reason or vwap_reason
-            if primary_reason and self._scan_log_id:
+            if primary_reason and self._scan_log_id and pipe_id:
                 # cache key는 reason의 카테고리(괄호 앞)만 사용. 가격 등 동적 값이 매번
                 # 달라져 cooldown이 무력화되는 것을 방지.
                 reason_category = primary_reason.split("(", 1)[0]
@@ -840,7 +846,7 @@ class DayTradingEngine(EngineBase):
                             price_at_event=current_price,
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
-                            pipeline_id=self._pipeline_ids.get(stock_code),
+                            pipeline_id=pipe_id,
                         )
                         await self._db.commit()
                     except Exception as e:
@@ -857,7 +863,7 @@ class DayTradingEngine(EngineBase):
         if orb_signal:
             ctx["or_high"] = orb_signal.or_high
             ctx["or_low"] = orb_signal.or_low
-        if self._scan_log_id:
+        if self._scan_log_id and pipe_id:
             await record_scan_detail(
                 self._db,
                 scan_log_id=self._scan_log_id,
@@ -869,7 +875,7 @@ class DayTradingEngine(EngineBase):
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
-                pipeline_id=self._pipeline_ids.get(stock_code),
+                pipeline_id=pipe_id,
             )
 
         # ── 3. AI 차단 필터 ──
@@ -910,7 +916,7 @@ class DayTradingEngine(EngineBase):
                         reason=ai_result.reasoning[:80],
                         strategy="daytrading",
                     )
-                    if self._scan_log_id:
+                    if self._scan_log_id and pipe_id:
                         await record_scan_detail(
                             self._db,
                             scan_log_id=self._scan_log_id,
@@ -922,7 +928,7 @@ class DayTradingEngine(EngineBase):
                             context=ctx,
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
-                            pipeline_id=self._pipeline_ids.get(stock_code),
+                            pipeline_id=pipe_id,
                         )
                     await self._db.commit()
                     return
@@ -976,7 +982,7 @@ class DayTradingEngine(EngineBase):
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")
-            if self._scan_log_id:
+            if self._scan_log_id and pipe_id:
                 await record_scan_detail(
                     self._db,
                     scan_log_id=self._scan_log_id,
@@ -988,13 +994,13 @@ class DayTradingEngine(EngineBase):
                     context=ctx,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
-                    pipeline_id=self._pipeline_ids.get(stock_code),
+                    pipeline_id=pipe_id,
                 )
                 await self._db.commit()
             return
 
         # scan_detail: 품질 통과
-        if self._scan_log_id:
+        if self._scan_log_id and pipe_id:
             await record_scan_detail(
                 self._db,
                 scan_log_id=self._scan_log_id,
@@ -1006,11 +1012,11 @@ class DayTradingEngine(EngineBase):
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
-                pipeline_id=self._pipeline_ids.get(stock_code),
+                pipeline_id=pipe_id,
             )
 
         # scan_detail: 전체 필터 통과 → 진입 승인
-        if self._scan_log_id:
+        if self._scan_log_id and pipe_id:
             await record_scan_detail(
                 self._db,
                 scan_log_id=self._scan_log_id,
@@ -1022,7 +1028,7 @@ class DayTradingEngine(EngineBase):
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
-                pipeline_id=self._pipeline_ids.get(stock_code),
+                pipeline_id=pipe_id,
             )
             await self._db.commit()
 
@@ -1032,6 +1038,9 @@ class DayTradingEngine(EngineBase):
     # ─── 주문 실행 ────────────────────────────────────────
 
     async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
+        # scan_detail 가드용 — _process_tick 동일 사유 (다른 전략 후보 종목 차단)
+        pipe_id = self._pipeline_ids.get(stock_code)
+
         # trade_reason 기반 3-tier 포지션 사이징: ORB → max, VWAP → base, 기타 → min
         if trade_reason and "ORB" in trade_reason:
             position_ratio = self._ps_max_ratio
@@ -1116,7 +1125,7 @@ class DayTradingEngine(EngineBase):
                 quantity=trade.quantity,
                 strategy="daytrading",
             )
-            if self._scan_log_id:
+            if self._scan_log_id and pipe_id:
                 try:
                     await record_scan_detail(
                         self._db,
@@ -1128,7 +1137,7 @@ class DayTradingEngine(EngineBase):
                         price_at_event=int(actual_price),
                         strategy_type="daytrading",
                         trading_mode=self._trading_mode,
-                        pipeline_id=self._pipeline_ids.get(stock_code),
+                        pipeline_id=pipe_id,
                     )
                     await self._db.commit()
                 except Exception as log_err:
@@ -1141,7 +1150,7 @@ class DayTradingEngine(EngineBase):
             or (trade.error_message if trade and trade.error_message else None)
             or f"주문 실패 status={getattr(trade, 'status', 'None')}"
         )
-        if self._scan_log_id:
+        if self._scan_log_id and pipe_id:
             try:
                 await record_scan_detail(
                     self._db,
@@ -1154,7 +1163,7 @@ class DayTradingEngine(EngineBase):
                     price_at_event=current_price,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
-                    pipeline_id=self._pipeline_ids.get(stock_code),
+                    pipeline_id=pipe_id,
                 )
                 await self._db.commit()
             except Exception as log_err:
