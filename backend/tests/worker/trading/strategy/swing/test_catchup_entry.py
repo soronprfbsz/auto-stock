@@ -1,7 +1,7 @@
 """SwingEngine._catchup_entry_on_start 단위 테스트.
 
-매수 윈도우(09:45~10:30)를 놓친 케이스에서 12:00 이전이면 1회 catchup 매수
-시도. 정상 시작(<09:45) / 너무 늦은 시작(≥12:00) / 비영업일 / 이미 시도된
+매수 윈도우(09:45~10:30)를 놓친 케이스에서 14:00 이전이면 1회 catchup 매수
+시도. 정상 시작(<09:45) / 너무 늦은 시작(≥14:00) / 비영업일 / 이미 시도된
 당일은 발동하지 않는다.
 """
 
@@ -34,10 +34,10 @@ def _make_engine(*, is_rsi_momentum: bool = False) -> SwingEngine:
 
 @pytest.mark.asyncio
 async def test_catchup_window_constants_match_intended_times():
-    """09:45 / 10:30 / 12:00 정확히 매핑."""
+    """09:45 / 10:30 / 14:00 정확히 매핑."""
     assert _SWING_ENTRY_START_MIN == 9 * 60 + 45
     assert _SWING_ENTRY_END_MIN == 10 * 60 + 30
-    assert _SWING_CATCHUP_END_MIN == 12 * 60
+    assert _SWING_CATCHUP_END_MIN == 14 * 60
 
 
 @pytest.mark.asyncio
@@ -71,8 +71,8 @@ async def test_catchup_fires_inside_entry_window(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_catchup_fires_after_window_before_noon(monkeypatch):
-    """11:00 시작 — 윈도우 끝(10:30) 지났지만 12:00 이전이라 catchup 발동."""
+async def test_catchup_fires_after_window_before_2pm(monkeypatch):
+    """11:00 시작 — 윈도우 끝(10:30) 지났지만 14:00 이전이라 catchup 발동."""
     eng = _make_engine()
     fake_now = datetime(2026, 4, 30, 11, 0, tzinfo=KST)
     monkeypatch.setattr("app.worker.trading.strategy.swing.engine.datetime", _DateMock(fake_now))
@@ -85,10 +85,24 @@ async def test_catchup_fires_after_window_before_noon(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_catchup_skipped_after_noon(monkeypatch):
-    """12:30 시작 — 갭 흡수 의미 사라져 catchup 안 함 (다음 날로 이월)."""
+async def test_catchup_fires_at_13h_within_extended_window(monkeypatch):
+    """13:00 시작 — 12:00 이후라도 14:00 이전이면 catchup 시도 (확장된 윈도우)."""
     eng = _make_engine()
-    fake_now = datetime(2026, 4, 30, 12, 30, tzinfo=KST)
+    fake_now = datetime(2026, 4, 30, 13, 0, tzinfo=KST)
+    monkeypatch.setattr("app.worker.trading.strategy.swing.engine.datetime", _DateMock(fake_now))
+    monkeypatch.setattr("app.worker.trading.strategy.swing.engine.is_kr_business_day", lambda _now: True)
+
+    await eng._catchup_entry_on_start()
+
+    eng._conditional_entry.assert_awaited_once()
+    assert eng._entry_attempted_today == "2026-04-30"
+
+
+@pytest.mark.asyncio
+async def test_catchup_skipped_after_2pm(monkeypatch):
+    """14:30 시작 — 청산 체크 시간대 진입, catchup 안 함 (다음 날로 이월)."""
+    eng = _make_engine()
+    fake_now = datetime(2026, 4, 30, 14, 30, tzinfo=KST)
     monkeypatch.setattr("app.worker.trading.strategy.swing.engine.datetime", _DateMock(fake_now))
     monkeypatch.setattr("app.worker.trading.strategy.swing.engine.is_kr_business_day", lambda _now: True)
 

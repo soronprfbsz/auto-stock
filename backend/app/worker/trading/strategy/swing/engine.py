@@ -32,9 +32,13 @@ logger = structlog.get_logger()
 # 매분 재시도. 윈도우 통째로 놓치는 경우는 start() 의 catchup 이 처리한다.
 _SWING_ENTRY_START_MIN = 9 * 60 + 45  # 585
 _SWING_ENTRY_END_MIN = 10 * 60 + 30  # 630
-# 늦은 컨테이너 시작 시 catchup 가능 한도. 12:00 이후는 갭 흡수 의미가 사라져
-# 그 날 매수를 포기하고 다음 날로 이월한다 (entered_at NULL 후보는 다음 날에도 살아 있음).
-_SWING_CATCHUP_END_MIN = 12 * 60  # 720
+# 늦은 컨테이너 시작 시 catchup 가능 한도. 14:00 이후는 청산 체크 시간대라 catchup
+# 은 하지 않고 다음 날로 이월한다 (entered_at NULL 후보는 N일 윈도우 안에서만 살아 있음).
+_SWING_CATCHUP_END_MIN = 14 * 60  # 840
+# entered_at NULL 후보의 최대 보존 기간. 한 번 미진입한 후보가 영구 누적돼 의도와
+# 다른 시점에 매수되는 것을 방지. 4일 = 주말 + 하루 공휴일 흡수 (월요일 catchup 케이스
+# 까지 살리되 그 이후는 진입 의미 소실로 간주).
+_SWING_MAX_CANDIDATE_AGE_DAYS = 4
 
 _DEFAULTS = {
     "max_hold_days": 10,
@@ -481,6 +485,7 @@ class SwingEngine(EngineBase):
           - elevated면 포지션 축소(50%)
           - normal이면 풀 포지션
         """
+        stale_cutoff = datetime.now(timezone.utc) - timedelta(days=_SWING_MAX_CANDIDATE_AGE_DAYS)
         candidates = (
             (
                 await self._db.execute(
@@ -489,6 +494,7 @@ class SwingEngine(EngineBase):
                         Disclosure.is_actionable == True,  # noqa: E712
                         Disclosure.is_representative == True,  # noqa: E712
                         Disclosure.entered_at.is_(None),
+                        Disclosure.created_at >= stale_cutoff,
                         Disclosure.trading_mode == self._trading_mode,
                     )
                     .order_by(Disclosure.ai_score.desc())
@@ -1039,6 +1045,7 @@ class SwingEngine(EngineBase):
         if not self._order_manager:
             return
 
+        stale_cutoff = datetime.now(timezone.utc) - timedelta(days=_SWING_MAX_CANDIDATE_AGE_DAYS)
         candidates = (
             (
                 await self._db.execute(
@@ -1047,6 +1054,7 @@ class SwingEngine(EngineBase):
                         Disclosure.is_actionable == True,  # noqa: E712
                         Disclosure.is_representative == True,  # noqa: E712
                         Disclosure.entered_at.is_(None),
+                        Disclosure.created_at >= stale_cutoff,
                         Disclosure.trading_mode == self._trading_mode,
                     )
                     .order_by(Disclosure.ai_score.desc())
