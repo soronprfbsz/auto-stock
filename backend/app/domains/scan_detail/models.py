@@ -35,6 +35,11 @@ class ScanDetail(Base):
     # 가격 추적 (전략 개선 분석용)
     price_at_event: Mapped[int | None] = mapped_column(BigInteger, comment="이벤트 발생 시점 현재가")
     context: Mapped[dict | None] = mapped_column(JSONB, comment="진입 판단 맥락")
+    # 1/2/3분: 스캘핑 holding period (180~240초) 분석용
+    # 5/10분: 데이트레이딩/단기 분석용
+    price_after_1m: Mapped[int | None] = mapped_column(BigInteger, comment="1분 후 가격 (배치 백필)")
+    price_after_2m: Mapped[int | None] = mapped_column(BigInteger, comment="2분 후 가격 (배치 백필)")
+    price_after_3m: Mapped[int | None] = mapped_column(BigInteger, comment="3분 후 가격 (배치 백필)")
     price_after_5m: Mapped[int | None] = mapped_column(BigInteger, comment="5분 후 가격 (배치 백필)")
     price_after_10m: Mapped[int | None] = mapped_column(BigInteger, comment="10분 후 가격 (배치 백필)")
     strategy_type: Mapped[str | None] = mapped_column(String(32), comment="전략 타입")
