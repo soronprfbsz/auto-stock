@@ -392,6 +392,8 @@ class RsiMomentumScanService:
             strategy_config_id=strategy_config_id,
             trading_mode=self._trading_mode,
         )
+        if scan_log is None:
+            return  # 기록 실패 — scan_detail 도 스킵
 
         from uuid import uuid4
 

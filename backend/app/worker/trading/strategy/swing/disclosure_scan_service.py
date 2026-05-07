@@ -213,6 +213,8 @@ class DisclosureScanService:
             message=f"{len(new_disclosures)}종목 스캔 → {len(actionable)}건 후보",
             trading_mode=self._trading_mode,
         )
+        if scan_log is None:
+            return candidates  # 기록 실패 — scan_detail 도 스킵, 분석 결과는 메모리상 유지
 
         from uuid import uuid4
 

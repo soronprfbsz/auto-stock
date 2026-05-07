@@ -413,6 +413,8 @@ class DayTradingEngine(EngineBase):
             message=msg,
             trading_mode=self._trading_mode,
         )
+        if scan_log is None:
+            return  # 기록 실패 — scan_detail 도 스킵
         self._scan_log_id = scan_log.id
 
         # scan_detail에 후보 기록 — 현재 엔진 상태를 detail에 포함

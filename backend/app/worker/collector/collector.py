@@ -193,7 +193,7 @@ class DataCollector:
                         trading_mode=self._trading_mode,
                     )
 
-                    if candidates and scan_log:
+                    if candidates and scan_log and scan_log.id:
                         from uuid import uuid4
 
                         for c in candidates:
@@ -234,6 +234,11 @@ class DataCollector:
                         await self._db.commit()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
+                # 실패한 트랜잭션 정리 — 세션을 다음 루프에서 재사용 가능하게 복구
+                try:
+                    await self._db.rollback()
+                except Exception:
+                    pass
 
     async def _external_subscribe_loop(self) -> None:
         """외부 전략 엔진의 구독 요청 수신 — Redis Pub/Sub 기반"""

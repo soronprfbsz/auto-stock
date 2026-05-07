@@ -19,8 +19,12 @@ async def record_scan(
     message: str = "",
     strategy_config_id: str | None = None,
     trading_mode: str = "mock",
-) -> ScanLog:
-    """스크리닝 결과를 scan_log 테이블에 기록"""
+) -> ScanLog | None:
+    """스크리닝 결과를 scan_log 테이블에 기록.
+
+    commit 실패 시 None 반환 — 호출자는 이후 scan_detail 기록 등을 건너뛰어야 한다.
+    이전 동작 (id=None인 ScanLog 반환) 은 NOT NULL 제약 위반을 유발해 세션을 파탄시킴.
+    """
     log = ScanLog(
         strategy_config_id=strategy_config_id,
         strategy_type=strategy_type,
@@ -38,5 +42,6 @@ async def record_scan(
         await db.refresh(log)
     except Exception as e:
         await db.rollback()
-        logger.debug("scan_log 기록 실패", error=str(e))
+        logger.warning("scan_log 기록 실패", strategy=strategy_type, error=str(e))
+        return None
     return log
