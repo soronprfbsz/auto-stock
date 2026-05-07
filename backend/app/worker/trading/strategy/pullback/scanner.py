@@ -61,6 +61,9 @@ class PullbackScanner:
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
         self._high_change_min: float = cfg.get("high_change_min", 0.10)
+        # high_change_max: 1.0 = 사실상 상한 없음 (config 미지정 시 backward compat).
+        # 너무 큰 급등 후 눌림은 평균회귀 실패율 높음.
+        self._high_change_max: float = cfg.get("high_change_max", 1.0)
         self._pullback_min: float = cfg.get("pullback_min", 0.05)
         self._pullback_max: float = cfg.get("pullback_max", 0.10)
         self._min_trading_value: int = cfg.get("min_trading_value", 100_000_000_000)
@@ -235,6 +238,14 @@ class PullbackScanner:
                 stock_name=stock_name,
                 reason="insufficient_high_change",
                 detail=f"high_change={high_change_pct:.4f} < {self._high_change_min:.4f}",
+                current_price=current_price,
+            )
+        if high_change_pct > self._high_change_max:
+            return None, PullbackRejected(
+                stock_code=stock_code,
+                stock_name=stock_name,
+                reason="excessive_high_change",
+                detail=f"high_change={high_change_pct:.4f} > {self._high_change_max:.4f}",
                 current_price=current_price,
             )
 

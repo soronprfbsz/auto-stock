@@ -323,7 +323,10 @@ SEED_CONFIGS = [
                 # ma_period: 60→20으로 축소 (KIS API 일봉 1회 호출당 30개 반환 한계 우회 +
                 # 스캘핑·단타 맥락엔 20일 MA가 더 유의미)
                 "ma_period": 20,
-                "min_trading_value": 500000000,
+                # 거래대금 5억 → 300억: 14일 데이터 분석에서 거래대금 ≥300억 종목의
+                # 다음날 갭업 승률이 80%(베이스 58.8%) 로 가장 강력한 winner/loser
+                # 분리 지표였음. 유동성 충분한 종목이 추격 매수 / 차익실현에 안정적.
+                "min_trading_value": 30000000000,
                 "bb_period": 20,
                 "bb_num_std": 2.0,
                 "max_candidates": 10,
@@ -394,14 +397,19 @@ SEED_CONFIGS = [
                 "min_change_rate": 0.03,
                 "max_change_rate": 0.25,
                 "volume_ratio_min": 1.5,
-                "close_vs_high_min": 0.93,
+                # 종가/고가 0.93 → 0.95: 14일 분석에서 0.95 이상 종목의 다음날 갭업
+                # 승률이 80%(베이스 50%) 로 강한 분리 지표. 종가가 고가 95% 이내에
+                # 마감한 강한 돌파만 채택.
+                "close_vs_high_min": 0.95,
                 "close_vs_high_exclude": 0.90,
                 "high_lookback": 20,
                 # 신고가 강도 가산점 — 60일/120일 신고가도 함께 돌파하면 보너스 점수 부여.
                 "high_lookback_strong": 60,
                 "high_lookback_strongest": 120,
-                # 거래대금 필터 5억 → 30억: 코스닥 중소형 펌프 회피 + 신뢰도 강한 종목만.
-                "min_trading_value": 3000000000,
+                # 거래대금 필터 30억 → 500억: 14일 분석에서 winner 평균 6,257억 vs
+                # loser 1,072억. 거래대금 충분 + close_vs_high 결합 시 승률 80%
+                # (제외된 3건은 모두 손실).
+                "min_trading_value": 50000000000,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
@@ -467,6 +475,9 @@ SEED_CONFIGS = [
             },
             "scanner": {
                 "high_change_min": 0.07,
+                # 14일 분석에서 high_change_pct ≤ 16% 종목이 승률 60%(베이스 47.6%) +
+                # 평균 +1.42%. 30%대 급등 후 눌림은 -10%대 손실 케이스가 많아 상한 추가.
+                "high_change_max": 0.20,
                 "pullback_min": 0.05,
                 "pullback_max": 0.10,
                 "min_trading_value": 50000000000,
