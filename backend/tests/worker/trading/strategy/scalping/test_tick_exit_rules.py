@@ -228,3 +228,193 @@ class TestTimeBasedBePlusExit:
         sig = self.rules.check_exit("005930", 9970, now + timedelta(seconds=160))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
+
+
+class TestMinHoldFloor:
+    """min_hold_floor_sec — 진입 직후 시간 기반 청산(no_momentum/timeout) 차단.
+
+    elapsed 계산 오류(고아 holding 재등록 race) 또는 호가 노이즈로 인한
+    즉시 손절 방지. SL/TP 는 가격 사실이므로 floor 무관하게 즉발.
+    """
+
+    def test_no_momentum_blocked_within_floor(self):
+        """30초 미만 + 손실 -0.3% 라도 no_momentum 발동 안 함."""
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        now = datetime.now(KST)
+        # entry_time 을 과거로 잡아 elapsed 가 200s+ 이지만 register_entry 시점은 now
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # elapsed=10s, pnl=-0.3% — 일반적으로 no_momentum (-0.2% 임계)에 걸리지 않지만
+        # min_hold_floor 가 시간 기반 청산을 차단하는지 확인
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=10))
+        assert sig is None
+
+    def test_no_momentum_blocked_even_when_elapsed_meets_threshold(self):
+        """elapsed=200s 라도 floor 30s 가 적용되어야 한다? — 아니, floor 는 최소값.
+        elapsed >= floor 이면 일반 로직 적용.
+        """
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=200))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"
+
+    def test_stop_loss_fires_within_floor_period(self):
+        """SL 은 floor 무관 — 가격이 SL 임계 도달 시 즉시 발동 (가격 사실 우선)."""
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 10초 후 -1.5% → tick_impulse SL=-1.0% 위반
+        sig = rules.check_exit("005930", 9850, now + timedelta(seconds=10))
+        assert sig is not None
+        assert sig.reason == "tick_stop_loss"
+
+    def test_take_profit_fires_within_floor_period(self):
+        """TP 도 floor 무관 — 가격이 TP 임계 도달 시 즉시 발동."""
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 5초 후 +2.5% → tick_impulse TP=+2.0% 도달
+        sig = rules.check_exit("005930", 10250, now + timedelta(seconds=5))
+        assert sig is not None
+        assert sig.reason == "tick_take_profit"
+
+    def test_timeout_blocked_within_floor(self):
+        """timeout 도 floor 적용 (시간 기반 청산이므로)."""
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        now = datetime.now(KST)
+        # tick_impulse timeout=240s. 짧은 timeout 신호로 테스트하려면 다른 신호.
+        # default_params timeout=180s 신호도 floor 내에선 차단되는지 확인.
+        rules.register_entry("005930", "momentum_breakout", 10000, now)
+        # elapsed=20s (floor 미만), pnl=0
+        sig = rules.check_exit("005930", 10000, now + timedelta(seconds=20))
+        assert sig is None  # floor 차단
+
+    def test_floor_default_value(self):
+        """기본값 30초 검증."""
+        rules = TickExitRules()
+        assert rules._min_hold_floor_sec == 30.0
+
+    def test_configure_min_hold_floor(self):
+        """configure 로 런타임 변경 가능."""
+        rules = TickExitRules(min_hold_floor_sec=30.0)
+        rules.configure(min_hold_floor_sec=60.0)
+        assert rules._min_hold_floor_sec == 60.0
+
+
+class TestUpdateEntryPrice:
+    """unconfirmed→filled 승격으로 holding.average_buy_price 갱신 시
+    tick_exit_rules entry 의 buy_price 도 동기화되어야 SL/TP 정확.
+    """
+
+    def test_update_entry_price_no_entry(self):
+        rules = TickExitRules()
+        # 등록 안 된 종목
+        assert rules.update_entry_price("005930", 10000) is False
+
+    def test_update_entry_price_changes_value(self):
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 0.5% 차이 — 갱신 적용
+        assert rules.update_entry_price("005930", 10050) is True
+        # SL 계산이 새 buy_price 기준으로 동작하는지 확인
+        # tick_impulse SL=-1.0% → 10050 * 0.99 = 9949.5
+        sig = rules.check_exit("005930", 9940, now + timedelta(seconds=10))
+        assert sig is not None
+        assert sig.reason == "tick_stop_loss"
+
+    def test_update_entry_price_ignores_tiny_change(self):
+        """0.1% 미만 차이는 무시 (round-trip 노이즈 방지)."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # 0.05% 차이 — 갱신 안 함
+        assert rules.update_entry_price("005930", 10005) is False
+
+    def test_update_entry_price_rejects_invalid_price(self):
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        assert rules.update_entry_price("005930", 0) is False
+        assert rules.update_entry_price("005930", -100) is False
+
+
+class TestSignalSpecificNoMomentum:
+    """신호별 no_momentum 차등화 — 추세 신호(빠른 손절) vs 역추세 신호(시간 여유).
+
+    5/8 09:25~09:38 사고 분석 기반:
+    - range_bottom_entry (역추세 반등 매수): 기본 -0.2%/150s 임계가 노이즈 손절기
+      → 240s/-0.4%로 완화. 1차 흔들림 인내 후 평균회귀 기회 보존.
+    - tick_impulse / strength_surge (추세 추종): 기존 150s/-0.2% 유지 — 모멘텀 깨지면 즉시 컷.
+    """
+
+    def test_range_bottom_entry_holds_longer(self):
+        """range_bottom_entry: 200초 + pnl=-0.3% 라도 240s 미만이라 no_momentum 안 발동."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "range_bottom_entry", 10000, now)
+        # 200s + -0.3%: 기본 임계(-0.2%/150s)는 통과하지만 신호별 임계(240s)는 미달
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=200))
+        assert sig is None
+
+    def test_range_bottom_entry_triggers_at_signal_specific_threshold(self):
+        """range_bottom_entry: 250초 + pnl=-0.5% 면 신호별 임계(240s/-0.4%) 도달 → 발동."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "range_bottom_entry", 10000, now)
+        sig = rules.check_exit("005930", 9950, now + timedelta(seconds=250))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"
+
+    def test_range_bottom_entry_pnl_within_threshold_no_trigger(self):
+        """range_bottom_entry: 260s + pnl=-0.3% 는 신호별 임계(-0.4%) 보다 약해 발동 안 함.
+        timeout(270s) 이전 시점에 no_momentum 임계만 검증.
+        """
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "range_bottom_entry", 10000, now)
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=260))
+        assert sig is None
+
+    def test_tick_impulse_keeps_default_aggressive_threshold(self):
+        """tick_impulse: 추세 신호 — 150s/-0.2% 임계 유지. 160s + -0.3% 발동."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"
+
+    def test_volume_spike_uses_relaxed_threshold(self):
+        """volume_spike: 240s/-0.4% 까지 인내 — 200s + -0.3% 면 발동 안 함."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "volume_spike", 10000, now)
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=200))
+        assert sig is None
+
+    def test_orderbook_imbalance_intermediate(self):
+        """orderbook_imbalance: 180s/-0.3% 중간값."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "orderbook_imbalance", 10000, now)
+        # 190s + -0.4% → 신호별 임계 충족
+        sig = rules.check_exit("005930", 9960, now + timedelta(seconds=190))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"
+        # 같은 시점 -0.2% 면 임계(-0.3%) 미달 → 발동 안 함
+        rules2 = TickExitRules()
+        rules2.register_entry("005930", "orderbook_imbalance", 10000, now)
+        sig2 = rules2.check_exit("005930", 9980, now + timedelta(seconds=190))
+        assert sig2 is None
+
+    def test_unknown_signal_falls_back_to_default(self):
+        """등록 안 된 신호(momentum_breakout 등)는 클래스 default 값 사용."""
+        rules = TickExitRules(no_momentum_sec=150.0, no_momentum_min_loss_pct=-0.002)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "momentum_breakout", 10000, now)
+        # 160s + -0.3% → default 임계 충족
+        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"

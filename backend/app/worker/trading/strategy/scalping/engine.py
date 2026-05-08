@@ -352,18 +352,30 @@ class TradingEngine(EngineBase):
         """holding에 대응하는 tick_exit_rules 엔트리가 없으면 momentum_breakout 으로 등록.
 
         엔진 재시작, 반복된 exit 실패로 unregister 된 고아 holding을 보호한다.
-        재등록 시 True 반환. 이미 등록되어 있으면 False (entry_time 보존).
+        재등록 시 True 반환. 이미 등록되어 있으면 buy_price 만 동기화 후 False.
+
+        entry_time: 재등록 시점(now) 기준. holding.created_at(과거 매수 시각) 을
+        쓰면 elapsed 가 처음부터 수백 초+ 로 계산되어 no_momentum/timeout 시간 기반
+        exit 이 즉발하는 false-trigger 발생 (실제로 5/8 09:25 090710 5초 청산
+        사건의 근본 원인). 재등록은 메모리 entry 가 누락된 보호 경로이므로
+        elapsed 를 0 부터 다시 측정하는 것이 올바르다.
+
+        buy_price 동기화: unconfirmed→filled 승격으로 holding.average_buy_price 가
+        갱신되면 기존 entry 의 buy_price 도 따라 갱신되어야 SL/TP 정확도 보존.
         """
         if not self._tick_exit_rules:
             return False
         if self._tick_exit_rules.has_entry(holding.stock_code):
+            self._tick_exit_rules.update_entry_price(
+                holding.stock_code,
+                float(holding.average_buy_price),
+            )
             return False
-        entry_time = holding.created_at.astimezone(KST) if holding.created_at else datetime.now(KST)
         self._tick_exit_rules.register_entry(
             holding.stock_code,
             "momentum_breakout",
             float(holding.average_buy_price),
-            entry_time,
+            datetime.now(KST),
         )
         return True
 

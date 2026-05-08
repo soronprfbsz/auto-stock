@@ -25,6 +25,8 @@ class _EntryState:
     timeout_sec: float
     tp_pct: float
     sl_pct: float
+    no_momentum_sec: float
+    no_momentum_min_loss_pct: float
 
 
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
@@ -35,11 +37,28 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     # 진입 빈도는 낮아도 개별 포지션 체류 기회를 넓힌다.
     # timeout: 운영 데이터(2026-04-30~05-04)에서 timeout 직후 5분 내 +2~3.86% 추가
     # 상승 케이스 다수 → 보수 120→180s, 공격 180→240s 로 모멘텀 시작 직전 cut 차단.
-    "orderbook_imbalance": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006},
+    # timeout 은 항상 no_momentum_sec 보다 길어야 no_momentum 이 실효성 있음.
+    # 신호별 차등 no_momentum 도입(2026-05-08) 에 맞춰 timeout 도 30s 버퍼로 확장:
+    # - orderbook_imbalance / range_bottom_entry: 180 → 210 / 270 (no_mom 180 / 240 + 30)
+    # - volume_spike: 240 → 270 (no_mom 240 + 30). tick_impulse 는 no_mom 150 < timeout 240 라 유지.
+    "orderbook_imbalance": {"timeout_sec": 210, "tp_pct": 0.012, "sl_pct": -0.006},
     "strength_surge": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006},
-    "range_bottom_entry": {"timeout_sec": 180, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
+    "range_bottom_entry": {"timeout_sec": 270, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
     "tick_impulse": {"timeout_sec": 240, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
-    "volume_spike": {"timeout_sec": 240, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+    "volume_spike": {"timeout_sec": 270, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+}
+# 신호별 no_momentum 차등화 (마하세븐 부분 채택).
+# 추세 신호(tick_impulse, strength_surge): 빠른 손절 — 모멘텀 깨지면 즉시 컷
+# 역추세/반등 신호(range_bottom_entry, volume_spike): 시간 여유 — 평균회귀에 인내 필요
+# orderbook_imbalance: 중간 — 호가 불균형은 짧지만 펀더멘털은 약함
+# 5/8 09:25~09:38 4건 분석에서 range_bottom_entry 계열 5초~2.5분 손절 대부분이
+# 1~5분 내 회복했음 → 역추세 신호는 시간/임계 모두 완화 필요.
+_SIGNAL_NO_MOMENTUM: dict[str, dict] = {
+    "orderbook_imbalance": {"sec": 180, "min_loss_pct": -0.003},
+    "strength_surge": {"sec": 150, "min_loss_pct": -0.002},
+    "range_bottom_entry": {"sec": 240, "min_loss_pct": -0.004},
+    "tick_impulse": {"sec": 150, "min_loss_pct": -0.002},
+    "volume_spike": {"sec": 240, "min_loss_pct": -0.004},
 }
 # momentum_breakout 자동 등록 등 _SIGNAL_EXIT_PARAMS에 없는 신호의 fallback.
 # 운영 데이터(2026-04-30~05-04)에서 default TP=+1.0% 적용 trade가 +0.82~+0.95%에 cut되고
@@ -57,6 +76,7 @@ class TickExitRules:
         min_sl_ticks: int = 3,
         be_plus_sec: float = 90.0,
         be_plus_pct: float = 0.008,
+        min_hold_floor_sec: float = 30.0,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -65,6 +85,11 @@ class TickExitRules:
         # 모멘텀 소멸 판정 손실 임계 (예: -0.002 = -0.2% 이하여야 발동).
         # pnl=0 근처에서 즉시 청산해 수익 기회를 놓치는 것을 방지.
         self._no_momentum_min_loss_pct = no_momentum_min_loss_pct
+        # 시간 기반 청산(no_momentum / timeout) 최소 보유 시간.
+        # 진입 직후 호가 노이즈로 elapsed 계산이 과거 기준이 되거나 (ex. 고아 holding
+        # 재등록 race) 신호 측정 잡음으로 즉시 손절되는 케이스 방지.
+        # SL/TP 는 elapsed 무관하게 즉발 — 가격 사실(실제 손실/이익)이 우선.
+        self._min_hold_floor_sec = max(0.0, float(min_hold_floor_sec))
         # 호가단위 기반 SL 최소 여유. 저가주에서 설정 SL이 1~2틱에 불과해
         # 노이즈에 쉽게 튕기는 문제 방지 (예: 2,280원 -0.5% = 2.3틱).
         # effective_sl = min(configured_sl, -min_sl_ticks × tick / price)
@@ -85,6 +110,7 @@ class TickExitRules:
         min_sl_ticks: int | None = None,
         be_plus_sec: float | None = None,
         be_plus_pct: float | None = None,
+        min_hold_floor_sec: float | None = None,
     ) -> None:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
@@ -99,6 +125,8 @@ class TickExitRules:
             self._be_plus_sec = float(be_plus_sec)
         if be_plus_pct is not None:
             self._be_plus_pct = float(be_plus_pct)
+        if min_hold_floor_sec is not None:
+            self._min_hold_floor_sec = max(0.0, float(min_hold_floor_sec))
 
     def _effective_sl_pct(self, buy_price: float, configured_sl_pct: float) -> float:
         """설정 SL과 호가단위 최소 여유 중 더 느슨한 쪽(더 음수) 반환.
@@ -114,8 +142,18 @@ class TickExitRules:
 
     def register_entry(self, stock_code: str, primary_signal: str, buy_price: float, entry_time: datetime) -> None:
         params = self._signal_params.get(primary_signal, _DEFAULT_PARAMS)
+        # 신호별 no_momentum 차등화 — 등록 안 된 신호는 클래스 default 값 사용
+        nm = _SIGNAL_NO_MOMENTUM.get(
+            primary_signal,
+            {"sec": self._no_momentum_sec, "min_loss_pct": self._no_momentum_min_loss_pct},
+        )
         self._entries[stock_code] = _EntryState(
-            signal_type=primary_signal, buy_price=buy_price, entry_time=entry_time, **params
+            signal_type=primary_signal,
+            buy_price=buy_price,
+            entry_time=entry_time,
+            no_momentum_sec=float(nm["sec"]),
+            no_momentum_min_loss_pct=float(nm["min_loss_pct"]),
+            **params,
         )
 
     def unregister(self, stock_code: str) -> None:
@@ -123,6 +161,22 @@ class TickExitRules:
 
     def has_entry(self, stock_code: str) -> bool:
         return stock_code in self._entries
+
+    def update_entry_price(self, stock_code: str, new_buy_price: float) -> bool:
+        """기존 entry 의 buy_price 를 새 값으로 갱신 (unconfirmed→filled 승격 등).
+
+        unconfirmed 매수는 register_entry 시 event.price 로 등록되는데, 이후 KIS
+        잔고 sync 가 holding.average_buy_price 를 실 체결가로 보정해도 tick_exit_rules
+        의 buy_price 는 그대로라 SL/TP %가 어긋남. 0.1% 이상 차이가 나면 갱신.
+        Returns: 실제 갱신했으면 True.
+        """
+        state = self._entries.get(stock_code)
+        if state is None or new_buy_price <= 0 or state.buy_price <= 0:
+            return False
+        if abs(new_buy_price - state.buy_price) / state.buy_price < 0.001:
+            return False
+        state.buy_price = new_buy_price
+        return True
 
     def check_exit(self, stock_code: str, current_price: float, now: datetime | None = None) -> TickExitSignal | None:
         state = self._entries.get(stock_code)
@@ -166,10 +220,18 @@ class TickExitRules:
                 target_price=current_price,
             )
 
+        # min_hold_floor 미만은 시간 기반 청산 차단 — SL/TP 는 위에서 이미 처리됨.
+        # 진입 직후 elapsed 계산 오류(고아 holding 재등록 race 등) 또는 호가 노이즈로
+        # 인한 즉시 손절 방지. 가격 사실(SL/TP) 은 막지 않는다.
+        if elapsed < self._min_hold_floor_sec:
+            return None
+
         # 모멘텀 소멸 조기 탈출 (마하세븐: 1~2분 상승 못하면 손절)
         # N초 경과 + 손실이 min_loss_pct 이하로 확대됐을 때만 발동.
         # pnl=0 근처에서는 반등 여지가 있으므로 timeout까지 대기한다 (수익 기회 보존).
-        if elapsed >= self._no_momentum_sec and pnl_pct <= self._no_momentum_min_loss_pct:
+        # 임계는 신호별 차등(state.no_momentum_*) — 추세 신호는 빠른 손절,
+        # 역추세/반등 신호는 평균회귀 인내를 위해 시간/손실 임계 완화.
+        if elapsed >= state.no_momentum_sec and pnl_pct <= state.no_momentum_min_loss_pct:
             return TickExitSignal(
                 stock_code=stock_code,
                 reason="tick_no_momentum",
