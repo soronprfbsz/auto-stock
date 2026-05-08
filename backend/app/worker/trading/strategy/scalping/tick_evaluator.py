@@ -96,6 +96,14 @@ MIN_DAY_HIGH_CHANGE_PCT = 0.03  # 고가 기준 +3% 이상 상승
 MIN_5M_UP_CANDLES = 2  # deprecated — 새 게이트는 옵션 B+D 사용
 REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D 사용
 
+# range_bottom_entry 매크로 컨텍스트 게이트 (5/8 09:35 휴림로봇 13,430 사고 대응).
+# range_bottom_entry 는 마이크로(60초) 호가 레인지의 하단을 보지만, 매크로 차트에선
+# 일중 고점 직후 distribution top 부근을 "하단" 으로 오인하는 케이스 다수.
+# 마하세븐 "꺾인 종목 차단" 원칙을 매크로 컨텍스트로 보강.
+RANGE_BOTTOM_TOP_PROXIMITY = 0.95  # 일중 고점의 95% 이상 영역에선 신호 무력화
+RANGE_BOTTOM_DAY_GAIN_CAP = 0.05  # 일중 +5% 이상 누적 상승이면 추격매수 차단
+RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신호 무력화
+
 # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 "호가 갱신 멈춤" 으로 보고 진입 차단.
 # 운영 데이터(2026-05-04) 분석에서 대창(012800)이 30~50 ticks/min 구간에서 손실 누적.
 # 0 = 비활성. 권장: 60 (= 1 tick/sec).
@@ -303,6 +311,53 @@ class TickEventEvaluator:
             and position <= RANGE_BOTTOM_THRESHOLD
             and range_high > current_price * 1.002
         )
+
+    def _check_range_bottom_macro_gates(self, stock_code: str, current_price: float) -> str | None:
+        """range_bottom_entry 신호의 매크로 컨텍스트 게이트.
+
+        마이크로 호가 레인지(60초)의 하단을 보는 range_bottom_entry 가 일중 고점
+        직후 distribution top 부근을 "하단" 으로 오인하는 것을 방지. 5/8 09:35
+        휴림로봇 13,430 진입(일중 고점 13,650 직후) 사고 분석 기반.
+
+        차단 조건 (하나라도 해당하면 차단):
+        1. 일중 고점의 95%+ 영역 — 추세 천장 부근 노이즈 매수 금지
+        2. 직전 5분봉 2개 연속 음봉 — 마하세븐 "꺾인 종목 차단"
+        3. 일중 +5% 이상 누적 상승 — 추격매수 / 낙하칼 위험
+
+        Returns: 차단 사유 (str). 통과면 None.
+        """
+        # 1. 일중 고점 근접도
+        day_high = self._day_high.get(stock_code, 0)
+        if day_high > 0 and current_price > 0:
+            proximity = current_price / day_high
+            if proximity >= RANGE_BOTTOM_TOP_PROXIMITY:
+                return (
+                    f"top_proximity(price={int(current_price)}/high={day_high}="
+                    f"{proximity:.1%}>={RANGE_BOTTOM_TOP_PROXIMITY:.0%})"
+                )
+
+        # 2. 직전 5분봉 N개 연속 음봉
+        candles = self._minute_candles.get(stock_code, [])
+        n_required = RANGE_BOTTOM_BEARISH_CANDLES
+        if len(candles) >= n_required * 5:
+            recent = list(reversed(candles[: n_required * 5]))
+            groups = [recent[i : i + 5] for i in range(0, n_required * 5, 5)]
+            agg = []
+            for g in groups:
+                if len(g) == 5:
+                    agg.append({"open": g[0].open, "close": g[-1].close})
+            if len(agg) >= n_required and all(c["close"] < c["open"] for c in agg):
+                closes_str = ",".join(str(int(c["close"])) for c in agg)
+                return f"consec_bearish_5m({n_required}_bars closes={closes_str})"
+
+        # 3. 일중 누적 상승률 — 추격매수 위험
+        day_open = self._day_open.get(stock_code, 0.0)
+        if day_open > 0 and current_price > 0:
+            gain = (current_price - day_open) / day_open
+            if gain >= RANGE_BOTTOM_DAY_GAIN_CAP:
+                return f"already_up({gain * 100:.1f}%>={RANGE_BOTTOM_DAY_GAIN_CAP * 100:.0f}%_from_open)"
+
+        return None
 
     def _check_5m_uptrend(self, stock_code: str) -> tuple[bool, str]:
         """5분봉 거시 추세 게이트 (마하세븐 원칙 + 눌림목 호환).
@@ -639,10 +694,14 @@ class TickEventEvaluator:
         range_high = window.range_high()
         details["range_width_pct"] = round(range_width, 3)
         details["range_position"] = round(position, 3)
+        # 매크로 컨텍스트 게이트 — 마이크로 호가 레인지 하단 조건이 만족돼도
+        # 일중 고점 직후 / 누적 +5%↑ / 5분봉 연속 음봉 영역에선 신호 차단.
+        macro_block = self._check_range_bottom_macro_gates(stock_code, current_price)
         is_range_bottom = (
             range_width >= RANGE_MIN_WIDTH_PCT
             and position <= RANGE_BOTTOM_THRESHOLD
             and range_high > current_price * 1.002
+            and macro_block is None
         )
         if is_range_bottom:
             matched.append("range_bottom_entry")
@@ -657,6 +716,8 @@ class TickEventEvaluator:
                 fails.append(f"pos={position:.2f}>max={RANGE_BOTTOM_THRESHOLD}")
             if range_high <= current_price * 1.002:
                 fails.append(f"no_upside(high={range_high}<=price×1.002={int(current_price * 1.002)})")
+            if macro_block:
+                fails.append(f"macro_gate({macro_block})")
             return None, "no_range_bottom(" + " ".join(fails) + ")"
         confirm_signals = [s for s in matched if s != "range_bottom_entry"]
         if not confirm_signals:
