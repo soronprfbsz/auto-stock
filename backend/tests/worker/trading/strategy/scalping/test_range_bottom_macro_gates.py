@@ -417,7 +417,7 @@ def test_clean_pullback_passes_all_gates():
 def test_constants_match_intended_values():
     assert RANGE_BOTTOM_BEARISH_CANDLES == 2
     assert RANGE_BOTTOM_STRENGTH_FADE_RATIO == 0.7
-    assert RANGE_BOTTOM_RECENT_FALL_PCT == 0.3  # percent 단위 (price_change_rate 와 동일)
+    assert RANGE_BOTTOM_RECENT_FALL_PCT == 0.5  # percent 단위. 5/8 분석 결과 0.3→0.5 완화.
     assert RANGE_BOTTOM_BUY_RATIO_MIN == 0.35
     assert RANGE_BOTTOM_OB_TREND_MIN == 0.7
     assert RANGE_BOTTOM_BID_WALL_RATIO_MIN == 0.5

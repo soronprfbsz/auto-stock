@@ -107,7 +107,8 @@ REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D �
 # 영역까지 차단하기 때문. 차트 패턴 기반 3가지 미시 신호로 대체.
 RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신호 무력화 (매크로 추세 꺾임)
 RANGE_BOTTOM_STRENGTH_FADE_RATIO = 0.7  # 최근 15s 체결강도 < 60s 평균 × 이 비율 → 차단 (매수세 회복 안 함)
-RANGE_BOTTOM_RECENT_FALL_PCT = 0.3  # 최근 15s 가격 변화 < -이 % → 차단 (바닥 안정화 안 함, 추가 하락 중)
+RANGE_BOTTOM_RECENT_FALL_PCT = 0.5  # 최근 15s 가격 변화 < -이 % → 차단 (바닥 안정화 안 함, 추가 하락 중)
+# 0.3 → 0.5 완화 (5/8 12건 차단 분석 결과 평균 P&L +0.1% 로 게이트 의미 약함 → 노이즈 영역 통과시킴)
 
 # A — trade_sign 기반 매수/매도 체결량 분리 (마하세븐 "매수세 우위 확인")
 # 1차 눌림이면 바닥 부근에서 매수 체결 비율이 회복 (≥ 35%). distribution 이면 매도가 우위.
