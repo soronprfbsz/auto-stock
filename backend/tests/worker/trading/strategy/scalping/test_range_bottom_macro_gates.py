@@ -1,22 +1,28 @@
 """range_bottom_entry 매크로 컨텍스트 게이트 (`_check_range_bottom_macro_gates`) 단위 테스트.
 
-5/8 09:35 휴림로봇 13,430 진입(일중 고점 13,650 직후) 사고 분석에서 range_bottom_entry
-신호가 distribution top 부근에서 잘못 발동되는 케이스 다수 확인. 마이크로 호가 레인지
-하단 조건만으로는 매크로 추세 천장을 구분 못하므로 매크로 게이트 추가:
+마하세븐 "1차 눌림 vs distribution top" 구분을 차트 패턴 3개로 근사:
 
-1. 일중 고점 95%+ 영역 — 추세 천장 부근 노이즈 매수 금지
-2. 직전 5분봉 2개 연속 음봉 — 마하세븐 "꺾인 종목 차단"
+A. 직전 5분봉 2개 연속 음봉 — 매크로 추세 꺾임
+B. 매수 체결강도 약화 — 최근 15s 가 60s 평균의 70% 미만 (매수세 회복 안 함)
+C. 가격 추가 하락 — 최근 15s 변화 < -0.3% (바닥 안정화 안 함)
+
+1차 눌림이면 B/C 모두 통과. distribution 이면 어느 한쪽 이상 실패.
+
+이전 버전의 절대 % 임계(top_proximity 95%) 는 진짜 1차 눌림(고점-1~5%)도
+차단해 마하세븐 정통과 어긋나 폐기.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.common.market.timezone import KST
 from app.worker.trading.strategy.scalping.candle import Candle
 from app.worker.trading.strategy.scalping.tick_evaluator import (
     RANGE_BOTTOM_BEARISH_CANDLES,
-    RANGE_BOTTOM_TOP_PROXIMITY,
+    RANGE_BOTTOM_RECENT_FALL_PCT,
+    RANGE_BOTTOM_STRENGTH_FADE_RATIO,
     TickEventEvaluator,
 )
+from app.worker.trading.strategy.scalping.tick_window import Tick, TickWindow
 
 
 def _make_candle(open_: float, close: float) -> Candle:
@@ -39,43 +45,37 @@ def _make_n_candles(*pairs: tuple[float, float]) -> list[Candle]:
     return list(reversed(candles))
 
 
-# ── 1. 일중 고점 근접도 게이트 ──
+def _seed_window(
+    *,
+    prices_15s: list[int],
+    prices_baseline: list[int],
+    strength_15s: list[float],
+    strength_baseline: list[float],
+    base_time: datetime | None = None,
+) -> TickWindow:
+    """tick window 에 시뮬 틱을 직접 주입 — add_tick 은 항상 datetime.now() 를
+    쓰므로 과거 시간 분포 시뮬용으로 _ticks 리스트에 직접 추가."""
+    base_time = base_time or datetime.now(KST)
+    w = TickWindow(window_sec=60.0)
+    # baseline: 60s ~ 16s 전
+    for i, (p, s) in enumerate(zip(prices_baseline, strength_baseline, strict=True)):
+        ts = base_time - timedelta(seconds=60 - i * (45 / max(len(prices_baseline) - 1, 1)))
+        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign=""))
+    # 최근 15s
+    for i, (p, s) in enumerate(zip(prices_15s, strength_15s, strict=True)):
+        ts = base_time - timedelta(seconds=15 - i * (15 / max(len(prices_15s), 1)))
+        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign=""))
+    # 시간 순 정렬
+    w._ticks.sort(key=lambda t: t.ts)
+    return w
 
 
-def test_top_proximity_blocks_at_peak():
-    """일중 고점 13,650 — 13,300 매수 시도(97.4%) 는 차단."""
-    e = TickEventEvaluator()
-    e._day_high["005930"] = 13650
-    block = e._check_range_bottom_macro_gates("005930", 13300)
-    assert block is not None
-    assert "top_proximity" in block
-
-
-def test_top_proximity_allows_below_threshold():
-    """일중 고점 13,650 — 12,800 매수 시도(93.8%) 는 통과."""
-    e = TickEventEvaluator()
-    e._day_high["005930"] = 13650
-    block = e._check_range_bottom_macro_gates("005930", 12800)
-    # 다른 게이트 위반은 없어야 (day_open 미설정)
-    assert block is None or "top_proximity" not in block
-
-
-def test_top_proximity_no_day_high_skips_check():
-    """일중 고점 미기록(엔진 초기) 시 게이트 1번은 패스 — 데이터 없으면 차단 못함."""
-    e = TickEventEvaluator()
-    # day_high 미설정
-    block = e._check_range_bottom_macro_gates("005930", 13000)
-    # day_open 도 없으니 모두 통과
-    assert block is None
-
-
-# ── 2. 5분봉 2개 연속 음봉 게이트 ──
+# ── A. 5분봉 2개 연속 음봉 게이트 ──
 
 
 def test_consec_bearish_blocks_two_bearish():
-    """직전 5분봉 2개 모두 음봉이면 차단."""
     e = TickEventEvaluator()
-    # 그룹 1(과거): open=100, close=98 (음봉), 그룹 2(최신): open=98, close=96 (음봉)
+    # 그룹 1(과거): open=100→close=98 (음봉), 그룹 2(최신): open=98→close=96 (음봉)
     e._minute_candles["005930"] = _make_n_candles((100, 98), (98, 96))
     block = e._check_range_bottom_macro_gates("005930", 96)
     assert block is not None
@@ -83,63 +83,140 @@ def test_consec_bearish_blocks_two_bearish():
 
 
 def test_consec_bearish_passes_when_last_bullish():
-    """직전 5분봉이 양봉이면 통과 (한쪽만 음봉이면 눌림목 가능성)."""
     e = TickEventEvaluator()
     e._minute_candles["005930"] = _make_n_candles((100, 98), (98, 100))
     block = e._check_range_bottom_macro_gates("005930", 100)
     assert block is None or "consec_bearish" not in block
 
 
-def test_consec_bearish_passes_when_first_bullish():
-    """과거 5분봉이 양봉이면 통과 (최신만 음봉)."""
-    e = TickEventEvaluator()
-    e._minute_candles["005930"] = _make_n_candles((100, 102), (102, 100))
-    block = e._check_range_bottom_macro_gates("005930", 100)
-    assert block is None or "consec_bearish" not in block
-
-
 def test_consec_bearish_insufficient_candles_skips():
-    """5분봉 2개 미만이면 게이트 자체 비활성 (보수적, false-block 방지)."""
     e = TickEventEvaluator()
     e._minute_candles["005930"] = _make_n_candles((100, 98))  # 5개 1분봉만
     block = e._check_range_bottom_macro_gates("005930", 98)
     assert block is None or "consec_bearish" not in block
 
 
-# ── 통합 시나리오: 5/8 09:35 휴림로봇 사고 재현 ──
+# ── B. 매수 체결강도 약화 게이트 ──
 
 
-def test_real_incident_huirim_robot_blocked():
-    """5/8 09:35 휴림로봇 13,430 매수 시도 — 일중 고점 13,650 (98.4%) + 직전 음봉 2개.
-
-    실제 사고: 매수 직후 -0.52% 손절, 이후 추가 -3% 하락. 두 게이트 중 하나만
-    걸려도 차단됨 (top_proximity 가 가장 강력).
-    """
+def test_strength_fading_blocks():
+    """최근 15s 체결강도 50 < baseline 100 × 0.7 = 70 → 차단."""
     e = TickEventEvaluator()
-    e._day_high["090710"] = 13650
+    w = _seed_window(
+        prices_15s=[100] * 15,
+        prices_baseline=[100] * 45,
+        strength_15s=[50.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 100)
+    assert block is not None
+    assert "strength_fading" in block
+
+
+def test_strength_recovering_passes():
+    """최근 15s 체결강도 90 ≥ baseline 100 × 0.7 = 70 → 통과 (회복 중)."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[100] * 15,
+        prices_baseline=[100] * 45,
+        strength_15s=[90.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 100)
+    assert block is None or "strength" not in block
+
+
+def test_strength_skipped_with_insufficient_ticks():
+    """tick_count < 10 이면 데이터 부족으로 게이트 비활성."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[100] * 3,
+        prices_baseline=[100] * 5,
+        strength_15s=[10.0] * 3,
+        strength_baseline=[100.0] * 5,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 100)
+    # tick_count=8 < 10 → 차단 안 함
+    assert block is None or "strength" not in block
+
+
+# ── C. 가격 추가 하락 게이트 ──
+
+
+def test_still_falling_blocks():
+    """최근 15s 가격 변화 -0.5% < -0.3% 임계 → 차단."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[100, 100, 100, 100, 100, 100, 100, 99, 99, 99, 98, 98, 98, 98, 99],  # 100→99 (-1%)
+        prices_baseline=[100] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 99)
+    # price_change_rate(15s) = (99-100)/100 = -1% < -0.3%
+    assert block is not None
+    assert "still_falling" in block
+
+
+def test_stabilized_passes():
+    """최근 15s 가격 변화 -0.1% ≥ -0.3% → 통과 (안정화)."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[1000, 1000, 1000, 999, 999, 999, 999, 999, 1000, 1000, 999, 999, 999, 999, 999],
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 999)
+    # price_change_rate(15s) = (999-1000)/1000 = -0.1% ≥ -0.3% → 통과
+    assert block is None or "still_falling" not in block
+
+
+# ── 통합 시나리오 ──
+
+
+def test_real_incident_huirim_robot_blocked_by_consec_bearish():
+    """5/8 09:35 휴림로봇 사례 — 직전 5분봉 음봉 2개 → A 게이트 차단."""
+    e = TickEventEvaluator()
     e._minute_candles["090710"] = _make_n_candles((13600, 13500), (13500, 13430))
     block = e._check_range_bottom_macro_gates("090710", 13430)
     assert block is not None
+    assert "consec_bearish_5m" in block
 
 
-def test_real_incident_clean_pullback_blocked_by_top_proximity():
-    """대조 케이스 — 일중 고점 12,800 / 현재 12,500 (97.7%) 라 게이트 1 차단."""
+def test_distribution_pattern_blocked_by_strength_fade():
+    """distribution: 음봉은 1개만이라 A 통과, 그러나 매수세 약화 → B 차단."""
     e = TickEventEvaluator()
-    e._day_high["090710"] = 12800
-    e._minute_candles["090710"] = _make_n_candles((12300, 12700), (12700, 12500))
-    # 12500 / 12800 = 97.7% → top_proximity 차단됨
-    block = e._check_range_bottom_macro_gates("090710", 12500)
+    e._minute_candles["005930"] = _make_n_candles((100, 102), (102, 99))  # 1개만 음봉
+    w = _seed_window(
+        prices_15s=[100] * 15,
+        prices_baseline=[100] * 45,
+        strength_15s=[40.0] * 15,
+        strength_baseline=[120.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 100)
     assert block is not None
-    assert "top_proximity" in block
+    assert "strength_fading" in block
 
 
-def test_truly_safe_zone():
-    """진짜 안전 영역: 모든 게이트 통과 (94.6% 근접 + 양봉 1 / 음봉 1)."""
+def test_clean_pullback_passes_all_gates():
+    """진짜 1차 눌림: 양봉 패턴 + 매수세 회복 + 안정화 → 모든 게이트 통과."""
     e = TickEventEvaluator()
-    e._day_high["005930"] = 13000
-    e._minute_candles["005930"] = _make_n_candles((12500, 12700), (12700, 12500))
-    # 12300 / 13000 = 94.6% 통과, 음봉 1개만 통과
-    block = e._check_range_bottom_macro_gates("005930", 12300)
+    e._minute_candles["005930"] = _make_n_candles((100, 102), (102, 100))  # 1차 눌림 패턴
+    w = _seed_window(
+        prices_15s=[1000, 1000, 999, 999, 1000, 1000, 1000, 1000, 1001, 1001, 1000, 1000, 1001, 1001, 1000],
+        prices_baseline=[1000] * 45,
+        strength_15s=[110.0] * 15,
+        strength_baseline=[120.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 1000)
     assert block is None
 
 
@@ -147,6 +224,6 @@ def test_truly_safe_zone():
 
 
 def test_constants_match_intended_values():
-    """게이트 임계값이 변경 의도와 일치."""
-    assert RANGE_BOTTOM_TOP_PROXIMITY == 0.95
     assert RANGE_BOTTOM_BEARISH_CANDLES == 2
+    assert RANGE_BOTTOM_STRENGTH_FADE_RATIO == 0.7
+    assert RANGE_BOTTOM_RECENT_FALL_PCT == 0.3  # percent 단위 (price_change_rate 와 동일)

@@ -97,11 +97,16 @@ MIN_5M_UP_CANDLES = 2  # deprecated — 새 게이트는 옵션 B+D 사용
 REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D 사용
 
 # range_bottom_entry 매크로 컨텍스트 게이트 (5/8 09:35 휴림로봇 13,430 사고 대응).
-# range_bottom_entry 는 마이크로(60초) 호가 레인지의 하단을 보지만, 매크로 차트에선
-# 일중 고점 직후 distribution top 부근을 "하단" 으로 오인하는 케이스 다수.
-# 마하세븐 "꺾인 종목 차단" 원칙을 매크로 컨텍스트로 보강.
-RANGE_BOTTOM_TOP_PROXIMITY = 0.95  # 일중 고점의 95% 이상 영역에선 신호 무력화
-RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신호 무력화
+# 마하세븐 "1차 눌림 vs distribution top" 구분 — 차트 패턴 기반.
+#
+# 1차 눌림 (매수 시점): 매도세 약화, 매수세 회복, 가격 안정화
+# distribution top (천장 매수): 매도세 지속, 매수세 약화, 가격 추가 하락
+#
+# 절대 % 임계(고점 근접도)는 마하세븐 정통과 어긋나 폐기 — 진짜 1차 눌림(고점-1~5%)
+# 영역까지 차단하기 때문. 차트 패턴 기반 3가지 미시 신호로 대체.
+RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신호 무력화 (매크로 추세 꺾임)
+RANGE_BOTTOM_STRENGTH_FADE_RATIO = 0.7  # 최근 15s 체결강도 < 60s 평균 × 이 비율 → 차단 (매수세 회복 안 함)
+RANGE_BOTTOM_RECENT_FALL_PCT = 0.3  # 최근 15s 가격 변화 < -이 % → 차단 (바닥 안정화 안 함, 추가 하락 중)
 
 # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 "호가 갱신 멈춤" 으로 보고 진입 차단.
 # 운영 데이터(2026-05-04) 분석에서 대창(012800)이 30~50 ticks/min 구간에서 손실 누적.
@@ -312,29 +317,22 @@ class TickEventEvaluator:
         )
 
     def _check_range_bottom_macro_gates(self, stock_code: str, current_price: float) -> str | None:
-        """range_bottom_entry 신호의 매크로 컨텍스트 게이트.
+        """range_bottom_entry 신호의 차트 패턴 기반 매크로 게이트.
 
         마이크로 호가 레인지(60초)의 하단을 보는 range_bottom_entry 가 일중 고점
-        직후 distribution top 부근을 "하단" 으로 오인하는 것을 방지. 5/8 09:35
-        휴림로봇 13,430 진입(일중 고점 13,650 직후) 사고 분석 기반.
+        직후 distribution top 부근을 "하단" 으로 오인하는 것을 방지. 마하세븐
+        "1차 눌림 vs distribution top" 구분을 차트 패턴 3개로 근사:
 
-        차단 조건 (하나라도 해당하면 차단):
-        1. 일중 고점의 95%+ 영역 — 추세 천장 부근 노이즈 매수 금지
-        2. 직전 5분봉 2개 연속 음봉 — 마하세븐 "꺾인 종목 차단"
+        A. 직전 5분봉 2개 연속 음봉 — 매크로 추세 꺾임 ("꺾인 종목 대기")
+        B. 매수 체결강도 약화 — 최근 15s 가 60s 평균의 70% 미만 (매수세 회복 안 함)
+        C. 가격 추가 하락 — 최근 15s 변화 < -0.3% (바닥 안정화 안 함)
+
+        1차 눌림이면 B/C 모두 통과 (매수세 회복 + 가격 안정화).
+        distribution 면 어느 한쪽 이상 실패 (매도세 지속).
 
         Returns: 차단 사유 (str). 통과면 None.
         """
-        # 1. 일중 고점 근접도
-        day_high = self._day_high.get(stock_code, 0)
-        if day_high > 0 and current_price > 0:
-            proximity = current_price / day_high
-            if proximity >= RANGE_BOTTOM_TOP_PROXIMITY:
-                return (
-                    f"top_proximity(price={int(current_price)}/high={day_high}="
-                    f"{proximity:.1%}>={RANGE_BOTTOM_TOP_PROXIMITY:.0%})"
-                )
-
-        # 2. 직전 5분봉 N개 연속 음봉
+        # A. 5분봉 2개 연속 음봉 — 매크로 거시 추세
         candles = self._minute_candles.get(stock_code, [])
         n_required = RANGE_BOTTOM_BEARISH_CANDLES
         if len(candles) >= n_required * 5:
@@ -347,6 +345,30 @@ class TickEventEvaluator:
             if len(agg) >= n_required and all(c["close"] < c["open"] for c in agg):
                 closes_str = ",".join(str(int(c["close"])) for c in agg)
                 return f"consec_bearish_5m({n_required}_bars closes={closes_str})"
+
+        # B/C — tick window 기반 미시 패턴
+        window = self._tick_windows.get(stock_code)
+        if window is None or window.tick_count < 10:
+            return None  # 데이터 부족 — 차단 안 함 (보수적, false-block 방지)
+
+        # B. 매수 체결강도 회복 체크
+        # 1차 눌림이면 바닥 부근에서 매수세 다시 들어오기 시작 → recent ≈ baseline
+        # distribution 이면 매수세 점진 약화 → recent < baseline × 0.7
+        recent_strength = window.avg_exec_strength(15.0)
+        baseline_strength = window.avg_exec_strength()
+        if baseline_strength > 0 and recent_strength < baseline_strength * RANGE_BOTTOM_STRENGTH_FADE_RATIO:
+            return (
+                f"strength_fading(recent_15s={recent_strength:.0f}<"
+                f"baseline_60s×{RANGE_BOTTOM_STRENGTH_FADE_RATIO:.1f}="
+                f"{baseline_strength * RANGE_BOTTOM_STRENGTH_FADE_RATIO:.0f})"
+            )
+
+        # C. 가격 추가 하락 체크 (price_change_rate 는 percent 단위 반환 — × 100 불필요)
+        # 1차 눌림이면 바닥 부근 도달 후 횡보/안정화 → 최근 15s 변화 ~ 0%
+        # distribution 이면 추가 하락 진행 → 최근 15s 변화 < -0.3%
+        recent_change_pct = window.price_change_rate(15.0)
+        if recent_change_pct < -RANGE_BOTTOM_RECENT_FALL_PCT:
+            return f"still_falling(15s_change={recent_change_pct:.2f}%<-{RANGE_BOTTOM_RECENT_FALL_PCT:.1f}%)"
 
         return None
 
