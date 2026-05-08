@@ -217,16 +217,19 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
               <button
                 key={s.stockCode}
                 onClick={() => setSelectedStock({ code: s.stockCode, name: s.stockName, pipelineId: s.latestPipelineId, strategyType: s.strategyType })}
-                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between hover:bg-elevated/50 transition-colors"
+                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-elevated/50 transition-colors"
                 style={sColor ? { borderLeftWidth: 2, borderLeftColor: `${sColor}60` } : undefined}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-semibold text-sm">{s.stockName || s.stockCode}</span>
-                  <span className="text-tx-3 text-xs num">{s.stockCode}</span>
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="font-semibold text-sm truncate">{s.stockName || s.stockCode}</span>
+                  <span className="text-tx-3 text-xs num shrink-0">{s.stockCode}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  {/* 사유 텍스트 — 모바일은 숨김, md(768px)+ 부터 표시 (1.5배: 200→300px) */}
                   {s.latestBlockReason && (
-                    <span className="text-tx-3 text-[10px] max-w-[200px] truncate">{s.latestBlockReason}</span>
+                    <span className="hidden md:inline-block text-tx-3 text-[10px] max-w-[300px] truncate">
+                      {s.latestBlockReason}
+                    </span>
                   )}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
                   <ChevronRight size={14} className="text-tx-4" />
