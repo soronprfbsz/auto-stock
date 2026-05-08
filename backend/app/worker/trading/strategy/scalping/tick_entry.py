@@ -211,13 +211,18 @@ class TickEntryExecutor:
                     actual_price=actual_price,
                     slippage_pct=round((actual_price - order_price) / order_price * 100, 3),
                 )
+        # entry_time 은 함수 시작 시점의 stale `now` 가 아니라 *현재* 시각으로 등록.
+        # try_enter 내부의 KIS 호출(rate limit retry 포함)이 90s+ 걸리면 stale `now` 를
+        # 그대로 쓸 경우 elapsed 가 처음부터 90초 이상으로 계산되어 BE+/timeout 즉발하는
+        # false-trigger 발생 (5/8 11:14 모베이스전자, 11:44 현대무벡스, 11:51 휴림로봇 사례).
+        entry_time = datetime.now(KST)
         self._exit_rules.register_entry(
             stock_code,
             event.primary_signal(),
             float(actual_price),
-            now,
+            entry_time,
         )
-        self._cb.record_entry(stock_code, now)
+        self._cb.record_entry(stock_code, entry_time)
 
         if capital_manager:
             await capital_manager.reserve(strategy_type, trade.price * trade.quantity)
