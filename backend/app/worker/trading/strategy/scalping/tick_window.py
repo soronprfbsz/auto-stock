@@ -114,6 +114,33 @@ class TickWindow:
         cutoff = datetime.now(KST) - timedelta(seconds=last_seconds)
         return sum(1 for t in self._ticks if t.ts >= cutoff)
 
+    def buy_volume(self, last_seconds: float | None = None) -> int:
+        """체결 sign="1" (매수 체결) 의 volume 합. last_seconds=None 이면 전체 윈도우."""
+        if last_seconds is None:
+            return sum(t.volume for t in self._ticks if t.trade_sign == "1")
+        cutoff = datetime.now(KST) - timedelta(seconds=last_seconds)
+        return sum(t.volume for t in self._ticks if t.trade_sign == "1" and t.ts >= cutoff)
+
+    def sell_volume(self, last_seconds: float | None = None) -> int:
+        """체결 sign="5" (매도 체결) 의 volume 합. last_seconds=None 이면 전체 윈도우."""
+        if last_seconds is None:
+            return sum(t.volume for t in self._ticks if t.trade_sign == "5")
+        cutoff = datetime.now(KST) - timedelta(seconds=last_seconds)
+        return sum(t.volume for t in self._ticks if t.trade_sign == "5" and t.ts >= cutoff)
+
+    def buy_volume_ratio(self, last_seconds: float | None = None) -> float | None:
+        """매수 체결 / (매수 + 매도) 체결 비율. 데이터 없으면 None.
+
+        1.0 = 매수만, 0.0 = 매도만, 0.5 = 균형.
+        marker 체결(trade_sign 미지정) 은 분모/분자에 포함 안 됨 — 매수/매도 우세 판정에 영향 없음.
+        """
+        buy = self.buy_volume(last_seconds)
+        sell = self.sell_volume(last_seconds)
+        total = buy + sell
+        if total <= 0:
+            return None
+        return buy / total
+
     def avg_exec_strength(self, last_seconds: float | None = None) -> float:
         """체결강도 평균. 데이터 없으면 0.0."""
         seq = (

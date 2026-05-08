@@ -12,12 +12,17 @@ C. 가격 추가 하락 — 최근 15s 변화 < -0.3% (바닥 안정화 안 함)
 차단해 마하세븐 정통과 어긋나 폐기.
 """
 
+from collections import deque
 from datetime import datetime, timedelta
 
 from app.common.market.timezone import KST
 from app.worker.trading.strategy.scalping.candle import Candle
+from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
 from app.worker.trading.strategy.scalping.tick_evaluator import (
     RANGE_BOTTOM_BEARISH_CANDLES,
+    RANGE_BOTTOM_BID_WALL_RATIO_MIN,
+    RANGE_BOTTOM_BUY_RATIO_MIN,
+    RANGE_BOTTOM_OB_TREND_MIN,
     RANGE_BOTTOM_RECENT_FALL_PCT,
     RANGE_BOTTOM_STRENGTH_FADE_RATIO,
     TickEventEvaluator,
@@ -51,23 +56,45 @@ def _seed_window(
     prices_baseline: list[int],
     strength_15s: list[float],
     strength_baseline: list[float],
+    signs_15s: list[str] | None = None,
     base_time: datetime | None = None,
 ) -> TickWindow:
     """tick window 에 시뮬 틱을 직접 주입 — add_tick 은 항상 datetime.now() 를
-    쓰므로 과거 시간 분포 시뮬용으로 _ticks 리스트에 직접 추가."""
+    쓰므로 과거 시간 분포 시뮬용으로 _ticks 리스트에 직접 추가.
+
+    signs_15s: 최근 15s 의 trade_sign 리스트. 미지정 시 모두 "1"(매수) — 기본값으로
+    sell-dominated 게이트 false-trigger 방지.
+    """
     base_time = base_time or datetime.now(KST)
     w = TickWindow(window_sec=60.0)
-    # baseline: 60s ~ 16s 전
+    if signs_15s is None:
+        signs_15s = ["1"] * len(prices_15s)
+    # baseline: 60s ~ 16s 전 (모두 매수 — strength 외 게이트 영향 차단)
     for i, (p, s) in enumerate(zip(prices_baseline, strength_baseline, strict=True)):
         ts = base_time - timedelta(seconds=60 - i * (45 / max(len(prices_baseline) - 1, 1)))
-        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign=""))
+        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign="1"))
     # 최근 15s
-    for i, (p, s) in enumerate(zip(prices_15s, strength_15s, strict=True)):
+    for i, (p, s, sign) in enumerate(zip(prices_15s, strength_15s, signs_15s, strict=True)):
         ts = base_time - timedelta(seconds=15 - i * (15 / max(len(prices_15s), 1)))
-        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign=""))
+        w._ticks.append(Tick(ts=ts, price=p, volume=100, trade_value=p * 100, exec_strength=s, trade_sign=sign))
     # 시간 순 정렬
     w._ticks.sort(key=lambda t: t.ts)
     return w
+
+
+def _make_orderbook(*, bid_qty1: int, ask_qty1: int, bid_qty2: int = 0, ask_qty2: int = 0) -> OrderbookSnapshot:
+    """1~2단 호가 잔량만 채워 OrderbookSnapshot 생성."""
+    bid_qtys = [bid_qty1, bid_qty2] + [0] * 8
+    ask_qtys = [ask_qty1, ask_qty2] + [0] * 8
+    return OrderbookSnapshot(
+        ts=datetime.now(KST),
+        ask_prices=[10000 + i for i in range(10)],
+        bid_prices=[9999 - i for i in range(10)],
+        ask_qtys=ask_qtys,
+        bid_qtys=bid_qtys,
+        total_ask_qty=sum(ask_qtys),
+        total_bid_qty=sum(bid_qtys),
+    )
 
 
 # ── A. 5분봉 2개 연속 음봉 게이트 ──
@@ -177,6 +204,164 @@ def test_stabilized_passes():
     assert block is None or "still_falling" not in block
 
 
+# ── D. 매수/매도 체결량 분리 (trade_sign) ──
+
+
+def test_sell_dominated_blocks():
+    """최근 15s 매수 비율 < 0.35 → 매도세 우세 차단."""
+    e = TickEventEvaluator()
+    # 매수 5개, 매도 10개 (15초 내). buy_ratio = 5/15 = 0.33 < 0.35
+    signs = ["1"] * 5 + ["5"] * 10
+    w = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+        signs_15s=signs,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is not None
+    assert "sell_dominated" in block
+
+
+def test_buy_dominated_passes():
+    """매수 우세 (≥ 35%) → D 통과."""
+    e = TickEventEvaluator()
+    signs = ["1"] * 8 + ["5"] * 7  # 8/15 = 0.53
+    w = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+        signs_15s=signs,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is None or "sell_dominated" not in block
+
+
+def test_no_signed_ticks_skips():
+    """trade_sign 미지정 (marker 체결만) → 분모 0 → 게이트 비활성."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+        signs_15s=[""] * 15,  # 모두 미지정
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is None or "sell_dominated" not in block
+
+
+# ── E. 호가 imbalance 시계열 추세 ──
+
+
+def test_orderbook_trend_blocks_sustained_sell():
+    """최근 5개 imbalance 평균 < 0.7 → 매도세 지속 차단."""
+    e = TickEventEvaluator()
+    # imbalance = bid/ask. 5개 모두 0.5 → 평균 0.5 < 0.7 → 차단
+    history: deque[OrderbookSnapshot] = deque(maxlen=20)
+    for _ in range(5):
+        history.append(_make_orderbook(bid_qty1=500, ask_qty1=1000))  # imbalance ~0.5
+    e._orderbook_history["005930"] = history
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=500, ask_qty1=1000)
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    # bid_wall_ratio = 500/1000 = 0.5 → F도 같이 트리거 가능. 어느 것이든 차단되면 OK.
+    assert block is not None
+
+
+def test_orderbook_trend_passes_when_balanced():
+    """최근 5개 imbalance 평균 ≥ 0.7 → 통과."""
+    e = TickEventEvaluator()
+    history: deque[OrderbookSnapshot] = deque(maxlen=20)
+    for _ in range(5):
+        history.append(_make_orderbook(bid_qty1=900, ask_qty1=1000))  # imbalance ~0.9
+    e._orderbook_history["005930"] = history
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=900, ask_qty1=1000)
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is None
+
+
+def test_orderbook_trend_skipped_with_few_snapshots():
+    """5개 미만 스냅샷 → 게이트 비활성 (데이터 부족)."""
+    e = TickEventEvaluator()
+    history: deque[OrderbookSnapshot] = deque(maxlen=20)
+    for _ in range(3):
+        history.append(_make_orderbook(bid_qty1=100, ask_qty1=10000))
+    e._orderbook_history["005930"] = history
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=100, ask_qty1=10000)
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    # F 는 트리거되지만 (bid 100/ask 10000=0.01<0.5), E 는 데이터 부족으로 비활성
+    if block:
+        assert "sell_pressure_sustained" not in block
+
+
+# ── F. 매수 1단 호가 잔량 두께 ──
+
+
+def test_thin_bid_wall_blocks():
+    """매수 1단 잔량 / 매도 1단 잔량 < 0.5 → 지지선 약함 차단."""
+    e = TickEventEvaluator()
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=300, ask_qty1=1000)  # 0.3 < 0.5
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is not None
+    assert "thin_bid_wall" in block
+
+
+def test_thick_bid_wall_passes():
+    """매수 1단 / 매도 1단 ≥ 0.5 → 통과."""
+    e = TickEventEvaluator()
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=600, ask_qty1=1000)  # 0.6 ≥ 0.5
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is None or "thin_bid_wall" not in block
+
+
+def test_no_orderbook_skips_bid_wall_check():
+    """호가 미수신 → 게이트 비활성."""
+    e = TickEventEvaluator()
+    e._tick_windows["005930"] = _seed_window(
+        prices_15s=[1000] * 15,
+        prices_baseline=[1000] * 45,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    block = e._check_range_bottom_macro_gates("005930", 1000)
+    assert block is None or "thin_bid_wall" not in block
+
+
 # ── 통합 시나리오 ──
 
 
@@ -206,7 +391,7 @@ def test_distribution_pattern_blocked_by_strength_fade():
 
 
 def test_clean_pullback_passes_all_gates():
-    """진짜 1차 눌림: 양봉 패턴 + 매수세 회복 + 안정화 → 모든 게이트 통과."""
+    """진짜 1차 눌림: 양봉 패턴 + 매수세 회복 + 안정화 + 호가 우세 + 두꺼운 매수벽 → 모든 게이트 통과."""
     e = TickEventEvaluator()
     e._minute_candles["005930"] = _make_n_candles((100, 102), (102, 100))  # 1차 눌림 패턴
     w = _seed_window(
@@ -214,8 +399,14 @@ def test_clean_pullback_passes_all_gates():
         prices_baseline=[1000] * 45,
         strength_15s=[110.0] * 15,
         strength_baseline=[120.0] * 45,
+        signs_15s=["1"] * 10 + ["5"] * 5,  # 매수 우세 (10/15=0.67)
     )
     e._tick_windows["005930"] = w
+    history: deque[OrderbookSnapshot] = deque(maxlen=20)
+    for _ in range(5):
+        history.append(_make_orderbook(bid_qty1=900, ask_qty1=1000))  # imbalance ~0.9
+    e._orderbook_history["005930"] = history
+    e._orderbooks["005930"] = _make_orderbook(bid_qty1=900, ask_qty1=1000)  # bid_wall ratio 0.9
     block = e._check_range_bottom_macro_gates("005930", 1000)
     assert block is None
 
@@ -227,3 +418,6 @@ def test_constants_match_intended_values():
     assert RANGE_BOTTOM_BEARISH_CANDLES == 2
     assert RANGE_BOTTOM_STRENGTH_FADE_RATIO == 0.7
     assert RANGE_BOTTOM_RECENT_FALL_PCT == 0.3  # percent 단위 (price_change_rate 와 동일)
+    assert RANGE_BOTTOM_BUY_RATIO_MIN == 0.35
+    assert RANGE_BOTTOM_OB_TREND_MIN == 0.7
+    assert RANGE_BOTTOM_BID_WALL_RATIO_MIN == 0.5

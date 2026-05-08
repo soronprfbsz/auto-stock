@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -108,6 +109,20 @@ RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신�
 RANGE_BOTTOM_STRENGTH_FADE_RATIO = 0.7  # 최근 15s 체결강도 < 60s 평균 × 이 비율 → 차단 (매수세 회복 안 함)
 RANGE_BOTTOM_RECENT_FALL_PCT = 0.3  # 최근 15s 가격 변화 < -이 % → 차단 (바닥 안정화 안 함, 추가 하락 중)
 
+# A — trade_sign 기반 매수/매도 체결량 분리 (마하세븐 "매수세 우위 확인")
+# 1차 눌림이면 바닥 부근에서 매수 체결 비율이 회복 (≥ 35%). distribution 이면 매도가 우위.
+RANGE_BOTTOM_BUY_RATIO_MIN = 0.35  # 최근 15s 매수 체결 비율 < 이 값 → 차단
+
+# B — 호가 imbalance 시계열 추세 (마하세븐 "호가창 흐름")
+# 단발 imbalance 가 아닌 *지속성* 으로 매도세 판단.
+# 1차 눌림이면 imbalance 회복 추세. distribution 이면 매도 우세 지속.
+ORDERBOOK_HISTORY_MAXLEN = 20  # 호가 스냅샷 deque 최대 길이 (~10s, 호가 0.5s 간격 가정)
+RANGE_BOTTOM_OB_TREND_MIN = 0.7  # 최근 5개 imbalance 평균 < 이 값 → 차단 (매도세 지속)
+
+# E — 매수 1단 호가 잔량 두께 (마하세븐 "지지선 강도")
+# 매수 1단 잔량이 매도 1단의 X% 미만이면 지지선 약함 → 차단.
+RANGE_BOTTOM_BID_WALL_RATIO_MIN = 0.5  # bid_qtys[0] / ask_qtys[0] < 이 값 → 차단
+
 # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 "호가 갱신 멈춤" 으로 보고 진입 차단.
 # 운영 데이터(2026-05-04) 분석에서 대창(012800)이 30~50 ticks/min 구간에서 손실 누적.
 # 0 = 비활성. 권장: 60 (= 1 tick/sec).
@@ -193,6 +208,9 @@ class TickEventEvaluator:
         self._min_price = max(0, int(min_price))
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
+        # 호가 시계열 — 최근 N개 스냅샷(약 10s 분량). imbalance 추세 추적용.
+        # 5/8 사고 분석 후 추가 — 단발 imbalance 가 아닌 *지속성* 으로 매도세 판단.
+        self._orderbook_history: dict[str, deque[OrderbookSnapshot]] = {}
         self._prev_close: dict[str, float] = {}
         self._day_avg_volume: dict[str, int] = {}
         self._day_high: dict[str, int] = {}
@@ -370,6 +388,35 @@ class TickEventEvaluator:
         if recent_change_pct < -RANGE_BOTTOM_RECENT_FALL_PCT:
             return f"still_falling(15s_change={recent_change_pct:.2f}%<-{RANGE_BOTTOM_RECENT_FALL_PCT:.1f}%)"
 
+        # D. 매수/매도 체결량 분리 — 매수세 회복 직접 측정 (마하세븐 "매수세 우위")
+        # 1차 눌림이면 바닥 부근에서 매수 체결 비율 회복 (≥ 35%).
+        # distribution 이면 매도 체결 우세 지속.
+        buy_ratio = window.buy_volume_ratio(15.0)
+        if buy_ratio is not None and buy_ratio < RANGE_BOTTOM_BUY_RATIO_MIN:
+            return f"sell_dominated(buy_ratio_15s={buy_ratio:.2f}<min={RANGE_BOTTOM_BUY_RATIO_MIN:.2f})"
+
+        # E. 호가 imbalance 시계열 추세 (마하세븐 "호가창 흐름의 지속성")
+        # 단발이 아닌 최근 5개 스냅샷 평균으로 매도세 *지속성* 판정.
+        ob_history = self._orderbook_history.get(stock_code)
+        if ob_history and len(ob_history) >= 5:
+            recent_5 = list(ob_history)[-5:]
+            avg_imbalance = sum(s.imbalance_ratio(depth=2) for s in recent_5) / 5
+            if avg_imbalance < RANGE_BOTTOM_OB_TREND_MIN:
+                return (
+                    f"sell_pressure_sustained(imbalance_5s_avg={avg_imbalance:.2f}<min={RANGE_BOTTOM_OB_TREND_MIN:.2f})"
+                )
+
+        # F. 매수 1단 호가 잔량 두께 (마하세븐 "지지선 강도")
+        # 매수 1단 잔량이 매도 1단의 50% 미만이면 매도 압력 우세, 지지선 약함.
+        ob = self._orderbooks.get(stock_code)
+        if ob is not None and ob.ask_qtys[0] > 0:
+            bid_wall_ratio = ob.bid_qtys[0] / ob.ask_qtys[0]
+            if bid_wall_ratio < RANGE_BOTTOM_BID_WALL_RATIO_MIN:
+                return (
+                    f"thin_bid_wall(bid1={ob.bid_qtys[0]}/ask1={ob.ask_qtys[0]}="
+                    f"{bid_wall_ratio:.2f}<{RANGE_BOTTOM_BID_WALL_RATIO_MIN:.2f})"
+                )
+
         return None
 
     def _check_5m_uptrend(self, stock_code: str) -> tuple[bool, str]:
@@ -460,12 +507,19 @@ class TickEventEvaluator:
         snapshot = parse_orderbook(parsed)
         if snapshot is not None:
             self._orderbooks[stock_code] = snapshot
+            # 시계열 deque 에도 push (maxlen=20 ≈ 10s 분량 — 호가 갱신 주기 ~0.5s 가정)
+            history = self._orderbook_history.get(stock_code)
+            if history is None:
+                history = deque(maxlen=ORDERBOOK_HISTORY_MAXLEN)
+                self._orderbook_history[stock_code] = history
+            history.append(snapshot)
 
     def reset(self, stock_code: str) -> None:
         """웹소켓 재연결 시 호출 — 해당 종목 상태 플러시."""
         if stock_code in self._tick_windows:
             self._tick_windows[stock_code].clear()
         self._orderbooks.pop(stock_code, None)
+        self._orderbook_history.pop(stock_code, None)
 
     def is_blacklisted(self, stock_code: str, now: datetime | None = None) -> bool:
         """현재 시점 기준 블랙리스트 활성 여부."""
