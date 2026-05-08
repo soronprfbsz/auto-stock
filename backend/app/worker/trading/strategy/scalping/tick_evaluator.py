@@ -101,7 +101,6 @@ REQUIRE_5M_RISING_CLOSE = False  # deprecated — 새 게이트는 옵션 B+D �
 # 일중 고점 직후 distribution top 부근을 "하단" 으로 오인하는 케이스 다수.
 # 마하세븐 "꺾인 종목 차단" 원칙을 매크로 컨텍스트로 보강.
 RANGE_BOTTOM_TOP_PROXIMITY = 0.95  # 일중 고점의 95% 이상 영역에선 신호 무력화
-RANGE_BOTTOM_DAY_GAIN_CAP = 0.05  # 일중 +5% 이상 누적 상승이면 추격매수 차단
 RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신호 무력화
 
 # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 "호가 갱신 멈춤" 으로 보고 진입 차단.
@@ -322,7 +321,6 @@ class TickEventEvaluator:
         차단 조건 (하나라도 해당하면 차단):
         1. 일중 고점의 95%+ 영역 — 추세 천장 부근 노이즈 매수 금지
         2. 직전 5분봉 2개 연속 음봉 — 마하세븐 "꺾인 종목 차단"
-        3. 일중 +5% 이상 누적 상승 — 추격매수 / 낙하칼 위험
 
         Returns: 차단 사유 (str). 통과면 None.
         """
@@ -349,13 +347,6 @@ class TickEventEvaluator:
             if len(agg) >= n_required and all(c["close"] < c["open"] for c in agg):
                 closes_str = ",".join(str(int(c["close"])) for c in agg)
                 return f"consec_bearish_5m({n_required}_bars closes={closes_str})"
-
-        # 3. 일중 누적 상승률 — 추격매수 위험
-        day_open = self._day_open.get(stock_code, 0.0)
-        if day_open > 0 and current_price > 0:
-            gain = (current_price - day_open) / day_open
-            if gain >= RANGE_BOTTOM_DAY_GAIN_CAP:
-                return f"already_up({gain * 100:.1f}%>={RANGE_BOTTOM_DAY_GAIN_CAP * 100:.0f}%_from_open)"
 
         return None
 
