@@ -32,7 +32,7 @@ async def reconcile_today_trades(
     try:
         executions = await kis_stock.get_executions()
     except Exception as e:
-        logger.warning("체결 내역 조회 실패", strategy="reconciler", error=str(e))
+        logger.warning("체결 내역 조회 실패", strategy="reconciler", error=f"{type(e).__name__}: {e}")
         return 0
 
     if not executions:
@@ -160,7 +160,7 @@ async def void_unfilled_buys(
     try:
         balance = await kis_stock.get_balance()
     except Exception as e:
-        logger.warning("KIS 잔고 조회 실패 (void)", strategy="reconciler", error=str(e))
+        logger.warning("KIS 잔고 조회 실패 (void)", strategy="reconciler", error=f"{type(e).__name__}: {e}")
         return 0
 
     kis_codes = {normalize_stock_code(item.stock_code) for item in balance.items}
@@ -269,7 +269,7 @@ async def promote_back_voided_buys(
     try:
         balance = await kis_stock.get_balance()
     except Exception as e:
-        logger.warning("KIS 잔고 조회 실패 (promote_back)", strategy="reconciler", error=str(e))
+        logger.warning("KIS 잔고 조회 실패 (promote_back)", strategy="reconciler", error=f"{type(e).__name__}: {e}")
         return 0
 
     kis_codes = {normalize_stock_code(item.stock_code) for item in balance.items}

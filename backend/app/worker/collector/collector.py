@@ -123,7 +123,7 @@ class DataCollector:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error("WebSocket 수신 오류", error=str(e))
+                logger.error("WebSocket 수신 오류", error=f"{type(e).__name__}: {e}")
                 await asyncio.sleep(5)
 
     async def _bulk_save_loop(self) -> None:
@@ -147,11 +147,11 @@ class DataCollector:
                 await self._db.commit()
                 logger.info("시세 벌크 저장 완료", count=len(buffer))
             except Exception as e:
-                logger.error("시세 벌크 저장 실패", error=str(e))
+                logger.error("시세 벌크 저장 실패", error=f"{type(e).__name__}: {e}")
                 await self._db.rollback()
 
     def _is_trading_hours(self) -> bool:
-        """스크리너 호출 가능 시간: 장 개장(09:00) ~ 스캘핑 진입 차단 시각(15:05).
+        """스크리너 호출 가능 시간: 한국 영업일의 장 개장(09:00) ~ 스캘핑 진입 차단(15:05).
 
         스캘핑은 MARKET_CLOSE_EXIT(15:05) 이후 신규 진입을 차단하므로 그 시각
         이후의 스크리닝/구독 갱신은 무의미하고 KIS rate limit 만 소모한다.
@@ -159,9 +159,12 @@ class DataCollector:
         스캔을 멈춘다. 기존 보유 종목의 시세 구독은 sub_manager 가 유지하므로
         매도 평가에는 영향 없다.
         """
+        from app.common.market.calendar import is_kr_business_day
         from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
+        if not is_kr_business_day(now_kst):
+            return False
         t = now_kst.hour * 60 + now_kst.minute
         return MARKET_OPEN_HOUR * 60 <= t < MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
 
@@ -356,10 +359,13 @@ class DataCollector:
                 cleaned_today = today
 
     def _is_market_hours(self) -> bool:
-        """현재 장 운영시간인지 확인 (KST 기준)"""
+        """현재 장 운영시간인지 확인 (KST, 한국 영업일 기준)."""
+        from app.common.market.calendar import is_kr_business_day
         from app.common.market.timezone import now_kst as _now_kst
 
         now_kst = _now_kst()
+        if not is_kr_business_day(now_kst):
+            return False
         hour, minute = now_kst.hour, now_kst.minute
         t = hour * 60 + minute
         pre_open = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE
@@ -368,22 +374,20 @@ class DataCollector:
 
     @staticmethod
     def _seconds_until_market_open() -> int:
-        """다음 장 시작(PRE_MARKET)까지 남은 초를 계산한다."""
+        """다음 영업일 PRE_MARKET 까지 남은 초를 계산한다 (주말·공휴일 스킵)."""
+        from app.common.market.calendar import is_kr_business_day
         from app.common.market.timezone import now_kst as _now_kst
 
         now = _now_kst()
-        target_hour, target_min = PRE_MARKET_HOUR, PRE_MARKET_MINUTE
 
-        # 오늘 장 시작 시각
-        today_open = now.replace(hour=target_hour, minute=target_min, second=0, microsecond=0)
+        # 오늘 PRE_MARKET 시각
+        target = now.replace(hour=PRE_MARKET_HOUR, minute=PRE_MARKET_MINUTE, second=0, microsecond=0)
+        if now >= target or not is_kr_business_day(now):
+            target += timedelta(days=1)
+        # 주말·공휴일 스킵
+        while not is_kr_business_day(target):
+            target += timedelta(days=1)
 
-        if now < today_open:
-            # 아직 오늘 장 시작 전
-            delta = (today_open - now).total_seconds()
-        else:
-            # 오늘 장 끝남 → 내일 장 시작까지
-            tomorrow_open = today_open + timedelta(days=1)
-            delta = (tomorrow_open - now).total_seconds()
-
-        # 최소 60초, 최대 24시간
+        delta = (target - now).total_seconds()
+        # 최소 60초, 최대 24시간 (긴 연휴는 다음 cycle 에 다시 계산되며 정확성은 유지됨)
         return max(60, min(int(delta), 86400))

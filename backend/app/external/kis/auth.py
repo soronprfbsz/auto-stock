@@ -1,7 +1,7 @@
 """한국투자증권 OAuth 토큰 관리 (Redis + 파일 이중 캐싱)"""
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -14,10 +14,20 @@ from app.external.kis.exceptions import KisAuthError
 
 logger = structlog.get_logger()
 
+# 토큰 발급 실패 후 재시도 잠금 시간 (초).
+# 한투 정책: Access Token 은 하루 1회 호출이 원칙이며 연속 호출 시 IP 차단.
+# 실패 시 최소 60초는 두드리지 않아야 abuse 차단을 자극하지 않는다.
+_TOKEN_FAILURE_BACKOFF_SEC = 60
+
 
 def _redis_token_key(mode: str) -> str:
     """모드별 Redis 토큰 캐시 키"""
     return f"kis:{mode}:access_token"
+
+
+def _redis_token_failure_key(mode: str) -> str:
+    """모드별 토큰 발급 실패 잠금 키 — 모든 워커 프로세스가 공유."""
+    return f"kis:{mode}:token_failure_lock"
 
 
 def _redis_approval_key(mode: str) -> str:
@@ -191,7 +201,15 @@ class KisAuth:
     # --- Private ---
 
     async def _request_token(self) -> str:
-        """OAuth 토큰 신규 발급"""
+        """OAuth 토큰 신규 발급.
+
+        직전 발급이 실패했다면 _TOKEN_FAILURE_BACKOFF_SEC 동안은 KIS 를 두드리지 않고
+        즉시 KisAuthError 로 차단한다. 잠금은 Redis 키로 모든 워커가 공유한다 —
+        한투의 abuse 차단(IP 단위 TCP drop)을 자극하지 않기 위함이다.
+        """
+        if await self._is_in_token_backoff():
+            raise KisAuthError(f"토큰 발급 backoff 중: 직전 실패 후 {_TOKEN_FAILURE_BACKOFF_SEC}초 미경과")
+
         url = f"{self._domain}{API_PATHS['token']}"
         body = {
             "grant_type": "client_credentials",
@@ -200,8 +218,19 @@ class KisAuth:
         }
         logger.info("KIS 토큰 발급 요청", domain=self._domain, mode=self._mode)
 
-        response = await self._http.post(url, json=body)
+        try:
+            response = await self._http.post(url, json=body)
+        except Exception as e:
+            await self._set_token_backoff()
+            logger.error(
+                "KIS 토큰 발급 네트워크 실패",
+                error=f"{type(e).__name__}: {e}",
+                domain=self._domain,
+            )
+            raise KisAuthError(f"토큰 발급 네트워크 실패: {type(e).__name__}: {e}") from e
+
         if response.status_code != 200:
+            await self._set_token_backoff()
             body_text = response.text[:500] if response.text else "(empty)"
             logger.error("KIS 토큰 발급 실패", status=response.status_code, body=body_text, domain=self._domain)
             raise KisAuthError(f"토큰 발급 실패: {response.status_code} - {body_text[:200]}")
@@ -209,10 +238,33 @@ class KisAuth:
         data = response.json()
         token = data.get("access_token", "")
         if not token:
+            await self._set_token_backoff()
             raise KisAuthError("토큰 발급 응답에 access_token이 없습니다.")
 
         logger.info("KIS 토큰 발급 성공", mode=self._mode)
         return token
+
+    async def _is_in_token_backoff(self) -> bool:
+        """직전 토큰 발급 실패로 잠금 키가 살아있는지 확인."""
+        if not self._redis:
+            return False
+        try:
+            return await self._redis.exists(_redis_token_failure_key(self._mode)) > 0
+        except Exception:
+            return False
+
+    async def _set_token_backoff(self) -> None:
+        """발급 실패 시 모든 워커가 공유하는 잠금 키 설정 (TTL 자동 만료)."""
+        if not self._redis:
+            return
+        try:
+            await self._redis.setex(
+                _redis_token_failure_key(self._mode),
+                _TOKEN_FAILURE_BACKOFF_SEC,
+                datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            logger.warning("Redis 토큰 backoff 키 저장 실패")
 
     async def _get_token_from_redis(self) -> str | None:
         """Redis에서 토큰 조회"""
@@ -249,16 +301,18 @@ class KisAuth:
         if not self._redis:
             return
         try:
-            await self._redis.setex(
-                _redis_token_key(self._mode), TOKEN_EXPIRE_SEC - 3600, token
-            )
+            await self._redis.setex(_redis_token_key(self._mode), TOKEN_EXPIRE_SEC - 3600, token)
         except Exception:
             logger.warning("Redis 토큰 저장 실패")
 
     def _save_token_to_file(self, token: str) -> None:
-        """파일에 토큰 백업 저장"""
+        """파일에 토큰 백업 저장.
+
+        만료 시간은 Redis 와 동일하게 (TOKEN_EXPIRE_SEC - 3600) 후로 잡는다.
+        과거에는 발급 시각을 그대로 expires_at 으로 저장해 파일 캐시가 즉시 무효였다.
+        """
         try:
-            expires_at = datetime.now(timezone.utc).isoformat()
+            expires_at = (datetime.now(timezone.utc) + timedelta(seconds=TOKEN_EXPIRE_SEC - 3600)).isoformat()
             data = {"access_token": token, "expires_at": expires_at}
             _token_cache_file(self._mode).write_text(json.dumps(data))
         except Exception:

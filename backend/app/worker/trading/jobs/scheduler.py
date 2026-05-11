@@ -24,8 +24,9 @@ logger = structlog.get_logger()
 def is_engine_active_hours() -> bool:
     """엔진 인프라(KIS 동기화, 백필)가 활성화되어야 하는 시간인지 확인.
 
-    PRE_MARKET(08:30) ~ MARKET_CLOSE+60분(16:30) 범위.
+    한국 영업일(주말·공휴일 제외)의 PRE_MARKET(08:30) ~ MARKET_CLOSE+60분(16:30) 범위.
     """
+    from app.common.market.calendar import is_kr_business_day
     from app.common.market.timezone import now_kst as _now_kst
     from app.external.kis.constants import (
         MARKET_CLOSE_HOUR,
@@ -35,6 +36,8 @@ def is_engine_active_hours() -> bool:
     )
 
     now = _now_kst()
+    if not is_kr_business_day(now):
+        return False
     t = now.hour * 60 + now.minute
     start = PRE_MARKET_HOUR * 60 + PRE_MARKET_MINUTE  # 08:30
     end = MARKET_CLOSE_HOUR * 60 + MARKET_CLOSE_MINUTE + 60  # 16:30
@@ -42,15 +45,23 @@ def is_engine_active_hours() -> bool:
 
 
 def seconds_until_engine_active() -> int:
-    """다음 엔진 활성 시간(PRE_MARKET)까지 남은 초를 계산한다."""
+    """다음 엔진 활성 시간까지 남은 초를 계산한다.
+
+    오늘이 영업일이고 아직 PRE_MARKET 전이면 오늘 PRE_MARKET 까지,
+    그 외(장 마감 후 / 주말 / 공휴일)에는 다음 영업일 PRE_MARKET 까지.
+    """
     from datetime import timedelta
 
+    from app.common.market.calendar import is_kr_business_day
     from app.common.market.timezone import now_kst as _now_kst
     from app.external.kis.constants import PRE_MARKET_HOUR, PRE_MARKET_MINUTE
 
     now = _now_kst()
     target = now.replace(hour=PRE_MARKET_HOUR, minute=PRE_MARKET_MINUTE, second=0, microsecond=0)
-    if now >= target:
+    if now >= target or not is_kr_business_day(now):
+        target += timedelta(days=1)
+    # 주말·공휴일 스킵
+    while not is_kr_business_day(target):
         target += timedelta(days=1)
     delta = int((target - now).total_seconds())
     return max(60, min(delta, 86400))
@@ -78,7 +89,7 @@ async def periodic_kis_sync(
         except asyncio.CancelledError:
             return
         except Exception as e:
-            logger.debug("KIS 주기 동기화 실패", error=str(e))
+            logger.debug("KIS 주기 동기화 실패", error=f"{type(e).__name__}: {e}")
 
 
 async def periodic_price_backfill(db) -> None:
@@ -98,7 +109,7 @@ async def periodic_price_backfill(db) -> None:
         except asyncio.CancelledError:
             return
         except Exception as e:
-            logger.debug("가격 백필 실패", error=str(e))
+            logger.debug("가격 백필 실패", error=f"{type(e).__name__}: {e}")
 
 
 async def periodic_trade_reconciliation(
@@ -140,7 +151,7 @@ async def periodic_trade_reconciliation(
         except asyncio.CancelledError:
             return
         except Exception as e:
-            logger.debug("체결가 보정 실패", error=str(e))
+            logger.debug("체결가 보정 실패", error=f"{type(e).__name__}: {e}")
 
 
 async def run_representative_selector(

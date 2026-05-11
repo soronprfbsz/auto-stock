@@ -54,7 +54,7 @@ class KisWebSocketClient:
             except websockets.ConnectionClosed as e:
                 logger.warning("KIS WebSocket 연결 끊김, 재연결 시도", code=e.code, reason=e.reason)
             except Exception as e:
-                logger.error("KIS WebSocket 오류", error=str(e))
+                logger.error("KIS WebSocket 오류", error=f"{type(e).__name__}: {e}")
             finally:
                 self._is_connected = False
                 self._ws = None
