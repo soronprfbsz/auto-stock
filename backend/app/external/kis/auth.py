@@ -35,6 +35,11 @@ def _redis_approval_key(mode: str) -> str:
     return f"kis:{mode}:approval_key"
 
 
+def _redis_approval_failure_key(mode: str) -> str:
+    """모드별 WebSocket 접속키 발급 실패 잠금 키 — 모든 워커 프로세스가 공유."""
+    return f"kis:{mode}:approval_failure_lock"
+
+
 def _token_cache_file(mode: str) -> Path:
     """모드별 파일 토큰 캐시 경로"""
     cache_dir = Path("/data/auto-stock/cache")
@@ -149,15 +154,24 @@ class KisAuth:
         return data.get("HASH", "")
 
     async def get_approval_key(self) -> str:
-        """WebSocket 접속키 발급"""
+        """WebSocket 접속키 발급.
+
+        직전 발급이 실패했다면 _TOKEN_FAILURE_BACKOFF_SEC 동안은 KIS 를 두드리지 않고
+        즉시 KisAuthError 로 차단한다. WebSocket reconnect 가 5초 간격으로 일어나기
+        때문에 이 보호가 없으면 발급이 한 번 실패할 때 폭주가 발생할 수 있다.
+        잠금은 Redis 키로 모든 워커 프로세스가 공유한다.
+        """
         await self._ensure_mode_resolved()
         approval_redis_key = _redis_approval_key(self._mode)
 
-        # Redis 캐시 확인
+        # Redis 캐시 확인 — 캐시 hit 시 잠금과 무관하게 즉시 반환
         if self._redis:
             cached = await self._redis.get(approval_redis_key)
             if cached:
                 return cached
+
+        if await self._is_in_approval_backoff():
+            raise KisAuthError(f"WebSocket 접속키 발급 backoff 중: 직전 실패 후 {_TOKEN_FAILURE_BACKOFF_SEC}초 미경과")
 
         url = f"{self._domain}{API_PATHS['approval_key']}"
         body = {
@@ -165,11 +179,28 @@ class KisAuth:
             "appkey": self._app_key,
             "secretkey": self._app_secret,
         }
-        response = await self._http.post(url, json=body)
-        data = response.json()
+
+        try:
+            response = await self._http.post(url, json=body)
+        except Exception as e:
+            await self._set_approval_backoff()
+            logger.error(
+                "KIS WebSocket 접속키 네트워크 실패",
+                error=f"{type(e).__name__}: {e}",
+                domain=self._domain,
+            )
+            raise KisAuthError(f"WebSocket 접속키 네트워크 실패: {type(e).__name__}: {e}") from e
+
+        try:
+            data = response.json()
+        except Exception as e:
+            await self._set_approval_backoff()
+            raise KisAuthError(f"WebSocket 접속키 응답 파싱 실패: {type(e).__name__}: {e}") from e
+
         approval_key = data.get("approval_key", "")
 
         if not approval_key:
+            await self._set_approval_backoff()
             raise KisAuthError("WebSocket 접속키 발급 실패")
 
         # Redis에 캐싱 (24시간)
@@ -177,6 +208,28 @@ class KisAuth:
             await self._redis.setex(approval_redis_key, TOKEN_EXPIRE_SEC, approval_key)
 
         return approval_key
+
+    async def _is_in_approval_backoff(self) -> bool:
+        """직전 WebSocket 접속키 발급 실패 잠금 키가 살아있는지 확인."""
+        if not self._redis:
+            return False
+        try:
+            return await self._redis.exists(_redis_approval_failure_key(self._mode)) > 0
+        except Exception:
+            return False
+
+    async def _set_approval_backoff(self) -> None:
+        """발급 실패 시 모든 워커가 공유하는 잠금 키 설정 (TTL 자동 만료)."""
+        if not self._redis:
+            return
+        try:
+            await self._redis.setex(
+                _redis_approval_failure_key(self._mode),
+                _TOKEN_FAILURE_BACKOFF_SEC,
+                datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception:
+            logger.warning("Redis approval_key backoff 키 저장 실패")
 
     @property
     def app_key(self) -> str:
