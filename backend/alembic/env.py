@@ -1,10 +1,10 @@
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from alembic import context
 from app.common.database import Base, import_models
 from app.config import settings
 
@@ -30,6 +30,9 @@ def run_migrations_offline() -> None:
 def do_run_migrations(connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
+        # DDL이 idle-in-transaction 세션의 약한 lock에 막혀 무한 대기하는 것을 방지.
+        # 5초 안에 AccessExclusiveLock을 못 얻으면 명확한 에러로 실패하게 한다.
+        connection.execute(text("SET LOCAL lock_timeout = '5s'"))
         context.run_migrations()
 
 

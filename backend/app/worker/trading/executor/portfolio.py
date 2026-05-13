@@ -120,11 +120,18 @@ class PortfolioManager:
     async def get_holding(self, stock_code: str) -> Holding | None:
         normalized_code = normalize_stock_code(stock_code)
         result = await self._db.execute(self._my_holdings_query().where(Holding.stock_code == normalized_code))
-        return result.scalar_one_or_none()
+        holding = result.scalar_one_or_none()
+        # autobegin된 read-only 트랜잭션을 명시적으로 닫는다. 닫지 않으면 장 마감 후
+        # 쓰기 path가 멈춘 시점에 idle-in-transaction 으로 누적되어 DDL 마이그레이션의
+        # AccessExclusiveLock 획득을 무한 지연시킨다.
+        await self._db.commit()
+        return holding
 
     async def get_holdings(self) -> list[Holding]:
         result = await self._db.execute(self._my_holdings_query())
-        return list(result.scalars().all())
+        holdings = list(result.scalars().all())
+        await self._db.commit()
+        return holdings
 
     async def get_holdings_count(self) -> int:
         result = await self._db.execute(
@@ -135,7 +142,9 @@ class PortfolioManager:
                 Holding.trading_mode == self._trading_mode,
             )
         )
-        return result.scalar() or 0
+        count = result.scalar() or 0
+        await self._db.commit()
+        return count
 
     async def get_total_asset(self) -> int:
         """현재 전략의 총 투자 금액 (quantity × average_buy_price)"""
@@ -148,4 +157,5 @@ class PortfolioManager:
         totals: dict[str, int] = {}
         for h in result.scalars().all():
             totals[h.stock_code] = totals.get(h.stock_code, 0) + h.quantity * h.average_buy_price
+        await self._db.commit()
         return totals
