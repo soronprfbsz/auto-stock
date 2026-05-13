@@ -44,6 +44,7 @@ docker compose down                           # 중지
 - `backend/app/worker/trading/` — 매매 엔진 (`strategy/{scalping,daytrading,swing,closing_price,pullback}` + core/executor/exit/jobs/ai_advisor)
   - `breakout`은 별도 폴더 아님 — `engine_factory.py`에서 `closing_price` 엔진의 별칭으로 매핑
 - `backend/app/worker/collector/` — 실시간 시세 수집 (WebSocket → Redis Streams)
+- `backend/app/worker/backtest/` — 전략 백테스트 워커
 - `backend/app/external/kis/` — 한투 API 클라이언트 (REST + WebSocket)
 - `backend/app/external/dart/` — DART 공시 수집
 - `backend/tests/` — `backend/app/` 미러 구조
