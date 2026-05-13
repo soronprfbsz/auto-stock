@@ -99,15 +99,13 @@ class TickEntryExecutor:
             logger.debug("tick entry blocked (already holding)", stock_code=stock_code)
             return False
 
-        # 3. 포지션 사이징 — 잔여 자본 / 남은 슬롯 (slot-balanced allocation)
-        # max_holdings까지 균등 분배해 마지막 슬롯까지 100% 사용
+        # 3. 포지션 사이징 — (예수금 − 사용액) × 할당 비율 (progressive)
+        # 1차 300만 → 2차 270만 → 3차 243만 ... 자본이 줄수록 투입액 감소.
+        # 동시 보유 한도(max_holdings) 차단은 risk_manager 가 별도로 담당.
         if capital_manager:
-            current_holdings = await portfolio.get_holdings_count()
-            quantity, allocation = capital_manager.calculate_slot_quantity(
+            quantity, allocation = capital_manager.calculate_quantity_progressive(
                 strategy_type,
                 event.price,
-                current_holdings=current_holdings,
-                max_holdings=max_holdings,
             )
         else:
             quantity = 1

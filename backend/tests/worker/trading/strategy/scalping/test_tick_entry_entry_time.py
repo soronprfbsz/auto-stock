@@ -60,7 +60,7 @@ async def test_register_entry_uses_fresh_time_after_async_delay(monkeypatch):
     portfolio.update_after_buy = AsyncMock()
 
     capital_manager = MagicMock()
-    capital_manager.calculate_slot_quantity = MagicMock(return_value=(10, 100000))
+    capital_manager.calculate_quantity_progressive = MagicMock(return_value=(10, 100000))
     capital_manager.reserve = AsyncMock()
 
     # KIS rate limit retry 등을 시뮬: execute_buy 가 90s+ 걸리는 것처럼 sleep

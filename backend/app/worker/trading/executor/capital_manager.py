@@ -149,6 +149,33 @@ class CapitalManager:
             return 0, allocation
         return allocation // current_price, allocation
 
+    def calculate_quantity_progressive(self, strategy: str, current_price: int) -> tuple[int, int]:
+        """매수마다 (전체 예수금 − 해당 전략 사용액) × 할당 비율로 수량 계산.
+
+        슬롯/티어 비율 없이 매번 잔여 예수금의 `allocation_pct`를 한 번에 투입한다.
+        max_holdings 도달 차단은 호출자(또는 risk_manager)가 담당하며, 자금이
+        남아 있는 한 계속 매수 가능하지만 매번 투입액이 줄어든다.
+
+        예: 예수금 3000만, 스캘핑 할당 10%
+            - 1차: (3000만 − 0) × 10% = 300만
+            - 2차: (3000만 − 300만) × 10% = 270만
+            - 3차: (3000만 − 570만) × 10% = 243만
+
+        Returns:
+            (quantity, allocation_amount) — 수량, 할당 금액 원.
+        """
+        if current_price <= 0:
+            return 0, 0
+        pct = self._allocations.get(strategy, 0.0)
+        if pct <= 0:
+            return 0, 0
+        used = self._used.get(strategy, 0)
+        remaining_deposit = max(0, self._total_available - used)
+        allocation = int(remaining_deposit * pct)
+        if allocation < current_price:
+            return 0, allocation
+        return allocation // current_price, allocation
+
     def calculate_quantity_by_tier(self, strategy: str, current_price: int, signal_tier: str | None) -> int:
         """Tier 기반 매수 수량 계산 (scalping)
 

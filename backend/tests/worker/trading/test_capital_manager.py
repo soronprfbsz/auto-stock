@@ -167,6 +167,104 @@ class TestCalculateQuantityByTier:
         assert qty == 5
 
 
+class TestCalculateQuantityProgressive:
+    """(예수금 − 사용액) × 할당 비율 — 매수마다 잔여 예수금 비례 투입"""
+
+    @pytest.mark.asyncio
+    async def test_first_buy_uses_full_allocation_pct(self, cm):
+        """첫 매수: 전체 예수금 × 할당 비율 (스캘핑 25% → 2,500,000)"""
+        await cm.initialize()
+        qty, allocation = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        assert allocation == 2_500_000
+        assert qty == 250
+
+    @pytest.mark.asyncio
+    async def test_second_buy_uses_remaining_deposit(self, cm):
+        """둘째 매수: (예수금 − 사용액) × 할당 비율
+        10,000,000 − 2,500,000 = 7,500,000 × 0.25 = 1,875,000
+        """
+        await cm.initialize()
+        await cm.reserve("scalping", 2_500_000)
+        qty, allocation = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        assert allocation == 1_875_000
+        assert qty == 187
+
+    @pytest.mark.asyncio
+    async def test_progressive_decay_sequence(self, cm):
+        """1차 → 2차 → 3차 누적 사용 시 점진적 감소"""
+        await cm.initialize()
+        # 1차
+        qty1, alloc1 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        await cm.reserve("scalping", alloc1)
+        # 2차
+        qty2, alloc2 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        await cm.reserve("scalping", alloc2)
+        # 3차
+        qty3, alloc3 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+
+        # 10,000,000 × 0.25 = 2,500,000
+        assert alloc1 == 2_500_000
+        # (10,000,000 − 2,500,000) × 0.25 = 1,875,000
+        assert alloc2 == 1_875_000
+        # (10,000,000 − 4,375,000) × 0.25 = 1,406,250
+        assert alloc3 == 1_406_250
+        assert qty1 > qty2 > qty3
+
+    @pytest.mark.asyncio
+    async def test_user_scenario_30m_deposit_10pct(self, mock_kis):
+        """사용자 시나리오: 3000만 예수금, 스캘핑 10% 할당
+        1차 300만 → 2차 270만 → 3차 243만
+        """
+        balance = MagicMock()
+        balance.deposit = 30_000_000
+        mock_kis.get_balance.return_value = balance
+        cm = CapitalManager(kis_client=mock_kis, allocations={"scalping": 0.10})
+        await cm.initialize()
+
+        _, alloc1 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        await cm.reserve("scalping", alloc1)
+        _, alloc2 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        await cm.reserve("scalping", alloc2)
+        _, alloc3 = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+
+        assert alloc1 == 3_000_000
+        assert alloc2 == 2_700_000
+        assert alloc3 == 2_430_000
+
+    @pytest.mark.asyncio
+    async def test_returns_zero_when_allocation_below_price(self, cm):
+        """할당액이 주가보다 작으면 0주"""
+        await cm.initialize()
+        await cm.reserve("scalping", 9_999_500)  # 잔여 500
+        qty, allocation = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        assert qty == 0
+        # 500 × 0.25 = 125 (price 미만)
+        assert allocation == 125
+
+    @pytest.mark.asyncio
+    async def test_zero_price_returns_zero(self, cm):
+        await cm.initialize()
+        qty, allocation = cm.calculate_quantity_progressive("scalping", current_price=0)
+        assert qty == 0
+        assert allocation == 0
+
+    @pytest.mark.asyncio
+    async def test_unknown_strategy_returns_zero(self, cm):
+        await cm.initialize()
+        qty, allocation = cm.calculate_quantity_progressive("unknown", current_price=10_000)
+        assert qty == 0
+        assert allocation == 0
+
+    @pytest.mark.asyncio
+    async def test_fully_used_returns_zero(self, cm):
+        """전체 예수금이 모두 사용 중이면 0"""
+        await cm.initialize()
+        await cm.reserve("scalping", 10_000_000)
+        qty, allocation = cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        assert qty == 0
+        assert allocation == 0
+
+
 class TestReserveRelease:
     @pytest.mark.asyncio
     async def test_reserve_accumulates(self, cm):
