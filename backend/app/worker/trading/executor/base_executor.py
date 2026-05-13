@@ -240,6 +240,10 @@ class BaseOrderExecutor:
         self._db.add(trade)
         await self._db.commit()
         await self._db.refresh(trade)
+        # refresh()가 SELECT를 발화하며 새 read 트랜잭션을 열어 idle 상태로 둠.
+        # 다음 매매가 같은 세션을 이어받으면 그 트랜잭션 시작 시각이 다음 trade.created_at 으로 박혀
+        # reconciler age 계산을 왜곡한다. 즉시 commit 으로 정리.
+        await self._db.commit()
         return trade
 
     def _build_trade(

@@ -124,10 +124,11 @@ async def reconcile_today_trades(
                     kis_order_no=trade.kis_order_no,
                 )
 
-    if updated:
-        await db.commit()
-        if promoted:
-            logger.info("체결 보정 사이클 완료", strategy="reconciler", updated=updated, promoted=promoted)
+    # read-only 사이클에서도 commit 으로 트랜잭션 종료 — 60초 주기 SELECT 가 idle 트랜잭션을
+    # 누적시키면 그 BEGIN 시각이 후속 INSERT/UPDATE 의 server_default/onupdate 에 박힌다.
+    await db.commit()
+    if updated and promoted:
+        logger.info("체결 보정 사이클 완료", strategy="reconciler", updated=updated, promoted=promoted)
 
     return updated
 
@@ -242,8 +243,8 @@ async def void_unfilled_buys(
             age_min=age_min,
         )
 
-    if voided:
-        await db.commit()
+    # read-only 사이클도 commit — idle 트랜잭션 누적 방지 (위 reconcile_today_trades 주석 참고)
+    await db.commit()
 
     return voided
 
@@ -348,7 +349,7 @@ async def promote_back_voided_buys(
             kis_order_no=trade.kis_order_no,
         )
 
-    if promoted:
-        await db.commit()
+    # read-only 사이클도 commit — idle 트랜잭션 누적 방지 (위 reconcile_today_trades 주석 참고)
+    await db.commit()
 
     return promoted

@@ -783,10 +783,13 @@ class PullbackEngine(EngineBase):
                     )
                     continue
 
+                # 동시호가(15:20-15:30) 종가 일괄 매칭은 지정가가 종가와 정확히 일치해야만
+                # 체결된다. 시장가(price=0)로 발주해 종가에 무조건 매칭되도록 한다 —
+                # 이 함수는 15:20-15:30 윈도우에서만 호출됨 (engine.py:237).
                 trade = await self._execute_buy(
                     c.stock_code,
                     quantity,
-                    current_price,
+                    0,
                     estimated_price=current_price,
                     stock_name=stock_name,
                     trade_reason=buy_reason,

@@ -29,9 +29,14 @@ class Trade(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     trading_mode: Mapped[str] = mapped_column(String(8), nullable=False, server_default="mock", index=True)
+    # clock_timestamp(): 실제 INSERT/UPDATE 발화 시각. now()=transaction_timestamp()는 트랜잭션 시작 시각이라
+    # idle 트랜잭션이 길어지면 created_at이 실제보다 과거로 박혀 reconciler age 계산을 왜곡한다.
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+        DateTime(timezone=True), server_default=func.clock_timestamp(), nullable=False, index=True
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+        nullable=False,
     )

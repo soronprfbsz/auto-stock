@@ -117,7 +117,8 @@ async def test_already_filled_trade_is_not_changed_when_matched_exactly():
 
     assert updated == 0
     assert trade.status == "filled"
-    db.commit.assert_not_called()
+    # read-only 사이클도 commit 호출 — idle 트랜잭션 누적 방지 (server_default=clock_timestamp 보호)
+    db.commit.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -219,7 +220,8 @@ async def test_void_skips_when_stock_in_kis_balance():
 
     assert voided == 0
     assert trade.status == "filled"
-    db.commit.assert_not_called()
+    # read-only 사이클도 commit 호출 — idle 트랜잭션 누적 방지
+    db.commit.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -232,7 +234,8 @@ async def test_void_skips_recent_buys_within_grace_window():
     voided = await void_unfilled_buys(db, kis, trading_mode="mock", min_age_seconds=300)
 
     assert voided == 0
-    db.commit.assert_not_called()
+    # read-only 사이클도 commit 호출 — idle 트랜잭션 누적 방지
+    db.commit.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -262,4 +265,5 @@ async def test_void_skips_when_sell_exists_after_buy():
 
     assert voided == 0
     assert trade.status == "filled"  # 강등 안 됨
-    db.commit.assert_not_called()
+    # read-only 사이클도 commit 호출 — idle 트랜잭션 누적 방지
+    db.commit.assert_called_once()
