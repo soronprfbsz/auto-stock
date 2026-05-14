@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.market.hours import REAL_SCHEDULE
 from app.common.market.ticksize import krx_tick_size
-from app.common.market.timezone import KST
+from app.common.market.timezone import KST, now_kst
 from app.common.stock.code import normalize_stock_code
 from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
 from app.domains.trade.models import Trade
@@ -65,6 +66,18 @@ class BaseOrderExecutor:
             confirmed=False이면 5회 재시도 후에도 미확인 → fallback 값 사용.
         """
         if not order_no:
+            return fallback_price, fallback_quantity, datetime.now(timezone.utc), False
+
+        # 장 마감 동시호가(15:20~15:30)는 15:30:00에 단일가로 일괄 체결되므로
+        # 그 전엔 KIS 체결내역에 잡히지 않는다. 폴링이 의미 없으니 즉시 unconfirmed
+        # 로 리턴하고, 15:30 이후 trade_reconciler 가 체결내역 매칭으로 filled 승격.
+        now = now_kst()
+        if REAL_SCHEDULE.is_closing_auction(now.hour, now.minute):
+            logger.info(
+                "동시호가 구간 — 체결 확인 폴링 생략 (reconciler 후속 보정)",
+                order_no=order_no,
+                quantity=fallback_quantity,
+            )
             return fallback_price, fallback_quantity, datetime.now(timezone.utc), False
 
         for attempt in range(5):

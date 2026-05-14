@@ -77,6 +77,14 @@ class MarketSchedule:
         """강제 청산 시간인가"""
         return self.force_exit.contains(hour, minute)
 
+    def is_closing_auction(self, hour: int, minute: int) -> bool:
+        """장 마감 동시호가(15:20~15:30) 구간인가.
+
+        force_exit 윈도우와 동일한 시각이지만, 매수 측에서 "단일가 일괄 체결 대기"
+        의미로 호출할 때 사용. 체결 확인 폴링/포지션 사이징 등 매수 흐름의 분기에 활용.
+        """
+        return self.force_exit.contains(hour, minute)
+
     def next_tradable_time(self, now: datetime) -> datetime:
         """다음 거래 가능 시각 (KST) 반환"""
         now_kst = now.astimezone(KST) if now.tzinfo else now
