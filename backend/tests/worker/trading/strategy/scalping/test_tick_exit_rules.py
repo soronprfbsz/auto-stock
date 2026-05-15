@@ -6,6 +6,104 @@ from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
 KST = timezone(timedelta(hours=9))
 
 
+class TestTrailingStop:
+    """진입가 대비 peak 수익률에서 일정 % 되돌렸을 때 청산하는 트레일링 스톱.
+
+    BE+(고정 임계 익절) 위 단계에서 추세 추격 후 반전 지점에 확정한다.
+    activation_pct=0 이면 비활성화 (기본 동작).
+    """
+
+    def _rules(self, activation: float = 0.012, drop: float = 0.005) -> TickExitRules:
+        return TickExitRules(
+            trailing_stop_activation_pct=activation,
+            trailing_stop_drop_pct=drop,
+            min_hold_floor_sec=0.0,
+        )
+
+    def test_disabled_by_default(self):
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak +1.5% 후 +0.5% 로 1% 되돌림 — 비활성이라 trailing 미발동
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        signal = rules.check_exit("005930", 10050, now + timedelta(seconds=90))
+        assert signal is None or signal.reason != "tick_trailing_stop"
+
+    def test_trailing_does_not_fire_below_activation(self):
+        rules = self._rules(activation=0.012, drop=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak +1.0% (< 1.2% activation) → 0.4% 로 0.6% 되돌렸지만 발동 X
+        rules.check_exit("005930", 10100, now + timedelta(seconds=60))
+        signal = rules.check_exit("005930", 10040, now + timedelta(seconds=90))
+        assert signal is None or signal.reason != "tick_trailing_stop"
+
+    def test_trailing_fires_after_drop_from_peak(self):
+        rules = self._rules(activation=0.012, drop=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak +1.5%
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        # peak +1.5% → +0.9% 로 0.6% 되돌림 (>= drop 0.5%) → 발동
+        signal = rules.check_exit("005930", 10090, now + timedelta(seconds=90))
+        assert signal is not None
+        assert signal.reason == "tick_trailing_stop"
+
+    def test_trailing_no_fire_within_drop(self):
+        rules = self._rules(activation=0.012, drop=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak +1.5%
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        # peak +1.5% → +1.2% 로 0.3% 되돌림 (< drop 0.5%) → 미발동
+        signal = rules.check_exit("005930", 10120, now + timedelta(seconds=90))
+        assert signal is None or signal.reason != "tick_trailing_stop"
+
+    def test_stop_loss_takes_priority_over_trailing(self):
+        rules = self._rules(activation=0.012, drop=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak +1.5% 후 SL(-1.0%) 도달 — SL 우선
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        signal = rules.check_exit("005930", 9890, now + timedelta(seconds=90))
+        assert signal is not None
+        assert signal.reason == "tick_stop_loss"
+
+    def test_take_profit_takes_priority_over_trailing(self):
+        rules = self._rules(activation=0.012, drop=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        # peak 누적 후 다시 TP 임계 초과 — TP 우선
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        # tick_impulse tp=+2.0% → 10210 발동
+        signal = rules.check_exit("005930", 10210, now + timedelta(seconds=90))
+        assert signal is not None
+        assert signal.reason == "tick_take_profit"
+
+    def test_configure_can_enable_trailing(self):
+        rules = TickExitRules(min_hold_floor_sec=0.0)
+        rules.configure(trailing_stop_activation_pct=0.012, trailing_stop_drop_pct=0.005)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        rules.check_exit("005930", 10150, now + timedelta(seconds=60))
+        signal = rules.check_exit("005930", 10090, now + timedelta(seconds=90))
+        assert signal is not None
+        assert signal.reason == "tick_trailing_stop"
+
+    def test_min_hold_floor_blocks_trailing(self):
+        # min_hold_floor 60s — peak 가 이미 활성화돼도 floor 이전엔 trailing 차단
+        rules = TickExitRules(
+            trailing_stop_activation_pct=0.012,
+            trailing_stop_drop_pct=0.005,
+            min_hold_floor_sec=60.0,
+        )
+        now = datetime.now(KST)
+        rules.register_entry("005930", "tick_impulse", 10000, now)
+        rules.check_exit("005930", 10150, now + timedelta(seconds=20))
+        signal = rules.check_exit("005930", 10090, now + timedelta(seconds=40))
+        assert signal is None or signal.reason != "tick_trailing_stop"
+
+
 class TestTickExitRules:
     def setup_method(self):
         self.rules = TickExitRules()

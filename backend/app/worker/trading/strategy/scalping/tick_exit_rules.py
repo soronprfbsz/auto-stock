@@ -27,6 +27,8 @@ class _EntryState:
     sl_pct: float
     no_momentum_sec: float
     no_momentum_min_loss_pct: float
+    # trailing stop 용 진입 후 최고 수익률 (check_exit 호출마다 갱신)
+    peak_pnl_pct: float = 0.0
 
 
 _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
@@ -77,6 +79,8 @@ class TickExitRules:
         be_plus_sec: float = 90.0,
         be_plus_pct: float = 0.008,
         min_hold_floor_sec: float = 30.0,
+        trailing_stop_activation_pct: float = 0.0,
+        trailing_stop_drop_pct: float = 0.0,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -101,6 +105,11 @@ class TickExitRules:
         # 해 의미 있는 +0.8%↑ 수익에서만 발동. tp(+1.2~2.0%) 까지의 중간 구간 확보.
         self._be_plus_sec = be_plus_sec
         self._be_plus_pct = be_plus_pct
+        # trailing stop: 진입가 대비 peak 수익률이 activation_pct 이상이 된 적이 있고,
+        # 그 peak 에서 drop_pct 이상 되돌렸으면 청산. BE+ 보다 한 단계 위의 익절 보호.
+        # activation_pct=0 이면 비활성 (기본).
+        self._trailing_stop_activation_pct = max(0.0, float(trailing_stop_activation_pct))
+        self._trailing_stop_drop_pct = max(0.0, float(trailing_stop_drop_pct))
 
     def configure(
         self,
@@ -111,6 +120,8 @@ class TickExitRules:
         be_plus_sec: float | None = None,
         be_plus_pct: float | None = None,
         min_hold_floor_sec: float | None = None,
+        trailing_stop_activation_pct: float | None = None,
+        trailing_stop_drop_pct: float | None = None,
     ) -> None:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
@@ -127,6 +138,10 @@ class TickExitRules:
             self._be_plus_pct = float(be_plus_pct)
         if min_hold_floor_sec is not None:
             self._min_hold_floor_sec = max(0.0, float(min_hold_floor_sec))
+        if trailing_stop_activation_pct is not None:
+            self._trailing_stop_activation_pct = max(0.0, float(trailing_stop_activation_pct))
+        if trailing_stop_drop_pct is not None:
+            self._trailing_stop_drop_pct = max(0.0, float(trailing_stop_drop_pct))
 
     def _effective_sl_pct(self, buy_price: float, configured_sl_pct: float) -> float:
         """설정 SL과 호가단위 최소 여유 중 더 느슨한 쪽(더 음수) 반환.
@@ -189,6 +204,8 @@ class TickExitRules:
 
         pnl_pct = (current_price - state.buy_price) / state.buy_price if state.buy_price > 0 else 0.0
         elapsed = (now - state.entry_time).total_seconds()
+        if pnl_pct > state.peak_pnl_pct:
+            state.peak_pnl_pct = pnl_pct
 
         # 호가단위 기반 최소 여유 적용 — 저가주 노이즈 튕김 방지
         effective_sl_pct = self._effective_sl_pct(state.buy_price, state.sl_pct)
@@ -206,6 +223,23 @@ class TickExitRules:
                 reason="tick_take_profit",
                 current_price=current_price,
                 target_price=state.buy_price * (1 + state.tp_pct),
+            )
+
+        # Trailing stop — peak 수익률이 activation_pct 이상 도달했으면, 그 peak 에서
+        # drop_pct 이상 되돌릴 때 청산. BE+ 보다 더 큰 수익 영역에서 발동해 추세
+        # 추격(let winners run) 후 반전 지점에서 확정한다. min_hold_floor 적용.
+        if (
+            self._trailing_stop_activation_pct > 0
+            and self._trailing_stop_drop_pct > 0
+            and elapsed >= self._min_hold_floor_sec
+            and state.peak_pnl_pct >= self._trailing_stop_activation_pct
+            and (state.peak_pnl_pct - pnl_pct) >= self._trailing_stop_drop_pct
+        ):
+            return TickExitSignal(
+                stock_code=stock_code,
+                reason="tick_trailing_stop",
+                current_price=current_price,
+                target_price=current_price,
             )
 
         # Time-based BE+ 익절 (마하세븐: "먹으면 튀어라")

@@ -135,6 +135,17 @@ TICK_RATE_WINDOW_SEC = 60.0  # 측정 윈도우 (60초)
 # 종목을 tick 단계에서 한 번 더 거른다.
 DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
 
+# Blacklist TTL (분) 기본값 — 종목이 사유별로 잠시 진입 평가에서 배제되는 시간.
+# 운영 config 의 tick_screening.blacklist_ttl_min 으로 부분 override 가능.
+# near_upper_limit 은 당일 마감까지로 고정 (상한 부근 종목은 종일 회피).
+_DEFAULT_BLACKLIST_TTL_MIN: dict[str, int] = {
+    "low_price": 5,
+    "low_tick_rate": 1,
+    "change_low": 5,
+    "below_ma5": 60,
+    "strength_very_low": 3,
+}
+
 
 @dataclass(slots=True)
 class SignalEvent:
@@ -191,6 +202,7 @@ class TickEventEvaluator:
         require_5m_rising_close: bool = REQUIRE_5M_RISING_CLOSE,
         min_tick_rate_per_min: int = DEFAULT_MIN_TICK_RATE_PER_MIN,
         min_price: int = DEFAULT_MIN_PRICE,
+        blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -207,6 +219,11 @@ class TickEventEvaluator:
         self._require_5m_rising_close = require_5m_rising_close
         self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         self._min_price = max(0, int(min_price))
+        self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
+        if blacklist_ttl_min:
+            for k, v in blacklist_ttl_min.items():
+                if k in self._blacklist_ttl_min:
+                    self._blacklist_ttl_min[k] = max(0, int(v))
         self._tick_windows: dict[str, TickWindow] = {}
         self._orderbooks: dict[str, OrderbookSnapshot] = {}
         # 호가 시계열 — 최근 N개 스냅샷(약 10s 분량). imbalance 추세 추적용.
@@ -254,6 +271,7 @@ class TickEventEvaluator:
         require_5m_rising_close: bool | None = None,
         min_tick_rate_per_min: int | None = None,
         min_price: int | None = None,
+        blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -284,6 +302,10 @@ class TickEventEvaluator:
             self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         if min_price is not None:
             self._min_price = max(0, int(min_price))
+        if blacklist_ttl_min:
+            for k, v in blacklist_ttl_min.items():
+                if k in self._blacklist_ttl_min:
+                    self._blacklist_ttl_min[k] = max(0, int(v))
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -581,7 +603,7 @@ class TickEventEvaluator:
         # 0-a. 저가주 차단 (호가단위 비율 큰 종목 — 슬리피지 누적으로 net 기댓값 음수)
         # 매수가 저가주를 5분간 평가에서 배제 → 가격 회복 시 자동 재평가.
         if self._min_price > 0 and current_price < self._min_price:
-            self._blacklist[stock_code] = now + timedelta(minutes=5)
+            self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["low_price"])
             self._blacklist_reasons[stock_code] = "low_price"
             return None, f"low_price(price={current_price}<min={self._min_price})"
 
@@ -591,7 +613,7 @@ class TickEventEvaluator:
         if self._min_tick_rate_per_min > 0:
             tick_rate = window.tick_count_last(TICK_RATE_WINDOW_SEC)
             if tick_rate < self._min_tick_rate_per_min:
-                self._blacklist[stock_code] = now + timedelta(minutes=1)
+                self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["low_tick_rate"])
                 self._blacklist_reasons[stock_code] = "low_tick_rate"
                 return None, f"low_tick_rate(60s={tick_rate}<min={self._min_tick_rate_per_min})"
 
@@ -605,7 +627,7 @@ class TickEventEvaluator:
         if change_pct < self._min_change_pct:
             # 하락 중이거나 기준 대비 큰 차이 → 5분 블랙리스트
             if change_pct < 0:
-                self._blacklist[stock_code] = now + timedelta(minutes=5)
+                self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["change_low"])
                 self._blacklist_reasons[stock_code] = "change_low"
             return None, f"change_low({change_pct:+.1f}%<min={self._min_change_pct}%)"
         # 상한가 근접 차단 — 한국 ±30% 제한에서 임계값 이상 상승한 종목은
@@ -623,7 +645,7 @@ class TickEventEvaluator:
         # (이전: 종일 차단. 약세장에서 종일 회복 못 한 종목과 일시 이탈을 구분 못 했음)
         ma5 = self._ma5.get(stock_code, 0.0)
         if ma5 > 0 and current_price < ma5:
-            self._blacklist[stock_code] = now + timedelta(hours=1)
+            self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["below_ma5"])
             self._blacklist_reasons[stock_code] = "below_ma5"
             return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
 
@@ -678,7 +700,7 @@ class TickEventEvaluator:
         if avg_strength < self._min_exec_strength:
             # 기준 대비 크게 미달 → 3분 블랙리스트
             if avg_strength < self._min_exec_strength * 0.7:
-                self._blacklist[stock_code] = now + timedelta(minutes=3)
+                self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["strength_very_low"])
                 self._blacklist_reasons[stock_code] = "strength_very_low"
             return None, f"strength_low({avg_strength:.0f}<min={self._min_exec_strength:.0f})"
 

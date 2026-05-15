@@ -28,12 +28,15 @@ class TickCircuitBreaker:
         reentry_cooldown_sec: float = 30,
         loss_streak_cooldown_min: int = 15,
         loss_streak_hard_limit: int = 4,
+        max_daily_entries_per_stock: int = 0,
     ) -> None:
         self._cooldown = timedelta(seconds=reentry_cooldown_sec)
         # 2회째부터 cooldown_min × (count-1) 분 대기. 예: 2회=15분, 3회=30분
         self._loss_streak_cooldown_min = loss_streak_cooldown_min
         # 이 횟수 이상 도달 시 당일 종료까지 차단 (hard limit)
         self._loss_streak_hard_limit = loss_streak_hard_limit
+        # 종목별 1일 진입 횟수 cap (0 = 무제한). 동일 종목 더미노 재진입 방지.
+        self._max_daily_entries_per_stock = max(0, int(max_daily_entries_per_stock))
         self._daily_losses: int = 0
         self._daily_entries: int = 0
         self._daily_pnl: float = 0.0
@@ -43,6 +46,8 @@ class TickCircuitBreaker:
         self._stock_loss_streak: dict[str, int] = {}
         # 종목별 cooldown 해제 시각 (만료 시점 지나면 자동 해제)
         self._stock_blocked_until: dict[str, datetime] = {}
+        # 종목별 일일 진입 횟수 (reset_daily 시 초기화)
+        self._stock_daily_entries: dict[str, int] = {}
         self.block_reason: str = ""
 
     def set_capital_base(self, capital: float) -> None:
@@ -56,6 +61,7 @@ class TickCircuitBreaker:
         reentry_cooldown_sec: float | None = None,
         loss_streak_cooldown_min: int | None = None,
         loss_streak_hard_limit: int | None = None,
+        max_daily_entries_per_stock: int | None = None,
     ) -> None:
         """런타임 파라미터 갱신 (DB 설정 주입)."""
         if reentry_cooldown_sec is not None:
@@ -64,6 +70,8 @@ class TickCircuitBreaker:
             self._loss_streak_cooldown_min = int(loss_streak_cooldown_min)
         if loss_streak_hard_limit is not None:
             self._loss_streak_hard_limit = int(loss_streak_hard_limit)
+        if max_daily_entries_per_stock is not None:
+            self._max_daily_entries_per_stock = max(0, int(max_daily_entries_per_stock))
 
     def _end_of_day(self, now: datetime) -> datetime:
         """당일 15:30 (KST). 이미 지났으면 다음날 09:00."""
@@ -93,6 +101,11 @@ class TickCircuitBreaker:
         self.block_reason = ""
         if now is None:
             now = datetime.now(KST)
+        if self._max_daily_entries_per_stock > 0:
+            count = self._stock_daily_entries.get(stock_code, 0)
+            if count >= self._max_daily_entries_per_stock:
+                self.block_reason = f"max_daily_entries_per_stock({count}>={self._max_daily_entries_per_stock})"
+                return False
         blocked_until = self._stock_blocked_until.get(stock_code)
         if blocked_until:
             if blocked_until > now:
@@ -112,6 +125,7 @@ class TickCircuitBreaker:
 
     def record_entry(self, stock_code: str, now: datetime | None = None) -> None:
         self._daily_entries += 1
+        self._stock_daily_entries[stock_code] = self._stock_daily_entries.get(stock_code, 0) + 1
         self._last_entry_ts[stock_code] = now or datetime.now(KST)
 
     def record_loss(self, stock_code: str | None = None) -> None:
@@ -182,6 +196,7 @@ class TickCircuitBreaker:
         self._last_entry_ts.clear()
         self._stock_loss_streak.clear()
         self._stock_blocked_until.clear()
+        self._stock_daily_entries.clear()
         self.block_reason = ""
 
     @property

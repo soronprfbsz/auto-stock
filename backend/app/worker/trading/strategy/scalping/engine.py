@@ -106,7 +106,6 @@ class TradingEngine(EngineBase):
         self._signal_count: int = 0
         self._quality_block_count: int = 0
         self._quality_block_reasons: dict[str, int] = {}
-        self._entry_counts: dict[str, int] = {}
         self._reentry_block_until: dict[str, datetime] = {}
         self._entry_blocked_stocks: dict[str, str] = {}
         self._exit_retry_after: dict[str, float] = {}
@@ -183,6 +182,7 @@ class TradingEngine(EngineBase):
         require_5m_rising_close = tick_screening.get("require_5m_rising_close")
         min_tick_rate_per_min = tick_screening.get("min_tick_rate_per_min")
         min_price = tick_screening.get("min_price") or screener_cfg.get("min_price")
+        blacklist_ttl_min = tick_screening.get("blacklist_ttl_min")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             max_change_pct=max_change_pct,
@@ -198,6 +198,7 @@ class TradingEngine(EngineBase):
             require_5m_rising_close=require_5m_rising_close,
             min_tick_rate_per_min=min_tick_rate_per_min,
             min_price=min_price,
+            blacklist_ttl_min=blacklist_ttl_min,
         )
         applied = {
             "min_change_pct": min_change_pct,
@@ -218,18 +219,25 @@ class TradingEngine(EngineBase):
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
 
-        # 종목별 연속 손절 단계별 cooldown 파라미터
+        # 종목별 연속 손절 단계별 cooldown 파라미터 + 1일 진입 횟수 cap
         loss_streak_cooldown_min = tick_screening.get("loss_streak_cooldown_min")
         loss_streak_hard_limit = tick_screening.get("loss_streak_hard_limit")
-        if loss_streak_cooldown_min is not None or loss_streak_hard_limit is not None:
+        max_daily_entries_per_stock = (config or {}).get("max_daily_entries_per_stock")
+        if (
+            loss_streak_cooldown_min is not None
+            or loss_streak_hard_limit is not None
+            or max_daily_entries_per_stock is not None
+        ):
             self._tick_circuit_breaker.configure(
                 loss_streak_cooldown_min=loss_streak_cooldown_min,
                 loss_streak_hard_limit=loss_streak_hard_limit,
+                max_daily_entries_per_stock=max_daily_entries_per_stock,
             )
             logger.info(
                 "종목 연속 손절 단계 cooldown 적용",
                 cooldown_min=loss_streak_cooldown_min,
                 hard_limit=loss_streak_hard_limit,
+                max_daily_entries_per_stock=max_daily_entries_per_stock,
             )
 
         # 틱 청산 규칙 주입 (DB tick_exit → TickExitRules)
@@ -252,6 +260,8 @@ class TradingEngine(EngineBase):
                 min_sl_ticks=tick_exit_cfg.get("min_sl_ticks"),
                 be_plus_sec=tick_exit_cfg.get("be_plus_sec"),
                 be_plus_pct=tick_exit_cfg.get("be_plus_pct"),
+                trailing_stop_activation_pct=tick_exit_cfg.get("trailing_stop_activation_pct"),
+                trailing_stop_drop_pct=tick_exit_cfg.get("trailing_stop_drop_pct"),
             )
             if signal_params:
                 logger.info(
@@ -419,7 +429,6 @@ class TradingEngine(EngineBase):
         if today == self._state_date:
             return
         self._state_date = today
-        self._entry_counts.clear()
         self._reentry_block_until.clear()
         self._entry_blocked_stocks.clear()
         self._gap_down_blocked_stocks.clear()
@@ -455,25 +464,21 @@ class TradingEngine(EngineBase):
         )
 
     def _can_open_position(self, stock_code: str) -> tuple[bool, str]:
+        """주문 실패 차단 + 손실 후 재진입 대기 검사.
+
+        max_daily_entries_per_stock 검사는 TickCircuitBreaker.can_enter 로 이전됨.
+        현재 함수는 production 흐름에서 호출되지 않지만 단위 테스트 인터페이스로 유지.
+        (entry_blocked_stocks / reentry_block_until 룰의 production 활성화는 별도 작업)
+        """
         self._reset_intraday_state_if_needed()
         blocked_reason = self._entry_blocked_stocks.get(stock_code)
         if blocked_reason:
             return False, f"주문 실패 차단 종목 ({blocked_reason})"
-
-        cfg = self._active_config
-        max_daily_entries = cfg.get("max_daily_entries_per_stock", 2)
-        if self._entry_counts.get(stock_code, 0) >= max_daily_entries:
-            return False, f"종목별 일일 진입 횟수 제한({max_daily_entries}회)"
-
         blocked_until = self._reentry_block_until.get(stock_code)
         if blocked_until and datetime.now(KST) < blocked_until.astimezone(KST):
             remaining = int((blocked_until.astimezone(KST) - datetime.now(KST)).total_seconds() // 60) + 1
             return False, f"손실 후 재진입 대기 중 ({remaining}분)"
         return True, "OK"
-
-    def _record_successful_entry(self, stock_code: str) -> None:
-        self._reset_intraday_state_if_needed()
-        self._entry_counts[stock_code] = self._entry_counts.get(stock_code, 0) + 1
 
     def _record_exit_result(self, stock_code: str, profit: float, exit_reason: str = "") -> None:
         self._reset_intraday_state_if_needed()
