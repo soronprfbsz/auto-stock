@@ -75,6 +75,13 @@ VWAP_DROP_BLOCK_PCT = 0.003  # 0.3% 이상 VWAP 아래 = 차단
 DAY_DROP_FROM_HIGH_PCT = -0.02  # 당일 고가 대비 -2% 이하 이탈
 DAY_DROP_FROM_OPEN_PCT = -0.005  # 당일 시가 대비 -0.5% 이하 이탈
 
+# 떨어지는 칼날 단독 게이트 — 위 day_downtrend(AND) 와 별개로, drop_from_high 만
+# 너무 크게 빠진 종목은 시가 위에 있어도 진입 차단. 마하세븐 "떨어지는 칼날은 잡지 마라".
+# 운영 사고(2026-05-15 휴림로봇 090710): 갭상승 후 4시간+ 지속 하락(-10.48% from high)
+# 종목에 시가 위(+3.46%)라는 이유로 day_downtrend 게이트가 통과 → 같은 칼날 3회 손절.
+# 0 = 비활성. 권장: -0.07 (-7% 이상 하락이면 단독 차단).
+MAX_DROP_FROM_HIGH_SINGLE_PCT = 0.0
+
 # Gap 3 — 비활성 종목 배제 (장전 재료 급등 판정)
 # 전일 거래량이 20일 일평균의 이 비율 미만이면 "잠자던 종목이 당일 새 재료로 깨어남"
 # → 마하세븐 "기존에 분석된 종목만" 원칙 부합
@@ -195,6 +202,7 @@ class TickEventEvaluator:
         vwap_drop_block_pct: float = VWAP_DROP_BLOCK_PCT,
         day_drop_from_high_pct: float = DAY_DROP_FROM_HIGH_PCT,
         day_drop_from_open_pct: float = DAY_DROP_FROM_OPEN_PCT,
+        max_drop_from_high_single_pct: float = MAX_DROP_FROM_HIGH_SINGLE_PCT,
         inactive_prev_day_ratio: float = INACTIVE_PREV_DAY_RATIO,
         max_pullback_attempts_per_wave: int = MAX_PULLBACK_ATTEMPTS_PER_WAVE,
         min_day_high_change_pct: float = MIN_DAY_HIGH_CHANGE_PCT,
@@ -212,6 +220,10 @@ class TickEventEvaluator:
         self._vwap_drop_block_pct = vwap_drop_block_pct
         self._day_drop_from_high_pct = day_drop_from_high_pct
         self._day_drop_from_open_pct = day_drop_from_open_pct
+        # 떨어지는 칼날 단독 게이트 — 음수만 의미(0 이상은 비활성). 양수가 들어오면 강제 0.
+        self._max_drop_from_high_single_pct = (
+            float(max_drop_from_high_single_pct) if max_drop_from_high_single_pct < 0 else 0.0
+        )
         self._inactive_prev_day_ratio = inactive_prev_day_ratio
         self._max_pullback_attempts_per_wave = max_pullback_attempts_per_wave
         self._min_day_high_change_pct = min_day_high_change_pct
@@ -264,6 +276,7 @@ class TickEventEvaluator:
         vwap_drop_block_pct: float | None = None,
         day_drop_from_high_pct: float | None = None,
         day_drop_from_open_pct: float | None = None,
+        max_drop_from_high_single_pct: float | None = None,
         inactive_prev_day_ratio: float | None = None,
         max_pullback_attempts_per_wave: int | None = None,
         min_day_high_change_pct: float | None = None,
@@ -288,6 +301,9 @@ class TickEventEvaluator:
             self._day_drop_from_high_pct = day_drop_from_high_pct
         if day_drop_from_open_pct is not None:
             self._day_drop_from_open_pct = day_drop_from_open_pct
+        if max_drop_from_high_single_pct is not None:
+            v = float(max_drop_from_high_single_pct)
+            self._max_drop_from_high_single_pct = v if v < 0 else 0.0
         if inactive_prev_day_ratio is not None:
             self._inactive_prev_day_ratio = inactive_prev_day_ratio
         if max_pullback_attempts_per_wave is not None:
@@ -661,6 +677,15 @@ class TickEventEvaluator:
                     f"day_downtrend("
                     f"from_high={drop_from_high * 100:.2f}%<={self._day_drop_from_high_pct * 100:.1f}%, "
                     f"from_open={drop_from_open * 100:.2f}%<={self._day_drop_from_open_pct * 100:.1f}%)"
+                )
+            # 1-2-a. 떨어지는 칼날 단독 게이트 — drop_from_high 만 너무 크게 빠지면
+            # day_open 위에 있어도 차단. 갭상승 후 장시간 지속 하락(distribution top)
+            # 패턴은 시가 위라는 이유로 위 AND 게이트를 통과해 같은 칼날에 반복 진입하는
+            # 사고가 있었다 (2026-05-15 휴림로봇 -10.48% from high, 3회 손절).
+            if self._max_drop_from_high_single_pct < 0 and drop_from_high <= self._max_drop_from_high_single_pct:
+                return None, (
+                    f"falling_knife("
+                    f"from_high={drop_from_high * 100:.2f}%<={self._max_drop_from_high_single_pct * 100:.1f}%)"
                 )
 
         # 1-3. Gap 1 — 대장주 판정 (당일 고가가 전일 종가 대비 충분히 상승했는가)

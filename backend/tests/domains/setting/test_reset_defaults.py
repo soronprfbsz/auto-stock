@@ -69,6 +69,9 @@ async def test_reset_defaults_updates_existing_config_in_place():
     assert existing.config["tick_exit"]["trailing_stop_activation_pct"] == 0.012
     assert existing.config["tick_exit"]["trailing_stop_drop_pct"] == 0.005
     assert existing.config["tick_screening"]["blacklist_ttl_min"]["low_tick_rate"] == 0
+    # 2026-05-15 휴림로봇 사고 — 떨어지는 칼날 단독 차단 + cap 3 회귀 방지.
+    assert existing.config["tick_screening"]["max_drop_from_high_single_pct"] == -0.07
+    assert existing.config["max_daily_entries_per_stock"] == 3
 
 
 @pytest.mark.asyncio

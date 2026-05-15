@@ -81,7 +81,9 @@ SEED_CONFIGS = [
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
             "min_data_length": 5,
-            "max_daily_entries_per_stock": 4,
+            # 종목당 1일 최대 진입 횟수. 2026-05-15 휴림로봇 사고에서 같은 떨어지는 칼날에
+            # 3회 반복 손절(-3% 누적) 발생 → 4 → 3 으로 단축. 정상 익절-재진입 1회는 허용.
+            "max_daily_entries_per_stock": 3,
             "stop_loss_reentry_cooldown_minutes": 15,
             "fast_fail_reentry_cooldown_minutes": 3,
             # 품질 필터
@@ -156,6 +158,11 @@ SEED_CONFIGS = [
                 # 하나만 위반이면 눌림목으로 간주해 통과. 눌림목 스캘핑 성격 유지.
                 "day_drop_from_high_pct": -0.02,  # 고가 대비 -2%↓
                 "day_drop_from_open_pct": -0.005,  # 시가 대비 -0.5%↓
+                # 떨어지는 칼날 단독 차단 (마하세븐 "떨어지는 칼날은 잡지 마라").
+                # day_open 위에 있어도 고점에서 이 비율 이상 하락이면 단독 차단.
+                # 2026-05-15 휴림로봇(090710): drop_from_high=-10.48% 인데 drop_from_open=+3.46%
+                # 라 day_downtrend AND 게이트 통과 → 같은 칼날 3회 반복 손절. -7% 로 봉쇄.
+                "max_drop_from_high_single_pct": -0.07,
                 # 대장주 판정 (마하세븐 "시장 주도주만") — 당일 고가 상승률 기준
                 "min_day_high_change_pct": 0.03,  # 고가 기준 전일 대비 +3%↑ 필수
                 # 장전 재료 급등 배제 (마하세븐 "기존 분석 종목만")

@@ -183,6 +183,7 @@ class TradingEngine(EngineBase):
         min_tick_rate_per_min = tick_screening.get("min_tick_rate_per_min")
         min_price = tick_screening.get("min_price") or screener_cfg.get("min_price")
         blacklist_ttl_min = tick_screening.get("blacklist_ttl_min")
+        max_drop_from_high_single_pct = tick_screening.get("max_drop_from_high_single_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             max_change_pct=max_change_pct,
@@ -199,6 +200,7 @@ class TradingEngine(EngineBase):
             min_tick_rate_per_min=min_tick_rate_per_min,
             min_price=min_price,
             blacklist_ttl_min=blacklist_ttl_min,
+            max_drop_from_high_single_pct=max_drop_from_high_single_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
