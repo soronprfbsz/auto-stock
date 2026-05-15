@@ -181,25 +181,24 @@ class TestTickExitRules:
         self.rules.unregister("005930")
         assert self.rules.has_entry("005930") is False
 
-    def test_tick_impulse_boundary_tp_2pct_sl_neg1pct(self):
-        """A안: tick_impulse TP=+2.0%, SL=-1.0% 경계 확인.
-
-        이전 설정(TP +1.4%, SL -0.7%)에서는 실패해야 하는 임계값들.
+    def test_tick_impulse_boundary_tp_1_2pct_sl_neg0_6pct(self):
+        """2026-05-15: tick_impulse TP=+1.2%, SL=-0.6% (다른 보수 신호와 정렬). 14일 trade 분석
+        에서 TP 2.0% 도달률 13%, SL 39%로 비효율 + net 비용 0.3% 반영 시 R:R 비대칭 → 1.2%/-0.6%.
         """
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
         t = now + timedelta(seconds=30)
 
-        # +1.5% = 10150 → 이전 설정이면 TP 발동, 새 설정이면 미발동
-        assert self.rules.check_exit("005930", 10150, t) is None
-        # +2.01% = 10201 → 새 설정에서만 TP 발동
-        sig = self.rules.check_exit("005930", 10201, t)
+        # +1.0% = 10100 → 미도달
+        assert self.rules.check_exit("005930", 10100, t) is None
+        # +1.21% = 10121 → TP 발동
+        sig = self.rules.check_exit("005930", 10121, t)
         assert sig is not None and sig.reason == "tick_take_profit"
 
-        # -0.8% = 9920 → 이전 설정이면 SL 발동, 새 설정이면 미발동
-        assert self.rules.check_exit("005930", 9920, t) is None
-        # -1.01% = 9899 → 새 설정에서만 SL 발동
-        sig2 = self.rules.check_exit("005930", 9899, t)
+        # -0.5% = 9950 → 미발동
+        assert self.rules.check_exit("005930", 9950, t) is None
+        # -0.61% = 9939 → SL 발동
+        sig2 = self.rules.check_exit("005930", 9939, t)
         assert sig2 is not None and sig2.reason == "tick_stop_loss"
 
     def test_range_bottom_entry_boundary_tp_1_8pct_sl_neg0_9pct(self):
@@ -322,8 +321,8 @@ class TestTimeBasedBePlusExit:
         """BE+ 가 손실 영역에서는 발동 안 하고 no_momentum 이 먼저 잡는다 (기존 동작 유지)."""
         now = datetime.now(KST)
         self.rules.register_entry("005930", "tick_impulse", 10000, now)
-        # 160초 + pnl=-0.3% → no_momentum (>=150s + <=-0.2%)
-        sig = self.rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        # 160초 + pnl=-0.55% → no_momentum (>=150s + <=-0.5%, SL=-0.6% 미도달)
+        sig = self.rules.check_exit("005930", 9945, now + timedelta(seconds=160))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
 
@@ -353,7 +352,8 @@ class TestMinHoldFloor:
         rules = TickExitRules(min_hold_floor_sec=30.0)
         now = datetime.now(KST)
         rules.register_entry("005930", "tick_impulse", 10000, now)
-        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=200))
+        # 200초 + pnl=-0.55% → no_momentum (SL=-0.6% 미도달, no_mom=-0.5% 도달)
+        sig = rules.check_exit("005930", 9945, now + timedelta(seconds=200))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
 
@@ -476,11 +476,17 @@ class TestSignalSpecificNoMomentum:
         assert sig is None
 
     def test_tick_impulse_keeps_default_aggressive_threshold(self):
-        """tick_impulse: 추세 신호 — 150s/-0.2% 임계 유지. 160s + -0.3% 발동."""
+        """tick_impulse: 추세 신호 — 150s/-0.5% 임계 (2026-05-15 -0.2→-0.5% 완화).
+        SL=-0.6% 와 nomom=-0.5% 사이 좁은 구간(-0.55%)에서만 nomom 단독 발동.
+        """
         rules = TickExitRules()
         now = datetime.now(KST)
         rules.register_entry("005930", "tick_impulse", 10000, now)
-        sig = rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        # 160s + pnl=-0.3% → 미발동 (이전 -0.2% 임계 vs 현재 -0.5%)
+        sig_too_small = rules.check_exit("005930", 9970, now + timedelta(seconds=160))
+        assert sig_too_small is None
+        # 160s + pnl=-0.55% → nomom 발동 (SL=-0.6% 미도달)
+        sig = rules.check_exit("005930", 9945, now + timedelta(seconds=160))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
 

@@ -46,7 +46,9 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
     "orderbook_imbalance": {"timeout_sec": 210, "tp_pct": 0.012, "sl_pct": -0.006},
     "strength_surge": {"timeout_sec": 180, "tp_pct": 0.012, "sl_pct": -0.006},
     "range_bottom_entry": {"timeout_sec": 270, "tp_pct": 0.018, "sl_pct": -0.009},  # 1.1→1.8, -0.4→-0.9
-    "tick_impulse": {"timeout_sec": 240, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
+    # 2026-05-15 14일 trade 분석: TP 2% 도달 13%(3/23), SL 39%(9/23). gross 1%/-1% 시 net 비용
+    # 0.3% 반영하면 R:R 0.54로 비대칭. 다른 보수 신호와 동일하게 1.2%/-0.6% 로 정렬 → R:R gross 2:1, net 1.0.
+    "tick_impulse": {"timeout_sec": 240, "tp_pct": 0.012, "sl_pct": -0.006},
     "volume_spike": {"timeout_sec": 270, "tp_pct": 0.020, "sl_pct": -0.010},  # 1.4→2.0, -0.7→-1.0
 }
 # 신호별 no_momentum 차등화 (마하세븐 부분 채택).
@@ -56,10 +58,12 @@ _SIGNAL_EXIT_PARAMS: dict[str, dict] = {
 # 5/8 09:25~09:38 4건 분석에서 range_bottom_entry 계열 5초~2.5분 손절 대부분이
 # 1~5분 내 회복했음 → 역추세 신호는 시간/임계 모두 완화 필요.
 _SIGNAL_NO_MOMENTUM: dict[str, dict] = {
+    # 2026-05-15 분석: no_momentum 청산 9건 모두 손실 마감(평균 -0.41%). 임계값 -0.2%가 너무 빡빡 →
+    # tick_impulse/strength_surge 의 -0.002 → -0.005 로 완화. timeout 으로 흘러 손실 축소.
     "orderbook_imbalance": {"sec": 180, "min_loss_pct": -0.003},
-    "strength_surge": {"sec": 150, "min_loss_pct": -0.002},
+    "strength_surge": {"sec": 150, "min_loss_pct": -0.005},
     "range_bottom_entry": {"sec": 240, "min_loss_pct": -0.004},
-    "tick_impulse": {"sec": 150, "min_loss_pct": -0.002},
+    "tick_impulse": {"sec": 150, "min_loss_pct": -0.005},
     "volume_spike": {"sec": 240, "min_loss_pct": -0.004},
 }
 # momentum_breakout 자동 등록 등 _SIGNAL_EXIT_PARAMS에 없는 신호의 fallback.
@@ -74,7 +78,8 @@ class TickExitRules:
         self,
         signal_params: dict[str, dict] | None = None,
         no_momentum_sec: float = 150.0,
-        no_momentum_min_loss_pct: float = -0.002,
+        # 2026-05-15 분석: -0.2% 임계는 빠르게 컷되어 모든 9건이 손실 마감. -0.5% 로 완화.
+        no_momentum_min_loss_pct: float = -0.005,
         min_sl_ticks: int = 3,
         be_plus_sec: float = 90.0,
         be_plus_pct: float = 0.008,
