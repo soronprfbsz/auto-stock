@@ -178,6 +178,10 @@ SEED_CONFIGS = [
                 # 2회=N분, 3회=2N분, 4회 이상=장마감까지. 수익 시 즉시 리셋.
                 "loss_streak_cooldown_min": 15,  # 2회째 cooldown 시작 단위 (분)
                 "loss_streak_hard_limit": 4,  # 이 횟수 이상 시 당일 종료까지 차단
+                # Blacklist TTL override (분 단위). 코드 default 는 low_tick_rate=1 분이지만
+                # 운영 데이터(2026-05-13~14)에서 매시간 700~1,000건 누적되어 5/14 10시 이후
+                # candidate 3,045건이 전부 reject → 거래 0건. 0=즉시 해제로 평가 재시도 회복.
+                "blacklist_ttl_min": {"low_tick_rate": 0},
             },
             # 틱 청산 규칙 (신호별 TP/SL/timeout — UI에서 조정)
             "tick_exit": {
@@ -200,6 +204,11 @@ SEED_CONFIGS = [
                 # 추가 상승을 놓치는 패턴 다수 → 0.8% 로 상향해 의미 있는 수익에서만 발동.
                 "be_plus_sec": 90,
                 "be_plus_pct": 0.008,
+                # Trailing stop — peak 수익률이 activation 이상 도달 후 그 peak 에서 drop
+                # 이상 되돌리면 청산. BE+ 위 단계의 익절 보호로 추세 추격 후 반전 지점 확정.
+                # 운영 데이터(2026-05-13~14)의 "BE+ 0.8% 익절 후 추가 상승 놓침" 패턴 보완.
+                "trailing_stop_activation_pct": 0.012,
+                "trailing_stop_drop_pct": 0.005,
                 # 호가단위 기반 SL 최소 여유 (저가주 노이즈 튕김 방지)
                 # effective_sl = min(설정 SL %, -min_sl_ticks × 호가단위 / 매수가)
                 # 예) 2,280원(5원 tick) + sl_pct=-0.5% + min_sl_ticks=3:

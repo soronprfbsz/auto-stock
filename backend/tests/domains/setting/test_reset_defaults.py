@@ -64,6 +64,11 @@ async def test_reset_defaults_updates_existing_config_in_place():
     assert existing.is_active is True
     assert existing.config["min_data_length"] == 5
     assert existing.config["risk"]["daily_max_loss_rate"] == -0.10
+    # 2026-05-15 분석 후 적용된 trailing stop / blacklist TTL override 가 reset 으로
+    # 복원되어야 함 — 신규 환경/reset 시 운영 동작과 자동 일치.
+    assert existing.config["tick_exit"]["trailing_stop_activation_pct"] == 0.012
+    assert existing.config["tick_exit"]["trailing_stop_drop_pct"] == 0.005
+    assert existing.config["tick_screening"]["blacklist_ttl_min"]["low_tick_rate"] == 0
 
 
 @pytest.mark.asyncio
