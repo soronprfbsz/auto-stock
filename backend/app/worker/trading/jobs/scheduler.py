@@ -160,6 +160,7 @@ async def run_representative_selector(
     capital_manager,
 ) -> None:
     """15:19/16:10에 그룹별 대표 선정 실행 + 재시작 catchup."""
+    from app.common.market.calendar import is_kr_business_day
     from app.common.market.timezone import now_kst
 
     db = session_factory()
@@ -177,6 +178,10 @@ async def run_representative_selector(
     while True:
         try:
             now = now_kst()
+            # 비영업일(주말·공휴일)에는 후보가 생성되지 않으므로 대표 선정도 스킵.
+            if not is_kr_business_day(now):
+                await asyncio.sleep(300)
+                continue
             today = now.strftime("%Y%m%d")
             hhmm = now.hour * 100 + now.minute
             minute_key = f"{today}-{hhmm}"
@@ -212,9 +217,13 @@ async def run_representative_selector(
 
 async def _catchup_selection(selector: EntryRepresentativeSelector) -> None:
     """재시작 시 놓친 배치 보정."""
+    from app.common.market.calendar import is_kr_business_day
     from app.common.market.timezone import now_kst
 
     now = now_kst()
+    # 비영업일에는 대표 선정 catchup 불필요 (당일 후보 없음).
+    if not is_kr_business_day(now):
+        return
     today = now.strftime("%Y%m%d")
     hhmm = now.hour * 100 + now.minute
 

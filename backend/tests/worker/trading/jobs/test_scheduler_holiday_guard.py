@@ -9,10 +9,13 @@ KIS 호출은 영업일 외 시간에 일어나면 abuse 차단을 부른다 —
 from __future__ import annotations
 
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from app.worker.trading.jobs.scheduler import (
+    _catchup_selection,
     is_engine_active_hours,
     seconds_until_engine_active,
 )
@@ -82,3 +85,36 @@ class TestSecondsUntilEngineActive:
         # 2026-01-01 목(신정) 06:00 → 다음 영업일 1/2 금 08:30 = 26.5시간 (cap 86400)
         with _patch_now(datetime(2026, 1, 1, 6, 0, tzinfo=KST)):
             assert seconds_until_engine_active() == 86400  # cap
+
+
+class TestCatchupSelectionHolidayGuard:
+    """_catchup_selection 이 비영업일에는 대표 선정을 호출하지 않아야 한다.
+
+    2026-05-16(토) 운영 로그에서 15:19~16:20 대표 선정이 비영업일에도 매 분
+    실행됨이 확인됨 — 비영업일 가드 누락이 원인.
+    """
+
+    @pytest.mark.asyncio
+    async def test_catchup_skipped_on_saturday(self):
+        # 2026-05-16 토 15:20 — 시간대는 그룹1 윈도우지만 주말
+        selector = AsyncMock()
+        with _patch_now(datetime(2026, 5, 16, 15, 20, tzinfo=KST)):
+            await _catchup_selection(selector)
+        selector.select_for_group.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_catchup_skipped_on_holiday(self):
+        # 2026-01-01 목(신정) 15:20 — 공휴일
+        selector = AsyncMock()
+        with _patch_now(datetime(2026, 1, 1, 15, 20, tzinfo=KST)):
+            await _catchup_selection(selector)
+        selector.select_for_group.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_catchup_runs_on_business_day(self):
+        # 2026-05-11 월 15:20 — 영업일 + 그룹1 윈도우
+        selector = AsyncMock()
+        selector.select_for_group.return_value = 0
+        with _patch_now(datetime(2026, 5, 11, 15, 20, tzinfo=KST)):
+            await _catchup_selection(selector)
+        selector.select_for_group.assert_awaited()
