@@ -61,7 +61,6 @@ class TestOrbDetector:
             current_volume=2000,  # >= 1000 * 1.5
             intraday_vwap=98,  # < current_price
             recent_up_candles=2,
-            spread_pct=0.005,
             intraday_high=105,
         )
         assert signal is not None
@@ -79,7 +78,6 @@ class TestOrbDetector:
             current_volume=2000,
             intraday_vwap=95,
             recent_up_candles=2,
-            spread_pct=0.005,
             intraday_high=100,
         )
         assert signal is None
@@ -95,7 +93,6 @@ class TestOrbDetector:
             current_volume=2000,
             intraday_vwap=110,  # > current_price → VWAP 아래
             recent_up_candles=2,
-            spread_pct=0.005,
             intraday_high=105,
         )
         assert signal is None
@@ -111,7 +108,6 @@ class TestOrbDetector:
             2000,
             98,
             2,
-            0.005,
             105,
         )
         assert s1 is not None
@@ -122,7 +118,6 @@ class TestOrbDetector:
             3000,
             98,
             2,
-            0.005,
             110,
         )
         assert s2 is None  # 이미 트리거됨

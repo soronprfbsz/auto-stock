@@ -789,9 +789,7 @@ class DayTradingEngine(EngineBase):
                 current_volume=volume,
                 intraday_vwap=vwap,
                 recent_up_candles=recent_up,
-                spread_pct=0,  # order_filter에서 재확인
                 intraday_high=intraday_high,
-                max_spread_pct=999,  # 여기선 스킵
                 max_pullback_pct=self._cfg.get("entry_filters", {}).get("max_intraday_pullback_pct", 0.04),
                 min_up_candles=self._cfg.get("entry_filters", {}).get("min_recent_up_candles", 2),
             )
@@ -829,11 +827,20 @@ class DayTradingEngine(EngineBase):
                         strategy="daytrading",
                     )
                     vwap_pb_signal = None
+                    # 강화 필터 차단도 거부사유로 남겨 진단에 노출
+                    vwap_reason = (
+                        f"vwap_fallback_weak(candles={len(candles)}<{fb_min_candles} or up={fb_up_count}<{fb_min_up})"
+                    )
 
         if not orb_signal and not vwap_pb_signal:
             # 차단 사유 기록 — 같은 종목+같은 사유 30초 cooldown (스캘핑 패턴과 동일)
-            # 우선순위: ORB 윈도우 안이면 orb_reason, 아니면 vwap_reason. 평가 자체가 없었으면 skip.
-            primary_reason = orb_reason or vwap_reason
+            # 시간대에 맞는 경로의 사유를 기록한다: VWAP 윈도우(10:30~14:30)에서는
+            # VWAP 눌림이 주 경로이므로 vwap_reason 우선. ORB 윈도우에서는 orb_reason.
+            # (둘 다 평가되면 시간대와 안 맞는 경로의 사유가 가려지던 사각지대 해소.)
+            if in_pb_window:
+                primary_reason = vwap_reason or orb_reason
+            else:
+                primary_reason = orb_reason or vwap_reason
             if primary_reason and self._scan_log_id and pipe_id:
                 # cache key는 reason의 카테고리(괄호 앞)만 사용. 가격 등 동적 값이 매번
                 # 달라져 cooldown이 무력화되는 것을 방지.

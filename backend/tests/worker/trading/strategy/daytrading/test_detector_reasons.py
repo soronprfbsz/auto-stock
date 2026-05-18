@@ -23,7 +23,6 @@ def test_orb_with_reason_no_or_range_returns_reason():
         current_volume=1000,
         intraday_vwap=95,
         recent_up_candles=2,
-        spread_pct=0,
         intraday_high=100,
     )
     assert signal is None
@@ -41,7 +40,6 @@ def test_orb_with_reason_below_or_high_returns_reason():
         current_volume=2000,
         intraday_vwap=100,
         recent_up_candles=3,
-        spread_pct=0,
         intraday_high=110,
     )
     assert signal is None
@@ -58,7 +56,6 @@ def test_orb_with_reason_pass_returns_signal_and_no_reason():
         current_volume=2000,
         intraday_vwap=100,
         recent_up_candles=3,
-        spread_pct=0,
         intraday_high=115,
         min_up_candles=2,
     )

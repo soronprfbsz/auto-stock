@@ -85,10 +85,8 @@ class OrbDetector:
         current_volume: float,
         intraday_vwap: float,
         recent_up_candles: int,
-        spread_pct: float,
         intraday_high: float,
         *,
-        max_spread_pct: float = 0.01,
         max_pullback_pct: float = 0.04,
         min_up_candles: int = 2,
     ) -> OrbSignal | None:
@@ -99,9 +97,7 @@ class OrbDetector:
             current_volume,
             intraday_vwap,
             recent_up_candles,
-            spread_pct,
             intraday_high,
-            max_spread_pct=max_spread_pct,
             max_pullback_pct=max_pullback_pct,
             min_up_candles=min_up_candles,
         )
@@ -114,10 +110,8 @@ class OrbDetector:
         current_volume: float,
         intraday_vwap: float,
         recent_up_candles: int,
-        spread_pct: float,
         intraday_high: float,
         *,
-        max_spread_pct: float = 0.01,
         max_pullback_pct: float = 0.04,
         min_up_candles: int = 2,
     ) -> tuple[OrbSignal | None, str | None]:
@@ -148,9 +142,6 @@ class OrbDetector:
 
         if recent_up_candles < min_up_candles:
             return None, f"not_enough_up_candles({recent_up_candles}<{min_up_candles})"
-
-        if spread_pct > max_spread_pct:
-            return None, f"spread_wide({spread_pct * 100:.2f}%>{max_spread_pct * 100:.2f}%)"
 
         if intraday_high > 0:
             pullback = (intraday_high - current_price) / intraday_high

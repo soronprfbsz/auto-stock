@@ -2,7 +2,9 @@
 
 장중 한 차례 추세 고점을 형성한 종목이 VWAP 부근까지 눌린 뒤,
 거래량 동반 재상승할 때 진입 시그널을 생성한다.
-허용 시간: 13:00 ~ 14:20 (오후 보조 윈도우)
+
+진입 허용 시간대는 이 detector 가 아니라 엔진의 trading_windows
+(pullback_start ~ pullback_end) 가 제어한다 — 운영 기본값 10:30~14:30.
 """
 
 from dataclasses import dataclass
