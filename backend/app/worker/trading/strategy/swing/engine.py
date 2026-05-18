@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.logging.scan_detail_logger import record_entry_detail
@@ -135,6 +135,7 @@ class SwingEngine(EngineBase):
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
+        self._entry_expired_today: str = ""
         self._non_business_day_logged: str = ""
         self._partial_done: set[str] = set()  # 분할 익절 완료 종목
         self._cfg = dict(_DEFAULTS)
@@ -354,6 +355,17 @@ class SwingEngine(EngineBase):
                         await self._check_exits()
                         await asyncio.sleep(300)
                         continue
+
+                    # 윈도우(10:30) 종료 후 — 당일 시도했으나 미진입한 후보 소진.
+                    # capital_block(고가주) 등으로 진입 실패한 후보가 다음 영업일까지
+                    # 살아남아 공시 신호와 무관한 시점에 늦게 매수되는 것을 막는다.
+                    if (
+                        now_min >= _SWING_ENTRY_END_MIN
+                        and self._entry_attempted_today == today
+                        and self._entry_expired_today != today
+                    ):
+                        await self._expire_unentered_candidates()
+                        self._entry_expired_today = today
 
                 # 활성 시간대 외 → 다음 활성 시간까지 sleep
                 # 활성: 09:45~10:00 (진입), 14:00~14:10 (청산), 15:40~16:05 (분석)
@@ -1363,6 +1375,35 @@ class SwingEngine(EngineBase):
                     trading_mode=self._trading_mode,
                     block_reason=f"예외: {str(e)[:100]}",
                 )
+
+    async def _expire_unentered_candidates(self) -> None:
+        """당일 매수 윈도우 종료 후, 시도했으나 미진입한 공시 후보를 소진 처리한다.
+
+        capital_block(고가주)·quality_block 등으로 진입 실패한 후보가 다음
+        영업일까지 살아남아 공시 신호와 무관한 시점에 늦게 매수되는 것을 막는다.
+        오늘 0시(KST) 이전 생성분만 대상 — 오늘 스캔된 후보는 다음 영업일
+        윈도우를 위해 보존한다. RSI 모멘텀 후보는 별도 경로라 제외.
+        """
+        today_start_utc = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        result = await self._db.execute(
+            update(Disclosure)
+            .where(
+                Disclosure.is_actionable == True,  # noqa: E712
+                Disclosure.is_representative == True,  # noqa: E712
+                Disclosure.entered_at.is_(None),
+                Disclosure.created_at < today_start_utc,
+                Disclosure.trading_mode == self._trading_mode,
+                Disclosure.report_nm.not_like("%RSI모멘텀%"),
+            )
+            .values(is_actionable=False, exclude_reason="entry_window_expired")
+        )
+        await self._db.commit()
+        if result.rowcount:
+            logger.info(
+                "스윙 미진입 후보 소진",
+                strategy=self._strategy_type,
+                expired=result.rowcount,
+            )
 
     # ── 청산 ──────────────────────────────────────────────
 
