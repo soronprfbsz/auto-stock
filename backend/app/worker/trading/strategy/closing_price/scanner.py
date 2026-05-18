@@ -52,7 +52,7 @@ class ClosingPriceScanner:
 
     조건:
     1. 당일 거래량 ≤ 전일 50% (수급 소진 확인)
-    2. 당일 고가 ≥ 전일종가 +10% (장중 급등 이력, 원래 20% 기준 완화)
+    2. 당일 고가 ≥ 전일종가 +12% (장중 급등 이력 — 약한 급등은 익일 갭 동력 부족)
     3. 현재가 > 120일 이평선 (대세 상승 추세)
     4. 볼린저 하단 근접 (눌림목)
     5. 거래대금 ≥ 5억 (유동성)
@@ -61,7 +61,7 @@ class ClosingPriceScanner:
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
         self._volume_ratio_max: float = cfg.get("volume_ratio_max", 0.5)
-        self._high_change_min: float = cfg.get("high_change_min", 0.10)
+        self._high_change_min: float = cfg.get("high_change_min", 0.12)
         self._ma_period: int = cfg.get("ma_period", 60)
         self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
         self._bb_period: int = cfg.get("bb_period", 20)

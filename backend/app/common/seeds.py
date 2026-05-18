@@ -354,7 +354,11 @@ SEED_CONFIGS = [
             },
             "scanner": {
                 "volume_ratio_max": 1.0,
-                "high_change_min": 0.07,
+                # high_change_min 0.07 → 0.12: 실거래 15건(real+mock) 분석에서
+                # 당일 고가변동률(장중 급등 강도)이 winner/loser 최대 분리 지표였음.
+                # high_change < 12% 구간 1승5패(승률 17%) vs ≥12% 구간 6승3패(승률 67%).
+                # 약한 급등(7~11%)은 익일 갭상승 동력이 부족 → 손절 -5% 직행 다수.
+                "high_change_min": 0.12,
                 # ma_period: 60→20으로 축소 (KIS API 일봉 1회 호출당 30개 반환 한계 우회 +
                 # 스캘핑·단타 맥락엔 20일 MA가 더 유의미)
                 "ma_period": 20,
