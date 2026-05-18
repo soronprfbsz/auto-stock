@@ -1042,9 +1042,6 @@ class SwingEngine(EngineBase):
 
     async def _conditional_entry(self) -> None:
         """조건부 진입: 갭 체크 + 초기 강도 확인 (익일 09:45 단일 매수)."""
-        if not self._order_manager:
-            return
-
         stale_cutoff = datetime.now(timezone.utc) - timedelta(days=_SWING_MAX_CANDIDATE_AGE_DAYS)
         candidates = (
             (
@@ -1370,9 +1367,6 @@ class SwingEngine(EngineBase):
     # ── 청산 ──────────────────────────────────────────────
 
     async def _check_exits(self, emergency_stop_only: bool = False) -> None:
-        if not self._order_manager:
-            return
-
         holdings = await self._portfolio.get_holdings()
 
         stop_loss = self._cfg["stop_loss_pct"]
