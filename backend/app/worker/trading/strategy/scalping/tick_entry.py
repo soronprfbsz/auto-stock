@@ -99,11 +99,11 @@ class TickEntryExecutor:
             logger.debug("tick entry blocked (already holding)", stock_code=stock_code)
             return False
 
-        # 3. 포지션 사이징 — (예수금 − 사용액) × 할당 비율 (progressive)
-        # 1차 300만 → 2차 270만 → 3차 243만 ... 자본이 줄수록 투입액 감소.
+        # 3. 포지션 사이징 — 매수 직전 KIS 예수금 재조회 × 할당 비율 (progressive)
+        # 매수 체결로 예수금이 줄며 다음 투입액도 자연히 감소. 장중 입금도 즉시 반영.
         # 동시 보유 한도(max_holdings) 차단은 risk_manager 가 별도로 담당.
         if capital_manager:
-            quantity, allocation = capital_manager.calculate_quantity_progressive(
+            quantity, allocation = await capital_manager.calculate_quantity_progressive(
                 strategy_type,
                 event.price,
             )

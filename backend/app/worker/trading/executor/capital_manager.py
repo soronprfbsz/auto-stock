@@ -149,17 +149,20 @@ class CapitalManager:
             return 0, allocation
         return allocation // current_price, allocation
 
-    def calculate_quantity_progressive(self, strategy: str, current_price: int) -> tuple[int, int]:
-        """매수마다 (전체 예수금 − 해당 전략 사용액) × 할당 비율로 수량 계산.
+    async def calculate_quantity_progressive(self, strategy: str, current_price: int) -> tuple[int, int]:
+        """매수 직전 KIS 예수금을 재조회해 (현재 예수금 × 할당 비율)로 수량 계산.
 
-        슬롯/티어 비율 없이 매번 잔여 예수금의 `allocation_pct`를 한 번에 투입한다.
-        max_holdings 도달 차단은 호출자(또는 risk_manager)가 담당하며, 자금이
-        남아 있는 한 계속 매수 가능하지만 매번 투입액이 줄어든다.
+        슬롯/티어 비율 없이 매번 현재 예수금의 `allocation_pct`를 한 번에 투입한다.
+        progressive(매수할수록 감소) 효과는 체결될 때마다 KIS 예수금이 줄어드는
+        것으로 자연히 실현된다 — 로컬 사용액(_used) 추적 없이도 투입액이 감소한다.
+        시작 시점에 고정된 _total_available 을 쓰지 않으므로 장중 입금/정산이 반영된다.
 
-        예: 예수금 3000만, 스캘핑 할당 10%
-            - 1차: (3000만 − 0) × 10% = 300만
-            - 2차: (3000만 − 300만) × 10% = 270만
-            - 3차: (3000만 − 570만) × 10% = 243만
+        예: 예수금 600만, 스캘핑 할당 10%
+            - 1차: 600만 × 10% = 60만 → 체결 후 예수금 540만
+            - 2차: 540만 × 10% = 54만 → 체결 후 예수금 486만
+            - 3차: 486만 × 10% = 48.6만
+
+        KIS 조회 실패 시 시작 스냅샷(_total_available − _used)으로 폴백한다.
 
         Returns:
             (quantity, allocation_amount) — 수량, 할당 금액 원.
@@ -169,9 +172,19 @@ class CapitalManager:
         pct = self._allocations.get(strategy, 0.0)
         if pct <= 0:
             return 0, 0
-        used = self._used.get(strategy, 0)
-        remaining_deposit = max(0, self._total_available - used)
-        allocation = int(remaining_deposit * pct)
+        try:
+            balance = await self._kis.get_balance()
+            deposit = max(0, balance.deposit)
+        except Exception as e:
+            used = self._used.get(strategy, 0)
+            deposit = max(0, self._total_available - used)
+            logger.warning(
+                "progressive 사이징: KIS 예수금 조회 실패 — 시작 스냅샷 폴백",
+                strategy=strategy,
+                error=str(e),
+                fallback_deposit=deposit,
+            )
+        allocation = int(deposit * pct)
         if allocation < current_price:
             return 0, allocation
         return allocation // current_price, allocation
