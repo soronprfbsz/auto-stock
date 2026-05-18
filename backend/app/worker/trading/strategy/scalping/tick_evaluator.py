@@ -595,6 +595,16 @@ class TickEventEvaluator:
         bl_until = self._blacklist.get(stock_code)
         return bl_until is not None and now < bl_until
 
+    def is_in_lunch_pause(self, now: datetime | None = None) -> bool:
+        """현재(또는 주어진) 시각이 점심 진입 일시정지 구간인지.
+
+        호가 폴링 등 진입 외 로직이 "이 시간엔 어차피 진입 안 함"을 판단해
+        불필요한 작업을 건너뛰도록 노출한 public 조회 메서드.
+        """
+        ref = now or datetime.now(KST)
+        hhmm = ref.hour * 100 + ref.minute
+        return _is_in_lunch_pause(hhmm, self._lunch_pause_start_hhmm, self._lunch_pause_end_hhmm)
+
     def blacklist_snapshot(self) -> list[dict]:
         """활성 블랙리스트 종목 목록 (UI/모니터링용). expires_at은 ISO 문자열."""
         now = datetime.now(KST)

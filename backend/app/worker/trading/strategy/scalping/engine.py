@@ -786,6 +786,12 @@ class TradingEngine(EngineBase):
                     await asyncio.sleep(60)
                     continue
 
+                # 점심 진입 일시정지 구간 — 신규 진입을 안 하므로 호가 폴링도 중지 (API 절약).
+                # 보유 포지션 청산은 tick(체결가) 기반이라 호가 폴링과 무관.
+                if self._tick_evaluator and self._tick_evaluator.is_in_lunch_pause(_now):
+                    await asyncio.sleep(60)
+                    continue
+
                 codes = list(self._candles.keys())[:5]
                 for code in codes:
                     if not self._is_running:

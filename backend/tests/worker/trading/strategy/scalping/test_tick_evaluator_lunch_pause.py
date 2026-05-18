@@ -5,7 +5,15 @@
 악화되므로 해당 구간 신규 진입을 일시정지한다.
 """
 
-from app.worker.trading.strategy.scalping.tick_evaluator import _is_in_lunch_pause
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from app.worker.trading.strategy.scalping.tick_evaluator import (
+    TickEventEvaluator,
+    _is_in_lunch_pause,
+)
+
+KST = ZoneInfo("Asia/Seoul")
 
 
 class TestLunchPauseWindow:
@@ -32,3 +40,18 @@ class TestLunchPauseWindow:
         assert _is_in_lunch_pause(1200, 0, 0) is False
         assert _is_in_lunch_pause(1200, 0, 1330) is False
         assert _is_in_lunch_pause(1200, 1115, 0) is False
+
+
+class TestEvaluatorLunchPauseMethod:
+    """is_in_lunch_pause 인스턴스 메서드 — 호가 폴링 등 외부에서 진입 정지 구간 조회용."""
+
+    def test_method_reflects_window(self):
+        ev = TickEventEvaluator(lunch_pause_start_hhmm=1115, lunch_pause_end_hhmm=1330)
+        assert ev.is_in_lunch_pause(datetime(2026, 5, 18, 12, 0, tzinfo=KST)) is True
+        assert ev.is_in_lunch_pause(datetime(2026, 5, 18, 10, 0, tzinfo=KST)) is False
+        assert ev.is_in_lunch_pause(datetime(2026, 5, 18, 14, 0, tzinfo=KST)) is False
+
+    def test_method_disabled_by_default(self):
+        # 코드 기본값 0/0 — 비활성
+        ev = TickEventEvaluator()
+        assert ev.is_in_lunch_pause(datetime(2026, 5, 18, 12, 0, tzinfo=KST)) is False
