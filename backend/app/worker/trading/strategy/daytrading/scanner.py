@@ -135,5 +135,11 @@ class DayTradingScanner:
 
         candidates.sort(key=lambda c: c.trading_value, reverse=True)
         checked = min(self._scan_pool_size, len(rank_items))
-        logger.info("데이트레이딩 스캔 완료", checked=checked, passed=len(candidates), strategy="daytrading")
+        logger.info(
+            "데이트레이딩 스캔 완료",
+            checked=checked,
+            passed=len(candidates),
+            rejections=rejection_counts,
+            strategy="daytrading",
+        )
         return candidates, rejection_counts, checked
