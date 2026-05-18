@@ -158,7 +158,6 @@ _DEFAULT_BLACKLIST_TTL_MIN: dict[str, int] = {
     "low_price": 5,
     "low_tick_rate": 1,
     "change_low": 5,
-    "below_ma5": 60,
     "strength_very_low": 3,
 }
 
@@ -255,8 +254,6 @@ class TickEventEvaluator:
         self._day_high: dict[str, int] = {}
         # 당일 시가 (engine _daily_open_cache 주입 or 첫 틱 가격으로 근사)
         self._day_open: dict[str, float] = {}
-        # 5일 이동평균 (마하세븐 원칙: 5일선 아래 종목은 추세 꺾임 — 진입 제외)
-        self._ma5: dict[str, float] = {}
         # 전일 거래량 — 장전 재료 급등 종목 식별용 (전일 비활성이면 배제)
         self._prev_day_volume: dict[str, int] = {}
         # 1파 판정용 — 당일 고가 갱신 이후 range_bottom 시도 카운터
@@ -341,11 +338,6 @@ class TickEventEvaluator:
     def update_day_avg_volume(self, stock_code: str, avg_volume: int) -> None:
         if avg_volume > 0:
             self._day_avg_volume[stock_code] = int(avg_volume)
-
-    def update_ma5(self, stock_code: str, ma5: float) -> None:
-        """5일 이동평균(종가 기준) 주입. 엔진이 일봉 조회 후 호출."""
-        if ma5 > 0:
-            self._ma5[stock_code] = float(ma5)
 
     def update_day_open(self, stock_code: str, open_price: float) -> None:
         """당일 시가 주입. 엔진의 _daily_open_cache와 동기화."""
@@ -664,15 +656,6 @@ class TickEventEvaluator:
             self._blacklist[stock_code] = end_of_day
             self._blacklist_reasons[stock_code] = "near_upper_limit"
             return None, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct}%)"
-
-        # 1-1. 5일선 이탈 — 마하세븐 핵심 원칙 (일봉 추세 꺾임 종목 제외)
-        # 5MA 아래면 1시간 블랙리스트 — 그 사이 5일선 회복 시 재진입 가능.
-        # (이전: 종일 차단. 약세장에서 종일 회복 못 한 종목과 일시 이탈을 구분 못 했음)
-        ma5 = self._ma5.get(stock_code, 0.0)
-        if ma5 > 0 and current_price < ma5:
-            self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["below_ma5"])
-            self._blacklist_reasons[stock_code] = "below_ma5"
-            return None, f"below_ma5(price={current_price}<ma5={int(ma5)})"
 
         # 1-2. 당일 고가/시가 이중 이탈 — intraday 하락 추세 차단
         # 둘 다 만족해야 차단(AND). 하나만 위반이면 "눌림목" 으로 간주하고 통과.
