@@ -182,6 +182,8 @@ class TradingEngine(EngineBase):
         require_5m_rising_close = tick_screening.get("require_5m_rising_close")
         min_tick_rate_per_min = tick_screening.get("min_tick_rate_per_min")
         min_price = tick_screening.get("min_price") or screener_cfg.get("min_price")
+        lunch_pause_start_hhmm = tick_screening.get("lunch_pause_start_hhmm")
+        lunch_pause_end_hhmm = tick_screening.get("lunch_pause_end_hhmm")
         blacklist_ttl_min = tick_screening.get("blacklist_ttl_min")
         max_drop_from_high_single_pct = tick_screening.get("max_drop_from_high_single_pct")
         self._tick_evaluator.configure_screening(
@@ -199,6 +201,8 @@ class TradingEngine(EngineBase):
             require_5m_rising_close=require_5m_rising_close,
             min_tick_rate_per_min=min_tick_rate_per_min,
             min_price=min_price,
+            lunch_pause_start_hhmm=lunch_pause_start_hhmm,
+            lunch_pause_end_hhmm=lunch_pause_end_hhmm,
             blacklist_ttl_min=blacklist_ttl_min,
             max_drop_from_high_single_pct=max_drop_from_high_single_pct,
         )
@@ -217,6 +221,8 @@ class TradingEngine(EngineBase):
             "require_5m_rising_close": require_5m_rising_close,
             "min_tick_rate_per_min": min_tick_rate_per_min,
             "min_price": min_price,
+            "lunch_pause_start_hhmm": lunch_pause_start_hhmm,
+            "lunch_pause_end_hhmm": lunch_pause_end_hhmm,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})

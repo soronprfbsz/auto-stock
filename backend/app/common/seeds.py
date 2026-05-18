@@ -187,6 +187,11 @@ SEED_CONFIGS = [
                 "min_tick_rate_per_min": 120,
                 # 저가주 차단 (실시간 — screener 우회 momentum_exception 보호)
                 "min_price": 3000,
+                # 점심시간 진입 일시정지 (hhmm) — 저유동·저변동성 구간 신규 진입 차단.
+                # 운영 DB 30일 분석: 스캘핑 trade 09:30~11:00 누적 +7.33 vs 11:30 이후 -8.63.
+                # 11:15~13:30 차단, 13:30 오후장 재개. 보유 청산은 영향 없음. 0=비활성.
+                "lunch_pause_start_hhmm": 1115,
+                "lunch_pause_end_hhmm": 1330,
                 # 종목별 연속 손절 단계별 cooldown (마하세븐: "꺾인 종목 대기")
                 # 2회=N분, 3회=2N분, 4회 이상=장마감까지. 수익 시 즉시 리셋.
                 "loss_streak_cooldown_min": 15,  # 2회째 cooldown 시작 단위 (분)

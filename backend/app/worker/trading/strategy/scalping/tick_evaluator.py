@@ -151,6 +151,24 @@ TICK_RATE_WINDOW_SEC = 60.0  # 측정 윈도우 (60초)
 # 종목을 tick 단계에서 한 번 더 거른다.
 DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
 
+# 점심시간 진입 일시정지 — 저유동·저변동성 구간 신규 진입 차단 (보유 청산은 계속).
+# 운영 DB 30일 분석: 스캘핑 trade 가 09:30~11:00 누적 +7.33 vs 11:30 이후 -8.63 으로
+# 부호 역전. hhmm(시*100+분) 정수로 비교. start 또는 end 가 0 이면 게이트 비활성.
+DEFAULT_LUNCH_PAUSE_START_HHMM = 0  # 0 = 비활성. 운영 권장: 1115
+DEFAULT_LUNCH_PAUSE_END_HHMM = 0  # 0 = 비활성. 운영 권장: 1330 (오후장 재개)
+
+
+def _is_in_lunch_pause(now_hhmm: int, pause_start: int, pause_end: int) -> bool:
+    """현재 시각(hhmm)이 점심 일시정지 구간 [start, end) 안인지 판정.
+
+    start 또는 end 가 0(falsy)이면 게이트 비활성으로 보고 항상 False.
+    end 는 미포함 — 재개 시각 정각은 통과한다.
+    """
+    if not pause_start or not pause_end:
+        return False
+    return pause_start <= now_hhmm < pause_end
+
+
 # Blacklist TTL (분) 기본값 — 종목이 사유별로 잠시 진입 평가에서 배제되는 시간.
 # 운영 config 의 tick_screening.blacklist_ttl_min 으로 부분 override 가능.
 # near_upper_limit 은 당일 마감까지로 고정 (상한 부근 종목은 종일 회피).
@@ -218,6 +236,8 @@ class TickEventEvaluator:
         require_5m_rising_close: bool = REQUIRE_5M_RISING_CLOSE,
         min_tick_rate_per_min: int = DEFAULT_MIN_TICK_RATE_PER_MIN,
         min_price: int = DEFAULT_MIN_PRICE,
+        lunch_pause_start_hhmm: int = DEFAULT_LUNCH_PAUSE_START_HHMM,
+        lunch_pause_end_hhmm: int = DEFAULT_LUNCH_PAUSE_END_HHMM,
         blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         self._min_signals = min_signals
@@ -239,6 +259,8 @@ class TickEventEvaluator:
         self._require_5m_rising_close = require_5m_rising_close
         self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         self._min_price = max(0, int(min_price))
+        self._lunch_pause_start_hhmm = max(0, int(lunch_pause_start_hhmm))
+        self._lunch_pause_end_hhmm = max(0, int(lunch_pause_end_hhmm))
         self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
@@ -290,6 +312,8 @@ class TickEventEvaluator:
         require_5m_rising_close: bool | None = None,
         min_tick_rate_per_min: int | None = None,
         min_price: int | None = None,
+        lunch_pause_start_hhmm: int | None = None,
+        lunch_pause_end_hhmm: int | None = None,
         blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
@@ -324,6 +348,10 @@ class TickEventEvaluator:
             self._min_tick_rate_per_min = max(0, int(min_tick_rate_per_min))
         if min_price is not None:
             self._min_price = max(0, int(min_price))
+        if lunch_pause_start_hhmm is not None:
+            self._lunch_pause_start_hhmm = max(0, int(lunch_pause_start_hhmm))
+        if lunch_pause_end_hhmm is not None:
+            self._lunch_pause_end_hhmm = max(0, int(lunch_pause_end_hhmm))
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
                 if k in self._blacklist_ttl_min:
@@ -596,6 +624,14 @@ class TickEventEvaluator:
     def evaluate_with_reason(self, stock_code: str) -> tuple[SignalEvent | None, str]:
         """신호 평가 + 탈락 사유 반환. (SignalEvent|None, reason_str)."""
         now = datetime.now(KST)
+
+        # 점심시간 진입 일시정지 — 종목 무관 게이트 (저유동·저변동성 구간 신규 진입 차단).
+        # 보유 포지션 청산은 TickExitRules 가 별도 담당하므로 영향 없음.
+        now_hhmm = now.hour * 100 + now.minute
+        if _is_in_lunch_pause(now_hhmm, self._lunch_pause_start_hhmm, self._lunch_pause_end_hhmm):
+            return None, (
+                f"lunch_pause(now={now_hhmm}, window={self._lunch_pause_start_hhmm}~{self._lunch_pause_end_hhmm})"
+            )
 
         # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
         bl_until = self._blacklist.get(stock_code)
