@@ -5,12 +5,43 @@
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 import structlog
 
+from app.common.market.timezone import now_kst
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
+
+# 정규 장 시간 (09:00 ~ 15:30 = 390분) — RVOL-TOD 경과율 정규화 기준.
+_MARKET_OPEN_MIN = 9 * 60
+_MARKET_DURATION_MIN = (15 * 60 + 30) - _MARKET_OPEN_MIN
+# 장 극초반(09:00~09:20)에 경과율이 0에 수렴해 분모가 폭발하는 것을 막는 하한.
+_MIN_ELAPSED_FRAC = 0.05
+
+
+def _time_normalized_volume_ratio(today_volume: int, prev_volume: int, now_min: int) -> float:
+    """RVOL-TOD(Time-of-Day Relative Volume) 근사 — 시간 보정 거래량 배율.
+
+    거래량은 장 초반·마감에 자연히 몰리므로 `당일누적 / 전일종일`을 그대로 쓰면
+    오전장에는 문턱(기본 2.0)을 구조적으로 넘지 못한다. 전일 종일거래량을 장
+    경과율로 스케일해 "이 시각 기준 평소 대비 거래량 배율"로 보정한다.
+
+    elapsed_frac = (장 시작 후 경과분 / 390), today / (prev × elapsed_frac).
+    장 마감(경과율 1.0) 시점에는 보정 없는 원래 공식과 수렴한다.
+
+    경과율은 일중 거래량 분포(U자형)를 반영하지 않는 선형 근사다 — 오전장을
+    약간 후하게 본다. ORB 전략이 오전장 위주임을 감안한 의도된 편향.
+    """
+    if prev_volume <= 0:
+        return 0.0
+    elapsed = now_min - _MARKET_OPEN_MIN
+    elapsed_frac = min(1.0, max(_MIN_ELAPSED_FRAC, elapsed / _MARKET_DURATION_MIN))
+    expected_volume = prev_volume * elapsed_frac
+    if expected_volume <= 0:
+        return 0.0
+    return today_volume / expected_volume
 
 
 @dataclass
@@ -40,15 +71,20 @@ class DayTradingScanner:
         kis_stock: KisDomesticStock,
         held_codes: set[str] | None = None,
         blocked_codes: set[str] | None = None,
-    ) -> tuple[list[DayTradingCandidate], dict[str, int]]:
+        now: datetime | None = None,
+    ) -> tuple[list[DayTradingCandidate], dict[str, int], int]:
         """스크리닝 1회 실행. held_codes/blocked_codes는 제외.
 
+        now: RVOL-TOD 경과율 정규화 기준 시각 (미지정 시 현재 KST).
+
         Returns:
-            (candidates, rejection_counts) 튜플.
+            (candidates, rejection_counts, checked) 튜플.
             rejection_counts 키: change_rate, volume_ratio, trading_value, spread
         """
         held = held_codes or set()
         blocked = blocked_codes or set()
+        ref = now or now_kst()
+        now_min = ref.hour * 60 + ref.minute
         rejection_counts: dict[str, int] = {
             "change_rate": 0,
             "volume_ratio": 0,
@@ -100,7 +136,8 @@ class DayTradingScanner:
             if prev_volume <= 0:
                 rejection_counts["volume_ratio"] += 1
                 continue
-            volume_ratio = today_volume / prev_volume
+            # RVOL-TOD: 장 경과율로 보정한 거래량 배율 (오전장 구조적 차단 방지)
+            volume_ratio = _time_normalized_volume_ratio(today_volume, prev_volume, now_min)
             if volume_ratio < self._min_volume_ratio:
                 rejection_counts["volume_ratio"] += 1
                 continue
