@@ -625,87 +625,6 @@ class TradingEngine(EngineBase):
 
         return True, ""
 
-    @staticmethod
-    def _safe_ratio(numerator: int, denominator: int) -> float:
-        if denominator <= 0:
-            return float("inf") if numerator > 0 else 1.0
-        return numerator / denominator
-
-    def _get_orderbook_quality(
-        self,
-        asking,
-        *,
-        min_top_bid_ask_ratio: float,
-        min_top3_bid_ask_ratio: float,
-    ) -> tuple[bool, str, float, float]:
-        bid_volumes = list(getattr(asking, "bid_volumes", []) or [])
-        ask_volumes = list(getattr(asking, "ask_volumes", []) or [])
-        if not bid_volumes or not ask_volumes:
-            return True, "", 1.0, 1.0
-
-        top_bid_ratio = self._safe_ratio(int(bid_volumes[0]), int(ask_volumes[0]))
-        top3_bid_ratio = self._safe_ratio(sum(int(v) for v in bid_volumes[:3]), sum(int(v) for v in ask_volumes[:3]))
-
-        if top_bid_ratio < min_top_bid_ask_ratio:
-            return False, f"매수호가 우위 부족 ({top_bid_ratio:.2f}x)", top_bid_ratio, top3_bid_ratio
-        if top3_bid_ratio < min_top3_bid_ask_ratio:
-            return False, f"상위 호가 잔량 우위 부족 ({top3_bid_ratio:.2f}x)", top_bid_ratio, top3_bid_ratio
-        return True, "", top_bid_ratio, top3_bid_ratio
-
-    async def _entry_quality_check(self, stock_code: str, current_price: int) -> tuple[bool, str]:
-        """모멘텀 눌림목 매수 전략: 유동성·스프레드·호가 잔량·시가 이탈 검사.
-
-        모멘텀 예외 경로(momentum_exception) 제거 — 전략 철학(눌림목) 일관성 유지.
-        """
-        if not self._kis_stock:
-            return True, ""
-
-        cfg = self._active_config
-        min_trading_value = cfg.get("min_trading_value", 300_000_000)
-        max_spread_pct = cfg.get("max_spread_pct", 0.015)
-        min_top_bid_ask_ratio = cfg.get("min_top_bid_ask_ratio", 1.1)
-        min_top3_bid_ask_ratio = cfg.get("min_top3_bid_ask_ratio", 1.05)
-        max_open_drop_pct = cfg.get("max_open_drop_pct", -0.01)
-
-        try:
-            price_data = await self._kis_stock.get_price(stock_code)
-            trading_value = getattr(price_data, "trading_value", 0)
-            open_price = self._daily_open_cache.get(stock_code, getattr(price_data, "open_price", 0))
-
-            # 시가 대비 과도 하락 차단 (모멘텀 반전 여부 확인)
-            # 눌림목 전략: 시가 대비 -1% 초과 하락 = 단순 눌림이 아닌 추세 반전 가능성
-            if open_price > 0 and (current_price - open_price) / open_price < max_open_drop_pct:
-                return False, f"시가 대비 과도 하락 ({(current_price - open_price) / open_price:.1%})"
-
-            if trading_value < min_trading_value:
-                return False, f"거래대금 부족 ({trading_value // 100_000_000}억)"
-
-            asking = await self._kis_stock.get_asking_price(stock_code)
-            spread = 0.0
-            if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
-                spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
-            if spread > max_spread_pct:
-                return False, f"호가 스프레드 과다 ({spread:.2%})"
-
-            orderbook_pass, orderbook_reason, _, _ = self._get_orderbook_quality(
-                asking,
-                min_top_bid_ask_ratio=min_top_bid_ask_ratio,
-                min_top3_bid_ask_ratio=min_top3_bid_ask_ratio,
-            )
-            if not orderbook_pass:
-                return False, orderbook_reason
-
-        except Exception as e:
-            logger.warning(
-                "스캘핑 진입 품질 조회 실패",
-                stock_code=stock_code,
-                error=str(e),
-                strategy=self._strategy_type,
-            )
-            return False, "진입 품질 조회 실패"
-
-        return True, ""
-
     async def _preload_candles(self) -> None:
         """엔진 시작 시 구독 종목의 과거 분봉을 KIS API로 사전 로드."""
         if not self._kis_stock:
@@ -842,12 +761,12 @@ class TradingEngine(EngineBase):
             logger.debug("tick evaluator seed 실패", stock_code=stock_code, error=str(e))
 
     async def _poll_asking_prices(self) -> None:
-        """[Phase 1 Shadow] 추적 종목 호가를 REST로 2초 간격 폴링 → evaluator 주입.
+        """[Phase 1 Shadow] 추적 종목 호가를 REST로 5초 간격 폴링 → evaluator 주입.
 
         웹소켓 H0STASP0 구독은 MAX_WS_SUBSCRIPTIONS(40) 쿼터를 소모하므로,
         Phase 1 에서는 REST `get_asking_price` 폴링으로 대체한다.
-        실전(20 req/s) 기준 6종목 × 1 req/2s = 3 req/s — 여유 충분.
-        mock(4 req/s) 에서는 종목 수에 따라 간격 자동 조절.
+        한 사이클에 추적 종목 최대 5개를 순차 조회 → 5종목 / 5초 = 평균 1 req/s.
+        KIS 한도(실전 20 req/s, 모의 4 req/s) 대비 여유 충분.
         """
         from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
 

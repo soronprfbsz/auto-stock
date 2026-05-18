@@ -62,6 +62,23 @@ def _infer_priority(tr_id_name: str) -> RequestPriority:
     return _TR_ID_PRIORITY_MAP.get(tr_id_name, RequestPriority.REALTIME_SCAN)
 
 
+# 종목코드를 담는 KIS 파라미터 키 — 시세조회(GET params)는 소문자 fid_input_iscd,
+# 주문성(POST body)은 대문자 PDNO. 둘 중 먼저 발견되는 값을 로깅에 사용.
+_STOCK_CODE_KEYS = ("fid_input_iscd", "FID_INPUT_ISCD", "PDNO", "pdno")
+
+
+def _extract_stock_code(params: dict | None, body: dict | None) -> str | None:
+    """요청 params/body 에서 종목코드를 추출한다 (로깅용). 없으면 None."""
+    for src in (params, body):
+        if not src:
+            continue
+        for key in _STOCK_CODE_KEYS:
+            val = src.get(key)
+            if val:
+                return str(val)
+    return None
+
+
 class _RequestDispatcher:
     """PriorityQueue 기반 단일 consumer — 모드별(real/mock) 싱글턴.
 
@@ -273,7 +290,11 @@ class KisRestClient:
             hashkey = await self._auth.get_hashkey(body)
             headers["hashkey"] = hashkey
 
-        logger.debug("KIS API 요청", method=method, path=path, tr_id=tr_id)
+        stock_code = _extract_stock_code(params, body)
+        if stock_code:
+            logger.debug("KIS API 요청", method=method, path=path, tr_id=tr_id, stock_code=stock_code)
+        else:
+            logger.debug("KIS API 요청", method=method, path=path, tr_id=tr_id)
 
         if method == "GET":
             response = await self._http.get(url, headers=headers, params=params)
