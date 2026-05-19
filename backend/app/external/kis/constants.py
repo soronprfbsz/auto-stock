@@ -43,6 +43,7 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     "asking_price": {"real": "FHKST01010200", "mock": "FHKST01010200"},
     "daily_price": {"real": "FHKST01010400", "mock": "FHKST01010400"},
     "minute_chart": {"real": "FHKST03010200", "mock": "FHKST03010200"},
+    "daily_itemchartprice": {"real": "FHKST03010100", "mock": "FHKST03010100"},
     # 순위분석 (실전/모의 동일)
     "volume_rank": {"real": "FHPST01710000", "mock": "FHPST01710000"},
     "change_rank": {"real": "FHPST01700000", "mock": "FHPST01700000"},
@@ -50,8 +51,8 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
 
 # WebSocket tr_id (실전/모의 공통)
 WS_TR_ID = {
-    "tick": "H0STCNT0",       # 실시간 체결가
-    "asking": "H0STASP0",     # 실시간 호가
+    "tick": "H0STCNT0",  # 실시간 체결가
+    "asking": "H0STASP0",  # 실시간 호가
 }
 
 # 체결 통보 tr_id (실전/모의 구분)
@@ -75,6 +76,7 @@ API_PATHS = {
     "asking_price": "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn",
     "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",
     "minute_chart": "/uapi/domestic-stock/v1/quotations/inquire-time-itemchartprice",
+    "daily_itemchartprice": "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice",
     "volume_rank": "/uapi/domestic-stock/v1/quotations/volume-rank",
     "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
 }
