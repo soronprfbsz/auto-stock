@@ -259,10 +259,16 @@ class MultiStrategyEngine:
         try:
             await engine.start()
         except asyncio.CancelledError:
-            if hasattr(engine, "stop"):
-                await engine.stop()
+            pass
         except Exception as e:
             logger.error("전략 엔진 비정상 종료", strategy_type=strategy_type, error=str(e))
+        finally:
+            # 엔진 start()가 CancelledError를 자체적으로 삼키고 정상 반환하므로
+            # except 분기만으로는 stop()이 누락된다. finally에서 항상 호출해
+            # _is_running=False로 내려, _poll_asking_prices 같은 fire-and-forget
+            # 백그라운드 task가 reload 후에도 살아남아 누수되는 것을 막는다.
+            if hasattr(engine, "stop"):
+                await engine.stop()
 
     async def stop(self) -> None:
         for task in self._tasks:
