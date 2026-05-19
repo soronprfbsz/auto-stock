@@ -26,6 +26,7 @@ const PERIODS = [
   { key: "1w", label: "1주" },
   { key: "1m", label: "1달" },
   { key: "1y", label: "1년" },
+  { key: "custom", label: "기간" },
 ] as const;
 
 type Period = (typeof PERIODS)[number]["key"];
@@ -34,7 +35,8 @@ const MAX_POINTS: Record<Period, number> = {
   "1d": 500,
   "1w": 7,
   "1m": 30,
-  "1y": 60,  // 주봉 1년 ≈ 52주
+  "1y": 60,
+  custom: 500,
 };
 
 const DISPLAY_POINTS: Record<Period, number> = {
@@ -42,6 +44,7 @@ const DISPLAY_POINTS: Record<Period, number> = {
   "1w": 7,
   "1m": 30,
   "1y": 60,
+  custom: 500,
 };
 
 function sortAndMergePoints(points: ChartPoint[]): ChartPoint[] {
@@ -123,10 +126,25 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
+  const [selectedDate, setSelectedDate] = useState<string>(() => dayjs().format("YYYY-MM-DD"));
+  const [range, setRange] = useState<{ from: string; to: string }>(() => ({
+    from: dayjs().subtract(1, "month").format("YYYY-MM-DD"),
+    to: dayjs().format("YYYY-MM-DD"),
+  }));
+  const isToday = selectedDate === dayjs().format("YYYY-MM-DD");
+
   // 초기 차트 데이터 로드
   const { data, isLoading } = useQuery({
-    queryKey: ["stockChart", stockCode, period],
-    queryFn: () => stockApi.getChart(stockCode, period).then((r) => r.data),
+    queryKey: ["stockChart", stockCode, period, selectedDate, range.from, range.to],
+    queryFn: () => {
+      if (period === "custom") {
+        return stockApi.getChart(stockCode, "custom", { from: range.from, to: range.to }).then((r) => r.data);
+      }
+      if (period === "1d" && !isToday) {
+        return stockApi.getChart(stockCode, "1d", { date: selectedDate }).then((r) => r.data);
+      }
+      return stockApi.getChart(stockCode, period).then((r) => r.data);
+    },
   });
 
   // 기간별 초기 데이터 반영
@@ -138,7 +156,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
 
   // 1일 차트에서만 WebSocket 실시간 업데이트
   useEffect(() => {
-    if (period !== "1d") {
+    if (period !== "1d" || !isToday) {
       setWsConnected(false);
       return;
     }
@@ -177,11 +195,12 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
       ws.close();
       wsRef.current = null;
     };
-  }, [stockCode, period]);
+  }, [stockCode, period, isToday]);
 
   const handlePeriodChange = useCallback((p: Period) => {
     setPeriod(p);
     setLiveData([]);
+    if (p === "1d") setSelectedDate(dayjs().format("YYYY-MM-DD"));
   }, []);
 
   const chartData = useMemo(
@@ -209,6 +228,55 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
           ))}
         </div>
         {period === "1d" && (
+          <div className="flex items-center gap-1 ml-2">
+            <button
+              onClick={() => setSelectedDate((d) => dayjs(d).subtract(1, "day").format("YYYY-MM-DD"))}
+              className="px-1.5 py-1 rounded text-tx-3 hover:text-tx hover:bg-elevated"
+              aria-label="이전 날짜"
+            >
+              ◀
+            </button>
+            <input
+              type="date"
+              value={selectedDate}
+              max={dayjs().format("YYYY-MM-DD")}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+            />
+            <button
+              onClick={() => setSelectedDate((d) => {
+                const next = dayjs(d).add(1, "day");
+                return next.isAfter(dayjs(), "day") ? d : next.format("YYYY-MM-DD");
+              })}
+              disabled={isToday}
+              className="px-1.5 py-1 rounded text-tx-3 hover:text-tx hover:bg-elevated disabled:opacity-30"
+              aria-label="다음 날짜"
+            >
+              ▶
+            </button>
+          </div>
+        )}
+        {period === "custom" && (
+          <div className="flex items-center gap-1 ml-2">
+            <input
+              type="date"
+              value={range.from}
+              max={range.to}
+              onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
+              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+            />
+            <span className="text-tx-3 text-xs">~</span>
+            <input
+              type="date"
+              value={range.to}
+              min={range.from}
+              max={dayjs().format("YYYY-MM-DD")}
+              onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
+              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+            />
+          </div>
+        )}
+        {period === "1d" && isToday && (
           <Badge variant={wsConnected ? "live" : "default"} className="ml-auto">
             {wsConnected ? "실시간" : "오프라인"}
           </Badge>
