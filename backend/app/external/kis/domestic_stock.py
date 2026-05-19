@@ -222,6 +222,7 @@ class KisDomesticStock:
                 "fid_input_date_1": date,
                 "fid_input_hour_1": end_time,
                 "fid_pw_data_incu_yn": "N",
+                "fid_fake_tick_incu_yn": "",
             }
             data = await self._client.get(API_PATHS["minute_by_date"], "minute_by_date", params=params)
             batch = [

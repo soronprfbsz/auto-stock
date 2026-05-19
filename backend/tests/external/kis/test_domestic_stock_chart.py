@@ -68,3 +68,6 @@ async def test_get_minutes_by_date_batches_until_market_open(monkeypatch):
     assert result
     assert result == sorted(result, key=lambda m: m.time)
     assert client.get.await_count == 2
+    # KIS inquire-time-dailychartprice 는 fid_fake_tick_incu_yn 필드가 없으면 거부한다.
+    first_params = client.get.await_args_list[0].kwargs["params"]
+    assert "fid_fake_tick_incu_yn" in first_params

@@ -99,7 +99,10 @@ class StockService:
         if date_from and date_to:
             start = date_from.replace("-", "")
             end = date_to.replace("-", "")
-            daily = await kis_stock.get_daily_price_range(stock_code, start, end)
+            try:
+                daily = await kis_stock.get_daily_price_range(stock_code, start, end)
+            except Exception:
+                daily = []
             return [
                 ChartPointResponse(datetime=_format_daily_date(d.date), price=d.close_price, volume=d.volume)
                 for d in daily
@@ -111,7 +114,10 @@ class StockService:
 
             today = datetime.now(_KST).strftime("%Y-%m-%d")
             if date < today:
-                minutes = await kis_stock.get_minutes_by_date(stock_code, date.replace("-", ""))
+                try:
+                    minutes = await kis_stock.get_minutes_by_date(stock_code, date.replace("-", ""))
+                except Exception:
+                    minutes = []
                 return [
                     ChartPointResponse(
                         datetime=_format_minute_time_for_date(m.time, date),
