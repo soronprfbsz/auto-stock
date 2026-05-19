@@ -34,3 +34,37 @@ async def test_get_daily_price_range_maps_and_filters(monkeypatch):
     assert result[0].date == "20260518"
     assert result[0].close_price == 1100
     assert client.get.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_get_minutes_by_date_batches_until_market_open(monkeypatch):
+    batch1 = [
+        {
+            "stck_cntg_hour": f"15{m:02d}00",
+            "stck_prpr": "100",
+            "stck_oprc": "100",
+            "stck_hgpr": "100",
+            "stck_lwpr": "100",
+            "cntg_vol": "10",
+        }
+        for m in range(30, 0, -1)
+    ]
+    batch2 = [
+        {
+            "stck_cntg_hour": "090000",
+            "stck_prpr": "100",
+            "stck_oprc": "100",
+            "stck_hgpr": "100",
+            "stck_lwpr": "100",
+            "cntg_vol": "10",
+        }
+    ]
+    kis = KisDomesticStock.__new__(KisDomesticStock)
+    client = AsyncMock()
+    client.get = AsyncMock(side_effect=[{"output2": batch1}, {"output2": batch2}])
+    kis._client = client
+
+    result = await kis.get_minutes_by_date("005930", "20260518")
+    assert result
+    assert result == sorted(result, key=lambda m: m.time)
+    assert client.get.await_count == 2

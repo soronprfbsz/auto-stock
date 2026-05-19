@@ -206,6 +206,50 @@ class KisDomesticStock:
 
         return sorted(all_items.values(), key=lambda x: x.time)
 
+    async def get_minutes_by_date(self, stock_code: str, date: str) -> list[MinutePrice]:
+        """과거 특정일의 1분봉 조회 (09:00~15:30).
+
+        date: YYYYMMDD. KIS 과거일 분봉 API는 한 호출에 ~30건만 반환하므로,
+        get_today_full_minutes 와 동일하게 기준 시각을 거슬러 배치 반복한다.
+        """
+        all_items: dict[str, MinutePrice] = {}
+        end_time = "153000"
+        for _ in range(20):
+            params = {
+                "fid_etc_cls_code": "",
+                "fid_cond_mrkt_div_code": "J",
+                "fid_input_iscd": stock_code,
+                "fid_input_date_1": date,
+                "fid_input_hour_1": end_time,
+                "fid_pw_data_incu_yn": "N",
+            }
+            data = await self._client.get(API_PATHS["minute_by_date"], "minute_by_date", params=params)
+            batch = [
+                MinutePrice(
+                    time=item.get("stck_cntg_hour", ""),
+                    close_price=int(item.get("stck_prpr", 0) or 0),
+                    open_price=int(item.get("stck_oprc", 0) or 0),
+                    high_price=int(item.get("stck_hgpr", 0) or 0),
+                    low_price=int(item.get("stck_lwpr", 0) or 0),
+                    volume=int(item.get("cntg_vol", 0) or 0),
+                )
+                for item in data.get("output2", [])
+                if item.get("stck_cntg_hour")
+            ]
+            if not batch:
+                break
+            for m in batch:
+                all_items.setdefault(m.time, m)
+            earliest = min(m.time for m in batch)
+            if earliest <= "090000":
+                break
+            h, mm = int(earliest[:2]), int(earliest[2:4])
+            total_min = h * 60 + mm - 1
+            if total_min < 540:
+                break
+            end_time = f"{total_min // 60:02d}{total_min % 60:02d}00"
+        return sorted(all_items.values(), key=lambda x: x.time)
+
     async def get_index_change_rate(self, index_code: str = "0001") -> float:
         """KOSPI(0001) 또는 KOSDAQ(1001) 지수 전일 대비 등락률(%) 조회.
 
