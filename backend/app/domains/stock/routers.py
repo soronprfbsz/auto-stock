@@ -26,9 +26,13 @@ async def get_stocks(db: AsyncSession = Depends(get_db)):
     stocks = await service.get_all()
     items = [
         StockResponse(
-            id=s.id, stock_code=s.stock_code, stock_name=s.stock_name,
-            market=s.market, is_active=s.is_active,
-            created_at=s.created_at, updated_at=s.updated_at,
+            id=s.id,
+            stock_code=s.stock_code,
+            stock_name=s.stock_name,
+            market=s.market,
+            is_active=s.is_active,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
         )
         for s in stocks
     ]
@@ -41,9 +45,13 @@ async def create_stock(request: StockCreateRequest, db: AsyncSession = Depends(g
     service = StockService(db)
     stock = await service.create(request)
     return StockResponse(
-        id=stock.id, stock_code=stock.stock_code, stock_name=stock.stock_name,
-        market=stock.market, is_active=stock.is_active,
-        created_at=stock.created_at, updated_at=stock.updated_at,
+        id=stock.id,
+        stock_code=stock.stock_code,
+        stock_name=stock.stock_name,
+        market=stock.market,
+        is_active=stock.is_active,
+        created_at=stock.created_at,
+        updated_at=stock.updated_at,
     )
 
 
@@ -67,11 +75,16 @@ async def get_stock_price(
 async def get_stock_chart(
     stock_code: str,
     period: ChartPeriod = Query(default=ChartPeriod.ONE_DAY),
+    date: str | None = Query(default=None),
+    date_from: str | None = Query(default=None, alias="from"),
+    date_to: str | None = Query(default=None, alias="to"),
     db: AsyncSession = Depends(get_db),
     redis_client: aioredis.Redis = Depends(get_redis),
 ):
     """종목 차트 데이터 조회"""
-    items = await StockService.get_chart_data(stock_code, period, redis_client, db)
+    items = await StockService.get_chart_data(
+        stock_code, period, redis_client, db, date=date, date_from=date_from, date_to=date_to
+    )
     return ListResponse(items=items)
 
 

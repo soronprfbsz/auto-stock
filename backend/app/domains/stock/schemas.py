@@ -13,6 +13,7 @@ class ChartPeriod(str, Enum):
     ONE_WEEK = "1w"
     ONE_MONTH = "1m"
     ONE_YEAR = "1y"
+    CUSTOM = "custom"
 
 
 class StockSearchResult(CamelModel):

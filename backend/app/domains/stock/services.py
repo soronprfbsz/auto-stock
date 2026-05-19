@@ -88,9 +88,38 @@ class StockService:
         period: ChartPeriod,
         redis_client: aioredis.Redis,
         db: AsyncSession | None = None,
+        date: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ) -> list[ChartPointResponse]:
         """KIS API를 통해 차트 데이터 조회"""
         kis_stock = await create_kis_stock(redis_client)
+
+        # 기간 지정 일봉 (from/to 동시 지정)
+        if date_from and date_to:
+            start = date_from.replace("-", "")
+            end = date_to.replace("-", "")
+            daily = await kis_stock.get_daily_price_range(stock_code, start, end)
+            return [
+                ChartPointResponse(datetime=_format_daily_date(d.date), price=d.close_price, volume=d.volume)
+                for d in daily
+            ]
+
+        # 1일 + 과거 날짜 → 그날의 분봉
+        if period == ChartPeriod.ONE_DAY and date:
+            from app.common.market.timezone import KST as _KST
+
+            today = datetime.now(_KST).strftime("%Y-%m-%d")
+            if date < today:
+                minutes = await kis_stock.get_minutes_by_date(stock_code, date.replace("-", ""))
+                return [
+                    ChartPointResponse(
+                        datetime=_format_minute_time_for_date(m.time, date),
+                        price=m.close_price,
+                        volume=m.volume,
+                    )
+                    for m in minutes
+                ]
 
         if period == ChartPeriod.ONE_DAY:
             # 당일 전체 1분봉: KIS API 반복 호출(30건씩)로 09:00~현재 전체 조회
@@ -145,6 +174,13 @@ def _format_minute_time(time_str: str) -> str:
 
     today = datetime.now(_KST).strftime("%Y-%m-%d")
     return f"{today}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}+09:00"
+
+
+def _format_minute_time_for_date(time_str: str, date: str) -> str:
+    """분봉 시간(HHMMSS)을 지정 날짜의 ISO 8601 KST 문자열로 변환."""
+    if len(time_str) < 6:
+        return time_str
+    return f"{date}T{time_str[:2]}:{time_str[2:4]}:{time_str[4:6]}+09:00"
 
 
 def _format_daily_date(date_str: str) -> str:
