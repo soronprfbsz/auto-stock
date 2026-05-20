@@ -6,5 +6,6 @@ export type {
   BalanceItem,
   TodayTradesSummary,
   AccountBalance,
+  EquityCurvePoint,
 } from "./model/types";
 export { default as HoldingRow } from "./ui/HoldingRow";

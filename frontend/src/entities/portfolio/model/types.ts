@@ -64,3 +64,8 @@ export interface AccountBalance {
     netAsset: number;
     items: BalanceItem[];
 }
+
+export interface EquityCurvePoint {
+    date: string;
+    netAsset: number;
+}
