@@ -5,6 +5,7 @@ import { portfolioApi } from "@/entities/portfolio";
 import { Sparkline } from "@/shared/ui/Sparkline";
 import { Spinner } from "@/shared/ui/Spinner";
 import { formatKrw, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
+import { useFitText } from "@/shared/lib/useFitText";
 
 export function HeroNetAsset() {
   const { data: balance, isLoading } = useQuery({
@@ -31,6 +32,8 @@ export function HeroNetAsset() {
   const deltaFg = positive ? "var(--color-up)" : "var(--color-down)";
   const cashRatio = balance.totalEvalAmount > 0 ? (balance.deposit / balance.totalEvalAmount) * 100 : 0;
   const values = (curve?.items ?? []).map((p) => p.netAsset);
+  const netAssetText = formatKrw(balance.netAsset);
+  const netAssetRef = useFitText<HTMLDivElement>([netAssetText], { max: 56, min: 24 });
 
   return (
     <section className="ui-card p-7">
@@ -38,8 +41,12 @@ export function HeroNetAsset() {
         <span className="text-[12px] font-semibold uppercase tracking-[0.04em] text-text-3">총 자산</span>
         <span className="text-[11px] text-text-3 num">{dayjs().format("YYYY-MM-DD HH:mm")} KST</span>
       </div>
-      <div className="font-display font-black mt-3 num" style={{ fontSize: 56, lineHeight: 1.05, letterSpacing: "-0.025em" }}>
-        {formatKrw(balance.netAsset)}
+      <div
+        ref={netAssetRef}
+        className="font-display font-black mt-3 num whitespace-nowrap"
+        style={{ lineHeight: 1.05, letterSpacing: "-0.025em" }}
+      >
+        {netAssetText}
       </div>
       <div className="flex items-center gap-2 mt-2">
         <span
