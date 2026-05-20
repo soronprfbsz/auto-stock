@@ -54,6 +54,7 @@ export interface TodayTradesSummary {
 export interface AccountBalance {
     initialCapital: number;
     deposit: number;
+    orderableCash: number;
     nextDaySettlementAmount: number;
     d2SettlementAmount: number;
     purchaseAmount: number;

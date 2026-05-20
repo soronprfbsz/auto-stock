@@ -63,6 +63,11 @@ export function TodayBento() {
     queryFn: () => portfolioApi.getTodayTrades().then((r) => r.data),
     refetchInterval: 30_000,
   });
+  const { data: balance } = useQuery({
+    queryKey: ["balance"],
+    queryFn: () => portfolioApi.getBalance().then((r) => r.data),
+    refetchInterval: 30_000,
+  });
 
   if (isLoading || !data) {
     return (
@@ -87,8 +92,8 @@ export function TodayBento() {
         value={`${data.totalCount}건`}
         sub={`매수 ${data.buyCount} · 매도 ${data.sellCount}`}
       />
-      <Tile label="매수금" value={formatKrw(data.buyAmount)} />
-      <Tile label="매도금" value={formatKrw(data.sellAmount)} />
+      <Tile label="보유종목 평가액" value={formatKrw(balance?.stockEvalAmount ?? 0)} />
+      <Tile label="주문 가능 금액" value={formatKrw(balance?.orderableCash ?? 0)} />
     </div>
   );
 }

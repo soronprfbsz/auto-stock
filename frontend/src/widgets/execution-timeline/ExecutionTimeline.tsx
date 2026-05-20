@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useInfiniteScroll } from "@/shared/lib/useInfiniteScroll";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import { portfolioApi } from "@/entities/portfolio";
@@ -10,6 +10,8 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
+
+const PAGE_SIZE = 10;
 
 interface Row {
   key: string;
@@ -69,6 +71,7 @@ function mergeRows(kis: Execution[] | undefined, db: Trade[] | undefined): Row[]
 
 export function ExecutionTimeline() {
   const navigate = useNavigate();
+  const [page, setPage] = useState(1);
   const today = dayjs().format("YYYY-MM-DD");
 
   const { data: kis, isLoading: l1 } = useQuery({
@@ -77,23 +80,19 @@ export function ExecutionTimeline() {
     refetchInterval: 15_000,
   });
 
-  const dbQuery = useInfiniteQuery({
+  const dbQuery = useQuery({
     queryKey: ["tradesToday", today],
-    queryFn: ({ pageParam = 1 }) =>
-      tradeApi.getList({ from: today, to: today, page: pageParam, perPage: 10 }).then((r) => r.data),
-    getNextPageParam: (last) =>
-      last.pagination.page < last.pagination.totalPages ? last.pagination.page + 1 : undefined,
-    initialPageParam: 1,
+    queryFn: () =>
+      tradeApi.getList({ from: today, to: today, page: 1, perPage: 100 }).then((r) => r.data),
     refetchInterval: 15_000,
   });
 
-  const dbItems = (dbQuery.data?.pages ?? []).flatMap((p) => p.items ?? []);
+  const dbItems = dbQuery.data?.items ?? [];
   const rows = mergeRows(kis as Execution[] | undefined, dbItems as Trade[]);
 
-  const sentinelRef = useInfiniteScroll<HTMLLIElement>({
-    enabled: !!dbQuery.hasNextPage && !dbQuery.isFetchingNextPage,
-    onIntersect: () => dbQuery.fetchNextPage(),
-  });
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <section className="ui-card">
@@ -108,51 +107,56 @@ export function ExecutionTimeline() {
       ) : !rows.length ? (
         <EmptyState message="오늘 체결 내역이 없습니다" />
       ) : (
-        <ol>
-          {rows.map((r) => (
-            <li
-              key={r.key}
-              onClick={() => navigate(`/stocks/${r.stockCode}`)}
-              className="grid grid-cols-[110px_1fr_auto] gap-4.5 px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
-            >
-              <div className="flex items-center gap-2">
-                <span className="text-[12px] text-text-3 num">
-                  {dayjs(r.time).format("HH:mm:ss")}
-                </span>
-                <span
-                  className="text-[11px] font-bold px-1.5 py-0.5 rounded"
-                  style={{
-                    color: r.side === "buy" ? "var(--color-up)" : "var(--color-down)",
-                    backgroundColor:
-                      r.side === "buy" ? "rgba(208,50,56,.12)" : "rgba(56,200,255,.14)",
-                  }}
-                >
-                  {r.side === "buy" ? "매수" : "매도"}
-                </span>
-              </div>
-              <div>
+        <>
+          <ol>
+            {pageRows.map((r) => (
+              <li
+                key={r.key}
+                onClick={() => navigate(`/stocks/${r.stockCode}`)}
+                className="grid grid-cols-[110px_1fr_auto] gap-4.5 px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
+              >
                 <div className="flex items-center gap-2">
-                  <span className="text-[14px] font-bold text-text">{r.stockName}</span>
-                  <span className="text-[11px] text-text-3 num">{r.stockCode}</span>
-                  {r.strategyType && <StrategyChip strategyType={r.strategyType} />}
+                  <span className="text-[12px] text-text-3 num">
+                    {dayjs(r.time).format("HH:mm:ss")}
+                  </span>
+                  <span
+                    className="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                    style={{
+                      color: r.side === "buy" ? "var(--color-up)" : "var(--color-down)",
+                      backgroundColor:
+                        r.side === "buy" ? "rgba(208,50,56,.12)" : "rgba(56,200,255,.14)",
+                    }}
+                  >
+                    {r.side === "buy" ? "매수" : "매도"}
+                  </span>
                 </div>
-                {r.tradeReason && (
-                  <p className="text-[11px] text-text-3 mt-0.5">{r.tradeReason}</p>
-                )}
-              </div>
-              <div className="text-right">
-                <p className="text-[11px] text-text-3 num">
-                  {formatQuantity(r.quantity)} × {formatKrw(r.price)}
-                </p>
-                <p className="text-[14px] font-bold num">{formatKrw(r.totalAmount)}</p>
-              </div>
-            </li>
-          ))}
-          {dbQuery.hasNextPage && <li ref={sentinelRef} className="h-1" aria-hidden />}
-          {dbQuery.isFetchingNextPage && (
-            <li className="p-4 flex justify-center"><Spinner /></li>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[14px] font-bold text-text">{r.stockName}</span>
+                    <span className="text-[11px] text-text-3 num">{r.stockCode}</span>
+                    {r.strategyType && <StrategyChip strategyType={r.strategyType} />}
+                  </div>
+                  {r.tradeReason && (
+                    <p className="text-[11px] text-text-3 mt-0.5">{r.tradeReason}</p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-text-3 num">
+                    {formatQuantity(r.quantity)} × {formatKrw(r.price)}
+                  </p>
+                  <p className="text-[14px] font-bold num">{formatKrw(r.totalAmount)}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-4 text-xs text-text-3 px-5 py-3 border-t border-line">
+              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-2 py-1 hover:text-text transition-colors disabled:opacity-30">이전</button>
+              <span className="num text-text-2">{safePage} / {totalPages}</span>
+              <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-2 py-1 hover:text-text transition-colors disabled:opacity-30">다음</button>
+            </div>
           )}
-        </ol>
+        </>
       )}
     </section>
   );

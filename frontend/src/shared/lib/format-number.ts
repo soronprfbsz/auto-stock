@@ -5,9 +5,9 @@ export const formatKrw = (amount: number): string =>
 export const formatSignedKrw = (amount: number): string =>
     `${amount >= 0 ? "+" : "-"}${formatKrw(Math.abs(amount))}`;
 
-/** 부호 포함 퍼센트: +0.50% / -1.20% */
-export const formatPercent = (value: number, decimals: number = 2): string =>
-    (value >= 0 ? "+" : "") + value.toFixed(decimals) + "%";
+/** 퍼센트 포맷. signed=true(기본)이면 양수에 +를 붙임: +0.50% / -1.20%. signed=false면 부호 없음. */
+export const formatPercent = (value: number, decimals: number = 2, signed: boolean = true): string =>
+    (signed && value >= 0 ? "+" : "") + value.toFixed(decimals) + "%";
 
 /** 부호 포함 금액+비율: +₩1,000(+0.50%) / -₩500(-1.20%) */
 export const formatSignedKrwWithRate = (amount: number, rate?: number | null, decimals: number = 2): string => {

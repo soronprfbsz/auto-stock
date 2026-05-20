@@ -65,7 +65,7 @@ export function HeroNetAsset() {
         </div>
         <div>
           <p className="text-[11px] text-text-3">현금 비중</p>
-          <p className="num text-[16px] font-bold">{formatPercent(cashRatio)}</p>
+          <p className="num text-[16px] font-bold">{formatPercent(cashRatio, 2, false)}</p>
         </div>
       </div>
     </section>

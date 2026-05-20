@@ -321,7 +321,7 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
       </button>
 
       {expanded && (
-        <div className="border-t border-line divide-y divide-border">
+        <div className="border-t border-line">
           {collapseSteps(pipeline.steps).map((cs, i) => {
             if (cs.type === "single") {
               return <PipelineStep key={cs.entry.id} entry={cs.entry} showDate={showDate} />;
