@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Play, Square } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Play, Square } from "lucide-react";
 import { apiClient } from "@/shared/api/client";
 import { EnginePill } from "@/shared/ui/EnginePill";
+import { useSidebarStore } from "@/shared/store/sidebarStore";
 
 interface StatusData {
   isDataCollectorRunning: boolean;
@@ -16,6 +17,8 @@ interface TradingModeData {
 
 export function DashboardTopbar() {
   const qc = useQueryClient();
+  const sidebarCollapsed = useSidebarStore((s) => s.collapsed);
+  const toggleSidebar = useSidebarStore((s) => s.toggle);
 
   const { data: status } = useQuery({
     queryKey: ["dashboard", "status"],
@@ -72,9 +75,20 @@ export function DashboardTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line px-9">
-      {/* 좌측: 페이지 제목 + 엔진 상태 알약 */}
-      <div className="flex items-center gap-6">
+    <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line pl-4 pr-9">
+      {/* 좌측: 사이드바 토글 + 페이지 제목 + 엔진 상태 알약 */}
+      <div className="flex items-center gap-4">
+        <button
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? "사이드바 펼치기" : "사이드바 접기"}
+          className="w-9 h-9 flex items-center justify-center rounded-lg text-text-3 hover:text-text hover:bg-surface-2 transition-colors"
+        >
+          {sidebarCollapsed ? (
+            <PanelLeftOpen size={18} aria-hidden />
+          ) : (
+            <PanelLeftClose size={18} aria-hidden />
+          )}
+        </button>
         <div className="flex flex-col gap-px">
           <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-[-0.02em]">
             대시보드

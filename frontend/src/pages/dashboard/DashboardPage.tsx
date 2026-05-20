@@ -17,7 +17,7 @@ export function Component() {
           <TodayBento />
         </div>
         <StrategyRope />
-        <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[4fr_6fr] gap-4">
           <TodayByStock />
           <HoldingsHeatmap />
         </div>

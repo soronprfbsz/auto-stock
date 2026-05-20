@@ -3,8 +3,6 @@ import { NavLink } from "react-router-dom";
 import {
   BarChart3,
   Briefcase,
-  ChevronLeft,
-  ChevronRight,
   LayoutGrid,
   ListOrdered,
   Search,
@@ -23,7 +21,6 @@ const nav = [
 
 export function Sidebar() {
   const collapsed = useSidebarStore((s) => s.collapsed);
-  const toggle = useSidebarStore((s) => s.toggle);
 
   return (
     <>
@@ -32,22 +29,27 @@ export function Sidebar() {
         className="hidden md:flex fixed inset-y-0 left-0 bg-surface border-r border-line flex-col z-40 transition-[width] duration-150"
         style={{ width: collapsed ? 48 : 208 }}
       >
-        {/* Header — logo badge + product name */}
-        <div className="h-16 border-b border-line flex items-center px-3 gap-2.5">
+        {/* Header — clickable logo badge + product name → dashboard */}
+        <NavLink
+          to="/"
+          end
+          aria-label="대시보드로 이동"
+          className="h-16 border-b border-line flex items-center px-3 gap-2.5 hover:bg-surface-2 transition-colors"
+        >
           <div
             className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-[14px] font-bold shrink-0"
             style={{ color: "var(--color-brand-ink)" }}
-            aria-label="Auto Stock 로고"
+            aria-hidden
           >
             A
           </div>
           {!collapsed && (
             <div className="min-w-0">
-              <p className="text-sm font-bold tracking-tight truncate">Auto Stock</p>
+              <p className="text-sm font-bold tracking-tight truncate text-text">Auto Stock</p>
               <p className="text-[11px] text-text-3 truncate">AI 자동매매 시스템</p>
             </div>
           )}
-        </div>
+        </NavLink>
 
         {/* Menu */}
         <nav className="flex-1 py-3 px-1.5 space-y-0.5">
@@ -70,15 +72,6 @@ export function Sidebar() {
             </NavLink>
           ))}
         </nav>
-
-        {/* Collapse toggle */}
-        <button
-          onClick={toggle}
-          aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
-          className="border-t border-line h-10 flex items-center justify-center text-text-3 hover:text-text hover:bg-surface-2"
-        >
-          {collapsed ? <ChevronRight size={16} aria-hidden /> : <ChevronLeft size={16} aria-hidden />}
-        </button>
       </aside>
 
       {/* Mobile bottom tab bar (<md) — unchanged */}
