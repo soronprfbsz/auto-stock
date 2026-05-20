@@ -1,89 +1,104 @@
+// frontend/src/widgets/sidebar/Sidebar.tsx
 import { NavLink } from "react-router-dom";
+import {
+  BarChart3,
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  ListOrdered,
+  Search,
+  Settings,
+} from "lucide-react";
+import { useSidebarStore } from "@/shared/store/sidebarStore";
 
 const nav = [
-  { to: "/", label: "대시보드", icon: "📊", end: true },
-  { to: "/holdings", label: "보유 종목", icon: "💼" },
-  { to: "/trades", label: "매매 이력", icon: "📋" },
-  { to: "/analysis", label: "분석", icon: "🔬" },
-  { to: "/strategy", label: "전략 설정", icon: "⚙️" },
-  { to: "/stocks", label: "종목 검색", icon: "🔍" },
+  { to: "/", label: "대시보드", Icon: LayoutGrid, end: true },
+  { to: "/holdings", label: "보유 종목", Icon: Briefcase },
+  { to: "/trades", label: "매매 이력", Icon: ListOrdered },
+  { to: "/analysis", label: "분석", Icon: BarChart3 },
+  { to: "/strategy", label: "전략 설정", Icon: Settings },
+  { to: "/stocks", label: "종목 검색", Icon: Search },
 ];
 
 export function Sidebar() {
+  const collapsed = useSidebarStore((s) => s.collapsed);
+  const toggle = useSidebarStore((s) => s.toggle);
+
   return (
     <>
-      {/* Desktop sidebar (xl+) */}
-      <aside className="hidden xl:flex fixed inset-y-0 left-0 w-52 bg-surface border-r border-line flex-col z-40">
-        <div className="px-5 py-5 border-b border-line">
-          <h1 className="text-sm font-bold tracking-tight">Auto Stock</h1>
-          <p className="text-[11px] text-text-3 mt-0.5">AI 자동매매 시스템</p>
+      {/* Desktop / tablet sidebar (md+) */}
+      <aside
+        className="hidden md:flex fixed inset-y-0 left-0 bg-surface border-r border-line flex-col z-40 transition-[width] duration-150"
+        style={{ width: collapsed ? 48 : 208 }}
+      >
+        {/* Header — logo badge + product name */}
+        <div className="h-16 border-b border-line flex items-center px-3 gap-2.5">
+          <div
+            className="w-8 h-8 rounded-full bg-brand flex items-center justify-center text-[14px] font-bold shrink-0"
+            style={{ color: "var(--color-brand-ink)" }}
+            aria-label="Auto Stock 로고"
+          >
+            A
+          </div>
+          {!collapsed && (
+            <div className="min-w-0">
+              <p className="text-sm font-bold tracking-tight truncate">Auto Stock</p>
+              <p className="text-[11px] text-text-3 truncate">AI 자동매매 시스템</p>
+            </div>
+          )}
         </div>
-        <nav className="flex-1 py-3 px-2.5 space-y-0.5">
-          {nav.map((item) => (
+
+        {/* Menu */}
+        <nav className="flex-1 py-3 px-1.5 space-y-0.5">
+          {nav.map(({ to, label, Icon, end }) => (
             <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
+              key={to}
+              to={to}
+              end={end}
+              title={collapsed ? label : undefined}
               className={({ isActive }) =>
-                `block px-3 py-2 rounded-lg text-[13px] font-medium transition-colors ${
-                  isActive ? "bg-brand/10 text-brand" : "text-text-3 hover:text-text hover:bg-surface-2"
-                }`
+                `flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-colors ${
+                  isActive
+                    ? "bg-brand/15 text-brand"
+                    : "text-text-3 hover:text-text hover:bg-surface-2"
+                } ${collapsed ? "justify-center" : ""}`
               }
             >
-              {item.label}
+              <Icon size={16} aria-hidden />
+              {!collapsed && <span className="truncate">{label}</span>}
             </NavLink>
           ))}
         </nav>
-        <div className="px-5 py-3 border-t border-line text-[11px] text-text-3">
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-positive animate-pulse mr-1.5 align-middle" />
-          v1.0
-        </div>
+
+        {/* Collapse toggle */}
+        <button
+          onClick={toggle}
+          aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
+          className="border-t border-line h-10 flex items-center justify-center text-text-3 hover:text-text hover:bg-surface-2"
+        >
+          {collapsed ? <ChevronRight size={16} aria-hidden /> : <ChevronLeft size={16} aria-hidden />}
+        </button>
       </aside>
 
-      {/* Tablet sidebar (md~xl) */}
-      <aside className="hidden md:flex xl:hidden fixed inset-y-0 left-0 w-14 bg-surface border-r border-line flex-col items-center z-40">
-        <div className="py-4 border-b border-line w-full flex justify-center">
-          <span className="text-sm font-bold">SA</span>
-        </div>
-        <nav className="flex-1 py-3 flex flex-col items-center gap-1">
-          {nav.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              title={item.label}
-              className={({ isActive }) =>
-                `w-10 h-10 flex items-center justify-center rounded-lg text-base transition-colors ${
-                  isActive ? "bg-brand/10 text-brand" : "text-text-3 hover:text-text hover:bg-surface-2"
-                }`
-              }
-            >
-              {item.icon}
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
-
-      {/* Mobile bottom tab bar (<md) */}
+      {/* Mobile bottom tab bar (<md) — unchanged */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-surface border-t border-line z-50 flex">
-        {nav.map((item) => (
+        {nav.map(({ to, label, Icon, end }) => (
           <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
+            key={to}
+            to={to}
+            end={end}
             className={({ isActive }) =>
               `flex-1 flex flex-col items-center py-2 gap-0.5 text-[10px] font-medium transition-colors ${
                 isActive ? "text-brand" : "text-text-3"
               }`
             }
           >
-            <span className="text-lg">{item.icon}</span>
-            <span>{item.label}</span>
+            <Icon size={18} aria-hidden />
+            <span>{label}</span>
           </NavLink>
         ))}
       </nav>
     </>
   );
 }
-
-export default Sidebar;
