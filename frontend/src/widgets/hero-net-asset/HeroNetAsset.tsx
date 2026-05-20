@@ -19,6 +19,9 @@ export function HeroNetAsset() {
     refetchInterval: 60_000,
   });
 
+  const netAssetText = balance ? formatKrw(balance.netAsset) : "";
+  const netAssetRef = useFitText<HTMLDivElement>([netAssetText], { max: 56, min: 24 });
+
   if (isLoading || !balance) {
     return (
       <div className="ui-card p-7 flex items-center justify-center" style={{ minHeight: 220 }}>
@@ -32,8 +35,6 @@ export function HeroNetAsset() {
   const deltaFg = positive ? "var(--color-up)" : "var(--color-down)";
   const cashRatio = balance.totalEvalAmount > 0 ? (balance.deposit / balance.totalEvalAmount) * 100 : 0;
   const values = (curve?.items ?? []).map((p) => p.netAsset);
-  const netAssetText = formatKrw(balance.netAsset);
-  const netAssetRef = useFitText<HTMLDivElement>([netAssetText], { max: 56, min: 24 });
 
   return (
     <section className="ui-card p-7">
