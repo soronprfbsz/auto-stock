@@ -1,13 +1,23 @@
+import { useEffect } from "react";
 import { Outlet, RouterProvider, createBrowserRouter } from "react-router-dom";
 import Providers from "./providers";
 import { Sidebar } from "@/widgets/sidebar";
+import { useSidebarStore } from "@/shared/store/sidebarStore";
 
 function Layout() {
+  const collapsed = useSidebarStore((s) => s.collapsed);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--sidebar-w",
+      collapsed ? "48px" : "208px",
+    );
+  }, [collapsed]);
+
   return (
     <div className="min-h-screen bg-bg">
       <Sidebar />
       {/* pb-16 on mobile for bottom tab bar space */}
-      <main className="min-h-screen md:ml-14 xl:ml-52 pb-16 md:pb-0">
+      <main className="min-h-screen pb-16 md:pb-0 md:ml-[var(--sidebar-w)] transition-[margin] duration-150">
         <div className="px-4 md:px-6 xl:px-8 py-4 md:py-6 max-w-[1600px] mx-auto">
           <Outlet />
         </div>

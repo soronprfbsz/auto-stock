@@ -72,7 +72,7 @@ export function DashboardTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex items-center justify-between gap-4 bg-surface border-b border-line px-9 py-[18px]">
+    <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line px-9">
       {/* 좌측: 페이지 제목 + 엔진 상태 알약 */}
       <div className="flex items-center gap-6">
         <div className="flex flex-col gap-px">
