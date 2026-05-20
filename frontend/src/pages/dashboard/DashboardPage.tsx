@@ -1,35 +1,28 @@
-import { PortfolioSummary } from "@/widgets/portfolio-summary";
-import { PerformanceSummary } from "@/widgets/performance-summary";
-import { EngineStatus } from "@/widgets/engine-status";
-import { TodaySummary } from "@/widgets/today-summary";
-import { TradeTable } from "@/widgets/trade-table";
-import { HoldingsSummary } from "@/widgets/holdings-summary";
+// frontend/src/pages/dashboard/DashboardPage.tsx
+import { DashboardTopbar } from "@/widgets/dashboard-topbar";
+import { HeroNetAsset } from "@/widgets/hero-net-asset";
+import { TodayBento } from "@/widgets/today-bento";
+import { StrategyRope } from "@/widgets/strategy-rope";
+import { TodayByStock } from "@/widgets/today-by-stock";
+import { HoldingsHeatmap } from "@/widgets/holdings-heatmap";
+import { ExecutionTimeline } from "@/widgets/execution-timeline";
 
 export function Component() {
   return (
-    <div className="space-y-4 md:space-y-5">
-      <div className="animate-in">
-        <h1 className="text-lg md:text-xl font-bold">대시보드</h1>
-        <p className="text-xs md:text-sm text-text-3 mt-0.5">AI 자동매매 현황</p>
-      </div>
-
-      {/* 엔진 컨트롤 바 — 최상단 전체 너비 */}
-      <div className="animate-in delay-1"><EngineStatus /></div>
-
-      {/* 포트폴리오 요약 — 5 metric cards */}
-      <div className="animate-in delay-2"><PortfolioSummary /></div>
-
-      {/* 매매 성과 — 4 metric cards */}
-      <div className="animate-in delay-2"><PerformanceSummary /></div>
-
-      {/* 스크리너 / 보유 종목 — 2-col 동일 높이 */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 items-stretch">
-        <div className="animate-in delay-3 flex flex-col"><TodaySummary /></div>
-        <div className="animate-in delay-3 flex flex-col"><HoldingsSummary /></div>
-      </div>
-
-      {/* 체결 내역 */}
-      <div className="animate-in delay-4"><TradeTable /></div>
+    <div className="flex flex-col min-h-screen bg-bg">
+      <DashboardTopbar />
+      <main className="px-6 md:px-9 pt-6 pb-16 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-[1.65fr_1fr] gap-4">
+          <HeroNetAsset />
+          <TodayBento />
+        </div>
+        <StrategyRope />
+        <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-4">
+          <TodayByStock />
+          <HoldingsHeatmap />
+        </div>
+        <ExecutionTimeline />
+      </main>
     </div>
   );
 }
