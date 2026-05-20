@@ -40,7 +40,7 @@ function StatCard({ label, value, mono, colorClass }: {
 }) {
   return (
     <div className="ui-card p-3 md:p-4">
-      <p className="text-xs text-tx-3 font-medium mb-2">{label}</p>
+      <p className="text-xs text-text-3 font-medium mb-2">{label}</p>
       <p className={`text-lg font-bold ${mono ? "num" : ""} ${colorClass ?? ""}`}>{value}</p>
     </div>
   );

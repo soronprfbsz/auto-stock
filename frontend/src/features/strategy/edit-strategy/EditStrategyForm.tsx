@@ -36,11 +36,11 @@ export function EditStrategyForm({ config, onClose }: EditStrategyFormProps) {
     <div className="space-y-4">
       <h3 className="text-lg font-semibold">{config.displayName} 설정 수정</h3>
       <textarea
-        className="w-full h-80 p-3 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-gold focus:border-gold"
+        className="w-full h-80 p-3 font-mono text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-gold focus:border-brand"
         value={jsonText}
         onChange={(e) => setJsonText(e.target.value)}
       />
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-up-500">{error}</p>}
       <div className="flex gap-2 justify-end">
         <Button variant="secondary" onClick={onClose}>취소</Button>
         <Button onClick={handleSave} disabled={mutation.isPending}>

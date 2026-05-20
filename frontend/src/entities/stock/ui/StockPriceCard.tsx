@@ -12,10 +12,10 @@ export default function StockPriceCard({ stockName, currentPrice, changeRate }: 
     return (
         <Card>
             <div className="text-sm text-gray-500">{stockName}</div>
-            <div className={`text-xl font-bold ${isUp ? "text-red-600" : "text-blue-600"}`}>
+            <div className={`text-xl font-bold ${isUp ? "text-up-600" : "text-down-600"}`}>
                 {formatKrw(currentPrice)}
             </div>
-            <div className={`text-sm ${isUp ? "text-red-500" : "text-blue-500"}`}>
+            <div className={`text-sm ${isUp ? "text-up-500" : "text-down-500"}`}>
                 {formatPercent(changeRate)}
             </div>
         </Card>

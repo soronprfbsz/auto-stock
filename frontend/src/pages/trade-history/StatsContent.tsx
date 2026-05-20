@@ -74,7 +74,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
   const totalProfit = stats?.totalProfit ?? 0;
   const totalProfitRate = stats?.totalProfitRate ?? 0;
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
-  const profitColor = getPnlClass(totalProfit, "text-tx-1");
+  const profitColor = getPnlClass(totalProfit, "text-text-1");
 
   return (
     <div className="space-y-4">
@@ -90,16 +90,16 @@ export function StatsContent({ dateRange }: StatsContentProps) {
       <Card title="성과 요약">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-elevated"><BarChart3 className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">거래</p><p className="text-lg font-bold num">{totalTrades}<span className="text-sm font-normal text-tx-3 ml-1">건</span></p></div>
+            <div className="p-2 rounded-lg bg-surface-2"><BarChart3 className="w-4 h-4 text-text-3" /></div>
+            <div><p className="text-xs text-text-3 mb-1">거래</p><p className="text-lg font-bold num">{totalTrades}<span className="text-sm font-normal text-text-3 ml-1">건</span></p></div>
           </div>
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-elevated"><Target className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">승률</p><p className={`text-lg font-bold num ${winRateColor}`}>{winRate.toFixed(1)}%</p></div>
+            <div className="p-2 rounded-lg bg-surface-2"><Target className="w-4 h-4 text-text-3" /></div>
+            <div><p className="text-xs text-text-3 mb-1">승률</p><p className={`text-lg font-bold num ${winRateColor}`}>{winRate.toFixed(1)}%</p></div>
           </div>
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-elevated"><TrendingUp className="w-4 h-4 text-tx-3" /></div>
-            <div><p className="text-xs text-tx-3 mb-1">손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatSignedKrwWithRate(totalProfit, totalProfitRate)}</p></div>
+            <div className="p-2 rounded-lg bg-surface-2"><TrendingUp className="w-4 h-4 text-text-3" /></div>
+            <div><p className="text-xs text-text-3 mb-1">손익</p><p className={`text-lg font-bold num ${profitColor}`}>{formatSignedKrwWithRate(totalProfit, totalProfitRate)}</p></div>
           </div>
         </div>
       </Card>
@@ -140,20 +140,20 @@ export function StatsContent({ dateRange }: StatsContentProps) {
           <>
           <div className="space-y-2 md:hidden">
             {pageItems.map((stock: StockStats) => {
-              const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
+              const profitClass = getPnlClass(stock.totalProfit, "text-text-2");
               return (
-                <Link key={`${stock.stockCode}-${stock.strategyType ?? ""}`} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-elevated transition-colors">
+                <Link key={`${stock.stockCode}-${stock.strategyType ?? ""}`} to={`/stocks/${stock.stockCode}`} className="block rounded-lg bg-bg px-3 py-2.5 hover:bg-surface-2 transition-colors">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div>
                         <span className="font-medium">{stock.stockName}</span>
-                        <span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span>
+                        <span className="text-text-3 text-xs ml-1.5 num">{stock.stockCode}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
                           <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
                         ))}
-                        <span className="text-[10px] text-tx-3 num">{stock.totalTrades}건</span>
+                        <span className="text-[10px] text-text-3 num">{stock.totalTrades}건</span>
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge>
                       </div>
                     </div>
@@ -161,7 +161,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                       <span className={profitClass}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-tx-3 num mt-2">
+                  <div className="text-[11px] text-text-3 num mt-2">
                     {formatKrw(stock.avgBuyPrice)} → {formatKrw(stock.avgSellPrice)} · {stock.winCount}/{stock.lossCount}
                   </div>
                 </Link>
@@ -180,10 +180,10 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                 {pageItems.map((stock: StockStats) => {
                   const sc = stock.winCount + stock.lossCount;
                   const wr = sc > 0 ? (stock.winCount / sc) * 100 : 0;
-                  const profitClass = getPnlClass(stock.totalProfit, "text-tx-2");
+                  const profitClass = getPnlClass(stock.totalProfit, "text-text-2");
                   return (
                     <tr key={`${stock.stockCode}-${stock.strategyType ?? ""}`}>
-                      <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-gold transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-tx-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
+                      <td><Link to={`/stocks/${stock.stockCode}`} className="hover:text-brand transition-colors"><span className="font-medium">{stock.stockName}</span><span className="text-text-3 text-xs ml-1.5 num">{stock.stockCode}</span></Link></td>
                       <td className="text-center">
                         <div className="flex flex-wrap justify-center gap-1">
                           {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
@@ -191,15 +191,15 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                           ))}
                         </div>
                       </td>
-                      <td className="text-right num text-tx-2">{stock.totalTrades}<span className="text-[10px] text-tx-3 ml-0.5">건</span></td>
-                      <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
-                      <td className="text-right num text-tx-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
+                      <td className="text-right num text-text-2">{stock.totalTrades}<span className="text-[10px] text-text-3 ml-0.5">건</span></td>
+                      <td className="text-right num text-text-2 hidden sm:table-cell">{formatKrw(stock.avgBuyPrice)}</td>
+                      <td className="text-right num text-text-2 hidden sm:table-cell">{formatKrw(stock.avgSellPrice)}</td>
                       <td className="text-right"><div className="flex justify-end"><Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge></div></td>
                       <td className="text-right num font-medium"><span className={profitClass}>{formatSignedKrwWithRate(stock.totalProfit, stock.profitRate)}</span></td>
                       <td className="text-center hidden md:table-cell">
                         <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 bg-elevated rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${wr}%`, backgroundColor: wr >= 50 ? COLOR_UP : COLOR_DOWN }} /></div>
-                          <span className="text-[10px] text-tx-3 w-8 text-right num">{stock.winCount}/{stock.lossCount}</span>
+                          <div className="flex-1 h-2 bg-surface-2 rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${wr}%`, backgroundColor: wr >= 50 ? COLOR_UP : COLOR_DOWN }} /></div>
+                          <span className="text-[10px] text-text-3 w-8 text-right num">{stock.winCount}/{stock.lossCount}</span>
                         </div>
                       </td>
                     </tr>

@@ -28,9 +28,9 @@ function CompactMetric({
   emphasize?: boolean;
 }) {
   return (
-    <div className="rounded-xl border border-border/60 bg-bg px-3 py-2.5">
-      <p className="text-[10px] uppercase tracking-wider text-tx-3">{label}</p>
-      <p className={`mt-1 text-sm ${emphasize ? "font-semibold text-tx" : "font-medium text-tx-2"} ${value.length > 18 ? "leading-5" : ""}`}>{value}</p>
+    <div className="rounded-xl border border-line/60 bg-bg px-3 py-2.5">
+      <p className="text-[10px] uppercase tracking-wider text-text-3">{label}</p>
+      <p className={`mt-1 text-sm ${emphasize ? "font-semibold text-text" : "font-medium text-text-2"} ${value.length > 18 ? "leading-5" : ""}`}>{value}</p>
     </div>
   );
 }
@@ -50,24 +50,24 @@ export function StrategySummaryBar({
   totalAllocation: number;
 }) {
   const allocationPct = totalAllocation * 100;
-  const allocationTone = allocationPct > 100 ? "text-red-400" : "text-green-400";
+  const allocationTone = allocationPct > 100 ? "text-up-400" : "text-positive-400";
 
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       <div className="ui-card p-4">
-        <p className="text-[11px] uppercase tracking-wider text-tx-3">활성 전략</p>
+        <p className="text-[11px] uppercase tracking-wider text-text-3">활성 전략</p>
         <p className="mt-1 text-2xl font-bold num">
           {activeStrategies}
-          <span className="ml-1 text-sm text-tx-3">/ {totalStrategies}</span>
+          <span className="ml-1 text-sm text-text-3">/ {totalStrategies}</span>
         </p>
       </div>
       <div className="ui-card p-4">
-        <p className="text-[11px] uppercase tracking-wider text-tx-3">총 자금 배분</p>
+        <p className="text-[11px] uppercase tracking-wider text-text-3">총 자금 배분</p>
         <p className={`mt-1 text-2xl font-bold num ${allocationTone}`}>{allocationPct.toFixed(0)}%</p>
       </div>
       <div className="ui-card p-4">
-        <p className="text-[11px] uppercase tracking-wider text-tx-3">운영 상태</p>
-        <p className="mt-1 text-sm text-tx-2">
+        <p className="text-[11px] uppercase tracking-wider text-text-3">운영 상태</p>
+        <p className="mt-1 text-sm text-text-2">
           {allocationPct > 100 ? "배분 비율이 100%를 초과합니다." : "배분 비율과 전략 상태가 정상 범위입니다."}
         </p>
       </div>
@@ -87,8 +87,8 @@ export function StrategyGroupSection({
   return (
     <div className="space-y-3">
       <div className="px-1">
-        <h2 className="text-sm font-semibold text-tx">{title}</h2>
-        <p className="mt-0.5 text-xs text-tx-3">{description}</p>
+        <h2 className="text-sm font-semibold text-text">{title}</h2>
+        <p className="mt-0.5 text-xs text-text-3">{description}</p>
       </div>
       <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">{children}</div>
     </div>
@@ -166,7 +166,7 @@ export function StrategyCard({
                   {schedule.mode === "realtime" ? "실시간" : "예약형"}
                 </span>
               </div>
-              <p className="mt-1 line-clamp-2 text-xs text-tx-3">{guide.summary}</p>
+              <p className="mt-1 line-clamp-2 text-xs text-text-3">{guide.summary}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -174,17 +174,17 @@ export function StrategyCard({
               <button
                 onClick={() => { if (!scanMut.isPending && window.confirm("종목 스캔을 실행하시겠습니까?\n(1~2분 소요될 수 있습니다)")) scanMut.mutate(); }}
                 disabled={scanMut.isPending}
-                className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-tx-3 transition-colors hover:bg-gold/10 hover:text-gold disabled:opacity-50"
+                className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-text-3 transition-colors hover:bg-brand/10 hover:text-brand disabled:opacity-50"
               >
                 <ScanSearch size={12} className={scanMut.isPending ? "animate-spin" : ""} />
                 {scanMut.isPending ? "스캔 중..." : "스캔"}
               </button>
             )}
-            <button onClick={onEdit} className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-tx-3 transition-colors hover:bg-elevated hover:text-tx"><Pencil size={12} />편집</button>
+            <button onClick={onEdit} className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-text-3 transition-colors hover:bg-surface-2 hover:text-text"><Pencil size={12} />편집</button>
             <label className={`flex items-center gap-1.5 cursor-pointer select-none ${isToggling ? "opacity-50 pointer-events-none" : ""}`}>
               <div
                 onClick={onToggle}
-                className={`relative h-5 w-9 rounded-full transition-colors ${config.isActive ? "" : "bg-border"}`}
+                className={`relative h-5 w-9 rounded-full transition-colors ${config.isActive ? "" : "bg-line"}`}
                 style={config.isActive ? { backgroundColor: strategyColorValue } : undefined}
               >
                 <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${config.isActive ? "translate-x-4" : "translate-x-0"}`} />
@@ -202,13 +202,13 @@ export function StrategyCard({
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-[1.4fr,1fr]">
-          <div className="rounded-xl border border-border/60 bg-bg px-3 py-3">
-            <p className="text-[10px] uppercase tracking-wider text-tx-3">매수/매도 기본 전략</p>
-            <p className="mt-1 text-sm leading-5 text-tx-2">{strategySummary}</p>
+          <div className="rounded-xl border border-line/60 bg-bg px-3 py-3">
+            <p className="text-[10px] uppercase tracking-wider text-text-3">매수/매도 기본 전략</p>
+            <p className="mt-1 text-sm leading-5 text-text-2">{strategySummary}</p>
           </div>
-          <div className="rounded-xl border border-border/60 bg-bg px-3 py-3">
-            <p className="text-[10px] uppercase tracking-wider text-tx-3">운영 한도</p>
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-tx-2">
+          <div className="rounded-xl border border-line/60 bg-bg px-3 py-3">
+            <p className="text-[10px] uppercase tracking-wider text-text-3">운영 한도</p>
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-text-2">
               <span>동시 보유 한도 {maxHoldings}개</span>
               {risk.daily_max_trades != null && <span>일일 거래 한도 {risk.daily_max_trades}건</span>}
               {risk.max_consecutive_losses != null && <span>연속 손실 한도 {risk.max_consecutive_losses}회</span>}

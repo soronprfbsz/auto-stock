@@ -173,12 +173,12 @@ function pctToNum(val: unknown): string {
 
 function LockedField({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border/50 bg-card px-3 py-2.5 opacity-90">
+    <div className="rounded-lg border border-line/50 bg-surface px-3 py-2.5 opacity-90">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] uppercase tracking-wider text-tx-3">{label}</p>
-        <Lock size={11} className="text-tx-3" />
+        <p className="text-[11px] uppercase tracking-wider text-text-3">{label}</p>
+        <Lock size={11} className="text-text-3" />
       </div>
-      <p className="mt-1 break-all text-sm text-tx-2">{value}</p>
+      <p className="mt-1 break-all text-sm text-text-2">{value}</p>
     </div>
   );
 }
@@ -196,10 +196,10 @@ function ConfigSection({ data, path, onChange }: {
         if (val != null && typeof val === "object" && !Array.isArray(val)) {
           const isOpen = !collapsed[key];
           return (
-            <div key={key} className="overflow-hidden rounded-lg border border-border/50">
+            <div key={key} className="overflow-hidden rounded-lg border border-line/50">
               <button
                 onClick={() => setCollapsed((p) => ({ ...p, [key]: !p[key] }))}
-                className="flex w-full items-center gap-2 bg-bg px-3 py-2 text-xs font-semibold text-tx-2 transition-colors hover:bg-elevated"
+                className="flex w-full items-center gap-2 bg-bg px-3 py-2 text-xs font-semibold text-text-2 transition-colors hover:bg-surface-2"
               >
                 {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 {getLabel(key)}
@@ -216,10 +216,10 @@ function ConfigSection({ data, path, onChange }: {
         if (typeof val === "boolean") {
           return (
             <label key={key} className="flex items-center justify-between rounded-lg bg-bg px-3 py-2 text-xs">
-              <span className="text-tx-2">{getLabel(key)}</span>
+              <span className="text-text-2">{getLabel(key)}</span>
               <button
                 onClick={() => onChange(path, key, !val)}
-                className={`relative h-5 w-9 rounded-full transition-colors ${val ? "bg-green" : "bg-border"}`}
+                className={`relative h-5 w-9 rounded-full transition-colors ${val ? "bg-positive" : "bg-line"}`}
               >
                 <span className={`absolute top-[3px] block h-3.5 w-3.5 rounded-full bg-white transition-transform ${val ? "translate-x-[18px]" : "translate-x-[3px]"}`} />
               </button>
@@ -231,7 +231,7 @@ function ConfigSection({ data, path, onChange }: {
           return (
             <div key={key} className="rounded-lg bg-bg px-3 py-2">
               <div className="flex items-center justify-between">
-                <label className="text-xs text-tx-2">{getLabel(key)}</label>
+                <label className="text-xs text-text-2">{getLabel(key)}</label>
                 <input
                   type="number"
                   step="any"
@@ -240,7 +240,7 @@ function ConfigSection({ data, path, onChange }: {
                     const n = parseFloat(e.target.value);
                     if (!Number.isNaN(n)) onChange(path, key, n);
                   }}
-                  className="h-7 w-24 rounded-md border border-border bg-card px-2 text-right text-xs num transition-colors focus:border-gold focus:outline-none"
+                  className="h-7 w-24 rounded-md border border-line bg-surface px-2 text-right text-xs num transition-colors focus:border-brand focus:outline-none"
                 />
               </div>
             </div>
@@ -251,12 +251,12 @@ function ConfigSection({ data, path, onChange }: {
           return (
             <div key={key} className="rounded-lg bg-bg px-3 py-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="shrink-0 text-xs text-tx-2">{getLabel(key)}</label>
+                <label className="shrink-0 text-xs text-text-2">{getLabel(key)}</label>
                 <input
                   type="text"
                   value={val}
                   onChange={(e) => onChange(path, key, e.target.value)}
-                  className="h-7 flex-1 rounded-md border border-border bg-card px-2 text-xs transition-colors focus:border-gold focus:outline-none"
+                  className="h-7 flex-1 rounded-md border border-line bg-surface px-2 text-xs transition-colors focus:border-brand focus:outline-none"
                 />
               </div>
             </div>
@@ -266,13 +266,13 @@ function ConfigSection({ data, path, onChange }: {
         if (Array.isArray(val)) {
           return (
             <div key={key} className="rounded-lg bg-bg px-3 py-2">
-              <label className="mb-1 block text-xs text-tx-2">{getLabel(key)}</label>
+              <label className="mb-1 block text-xs text-text-2">{getLabel(key)}</label>
               <textarea
                 value={JSON.stringify(val, null, 2)}
                 onChange={(e) => {
                   try { onChange(path, key, JSON.parse(e.target.value)); } catch { /* ignore */ }
                 }}
-                className="h-20 w-full resize-y rounded-md border border-border bg-card px-2 py-1 font-mono text-xs focus:border-gold focus:outline-none"
+                className="h-20 w-full resize-y rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs focus:border-brand focus:outline-none"
               />
             </div>
           );
@@ -304,7 +304,7 @@ function FieldInput({ field, value, onChange }: {
   return (
     <div className="rounded-lg bg-bg px-3 py-2.5">
       <div className="mb-1.5 flex items-center justify-between">
-        <label className="text-xs font-medium text-tx-2">{field.label}</label>
+        <label className="text-xs font-medium text-text-2">{field.label}</label>
         <div className="flex items-center gap-1">
           <input
             type="number"
@@ -313,12 +313,12 @@ function FieldInput({ field, value, onChange }: {
             step={displayStep}
             value={displayVal}
             onChange={(e) => handleChange(e.target.value)}
-            className="h-7 w-20 rounded-md border border-border bg-card px-2 text-right text-xs num transition-colors focus:border-gold focus:outline-none"
+            className="h-7 w-20 rounded-md border border-line bg-surface px-2 text-right text-xs num transition-colors focus:border-brand focus:outline-none"
           />
-          {isPct && <span className="text-xs text-tx-3">%</span>}
-          {field.type === "int" && field.key.includes("holdings") && <span className="text-xs text-tx-3">개</span>}
-          {field.type === "int" && field.key.includes("losses") && <span className="text-xs text-tx-3">회</span>}
-          {field.type === "int" && field.key.includes("trades") && <span className="text-xs text-tx-3">건</span>}
+          {isPct && <span className="text-xs text-text-3">%</span>}
+          {field.type === "int" && field.key.includes("holdings") && <span className="text-xs text-text-3">개</span>}
+          {field.type === "int" && field.key.includes("losses") && <span className="text-xs text-text-3">회</span>}
+          {field.type === "int" && field.key.includes("trades") && <span className="text-xs text-text-3">건</span>}
         </div>
       </div>
       <input
@@ -328,9 +328,9 @@ function FieldInput({ field, value, onChange }: {
         step={displayStep}
         value={Number(displayVal) || 0}
         onChange={(e) => handleChange(e.target.value)}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-border accent-gold"
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-line accent-brand"
       />
-      <p className="mt-1 text-[10px] text-tx-3">{field.desc}</p>
+      <p className="mt-1 text-[10px] text-text-3">{field.desc}</p>
     </div>
   );
 }
@@ -349,20 +349,20 @@ function PartialLevelsEditor({ levels, onChange }: { levels: { pct: number; sell
     <div className="space-y-2">
       {levels.map((lv, i) => (
         <div key={i} className="flex items-center gap-2 rounded-lg bg-bg px-3 py-2">
-          <span className="w-14 text-[10px] text-tx-3">{i + 1}단계</span>
+          <span className="w-14 text-[10px] text-text-3">{i + 1}단계</span>
           <div className="flex-1">
-            <label className="text-[10px] text-tx-3">목표</label>
-            <input type="number" step="0.1" min="0" max="50" value={Math.round(lv.pct * 10000) / 100} onChange={(e) => updateLevel(i, "pct", Number(e.target.value) / 100)} className="h-6 w-full rounded border border-border bg-card px-2 text-xs num" />
+            <label className="text-[10px] text-text-3">목표</label>
+            <input type="number" step="0.1" min="0" max="50" value={Math.round(lv.pct * 10000) / 100} onChange={(e) => updateLevel(i, "pct", Number(e.target.value) / 100)} className="h-6 w-full rounded border border-line bg-surface px-2 text-xs num" />
           </div>
-          <span className="text-[10px] text-tx-3">%</span>
+          <span className="text-[10px] text-text-3">%</span>
           <div className="flex-1">
-            <label className="text-[10px] text-tx-3">매도비율</label>
-            <input type="number" step="0.01" min="0" max="1" value={lv.sell_ratio} onChange={(e) => updateLevel(i, "sell_ratio", Number(e.target.value))} className="h-6 w-full rounded border border-border bg-card px-2 text-xs num" />
+            <label className="text-[10px] text-text-3">매도비율</label>
+            <input type="number" step="0.01" min="0" max="1" value={lv.sell_ratio} onChange={(e) => updateLevel(i, "sell_ratio", Number(e.target.value))} className="h-6 w-full rounded border border-line bg-surface px-2 text-xs num" />
           </div>
-          <button onClick={() => removeLevel(i)} className="ml-1 text-xs text-red hover:text-red/80" title="삭제">&times;</button>
+          <button onClick={() => removeLevel(i)} className="ml-1 text-xs text-up hover:text-up/80" title="삭제">&times;</button>
         </div>
       ))}
-      <button onClick={addLevel} className="text-xs text-gold hover:text-gold/80">+ 단계 추가</button>
+      <button onClick={addLevel} className="text-xs text-brand hover:text-brand/80">+ 단계 추가</button>
     </div>
   );
 }
@@ -389,19 +389,19 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
         const isEnabled = data.is_enabled ?? false;
 
         return (
-          <div key={sec.key} className={`rounded-lg border transition-colors ${isEnabled ? "border-border bg-card" : "border-border/50 bg-bg/50 opacity-60"}`}>
+          <div key={sec.key} className={`rounded-lg border transition-colors ${isEnabled ? "border-line bg-surface" : "border-line/50 bg-bg/50 opacity-60"}`}>
             <div className="flex items-center justify-between px-3 py-2.5">
               <div className="flex-1">
-                <p className="text-xs font-semibold text-tx">{sec.label}</p>
-                <p className="text-[10px] text-tx-3">{sec.desc}</p>
+                <p className="text-xs font-semibold text-text">{sec.label}</p>
+                <p className="text-[10px] text-text-3">{sec.desc}</p>
               </div>
-              <button onClick={() => toggleSection(sec.key)} className={`relative h-5 w-9 rounded-full transition-colors ${isEnabled ? "bg-green" : "bg-border"}`}>
+              <button onClick={() => toggleSection(sec.key)} className={`relative h-5 w-9 rounded-full transition-colors ${isEnabled ? "bg-positive" : "bg-line"}`}>
                 <span className={`absolute top-[3px] block h-3.5 w-3.5 rounded-full bg-white transition-transform ${isEnabled ? "translate-x-[18px]" : "translate-x-[3px]"}`} />
               </button>
             </div>
 
             {isEnabled && (
-              <div className="space-y-2 border-t border-border/50 px-3 pb-3 pt-2">
+              <div className="space-y-2 border-t border-line/50 px-3 pb-3 pt-2">
                 {sec.key === "partial_take_profit" && <PartialLevelsEditor levels={data.levels || []} onChange={(levels) => update(sec.key, "levels", levels)} />}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {sec.fields.map((f) => {
@@ -409,7 +409,7 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
                     if (f.type === "bool") {
                       return (
                         <label key={f.key} className="flex items-center gap-2 rounded-lg bg-bg px-3 py-2 text-xs">
-                          <input type="checkbox" checked={!!data[f.key]} onChange={(e) => update(sec.key, f.key, e.target.checked)} className="rounded accent-gold" />
+                          <input type="checkbox" checked={!!data[f.key]} onChange={(e) => update(sec.key, f.key, e.target.checked)} className="rounded accent-brand" />
                           {f.label}
                         </label>
                       );
@@ -417,8 +417,8 @@ function ExitRulesEditor({ exitRules, onChange }: { exitRules: ExitRule; onChang
                     if (f.type === "select") {
                       return (
                         <div key={f.key} className="rounded-lg bg-bg px-3 py-2">
-                          <label className="mb-1 block text-[10px] text-tx-3">{f.label}</label>
-                          <select value={data[f.key] || f.options?.[0]} onChange={(e) => update(sec.key, f.key, e.target.value)} className="h-7 w-full rounded-md border border-border bg-card px-2 text-xs">
+                          <label className="mb-1 block text-[10px] text-text-3">{f.label}</label>
+                          <select value={data[f.key] || f.options?.[0]} onChange={(e) => update(sec.key, f.key, e.target.value)} className="h-7 w-full rounded-md border border-line bg-surface px-2 text-xs">
                             {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
                           </select>
                         </div>
@@ -498,20 +498,20 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="mb-4 rounded-xl border border-border/60 bg-bg/80 p-3 backdrop-blur">
+      <div className="mb-4 rounded-xl border border-line/60 bg-bg/80 p-3 backdrop-blur">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] uppercase tracking-wider text-tx-3">편집 대상</p>
+            <p className="text-[11px] uppercase tracking-wider text-text-3">편집 대상</p>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-3 text-sm font-semibold text-tx transition-colors focus:border-gold focus:outline-none"
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-text transition-colors focus:border-brand focus:outline-none"
               placeholder="전략 표시 이름"
             />
           </div>
           <div className="w-full sm:w-28">
-            <p className="text-[11px] uppercase tracking-wider text-tx-3">정렬 순서</p>
+            <p className="text-[11px] uppercase tracking-wider text-text-3">정렬 순서</p>
             <input
               type="number"
               min="0"
@@ -519,24 +519,24 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
               step="1"
               value={sortOrder}
               onChange={(e) => setSortOrder(parseInt(e.target.value || "0", 10) || 0)}
-              className="mt-1 h-9 w-full rounded-lg border border-border bg-card px-3 text-sm font-semibold text-tx transition-colors focus:border-gold focus:outline-none"
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-text transition-colors focus:border-brand focus:outline-none"
             />
           </div>
-          <div className="flex flex-wrap gap-2 text-[11px] text-tx-3">
-            <span className="rounded-full border border-border/70 bg-card px-2.5 py-1">
+          <div className="flex flex-wrap gap-2 text-[11px] text-text-3">
+            <span className="rounded-full border border-line/70 bg-surface px-2.5 py-1">
               {String(cfg.strategy_type ?? cfg.strategyType ?? "strategy")}
             </span>
-            <span className="rounded-full border border-border/70 bg-card px-2.5 py-1">
+            <span className="rounded-full border border-line/70 bg-surface px-2.5 py-1">
               {config.isActive ? "활성" : "비활성"}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="sticky top-0 z-10 -mx-1 mb-4 border-b border-border/60 bg-card/95 px-1 pb-3 backdrop-blur">
+      <div className="sticky top-0 z-10 -mx-1 mb-4 border-b border-line/60 bg-surface/95 px-1 pb-3 backdrop-blur">
         <div className="flex gap-1 overflow-x-auto rounded-lg bg-bg p-1">
         {tabs.map((t) => (
-          <button key={t.key} onClick={() => switchTab(t.key)} className={`min-w-0 flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-medium transition-colors ${editTab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}>
+          <button key={t.key} onClick={() => switchTab(t.key)} className={`min-w-0 flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-medium transition-colors ${editTab === t.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"}`}>
             {t.label}
           </button>
         ))}
@@ -547,13 +547,13 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
       {editTab === "common" && (
         <div className="space-y-5">
           {lockedFields.length > 0 && (
-            <div className="rounded-xl border border-border/60 bg-bg p-4">
+            <div className="rounded-xl border border-line/60 bg-bg p-4">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold text-tx-2">시스템 정보</p>
-                  <p className="mt-0.5 text-[11px] text-tx-3">엔진 식별값과 UI에서 직접 수정하지 않는 필드입니다.</p>
+                  <p className="text-xs font-semibold text-text-2">시스템 정보</p>
+                  <p className="mt-0.5 text-[11px] text-text-3">엔진 식별값과 UI에서 직접 수정하지 않는 필드입니다.</p>
                 </div>
-                <span className="flex items-center gap-1 text-[11px] text-tx-3"><Lock size={11} />잠금</span>
+                <span className="flex items-center gap-1 text-[11px] text-text-3"><Lock size={11} />잠금</span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {lockedFields.map((field) => (
@@ -564,7 +564,7 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
           )}
 
           <div>
-            <p className="mb-3 text-xs font-semibold text-tx-2">기본 파라미터</p>
+            <p className="mb-3 text-xs font-semibold text-text-2">기본 파라미터</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {COMMON_FIELDS.filter((f) => hasField(f.key)).map((f) => (
                 <FieldInput key={f.key} field={f} value={cfg[f.key]} onChange={(v) => updateField(f.key, v)} />
@@ -577,21 +577,21 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
       {editTab === "position" && cfg.position_sizing && (
         <div className="space-y-5">
           <div>
-            <p className="mb-3 text-xs font-semibold text-tx-2">포지션 사이징 (종목당 투자 비율)</p>
+            <p className="mb-3 text-xs font-semibold text-text-2">포지션 사이징 (종목당 투자 비율)</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {POSITION_SIZING_FIELDS.map((f) => (
                 <div key={f.key}>
-                  <label className="mb-1 block text-[11px] text-tx-3">{f.label} <span className="text-tx-4">({f.desc})</span></label>
+                  <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-4">({f.desc})</span></label>
                   <div className="flex items-center gap-1">
                     <input type="number" step="0.01" min="0.01" max="1.0" className="ui-input flex-1 text-xs" value={cfg.position_sizing[f.key] ?? 0} onChange={(e) => setCfg((prev) => ({ ...prev, position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseFloat(e.target.value) || 0 } }))} />
-                    <span className="w-10 text-right text-[11px] text-tx-3">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
+                    <span className="w-10 text-right text-[11px] text-text-3">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
                   </div>
                 </div>
               ))}
             </div>
             {POSITION_THRESHOLD_FIELDS.filter((f) => cfg.position_sizing?.[f.key] != null).map((f) => (
               <div key={f.key} className="mt-3">
-                <label className="mb-1 block text-[11px] text-tx-3">{f.label} <span className="text-tx-4">({f.desc})</span></label>
+                <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-4">({f.desc})</span></label>
                 <input type="number" step="1" min="0" max="100" className="ui-input w-full text-xs" value={cfg.position_sizing[f.key] ?? 0} onChange={(e) => setCfg((prev) => ({ ...prev, position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseInt(e.target.value) || 0 } }))} />
               </div>
             ))}
@@ -606,7 +606,7 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
             if (!sectionData || typeof sectionData !== "object") return null;
             return (
               <div key={sectionKey}>
-                <p className="mb-2 text-xs font-semibold text-tx-2">{SCAN_SECTION_LABELS[sectionKey] ?? sectionKey}</p>
+                <p className="mb-2 text-xs font-semibold text-text-2">{SCAN_SECTION_LABELS[sectionKey] ?? sectionKey}</p>
                 <ConfigSection data={sectionData} path={[sectionKey]} onChange={updateNestedField} />
               </div>
             );
@@ -615,8 +615,8 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
             const sectionData = cfg[sectionKey];
             if (!sectionData || typeof sectionData !== "object") return null;
             return (
-              <div key={sectionKey} className="border-t border-border pt-4">
-                <p className="mb-2 text-xs font-semibold text-tx-2">{CUSTOM_SECTION_LABELS[sectionKey] ?? sectionKey}</p>
+              <div key={sectionKey} className="border-t border-line pt-4">
+                <p className="mb-2 text-xs font-semibold text-text-2">{CUSTOM_SECTION_LABELS[sectionKey] ?? sectionKey}</p>
                 <ConfigSection data={sectionData} path={[sectionKey]} onChange={updateNestedField} />
               </div>
             );
@@ -629,7 +629,7 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
       {editTab === "risk" && hasRisk && (
         <div className="space-y-5">
           <div>
-            <p className="mb-3 text-xs font-semibold text-tx-2">리스크 관리</p>
+            <p className="mb-3 text-xs font-semibold text-text-2">리스크 관리</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {RISK_FIELDS.filter((f) => f.key in (cfg.risk || {})).map((f) => (
                 <FieldInput key={f.key} field={f} value={cfg.risk[f.key]} onChange={(v) => updateRiskField(f.key, v)} />
@@ -641,8 +641,8 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
             const extraEntries = Object.entries(cfg.risk || {}).filter(([k]) => !definedKeys.has(k));
             if (extraEntries.length === 0) return null;
             return (
-              <div className="border-t border-border pt-4">
-                <p className="mb-3 text-xs font-semibold text-tx-2">추가 리스크 설정</p>
+              <div className="border-t border-line pt-4">
+                <p className="mb-3 text-xs font-semibold text-text-2">추가 리스크 설정</p>
                 <ConfigSection data={Object.fromEntries(extraEntries)} path={["risk"]} onChange={updateNestedField} />
               </div>
             );
@@ -652,14 +652,14 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
 
       {editTab === "json" && (
         <div>
-          <p className="mb-2 text-xs text-tx-3">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
+          <p className="mb-2 text-xs text-text-3">전략 파라미터, 리스크 관리, AI 프롬프트, 가이드 등 모든 설정을 JSON으로 편집합니다.</p>
           <textarea className="ui-input h-[500px] resize-y font-mono text-xs" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} />
         </div>
       )}
       </div>
 
-      <div className="mt-4 border-t border-border/60 bg-card/95 pt-3 backdrop-blur">
-        {err && <p className="mb-2 text-sm text-red">{err}</p>}
+      <div className="mt-4 border-t border-line/60 bg-surface/95 pt-3 backdrop-blur">
+        {err && <p className="mb-2 text-sm text-up">{err}</p>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose}>취소</Button>
           <Button onClick={save} disabled={m.isPending}>{m.isPending ? "저장 중..." : "저장"}</Button>

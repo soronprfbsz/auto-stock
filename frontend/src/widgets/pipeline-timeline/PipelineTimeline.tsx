@@ -262,9 +262,9 @@ export function PipelineTimeline({ items, pipelinesPerPage = 8, strategyColor, s
   return (
     <div className="space-y-2">
       {/* 요약 */}
-      <div className="flex items-center gap-4 text-[11px] text-tx-3 px-0.5">
-        <span>파이프라인 <span className="num text-tx-2 font-medium">{pipelines.length}</span>건</span>
-        <span>총 로그 <span className="num text-tx-2 font-medium">{items.length}</span>건</span>
+      <div className="flex items-center gap-4 text-[11px] text-text-3 px-0.5">
+        <span>파이프라인 <span className="num text-text-2 font-medium">{pipelines.length}</span>건</span>
+        <span>총 로그 <span className="num text-text-2 font-medium">{items.length}</span>건</span>
       </div>
 
       {pagePipelines.map((pl) => (
@@ -272,10 +272,10 @@ export function PipelineTimeline({ items, pipelinesPerPage = 8, strategyColor, s
       ))}
 
       {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-4 text-xs text-tx-3 pt-2">
-          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="px-2 py-1 hover:text-tx transition-colors disabled:opacity-30">이전</button>
-          <span className="num text-tx-2">{page} / {totalPages}</span>
-          <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="px-2 py-1 hover:text-tx transition-colors disabled:opacity-30">다음</button>
+        <div className="flex items-center justify-center gap-4 text-xs text-text-3 pt-2">
+          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="px-2 py-1 hover:text-text transition-colors disabled:opacity-30">이전</button>
+          <span className="num text-text-2">{page} / {totalPages}</span>
+          <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="px-2 py-1 hover:text-text transition-colors disabled:opacity-30">다음</button>
         </div>
       )}
     </div>
@@ -304,24 +304,24 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
       className={`ui-card overflow-hidden ${pipeline.isBlocked ? "opacity-75" : ""}`}
       style={effectiveStrategyColor ? { borderLeftWidth: 2, borderLeftColor: `${effectiveStrategyColor}60` } : undefined}
     >
-      <button onClick={() => setExpanded(!expanded)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-elevated/30 transition-colors">
+      <button onClick={() => setExpanded(!expanded)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-surface-2/30 transition-colors">
         <div className="flex items-center gap-2 text-xs">
-          {expanded ? <ChevronDown size={13} className="text-tx-4" /> : <ChevronRight size={13} className="text-tx-4" />}
-          <span className="num text-tx-3">{startTime}</span>
-          {startTime !== endTime && (<><span className="text-tx-4">→</span><span className="num text-tx-3">{endTime}</span></>)}
+          {expanded ? <ChevronDown size={13} className="text-text-4" /> : <ChevronRight size={13} className="text-text-4" />}
+          <span className="num text-text-3">{startTime}</span>
+          {startTime !== endTime && (<><span className="text-text-4">→</span><span className="num text-text-3">{endTime}</span></>)}
           <Badge variant={endInfo.variant}>{endInfo.label}</Badge>
           {strategyLabel && (
             <span className={`text-[10px] font-medium ${strategyTextColor}`}>{strategyLabel}</span>
           )}
-          <span className="text-tx-4">{stepCount}단계</span>
+          <span className="text-text-4">{stepCount}단계</span>
         </div>
-        <div className="w-16 h-1 bg-border rounded-full overflow-hidden hidden sm:block">
+        <div className="w-16 h-1 bg-line rounded-full overflow-hidden hidden sm:block">
           <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: pipeline.isBlocked ? "#ef4444" : (effectiveStrategyColor ?? "#22c55e") }} />
         </div>
       </button>
 
       {expanded && (
-        <div className="border-t border-border divide-y divide-border">
+        <div className="border-t border-line divide-y divide-border">
           {collapseSteps(pipeline.steps).map((cs, i) => {
             if (cs.type === "single") {
               return <PipelineStep key={cs.entry.id} entry={cs.entry} showDate={showDate} />;
@@ -349,16 +349,16 @@ function CollapsedPipelineStep({ collapsed, showDate }: { collapsed: Extract<Col
   const reason = p.blockReason || p.detail;
 
   return (
-    <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
+    <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-up-500/5" : ""}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-tx-4">{startTime}</span>
-        {startTime !== endTime && (<><span className="text-tx-4">~</span><span className="num text-tx-4">{endTime}</span></>)}
+        <span className="num text-text-4">{startTime}</span>
+        {startTime !== endTime && (<><span className="text-text-4">~</span><span className="num text-text-4">{endTime}</span></>)}
         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-        <span className="text-[10px] num text-tx-3 font-medium">×{count}</span>
+        <span className="text-[10px] num text-text-3 font-medium">×{count}</span>
       </div>
       {reason && (
         <div className="mt-1">
-          <p className={isBlocked ? "text-red-400 leading-relaxed" : "text-tx-3 leading-relaxed"}>{reason}</p>
+          <p className={isBlocked ? "text-up-400 leading-relaxed" : "text-text-3 leading-relaxed"}>{reason}</p>
         </div>
       )}
     </div>
@@ -378,23 +378,23 @@ function AttemptStep({ attempt, showDate }: { attempt: Extract<CollapsedStep, { 
   return (
     <div className="px-3 md:px-4 py-2 text-xs">
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-tx-4">{signalTime}</span>
+        <span className="num text-text-4">{signalTime}</span>
         <Badge variant="info">신호 감지</Badge>
-        {signal.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>)}
-        <span className="text-tx-4">→</span>
+        {signal.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-down-500/10 text-down-400 rounded text-[10px]">{s}</span>)}
+        <span className="text-text-4">→</span>
         <Badge variant={rejPhaseInfo.variant}>{rejPhaseInfo.label}</Badge>
-        <span className="text-[10px] num text-tx-3 font-medium">×{rejections.length}</span>
-        <span className="num text-tx-4 text-[10px]">({signalTime}~{rejEndTime})</span>
+        <span className="text-[10px] num text-text-3 font-medium">×{rejections.length}</span>
+        <span className="num text-text-4 text-[10px]">({signalTime}~{rejEndTime})</span>
         {signal.priceAtEvent && signal.priceAtEvent > 0 && (
-          <span className="num text-tx-3 ml-auto">{formatKrw(signal.priceAtEvent)}</span>
+          <span className="num text-text-3 ml-auto">{formatKrw(signal.priceAtEvent)}</span>
         )}
       </div>
       {uniqueReasons.length > 0 && (
         <div className="mt-1 space-y-0.5">
           {uniqueReasons.slice(0, 3).map((r, i) => (
-            <p key={i} className="text-red-400 leading-relaxed">{r}</p>
+            <p key={i} className="text-up-400 leading-relaxed">{r}</p>
           ))}
-          {uniqueReasons.length > 3 && <p className="text-tx-4">외 {uniqueReasons.length - 3}건</p>}
+          {uniqueReasons.length > 3 && <p className="text-text-4">외 {uniqueReasons.length - 3}건</p>}
         </div>
       )}
     </div>
@@ -412,23 +412,23 @@ function PipelineStep({ entry: p, showDate }: { entry: PipelineEntry; showDate?:
   const pct10 = hasPrice && p.priceAfter10m ? ((p.priceAfter10m - p.priceAtEvent!) / p.priceAtEvent!) * 100 : null;
 
   return (
-    <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-red-500/5" : ""}`}>
+    <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-up-500/5" : ""}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-tx-4">{timeStr}</span>
+        <span className="num text-text-4">{timeStr}</span>
         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-        {p.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-blue-500/10 text-blue-400 rounded text-[10px]">{s}</span>)}
-        {p.confidence != null && <span className="text-[10px] num text-tx-3">신뢰도 {(p.confidence * 100).toFixed(0)}%</span>}
-        {hasPrice && <span className="num text-tx-3 ml-auto">{formatKrw(p.priceAtEvent!)}</span>}
+        {p.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-down-500/10 text-down-400 rounded text-[10px]">{s}</span>)}
+        {p.confidence != null && <span className="text-[10px] num text-text-3">신뢰도 {(p.confidence * 100).toFixed(0)}%</span>}
+        {hasPrice && <span className="num text-text-3 ml-auto">{formatKrw(p.priceAtEvent!)}</span>}
       </div>
       {(p.blockReason || p.detail) && (
         <div className="mt-1">
-          {p.blockReason ? <p className="text-red-400 leading-relaxed">{p.blockReason}</p> : <p className="text-tx-3 leading-relaxed">{p.detail}</p>}
+          {p.blockReason ? <p className="text-up-400 leading-relaxed">{p.blockReason}</p> : <p className="text-text-3 leading-relaxed">{p.detail}</p>}
         </div>
       )}
       {(pct5 != null || pct10 != null) && (
         <div className="flex items-center gap-2 mt-1 num">
-          {pct5 != null && <span className={`text-[10px] ${pct5 >= 0 ? "text-red-400" : "text-blue-400"}`}>5분 {pct5 >= 0 ? "+" : ""}{pct5.toFixed(2)}%</span>}
-          {pct10 != null && <span className={`text-[10px] ${pct10 >= 0 ? "text-red-400" : "text-blue-400"}`}>10분 {pct10 >= 0 ? "+" : ""}{pct10.toFixed(2)}%</span>}
+          {pct5 != null && <span className={`text-[10px] ${pct5 >= 0 ? "text-up-400" : "text-down-400"}`}>5분 {pct5 >= 0 ? "+" : ""}{pct5.toFixed(2)}%</span>}
+          {pct10 != null && <span className={`text-[10px] ${pct10 >= 0 ? "text-up-400" : "text-down-400"}`}>10분 {pct10 >= 0 ? "+" : ""}{pct10.toFixed(2)}%</span>}
         </div>
       )}
     </div>

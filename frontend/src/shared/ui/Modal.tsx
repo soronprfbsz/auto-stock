@@ -23,9 +23,9 @@ export function Modal({ title, onClose, children, size = "lg" }: ModalProps) {
           className={`modal-content fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 ${sz[size]} ui-card max-h-[90vh] flex flex-col shadow-2xl rounded-xl`}
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-border shrink-0">
+          <div className="flex items-center justify-between px-4 md:px-6 py-3 md:py-4 border-b border-line shrink-0">
             <Dialog.Title className="font-semibold text-sm md:text-base">{title}</Dialog.Title>
-            <Dialog.Close className="text-tx-3 hover:text-tx text-xl w-8 h-8 flex items-center justify-center">
+            <Dialog.Close className="text-text-3 hover:text-text text-xl w-8 h-8 flex items-center justify-center">
               <X size={18} />
             </Dialog.Close>
           </div>

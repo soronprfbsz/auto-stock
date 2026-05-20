@@ -21,7 +21,7 @@ const COLOR_MAP: Record<string, string> = {
   gray: "bg-gray-500/20 text-gray-400 border-gray-500/30",
 };
 
-const INACTIVE_STYLE = "bg-bg text-tx-4 border-border opacity-40";
+const INACTIVE_STYLE = "bg-bg text-text-4 border-line opacity-40";
 
 interface StrategyFilterChipsProps {
   strategies: StrategyFilterItem[];
@@ -75,7 +75,7 @@ export function StrategyFilterChips({
       {hasExcluded && (
         <button
           onClick={onResetAll}
-          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-tx-3 hover:text-tx-2 transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 text-xs text-text-3 hover:text-text-2 transition-colors"
           title="전체 초기화"
         >
           <RotateCcw size={12} />

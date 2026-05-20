@@ -53,7 +53,7 @@ export function CandidateListContent({ strategyType, onBack, onSelectStock }: Pr
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors">
+        <button onClick={onBack} className="flex items-center gap-1 text-xs text-text-3 hover:text-text-2 transition-colors">
           <ArrowLeft size={14} />돌아가기
         </button>
         <span className="text-sm font-semibold px-2 py-0.5 rounded" style={{ color, backgroundColor: `${color}15` }}>
@@ -65,11 +65,11 @@ export function CandidateListContent({ strategyType, onBack, onSelectStock }: Pr
         <div className="flex gap-1 bg-bg rounded-lg p-0.5">
           {PHASE_FILTERS.map((f) => (
             <button key={f.key} onClick={() => setPhaseFilter(f.key)}
-              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${phaseFilter === f.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"}`}
+              className={`px-3 py-1.5 text-xs rounded-md transition-colors ${phaseFilter === f.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"}`}
             >{f.label}</button>
           ))}
         </div>
-        <div className="w-px h-5 bg-border" />
+        <div className="w-px h-5 bg-line" />
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
@@ -82,24 +82,24 @@ export function CandidateListContent({ strategyType, onBack, onSelectStock }: Pr
             return (
               <button key={`${c.stockCode}-${c.pipelineId}`}
                 onClick={() => onSelectStock(c.stockCode, c.stockName, c.pipelineId, c.strategyType)}
-                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between hover:bg-elevated/50 transition-colors"
+                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between hover:bg-surface-2/50 transition-colors"
                 style={{ borderLeftWidth: 2, borderLeftColor: `${color}60` }}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-sm">{c.stockName}</span>
-                      <span className="text-tx-3 text-xs num">{c.stockCode}</span>
+                      <span className="text-text-3 text-xs num">{c.stockCode}</span>
                     </div>
-                    {c.latestDetail && <p className="text-[11px] text-tx-3 truncate mt-0.5">{c.latestDetail}</p>}
+                    {c.latestDetail && <p className="text-[11px] text-text-3 truncate mt-0.5">{c.latestDetail}</p>}
                   </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  {c.priceAtEvent != null && <span className="text-xs num text-tx-2">{formatKrw(c.priceAtEvent)}</span>}
-                  {c.latestScore != null && <span className="text-xs num text-tx-2">{c.latestScore.toFixed(0)}점</span>}
+                  {c.priceAtEvent != null && <span className="text-xs num text-text-2">{formatKrw(c.priceAtEvent)}</span>}
+                  {c.latestScore != null && <span className="text-xs num text-text-2">{c.latestScore.toFixed(0)}점</span>}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-                  <span className="text-[10px] text-tx-4 num">{c.phaseCount}단계</span>
-                  <ChevronRight size={14} className="text-tx-4" />
+                  <span className="text-[10px] text-text-4 num">{c.phaseCount}단계</span>
+                  <ChevronRight size={14} className="text-text-4" />
                 </div>
               </button>
             );

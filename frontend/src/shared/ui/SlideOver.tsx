@@ -21,17 +21,17 @@ export function SlideOver({ title, description, onClose, children, width = "lg" 
       <Dialog.Portal>
         <Dialog.Overlay className="sheet-overlay fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
         <Dialog.Content
-          className={`sheet-panel fixed inset-y-0 right-0 z-50 flex w-full flex-col ui-card rounded-none shadow-2xl md:border-l md:border-border ${WIDTH[width]}`}
+          className={`sheet-panel fixed inset-y-0 right-0 z-50 flex w-full flex-col ui-card rounded-none shadow-2xl md:border-l md:border-line ${WIDTH[width]}`}
           onCloseAutoFocus={(e) => e.preventDefault()}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 md:px-6">
+          <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 md:px-6">
             <div className="min-w-0">
               <Dialog.Title className="text-sm font-semibold md:text-base">{title}</Dialog.Title>
               {description && (
-                <Dialog.Description className="mt-1 text-xs text-tx-3">{description}</Dialog.Description>
+                <Dialog.Description className="mt-1 text-xs text-text-3">{description}</Dialog.Description>
               )}
             </div>
-            <Dialog.Close className="flex h-8 w-8 shrink-0 items-center justify-center text-tx-3 hover:text-tx">
+            <Dialog.Close className="flex h-8 w-8 shrink-0 items-center justify-center text-text-3 hover:text-text">
               <X size={18} />
             </Dialog.Close>
           </div>

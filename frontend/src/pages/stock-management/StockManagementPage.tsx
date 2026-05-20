@@ -17,12 +17,12 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">종목 검색</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">종목 시세 조회 및 차트 확인</p>
+        <p className="text-xs md:text-sm text-text-3 mt-0.5">종목 시세 조회 및 차트 확인</p>
       </div>
 
       <div className="ui-card animate-in delay-1 overflow-visible relative z-20">
-        <div className="px-4 md:px-5 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-tx-2">종목 추가</span>
+        <div className="px-4 md:px-5 py-3 border-b border-line">
+          <span className="text-sm font-semibold text-text-2">종목 추가</span>
         </div>
         <div className="p-4 md:p-5 overflow-visible">
           <AddStockForm />
@@ -30,8 +30,8 @@ export function Component() {
       </div>
 
       <div className="ui-card animate-in delay-2">
-        <div className="px-4 md:px-5 py-3 border-b border-border">
-          <span className="text-sm font-semibold text-tx-2">저장 종목</span>
+        <div className="px-4 md:px-5 py-3 border-b border-line">
+          <span className="text-sm font-semibold text-text-2">저장 종목</span>
         </div>
         {isLoading ? (
           <Spinner />
@@ -52,14 +52,14 @@ export function Component() {
               <tbody>
                 {data.items.map((s) => (
                   <tr key={s.id}>
-                    <td className="num text-gold text-sm">
+                    <td className="num text-brand text-sm">
                       <Link to={`/stocks/${s.stockCode}`} className="hover:underline">{s.stockCode}</Link>
                     </td>
                     <td className="font-medium">
-                      <Link to={`/stocks/${s.stockCode}`} className="hover:text-gold transition-colors">{s.stockName}</Link>
+                      <Link to={`/stocks/${s.stockCode}`} className="hover:text-brand transition-colors">{s.stockName}</Link>
                     </td>
-                    <td className="text-center num text-tx-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
-                    <td className="text-center num text-tx-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
+                    <td className="text-center num text-text-3 text-xs hidden md:table-cell">{s.market.toUpperCase()}</td>
+                    <td className="text-center num text-text-3 text-xs hidden md:table-cell">{formatDateTime(s.createdAt)}</td>
                     <td>
                       <RemoveStockButton stockCode={s.stockCode} />
                     </td>

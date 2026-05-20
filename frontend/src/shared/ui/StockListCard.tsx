@@ -35,19 +35,19 @@ export interface StockListItem {
 }
 
 function StockRow({ item }: { item: StockListItem }) {
-  const rateClass = getPnlClass(item.rate, "text-tx-3");
+  const rateClass = getPnlClass(item.rate, "text-text-3");
 
   return (
     <Link
       to={`/stocks/${item.stockCode}`}
-      className="flex items-center justify-between py-2 hover:bg-elevated/50 transition-colors rounded"
+      className="flex items-center justify-between py-2 hover:bg-surface-2/50 transition-colors rounded"
     >
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[13px] font-medium text-tx">{item.stockName}</span>
+          <span className="text-[13px] font-medium text-text">{item.stockName}</span>
           {item.strategies.map((st) => {
             const sc = getStrategyColor(st);
-            const bg = CHIP_BG[sc] ?? "bg-tx-3/10";
+            const bg = CHIP_BG[sc] ?? "bg-text-3/10";
             return (
               <span key={st} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${sc} ${bg}`}>
                 {getStrategyLabel(st)}
@@ -55,13 +55,13 @@ function StockRow({ item }: { item: StockListItem }) {
             );
           })}
         </div>
-        <div className="text-[11px] text-tx-3 num mt-0.5">{item.stockCode}</div>
+        <div className="text-[11px] text-text-3 num mt-0.5">{item.stockCode}</div>
       </div>
       <div className="text-right shrink-0 ml-4">
         <div className={`text-[13px] font-semibold num ${rateClass}`}>
           {formatPercent(item.rate)}
         </div>
-        <div className="text-[11px] text-tx-3 num mt-0.5">{item.subText}</div>
+        <div className="text-[11px] text-text-3 num mt-0.5">{item.subText}</div>
       </div>
     </Link>
   );
@@ -90,13 +90,13 @@ export function StockListCard({ title, items, isLoading, emptyIcon, emptyMessage
           <div className="divide-y divide-border">
             {pageItems.map((item, i) => <StockRow key={`${item.stockCode}-${item.strategies[0] ?? i}`} item={item} />)}
           </div>
-          <div className="flex items-center justify-between text-xs text-tx-3 pt-2 mt-1 border-t border-border">
-            <span>총 <span className="num text-tx-2">{items.length}</span>종목</span>
+          <div className="flex items-center justify-between text-xs text-text-3 pt-2 mt-1 border-t border-line">
+            <span>총 <span className="num text-text-2">{items.length}</span>종목</span>
             {totalPages > 1 && (
               <div className="flex items-center gap-3">
-                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
-                <span className="num text-tx-2">{page} / {totalPages}</span>
-                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
+                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-text-3 hover:text-text transition-colors disabled:opacity-30 px-1">이전</button>
+                <span className="num text-text-2">{page} / {totalPages}</span>
+                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-text-3 hover:text-text transition-colors disabled:opacity-30 px-1">다음</button>
               </div>
             )}
           </div>

@@ -81,12 +81,12 @@ export default function AddStockForm() {
     <div ref={wrapperRef} className="relative">
       {/* 검색 input — flex wrapper 패턴 */}
       <div
-        className="flex items-center gap-2.5 w-full bg-bg border border-border rounded-lg px-3.5 py-2 transition-colors focus-within:border-gold"
+        className="flex items-center gap-2.5 w-full bg-bg border border-line rounded-lg px-3.5 py-2 transition-colors focus-within:border-brand"
         onClick={() => inputRef.current?.focus()}
       >
-        <span className="shrink-0 text-tx-3">
+        <span className="shrink-0 text-text-3">
           {isSearching || addMutation.isPending ? (
-            <Loader2 size={16} className="animate-spin text-gold" />
+            <Loader2 size={16} className="animate-spin text-brand" />
           ) : (
             <Search size={16} />
           )}
@@ -97,15 +97,15 @@ export default function AddStockForm() {
           onChange={(e) => { setQuery(e.target.value); setErrorMsg(""); addMutation.reset(); }}
           onKeyDown={handleKeyDown}
           placeholder="종목명 검색 (예: 삼성전자, SK하이닉스)"
-          className="flex-1 bg-transparent text-sm text-tx outline-none placeholder:text-tx-3"
+          className="flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-3"
           disabled={addMutation.isPending}
         />
       </div>
 
       {showDropdown && (
-        <div className="absolute z-50 mt-1 w-full bg-card border border-border rounded-lg shadow-lg max-h-60 overflow-y-auto">
+        <div className="absolute z-50 mt-1 w-full bg-surface border border-line rounded-lg shadow-lg max-h-60 overflow-y-auto">
           {results.length === 0 ? (
-            <div className="px-3 py-4 text-center text-xs text-tx-3">
+            <div className="px-3 py-4 text-center text-xs text-text-3">
               검색 결과가 없습니다
             </div>
           ) : (
@@ -114,13 +114,13 @@ export default function AddStockForm() {
                 <li
                   key={item.stockCode}
                   onClick={() => handleSelect(item)}
-                  className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-elevated transition-colors"
+                  className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-surface-2 transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="font-medium text-sm text-tx">{item.stockName}</span>
-                    {item.market && <span className="text-[10px] text-tx-3 uppercase">{item.market}</span>}
+                    <span className="font-medium text-sm text-text">{item.stockName}</span>
+                    {item.market && <span className="text-[10px] text-text-3 uppercase">{item.market}</span>}
                   </div>
-                  <span className="num text-xs text-tx-3">{item.stockCode}</span>
+                  <span className="num text-xs text-text-3">{item.stockCode}</span>
                 </li>
               ))}
             </ul>
@@ -129,7 +129,7 @@ export default function AddStockForm() {
       )}
 
       {errorMsg && (
-        <p className="mt-1.5 text-xs text-red">{errorMsg}</p>
+        <p className="mt-1.5 text-xs text-up">{errorMsg}</p>
       )}
     </div>
   );

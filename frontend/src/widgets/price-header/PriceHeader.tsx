@@ -68,7 +68,7 @@ export function PriceHeader({ stockCode }: PriceHeaderProps) {
 
   const isUp = price.changePrice > 0;
   const isDown = price.changePrice < 0;
-  const colorClass = isUp ? "text-red" : isDown ? "text-blue" : "text-tx-2";
+  const colorClass = isUp ? "text-up" : isDown ? "text-down" : "text-text-2";
   const Icon = isUp ? TrendingUp : isDown ? TrendingDown : Minus;
 
   return (

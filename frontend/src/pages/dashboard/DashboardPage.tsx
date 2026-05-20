@@ -10,7 +10,7 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">대시보드</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">AI 자동매매 현황</p>
+        <p className="text-xs md:text-sm text-text-3 mt-0.5">AI 자동매매 현황</p>
       </div>
 
       {/* 엔진 컨트롤 바 — 최상단 전체 너비 */}

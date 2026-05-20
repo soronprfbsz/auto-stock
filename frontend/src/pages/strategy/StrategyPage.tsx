@@ -103,7 +103,7 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg font-bold md:text-xl">전략 설정</h1>
-        <p className="mt-0.5 text-xs text-tx-3 md:text-sm">
+        <p className="mt-0.5 text-xs text-text-3 md:text-sm">
           신호 그룹별 전략 현황을 확인하고 상세 설정은 우측 패널에서 편집
         </p>
       </div>
@@ -114,7 +114,7 @@ export function Component() {
             key={entry.key}
             onClick={() => setTab(entry.key)}
             className={`flex-1 rounded-md py-2 text-xs font-medium transition-colors ${
-              tab === entry.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+              tab === entry.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"
             }`}
           >
             {entry.label}
@@ -169,13 +169,13 @@ export function Component() {
             <section className="animate-in space-y-4">
               <EnvSection engineParams={engineParams} />
               <div className="ui-card">
-                <div className="border-b border-border px-4 py-3 md:px-5">
-                  <span className="text-sm font-semibold text-tx-2">초기화</span>
+                <div className="border-b border-line px-4 py-3 md:px-5">
+                  <span className="text-sm font-semibold text-text-2">초기화</span>
                 </div>
                 <div className="flex flex-col gap-3 px-4 py-4 md:flex-row md:items-center md:justify-between md:px-5">
                   <div>
-                    <p className="text-sm text-tx-2">전략 기본값 복원</p>
-                    <p className="mt-1 text-xs text-tx-3">
+                    <p className="text-sm text-text-2">전략 기본값 복원</p>
+                    <p className="mt-1 text-xs text-text-3">
                       모든 전략 설정(리스크 포함)을 서버 기본값으로 되돌립니다.
                     </p>
                   </div>
@@ -248,9 +248,9 @@ function EnvSection({ engineParams }: { engineParams: any }) {
 
   return (
     <div className="ui-card">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3 md:px-5">
-        <span className="text-sm font-semibold text-tx-2">거래 환경</span>
-        <span className="flex items-center gap-1 text-[11px] text-tx-3">
+      <div className="flex items-center justify-between border-b border-line px-4 py-3 md:px-5">
+        <span className="text-sm font-semibold text-text-2">거래 환경</span>
+        <span className="flex items-center gap-1 text-[11px] text-text-3">
           <Lock size={11} />
           시장/법정 규정
         </span>
@@ -260,16 +260,16 @@ function EnvSection({ engineParams }: { engineParams: any }) {
           <div key={item.label} className="flex items-center gap-4 px-4 py-3 opacity-80 md:px-5">
             <div className="flex-1">
               <div className="flex items-center gap-2">
-                <span className="text-sm text-tx-2">{item.label}</span>
+                <span className="text-sm text-text-2">{item.label}</span>
                 <div className="group relative">
-                  <Info size={12} className="cursor-help text-tx-3" />
-                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 rounded-lg border border-border bg-elevated px-2.5 py-1.5 whitespace-nowrap text-[11px] text-tx-2 opacity-0 transition-opacity group-hover:opacity-100">
+                  <Info size={12} className="cursor-help text-text-3" />
+                  <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 whitespace-nowrap text-[11px] text-text-2 opacity-0 transition-opacity group-hover:opacity-100">
                     {item.desc}
                   </div>
                 </div>
               </div>
             </div>
-            <span className="num text-sm font-medium text-tx-2">{item.value}</span>
+            <span className="num text-sm font-medium text-text-2">{item.value}</span>
           </div>
         ))}
       </div>
@@ -294,17 +294,17 @@ function ScanResultView({ result }: { result: ScanResult }) {
     <div className="space-y-4">
       <div className="flex items-center gap-4">
         <div className="rounded-md bg-bg px-3 py-1.5">
-          <p className="text-[10px] text-tx-3">매수 후보</p>
+          <p className="text-[10px] text-text-3">매수 후보</p>
           <p className="num text-lg font-bold">{result.count}건</p>
         </div>
         <div className="rounded-md bg-bg px-3 py-1.5">
-          <p className="text-[10px] text-tx-3">전체 스캔</p>
+          <p className="text-[10px] text-text-3">전체 스캔</p>
           <p className="num text-lg font-bold">{result.candidates.length}건</p>
         </div>
       </div>
 
       {result.candidates.length === 0 ? (
-        <p className="py-8 text-center text-sm text-tx-3">조건에 맞는 종목이 없습니다.</p>
+        <p className="py-8 text-center text-sm text-text-3">조건에 맞는 종목이 없습니다.</p>
       ) : (
         <div className="max-h-[400px] space-y-2 overflow-y-auto">
           {result.candidates.map((candidate) => (
@@ -315,7 +315,7 @@ function ScanResultView({ result }: { result: ScanResult }) {
               <div className="mb-1 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-semibold">{candidate.corpName}</span>
-                  <span className="num text-xs text-tx-3">{candidate.stockCode}</span>
+                  <span className="num text-xs text-text-3">{candidate.stockCode}</span>
                   {candidate.tags.map((tag) => (
                     <Badge key={tag} variant={(tagColors[tag] ?? "default") as any}>
                       {tag}
@@ -324,15 +324,15 @@ function ScanResultView({ result }: { result: ScanResult }) {
                 </div>
                 <span className="num text-sm font-bold">{candidate.score}점</span>
               </div>
-              <p className="mb-0.5 text-xs text-tx-2">{candidate.headline}</p>
-              {candidate.detail && <p className="line-clamp-2 text-[11px] text-tx-3">{candidate.detail}</p>}
+              <p className="mb-0.5 text-xs text-text-2">{candidate.headline}</p>
+              {candidate.detail && <p className="line-clamp-2 text-[11px] text-text-3">{candidate.detail}</p>}
             </div>
           ))}
         </div>
       )}
 
       {actionable.length > 0 && (
-        <p className="text-xs text-tx-3">
+        <p className="text-xs text-text-3">
           {actionable.length}건이 공시 분석 목록에 저장되었습니다. 다음 거래일에 자동 매수됩니다.
         </p>
       )}

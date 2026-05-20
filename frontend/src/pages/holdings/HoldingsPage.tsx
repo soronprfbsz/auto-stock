@@ -50,8 +50,8 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">보유 종목</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">
-          현재 보유 중인 종목 현황 · <span className="num text-tx-2">{summaryText}</span>
+        <p className="text-xs md:text-sm text-text-3 mt-0.5">
+          현재 보유 중인 종목 현황 · <span className="num text-text-2">{summaryText}</span>
         </p>
       </div>
 
@@ -69,36 +69,36 @@ export function Component() {
                 <div key={h.stockCode} className="rounded-lg bg-bg px-3 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <Link to={`/stocks/${h.stockCode}`} className="hover:text-gold transition-colors">
+                      <Link to={`/stocks/${h.stockCode}`} className="hover:text-brand transition-colors">
                         <span className="font-medium">{h.stockName}</span>
-                        <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
+                        <span className="text-text-3 text-xs ml-1.5 num">{h.stockCode}</span>
                       </Link>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
-                        <span className="text-[10px] text-tx-3">{h.quantity.toLocaleString()}주</span>
-                        {h.enteredAt && <span className="text-[10px] text-tx-3">{formatDateTime(h.enteredAt)}</span>}
+                        <span className="text-[10px] text-text-3">{h.quantity.toLocaleString()}주</span>
+                        {h.enteredAt && <span className="text-[10px] text-text-3">{formatDateTime(h.enteredAt)}</span>}
                       </div>
-                      {h.tradeReason && <p className="text-[10px] text-tx-3 mt-1 line-clamp-1">{h.tradeReason}</p>}
+                      {h.tradeReason && <p className="text-[10px] text-text-3 mt-1 line-clamp-1">{h.tradeReason}</p>}
                     </div>
                     <div className={`num text-sm font-semibold shrink-0 ${plColor}`}>
                       {formatSignedKrwWithRate(h.profitLoss, h.profitRate)}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 mt-3 text-xs">
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">평균매입가</p>
+                    <div className="rounded-md bg-surface px-2.5 py-2">
+                      <p className="text-text-3 mb-1">평균매입가</p>
                       <p className="num">{formatKrw(h.averagePrice)}</p>
                     </div>
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">현재가</p>
+                    <div className="rounded-md bg-surface px-2.5 py-2">
+                      <p className="text-text-3 mb-1">현재가</p>
                       <p className="num">{formatKrw(h.currentPrice)}</p>
                     </div>
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">매입금액</p>
+                    <div className="rounded-md bg-surface px-2.5 py-2">
+                      <p className="text-text-3 mb-1">매입금액</p>
                       <p className="num">{formatKrw(h.averagePrice * h.quantity)}</p>
                     </div>
-                    <div className="rounded-md bg-card px-2.5 py-2">
-                      <p className="text-tx-3 mb-1">평가금액</p>
+                    <div className="rounded-md bg-surface px-2.5 py-2">
+                      <p className="text-text-3 mb-1">평가금액</p>
                       <p className="num">{formatKrw(h.evalAmount)}</p>
                     </div>
                   </div>
@@ -128,16 +128,16 @@ export function Component() {
 
                   return (
                     <tr key={h.stockCode}>
-                      <td className="num text-xs text-tx-3 whitespace-nowrap">
+                      <td className="num text-xs text-text-3 whitespace-nowrap">
                         {h.enteredAt ? formatDateTime(h.enteredAt) : "-"}
                       </td>
                       <td className="whitespace-nowrap">
-                        <Link to={`/stocks/${h.stockCode}`} className="hover:text-gold transition-colors">
+                        <Link to={`/stocks/${h.stockCode}`} className="hover:text-brand transition-colors">
                           <span className="font-medium">{h.stockName}</span>
-                          <span className="text-tx-3 text-xs ml-1.5 num">{h.stockCode}</span>
+                          <span className="text-text-3 text-xs ml-1.5 num">{h.stockCode}</span>
                         </Link>
                         {h.reportNm && (
-                          <p className="text-[10px] text-tx-3 mt-0.5 line-clamp-1 max-w-[200px]" title={h.reportNm}>
+                          <p className="text-[10px] text-text-3 mt-0.5 line-clamp-1 max-w-[200px]" title={h.reportNm}>
                             {h.reportNm}
                           </p>
                         )}
@@ -146,7 +146,7 @@ export function Component() {
                         {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
                       </td>
                       <td className="max-w-[160px]">
-                        {h.tradeReason && <span className="text-[10px] text-tx-3 line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}
+                        {h.tradeReason && <span className="text-[10px] text-text-3 line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}
                       </td>
                       <td className="text-right num">{h.quantity.toLocaleString()}</td>
                       <td className="text-right num">{formatKrw(h.averagePrice)}</td>

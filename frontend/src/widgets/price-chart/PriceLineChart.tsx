@@ -112,10 +112,10 @@ function CustomTooltip({
   if (!active || !payload?.length) return null;
   const item = payload[0].payload;
   return (
-    <div className="ui-card px-3 py-2 text-xs space-y-1 border border-border shadow-lg">
-      <p className="text-tx-2">{dayjs(item.datetime).format("YYYY-MM-DD HH:mm")}</p>
-      <p className="num font-semibold text-tx">{formatKrw(item.price)}</p>
-      <p className="num text-tx-3">거래량 {formatQuantity(item.volume)}</p>
+    <div className="ui-card px-3 py-2 text-xs space-y-1 border border-line shadow-lg">
+      <p className="text-text-2">{dayjs(item.datetime).format("YYYY-MM-DD HH:mm")}</p>
+      <p className="num font-semibold text-text">{formatKrw(item.price)}</p>
+      <p className="num text-text-3">거래량 {formatQuantity(item.volume)}</p>
     </div>
   );
 }
@@ -219,8 +219,8 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
               onClick={() => handlePeriodChange(p.key)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
                 period === p.key
-                  ? "bg-gold/15 text-gold"
-                  : "text-tx-3 hover:text-tx-2 hover:bg-elevated"
+                  ? "bg-brand/15 text-brand"
+                  : "text-text-3 hover:text-text-2 hover:bg-surface-2"
               }`}
             >
               {p.label}
@@ -231,7 +231,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
           <div className="flex items-center gap-1 ml-2">
             <button
               onClick={() => setSelectedDate((d) => dayjs(d).subtract(1, "day").format("YYYY-MM-DD"))}
-              className="px-1.5 py-1 rounded text-tx-3 hover:text-tx hover:bg-elevated"
+              className="px-1.5 py-1 rounded text-text-3 hover:text-text hover:bg-surface-2"
               aria-label="이전 날짜"
             >
               ◀
@@ -241,7 +241,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
               value={selectedDate}
               max={dayjs().format("YYYY-MM-DD")}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+              className="bg-surface-2 text-text-2 text-xs rounded px-2 py-1 border border-line"
             />
             <button
               onClick={() => setSelectedDate((d) => {
@@ -249,7 +249,7 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
                 return next.isAfter(dayjs(), "day") ? d : next.format("YYYY-MM-DD");
               })}
               disabled={isToday}
-              className="px-1.5 py-1 rounded text-tx-3 hover:text-tx hover:bg-elevated disabled:opacity-30"
+              className="px-1.5 py-1 rounded text-text-3 hover:text-text hover:bg-surface-2 disabled:opacity-30"
               aria-label="다음 날짜"
             >
               ▶
@@ -263,16 +263,16 @@ export function PriceLineChart({ stockCode }: PriceLineChartProps) {
               value={range.from}
               max={range.to}
               onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
-              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+              className="bg-surface-2 text-text-2 text-xs rounded px-2 py-1 border border-line"
             />
-            <span className="text-tx-3 text-xs">~</span>
+            <span className="text-text-3 text-xs">~</span>
             <input
               type="date"
               value={range.to}
               min={range.from}
               max={dayjs().format("YYYY-MM-DD")}
               onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
-              className="bg-elevated text-tx-2 text-xs rounded px-2 py-1 border border-border"
+              className="bg-surface-2 text-text-2 text-xs rounded px-2 py-1 border border-line"
             />
           </div>
         )}

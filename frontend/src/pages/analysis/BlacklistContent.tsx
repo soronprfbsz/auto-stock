@@ -58,11 +58,11 @@ function Section({
     <div className="ui-card p-4">
       <div className="flex items-center gap-2 mb-3">
         <Badge variant={variant}>{title}</Badge>
-        <span className="text-xs text-tx-3">{desc}</span>
-        <span className="ml-auto text-xs num text-tx-2">{items.length}건</span>
+        <span className="text-xs text-text-3">{desc}</span>
+        <span className="ml-auto text-xs num text-text-2">{items.length}건</span>
       </div>
       {items.length === 0 ? (
-        <p className="text-xs text-tx-4">현재 없음</p>
+        <p className="text-xs text-text-4">현재 없음</p>
       ) : (
         <div className="space-y-1">
           {items.map((item) => (
@@ -70,11 +70,11 @@ function Section({
               key={item.stock_code}
               className="flex items-center gap-3 bg-bg rounded-md px-3 py-2 text-xs"
             >
-              <span className="font-semibold text-tx">{item.stockName || item.stock_code}</span>
-              <span className="text-tx-3 num">{item.stock_code}</span>
+              <span className="font-semibold text-text">{item.stockName || item.stock_code}</span>
+              <span className="text-text-3 num">{item.stock_code}</span>
               <div className="ml-auto flex items-center gap-3">
                 {columns.map((c) => (
-                  <span key={c.key as string} className={c.className ?? "text-tx-2 num"}>
+                  <span key={c.key as string} className={c.className ?? "text-text-2 num"}>
                     {c.render ? c.render(item) : (item as any)[c.key] ?? "-"}
                   </span>
                 ))}
@@ -103,10 +103,10 @@ export function BlacklistContent() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-xs text-tx-3">
+        <p className="text-xs text-text-3">
           스캘핑 엔진이 당일 진입을 차단한 종목 목록. 새로고침까지 15초 주기 폴링.
         </p>
-        <span className="text-[11px] text-tx-4">
+        <span className="text-[11px] text-text-4">
           {data.updatedAt ? `업데이트 ${new Date(data.updatedAt).toLocaleTimeString("ko-KR")}` : "—"}
         </span>
       </div>

@@ -28,7 +28,7 @@ export function RealtimeFunnelCards({ onSelectStrategy }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-tx-3">실시간 전략의 고유 종목 수 기준 퍼널입니다. 같은 종목이 여러 번 스캔되어도 1회로 집계됩니다.</p>
+        <p className="text-xs text-text-3">실시간 전략의 고유 종목 수 기준 퍼널입니다. 같은 종목이 여러 번 스캔되어도 1회로 집계됩니다.</p>
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
       {isLoading ? <Spinner /> : !sorted.length ? (

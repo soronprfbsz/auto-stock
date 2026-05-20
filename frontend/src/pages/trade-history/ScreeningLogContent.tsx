@@ -80,16 +80,16 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
       {/* 뒤로가기 + 전략 라벨 (fixedStrategyType 모드) */}
       {fixedStrategyType && onBack ? (
         <div className="flex items-center gap-3">
-          <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors">
+          <button onClick={onBack} className="flex items-center gap-1 text-xs text-text-3 hover:text-text-2 transition-colors">
             <ArrowLeft size={14} />돌아가기
           </button>
           <span className="text-sm font-semibold px-2 py-0.5 rounded" style={{ color: getStrategyColorValue(fixedStrategyType), backgroundColor: `${getStrategyColorValue(fixedStrategyType)}15` }}>
             {getStrategyLabel(fixedStrategyType)}
           </span>
-          <span className="text-xs text-tx-3">스크리닝 시점별 이력</span>
+          <span className="text-xs text-text-3">스크리닝 시점별 이력</span>
         </div>
       ) : (
-        <p className="text-xs text-tx-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 상세 분석 결과를 확인할 수 있습니다.</p>
+        <p className="text-xs text-text-3">전략별 스크리닝 실행 이력입니다. 매수 후보가 있는 행을 클릭하면 상세 분석 결과를 확인할 수 있습니다.</p>
       )}
 
       {/* 필터 영역 */}
@@ -102,7 +102,7 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
               onToggle={toggle}
               onResetAll={resetAll}
             />
-            <div className="w-px h-5 bg-border" />
+            <div className="w-px h-5 bg-line" />
           </>
         )}
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
@@ -125,19 +125,19 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
             // - 스캔 대상이 1건 이상인 경우(0건 통과 원인 분석용)
             const canDrilldown = log.candidatesFound > 0 || log.candidatesPassed > 0 || log.totalChecked > 0;
             const statusColor =
-              log.status === "no_data" ? "text-tx-3"
-              : log.status === "error" ? "text-red-400"
-              : hasEntries ? "text-gold"
-              : "text-tx-2";
-            const borderClass = hasEntries ? "border-gold/40" : hasPassed ? "border-gold/15" : "";
+              log.status === "no_data" ? "text-text-3"
+              : log.status === "error" ? "text-up-400"
+              : hasEntries ? "text-brand"
+              : "text-text-2";
+            const borderClass = hasEntries ? "border-brand/40" : hasPassed ? "border-brand/15" : "";
 
             const content = (
-              <div className={`ui-card overflow-hidden ${canDrilldown ? `cursor-pointer hover:bg-elevated ${borderClass}` : ""}`}>
+              <div className={`ui-card overflow-hidden ${canDrilldown ? `cursor-pointer hover:bg-surface-2 ${borderClass}` : ""}`}>
                 <div className="p-3 md:p-4">
                   {/* 모바일: 세로 스택 / 데스크톱: 가로 */}
                   <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
                     <div className="flex items-center gap-2 md:gap-4">
-                      <span className="text-[11px] num text-tx-3 shrink-0">{formatDateTime(log.scannedAt)}</span>
+                      <span className="text-[11px] num text-text-3 shrink-0">{formatDateTime(log.scannedAt)}</span>
                       <span className={`text-xs font-medium shrink-0 ${getStrategyColor(log.strategyType)}`}>
                         {log.strategyLabel || log.strategyType}
                       </span>
@@ -145,11 +145,11 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
                     <p className={`text-xs md:text-sm md:flex-1 md:min-w-0 ${statusColor}`}>{listMessage || "스캔 완료"}</p>
                     <div className="flex items-center justify-between md:justify-end gap-3">
                       <div className="flex items-center gap-3 text-[11px] num">
-                        <span className="text-tx-3">스캔 <span className="text-tx-2 font-medium">{log.totalChecked}</span></span>
-                        <span className="text-tx-3">후보 <span className={`font-medium ${hasPassed ? "text-tx-2" : "text-tx-3"}`}>{log.candidatesPassed}</span></span>
-                        <span className="text-tx-3">체결 <span className={`font-medium ${hasEntries ? "text-gold" : "text-tx-3"}`}>{log.entries}</span></span>
+                        <span className="text-text-3">스캔 <span className="text-text-2 font-medium">{log.totalChecked}</span></span>
+                        <span className="text-text-3">후보 <span className={`font-medium ${hasPassed ? "text-text-2" : "text-text-3"}`}>{log.candidatesPassed}</span></span>
+                        <span className="text-text-3">체결 <span className={`font-medium ${hasEntries ? "text-brand" : "text-text-3"}`}>{log.entries}</span></span>
                       </div>
-                      {canDrilldown && <ChevronRight size={14} className="text-tx-3 shrink-0" />}
+                      {canDrilldown && <ChevronRight size={14} className="text-text-3 shrink-0" />}
                     </div>
                   </div>
                 </div>

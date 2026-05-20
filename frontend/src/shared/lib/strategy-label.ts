@@ -70,10 +70,10 @@ const HEX_COLOR_MAP: Record<string, string> = {
 };
 
 export function getStrategyColor(strategyType: string | null | undefined): string {
-  if (!strategyType) return "text-tx-3";
+  if (!strategyType) return "text-text-3";
   const c = _colors[strategyType];
   if (c) return TEXT_COLOR_MAP[c] ?? `text-${c}-400`;
-  return "text-tx-3";
+  return "text-text-3";
 }
 
 export function getStrategyColorValue(strategyType: string | null | undefined): string {

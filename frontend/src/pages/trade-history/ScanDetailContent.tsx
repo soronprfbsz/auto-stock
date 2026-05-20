@@ -178,7 +178,7 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors shrink-0">
+        <button onClick={onBack} className="flex items-center gap-1 text-xs text-text-3 hover:text-text-2 transition-colors shrink-0">
           <ArrowLeft size={14} />돌아가기
         </button>
         <div className="flex items-center gap-2 min-w-0">
@@ -187,7 +187,7 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
               {getStrategyLabel(strategyType)}
             </span>
           )}
-          {summary && <span className="text-xs text-tx-3 truncate">{summary}</span>}
+          {summary && <span className="text-xs text-text-3 truncate">{summary}</span>}
         </div>
       </div>
 
@@ -195,12 +195,12 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
         <div className="space-y-2">
           {rejectionStats.length > 0 && (
             <div className="ui-card p-4">
-              <p className="text-xs font-medium text-tx-2 mb-2">스캔 통과 0건 상세</p>
+              <p className="text-xs font-medium text-text-2 mb-2">스캔 통과 0건 상세</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {rejectionStats.map((r) => (
                   <div key={r.key} className="flex items-center justify-between text-xs bg-bg rounded-md px-2.5 py-2">
-                    <span className="text-tx-3">{r.label}</span>
-                    <span className="num text-tx-2 font-semibold">{r.count}</span>
+                    <span className="text-text-3">{r.label}</span>
+                    <span className="num text-text-2 font-semibold">{r.count}</span>
                   </div>
                 ))}
               </div>
@@ -217,22 +217,22 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
               <button
                 key={s.stockCode}
                 onClick={() => setSelectedStock({ code: s.stockCode, name: s.stockName, pipelineId: s.latestPipelineId, strategyType: s.strategyType })}
-                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-elevated/50 transition-colors"
+                className="ui-card w-full text-left px-4 py-3 flex items-center justify-between gap-3 hover:bg-surface-2/50 transition-colors"
                 style={sColor ? { borderLeftWidth: 2, borderLeftColor: `${sColor}60` } : undefined}
               >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <span className="font-semibold text-sm truncate">{s.stockName || s.stockCode}</span>
-                  <span className="text-tx-3 text-xs num shrink-0">{s.stockCode}</span>
+                  <span className="text-text-3 text-xs num shrink-0">{s.stockCode}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {/* 사유 텍스트 — 모바일은 숨김, md(768px)+ 부터 표시 (1.5배: 200→300px) */}
                   {s.latestBlockReason && (
-                    <span className="hidden md:inline-block text-tx-3 text-[10px] max-w-[300px] truncate">
+                    <span className="hidden md:inline-block text-text-3 text-[10px] max-w-[300px] truncate">
                       {s.latestBlockReason}
                     </span>
                   )}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-                  <ChevronRight size={14} className="text-tx-4" />
+                  <ChevronRight size={14} className="text-text-4" />
                 </div>
               </button>
             );
@@ -302,12 +302,12 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
     <div className="space-y-4">
       {/* 헤더 */}
       <div className="flex items-center gap-3">
-        <button onClick={onBack} className="flex items-center gap-1 text-xs text-tx-3 hover:text-tx-2 transition-colors shrink-0">
+        <button onClick={onBack} className="flex items-center gap-1 text-xs text-text-3 hover:text-text-2 transition-colors shrink-0">
           <ArrowLeft size={14} />종목 목록
         </button>
         <div className="flex items-center gap-2 min-w-0">
-          <Link to={`/stocks/${stockCode}`} className="font-semibold text-sm hover:text-gold transition-colors">{stockName}</Link>
-          <span className="text-tx-3 text-xs num">{stockCode}</span>
+          <Link to={`/stocks/${stockCode}`} className="font-semibold text-sm hover:text-brand transition-colors">{stockName}</Link>
+          <span className="text-text-3 text-xs num">{stockCode}</span>
           {strategyType && (
             <span className="text-xs font-semibold px-2 py-0.5 rounded shrink-0" style={{ color: strategyColor, backgroundColor: `${strategyColor}15` }}>
               {getStrategyLabel(strategyType)}
@@ -315,9 +315,9 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
           )}
           {phaseInfo && <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>}
           {displayScore != null && (
-            <span className="text-xs text-tx-3">
-              점수 <span className="num font-medium text-tx-2">{displayScore.toFixed(0)}</span>
-              <span className="text-tx-4">/100</span>
+            <span className="text-xs text-text-3">
+              점수 <span className="num font-medium text-text-2">{displayScore.toFixed(0)}</span>
+              <span className="text-text-4">/100</span>
             </span>
           )}
         </div>
@@ -340,13 +340,13 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
           {(effAiReasoning || effAiScore != null) && (
             <div className="ui-card p-4 space-y-2">
               <div className="flex items-center gap-2">
-                <p className="text-[10px] text-tx-3 uppercase tracking-wider">분석 근거</p>
+                <p className="text-[10px] text-text-3 uppercase tracking-wider">분석 근거</p>
                 {effAiScore != null && (
-                  <span className="text-xs num text-tx-2">점수 {effAiScore.toFixed(0)}/100</span>
+                  <span className="text-xs num text-text-2">점수 {effAiScore.toFixed(0)}/100</span>
                 )}
               </div>
               {effAiReasoning && (
-                <p className="text-xs text-tx-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">
+                <p className="text-xs text-text-2 leading-relaxed bg-bg rounded-lg p-3 whitespace-pre-line">
                   {effAiReasoning}
                 </p>
               )}
@@ -356,17 +356,17 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
           {/* 미달/차단 사유 */}
           {(blockReason || excludeReason) && (
             <div className="ui-card p-4 space-y-2">
-              <p className="text-[10px] text-tx-3 uppercase tracking-wider">미달/차단 사유</p>
+              <p className="text-[10px] text-text-3 uppercase tracking-wider">미달/차단 사유</p>
               {blockReason && (
                 <div className="text-xs">
-                  <span className="text-tx-3">파이프라인: </span>
-                  <span className="text-red-400">{blockReason}</span>
+                  <span className="text-text-3">파이프라인: </span>
+                  <span className="text-up-400">{blockReason}</span>
                 </div>
               )}
               {excludeReason && (
                 <div className="text-xs">
-                  <span className="text-tx-3">공시 스코어: </span>
-                  <span className="text-red-400">{excludeReason}</span>
+                  <span className="text-text-3">공시 스코어: </span>
+                  <span className="text-up-400">{excludeReason}</span>
                 </div>
               )}
             </div>

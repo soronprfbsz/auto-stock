@@ -96,9 +96,9 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
 
   return (
     <div className="ui-card">
-      <div className="flex items-center px-5 py-3 border-b border-border">
-        <span className="text-sm font-semibold text-tx-2">체결 내역</span>
-        <span className="text-[10px] text-tx-3 ml-2">{dateRange ? "DB 기간 조회" : "KIS 당일 + DB 보완"}</span>
+      <div className="flex items-center px-5 py-3 border-b border-line">
+        <span className="text-sm font-semibold text-text-2">체결 내역</span>
+        <span className="text-[10px] text-text-3 ml-2">{dateRange ? "DB 기간 조회" : "KIS 당일 + DB 보완"}</span>
       </div>
       {isLoading ? (
         <Spinner />
@@ -111,26 +111,26 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
               <div key={`${e.orderNo}-${i}`} className="rounded-lg bg-bg px-3 py-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <Link to={`/stocks/${e.stockCode}`} className="hover:text-gold transition-colors">
+                    <Link to={`/stocks/${e.stockCode}`} className="hover:text-brand transition-colors">
                       <span className="font-medium">{e.stockName}</span>
-                      <span className="text-tx-3 text-xs ml-1 num">{e.stockCode}</span>
+                      <span className="text-text-3 text-xs ml-1 num">{e.stockCode}</span>
                     </Link>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                       <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>
                         {e.side === "buy" ? "매수" : "매도"}
                       </span>
                       {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
-                      {e.tradeReason && <span className="text-[10px] text-tx-3">{e.tradeReason}</span>}
+                      {e.tradeReason && <span className="text-[10px] text-text-3">{e.tradeReason}</span>}
                     </div>
                   </div>
                   <div className="text-right num text-xs shrink-0">
-                    <p className="text-tx-2">{formatKrw(e.price)}</p>
-                    <p className="text-tx-3">{formatQuantity(e.quantity)}주</p>
+                    <p className="text-text-2">{formatKrw(e.price)}</p>
+                    <p className="text-text-3">{formatQuantity(e.quantity)}주</p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-3 mt-2 text-[11px]">
-                  <span className="num text-tx-3">{e.executedAt ? formatDateTime(e.executedAt) : "-"}</span>
-                  <span className="num text-tx-2">{formatKrw(e.totalAmount)}</span>
+                  <span className="num text-text-3">{e.executedAt ? formatDateTime(e.executedAt) : "-"}</span>
+                  <span className="num text-text-2">{formatKrw(e.totalAmount)}</span>
                 </div>
               </div>
             ))}
@@ -152,13 +152,13 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
               <tbody>
                 {pageItems.map((e, i) => (
                   <tr key={`${e.orderNo}-${i}`}>
-                    <td className="text-center num text-tx-3 text-xs whitespace-nowrap">
+                    <td className="text-center num text-text-3 text-xs whitespace-nowrap">
                       {e.executedAt ? formatDateTime(e.executedAt) : "-"}
                     </td>
                     <td className="whitespace-nowrap">
-                      <Link to={`/stocks/${e.stockCode}`} className="hover:text-gold transition-colors">
+                      <Link to={`/stocks/${e.stockCode}`} className="hover:text-brand transition-colors">
                         <span className="font-medium">{e.stockName}</span>
-                        <span className="text-tx-3 text-xs ml-1 num">{e.stockCode}</span>
+                        <span className="text-text-3 text-xs ml-1 num">{e.stockCode}</span>
                       </Link>
                     </td>
                     <td className="text-center whitespace-nowrap hidden sm:table-cell">
@@ -170,12 +170,12 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                       </span>
                     </td>
                     <td className="text-center whitespace-nowrap hidden lg:table-cell">
-                      {e.tradeReason && <span className="text-[10px] text-tx-3">{e.tradeReason}</span>}
+                      {e.tradeReason && <span className="text-[10px] text-text-3">{e.tradeReason}</span>}
                     </td>
-                    <td className="text-right num text-tx-2 whitespace-nowrap hidden sm:table-cell">
+                    <td className="text-right num text-text-2 whitespace-nowrap hidden sm:table-cell">
                       {formatQuantity(e.quantity)}
                     </td>
-                    <td className="text-right num text-tx-2 whitespace-nowrap">
+                    <td className="text-right num text-text-2 whitespace-nowrap">
                       {formatKrw(e.price)}
                     </td>
                     <td className="text-right num font-medium whitespace-nowrap hidden md:table-cell">
@@ -187,13 +187,13 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
             </table>
           </div>
           {items.length > 0 && (
-            <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-tx-3 border-t border-border">
-              <span>총 <span className="num text-tx-2">{items.length}</span>건</span>
+            <div className="px-3 md:px-5 py-3 flex items-center justify-between text-xs text-text-3 border-t border-line">
+              <span>총 <span className="num text-text-2">{items.length}</span>건</span>
               {totalPages > 1 && (
                 <div className="flex items-center gap-3">
-                  <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">이전</button>
-                  <span className="num text-tx-2">{page} / {totalPages}</span>
-                  <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-tx-3 hover:text-tx transition-colors disabled:opacity-30 px-1">다음</button>
+                  <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="text-text-3 hover:text-text transition-colors disabled:opacity-30 px-1">이전</button>
+                  <span className="num text-text-2">{page} / {totalPages}</span>
+                  <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages} className="text-text-3 hover:text-text transition-colors disabled:opacity-30 px-1">다음</button>
                 </div>
               )}
             </div>

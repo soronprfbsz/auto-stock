@@ -19,13 +19,13 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
   return (
     <button
       onClick={onClick}
-      className="ui-card w-full text-left p-4 hover:bg-elevated/50 transition-colors"
+      className="ui-card w-full text-left p-4 hover:bg-surface-2/50 transition-colors"
       style={{ borderLeftWidth: 3, borderLeftColor: color }}
     >
       <div className="flex items-center justify-between mb-3">
         <span className="text-sm font-semibold" style={{ color }}>{label}</span>
         {funnel.latestScannedAt && (
-          <span className="text-[10px] num text-tx-3">{formatDateTime(funnel.latestScannedAt)}</span>
+          <span className="text-[10px] num text-text-3">{formatDateTime(funnel.latestScannedAt)}</span>
         )}
       </div>
 
@@ -46,7 +46,7 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
         <div className="flex-1 min-w-0">
           <div
             className="h-1.5 rounded-full transition-all"
-            style={{ width: `${entryRatio}%`, backgroundColor: entries > 0 ? "var(--color-gold, #f5c451)" : `${color}30` }}
+            style={{ width: `${entryRatio}%`, backgroundColor: entries > 0 ? "var(--color-brand, #f5c451)" : `${color}30` }}
           />
         </div>
       </div>
@@ -54,20 +54,20 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
       {/* Numbers — matches scan log message format */}
       <div className="flex items-center text-xs">
         <div className="flex items-center gap-1 flex-1 min-w-0">
-          <span className="text-tx-3">스캔</span>
-          <span className="num font-medium text-tx-2">{scanned.toLocaleString()}</span>
+          <span className="text-text-3">스캔</span>
+          <span className="num font-medium text-text-2">{scanned.toLocaleString()}</span>
         </div>
-        <span className="text-tx-4 mx-1">&rarr;</span>
+        <span className="text-text-4 mx-1">&rarr;</span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
-          <span className="text-tx-3">후보</span>
-          <span className={`num font-medium ${candidates > 0 ? "text-tx-2" : "text-tx-3"}`}>
+          <span className="text-text-3">후보</span>
+          <span className={`num font-medium ${candidates > 0 ? "text-text-2" : "text-text-3"}`}>
             {candidates.toLocaleString()}
           </span>
         </div>
-        <span className="text-tx-4 mx-1">&rarr;</span>
+        <span className="text-text-4 mx-1">&rarr;</span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
-          <span className="text-tx-3">체결</span>
-          <span className={`num font-medium ${entries > 0 ? "text-gold" : "text-tx-3"}`}>
+          <span className="text-text-3">체결</span>
+          <span className={`num font-medium ${entries > 0 ? "text-brand" : "text-text-3"}`}>
             {entries.toLocaleString()}
           </span>
         </div>

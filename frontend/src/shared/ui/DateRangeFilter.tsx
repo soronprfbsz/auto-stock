@@ -60,8 +60,8 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
             onClick={() => handlePreset(p.days)}
             className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
               activePreset === p.key
-                ? "bg-card text-tx shadow-sm"
-                : "text-tx-3 hover:text-tx-2"
+                ? "bg-surface text-text shadow-sm"
+                : "text-text-3 hover:text-text-2"
             }`}
           >
             {p.label}
@@ -75,14 +75,14 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
           type="date"
           value={value.from}
           onChange={(e) => onChange({ ...value, from: e.target.value })}
-          className="h-7 px-2 text-[11px] num bg-bg border border-border rounded-md text-tx-2 focus:outline-none focus:border-gold transition-colors"
+          className="h-7 px-2 text-[11px] num bg-bg border border-line rounded-md text-text-2 focus:outline-none focus:border-brand transition-colors"
         />
-        <span className="text-tx-4 text-[11px]">~</span>
+        <span className="text-text-4 text-[11px]">~</span>
         <input
           type="date"
           value={value.to}
           onChange={(e) => onChange({ ...value, to: e.target.value })}
-          className="h-7 px-2 text-[11px] num bg-bg border border-border rounded-md text-tx-2 focus:outline-none focus:border-gold transition-colors"
+          className="h-7 px-2 text-[11px] num bg-bg border border-line rounded-md text-text-2 focus:outline-none focus:border-brand transition-colors"
         />
       </div>
     </div>

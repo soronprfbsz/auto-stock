@@ -22,9 +22,9 @@ import dayjs from "dayjs";
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="ui-card p-4">
-      <p className="text-xs text-tx-3 mb-1">{label}</p>
-      <p className="num text-sm font-semibold text-tx">{value}</p>
-      {sub && <p className="text-[10px] text-tx-3 mt-0.5">{sub}</p>}
+      <p className="text-xs text-text-3 mb-1">{label}</p>
+      <p className="num text-sm font-semibold text-text">{value}</p>
+      {sub && <p className="text-[10px] text-text-3 mt-0.5">{sub}</p>}
     </div>
   );
 }
@@ -95,14 +95,14 @@ export function Component() {
       <div className="animate-in flex items-center gap-3">
         <button
           onClick={() => navigate(-1)}
-          className="p-1.5 rounded-lg hover:bg-elevated transition-colors text-tx-3 hover:text-tx"
+          className="p-1.5 rounded-lg hover:bg-surface-2 transition-colors text-text-3 hover:text-text"
         >
           <ArrowLeft size={18} />
         </button>
         <div>
           <h1 className="text-lg md:text-xl font-bold flex items-center gap-2">
             {stockName || (isLoading ? <Spinner size="sm" /> : stockCode)}
-            <span className="text-sm font-normal text-tx-3 num">{stockCode}</span>
+            <span className="text-sm font-normal text-text-3 num">{stockCode}</span>
           </h1>
         </div>
       </div>
@@ -124,7 +124,7 @@ export function Component() {
             <StatCard label="저가" value={formatKrw(priceData.lowPrice)} />
             <StatCard label="거래량" value={formatQuantity(priceData.volume)} />
           </div>
-          <p className="text-[11px] text-tx-3 text-right mt-1.5 num">{today} 기준</p>
+          <p className="text-[11px] text-text-3 text-right mt-1.5 num">{today} 기준</p>
         </div>
       ) : null}
 
@@ -133,22 +133,22 @@ export function Component() {
         <Card title="보유 현황">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
-              <p className="text-xs text-tx-3 mb-1">보유수량</p>
-              <p className="num text-sm font-semibold text-tx">{formatQuantity(holding.quantity)}주</p>
+              <p className="text-xs text-text-3 mb-1">보유수량</p>
+              <p className="num text-sm font-semibold text-text">{formatQuantity(holding.quantity)}주</p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">평균매수가</p>
-              <p className="num text-sm font-semibold text-tx">{formatKrw(holding.averageBuyPrice)}</p>
+              <p className="text-xs text-text-3 mb-1">평균매수가</p>
+              <p className="num text-sm font-semibold text-text">{formatKrw(holding.averageBuyPrice)}</p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">평가손익</p>
-              <p className={`num text-sm font-semibold ${unrealizedPnl >= 0 ? "text-red" : "text-blue"}`}>
+              <p className="text-xs text-text-3 mb-1">평가손익</p>
+              <p className={`num text-sm font-semibold ${unrealizedPnl >= 0 ? "text-up" : "text-down"}`}>
                 {formatSignedKrwWithRate(unrealizedPnl, unrealizedRate)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">수익률</p>
-              <p className={`num text-sm font-semibold ${unrealizedRate >= 0 ? "text-red" : "text-blue"}`}>{formatPercent(unrealizedRate)}</p>
+              <p className="text-xs text-text-3 mb-1">수익률</p>
+              <p className={`num text-sm font-semibold ${unrealizedRate >= 0 ? "text-up" : "text-down"}`}>{formatPercent(unrealizedRate)}</p>
             </div>
           </div>
         </Card>
@@ -159,22 +159,22 @@ export function Component() {
         <Card title="거래 성과">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div>
-              <p className="text-xs text-tx-3 mb-1">총 거래</p>
-              <p className="num text-sm font-semibold text-tx">{stats.totalTrades}회 <span className="text-tx-3 font-normal">({stats.totalOrders}건)</span></p>
+              <p className="text-xs text-text-3 mb-1">총 거래</p>
+              <p className="num text-sm font-semibold text-text">{stats.totalTrades}회 <span className="text-text-3 font-normal">({stats.totalOrders}건)</span></p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">승률</p>
-              <p className="num text-sm font-semibold text-tx">{stats.winRate.toFixed(1)}% <span className="text-tx-3 font-normal">{stats.winCount}승 {stats.lossCount}패</span></p>
+              <p className="text-xs text-text-3 mb-1">승률</p>
+              <p className="num text-sm font-semibold text-text">{stats.winRate.toFixed(1)}% <span className="text-text-3 font-normal">{stats.winCount}승 {stats.lossCount}패</span></p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">누적손익</p>
-              <p className={`num text-sm font-semibold ${stats.totalProfit >= 0 ? "text-red" : "text-blue"}`}>
+              <p className="text-xs text-text-3 mb-1">누적손익</p>
+              <p className={`num text-sm font-semibold ${stats.totalProfit >= 0 ? "text-up" : "text-down"}`}>
                 {formatSignedKrwWithRate(stats.totalProfit, stats.profitRate)}
               </p>
             </div>
             <div>
-              <p className="text-xs text-tx-3 mb-1">평균 매수/매도가</p>
-              <p className="num text-sm font-semibold text-tx">{formatKrw(stats.avgBuyPrice)} / {formatKrw(stats.avgSellPrice)}</p>
+              <p className="text-xs text-text-3 mb-1">평균 매수/매도가</p>
+              <p className="num text-sm font-semibold text-text">{formatKrw(stats.avgBuyPrice)} / {formatKrw(stats.avgSellPrice)}</p>
             </div>
           </div>
         </Card>
@@ -186,7 +186,7 @@ export function Component() {
           <div className="overflow-x-auto -mx-4 md:mx-0 px-4 md:px-0">
             <table className="w-full text-sm min-w-[600px]">
               <thead>
-                <tr className="text-xs text-tx-3 border-b border-border">
+                <tr className="text-xs text-text-3 border-b border-line">
                   <th className="text-center py-2 font-medium">일시</th>
                   <th className="text-center py-2 font-medium">전략</th>
                   <th className="text-center py-2 font-medium">구분</th>
@@ -199,8 +199,8 @@ export function Component() {
               </thead>
               <tbody>
                 {trades.map((t) => (
-                  <tr key={t.id} className="border-b border-border/50 last:border-0">
-                    <td className="py-2 text-center num text-tx-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
+                  <tr key={t.id} className="border-b border-line/50 last:border-0">
+                    <td className="py-2 text-center num text-text-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
                     <td className="py-2 text-center">
                       {t.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(t.strategyType)}`}>{getStrategyLabel(t.strategyType)}</span>}
                     </td>
@@ -212,7 +212,7 @@ export function Component() {
                     <td className="py-2 text-right num">{formatQuantity(t.quantity)}</td>
                     <td className="py-2 text-right num">{formatKrw(t.price)}</td>
                     <td className="py-2 text-right num">{formatKrw(t.totalAmount)}</td>
-                    <td className="py-2 text-center text-[10px] text-tx-3">{t.tradeReason || "-"}</td>
+                    <td className="py-2 text-center text-[10px] text-text-3">{t.tradeReason || "-"}</td>
                     <td className="py-2 text-center">
                       <Badge variant={t.status === "filled" || t.status === "submitted" ? "success" : t.status === "rejected" ? "danger" : "default"}>
                         {t.status === "filled" ? "체결" : t.status === "submitted" ? "접수" : t.status === "rejected" ? "거부" : t.status}

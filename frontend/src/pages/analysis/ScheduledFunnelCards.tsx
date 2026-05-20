@@ -28,7 +28,7 @@ export function ScheduledFunnelCards({ onSelectStrategy }: Props) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-tx-3">예약형 전략의 기간 누적 스크리닝 퍼널입니다. 카드를 클릭하면 후보 종목을 확인할 수 있습니다.</p>
+        <p className="text-xs text-text-3">예약형 전략의 기간 누적 스크리닝 퍼널입니다. 카드를 클릭하면 후보 종목을 확인할 수 있습니다.</p>
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
       {isLoading ? <Spinner /> : !sorted.length ? (

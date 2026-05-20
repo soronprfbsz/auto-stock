@@ -19,7 +19,7 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">매매 이력</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">체결 내역과 종목별 손익 분석</p>
+        <p className="text-xs md:text-sm text-text-3 mt-0.5">체결 내역과 종목별 손익 분석</p>
       </div>
 
       <div className="animate-in delay-1">
@@ -32,7 +32,7 @@ export function Component() {
             key={t.key}
             onClick={() => setTab(t.key)}
             className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
-              tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+              tab === t.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"
             }`}
           >
             {t.label}

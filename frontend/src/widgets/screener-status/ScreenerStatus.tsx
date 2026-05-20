@@ -19,8 +19,8 @@ export function ScreenerStatus() {
     <Card title="스크리너 현황" className="h-full">
       <div className="flex items-center gap-2 mb-3">
         <Badge variant={data?.isRunning ? "live" : "default"}>{data?.isRunning ? "실행 중" : "대기"}</Badge>
-        <span className="text-xs text-tx-3 num">후보 {data?.candidateCount ?? 0}종목</span>
-        {data?.lastScreenedAt && <span className="text-[11px] text-tx-3 ml-auto">{formatDateTime(data.lastScreenedAt)}</span>}
+        <span className="text-xs text-text-3 num">후보 {data?.candidateCount ?? 0}종목</span>
+        {data?.lastScreenedAt && <span className="text-[11px] text-text-3 ml-auto">{formatDateTime(data.lastScreenedAt)}</span>}
       </div>
       {data?.candidates?.length ? (
         <div className="space-y-1">
@@ -28,11 +28,11 @@ export function ScreenerStatus() {
             <div key={c.stockCode} className="flex flex-col sm:flex-row sm:items-center sm:justify-between py-1.5 px-3 rounded-lg bg-bg text-[13px] gap-0.5 sm:gap-0">
               <div>
                 <span className="font-medium">{c.stockName}</span>
-                <span className="text-tx-3 text-xs ml-1.5 num">{c.stockCode}</span>
+                <span className="text-text-3 text-xs ml-1.5 num">{c.stockCode}</span>
               </div>
               <div className="flex gap-3 num text-xs">
                 <span className={c.changeRate >= 0 ? "c-up" : "c-down"}>{c.changeRate >= 0 ? "+" : ""}{c.changeRate.toFixed(2)}%</span>
-                <span className="text-tx-3">Vol {c.volumeChangeRate.toFixed(0)}%</span>
+                <span className="text-text-3">Vol {c.volumeChangeRate.toFixed(0)}%</span>
               </div>
             </div>
           ))}

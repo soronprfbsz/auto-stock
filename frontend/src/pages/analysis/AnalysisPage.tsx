@@ -48,7 +48,7 @@ export function Component() {
     <div className="space-y-4 md:space-y-5">
       <div className="animate-in">
         <h1 className="text-lg md:text-xl font-bold">분석 — 스크리닝</h1>
-        <p className="text-xs md:text-sm text-tx-3 mt-0.5">전략별 스크리닝 퍼널 · 후보 종목 · 파이프라인 분석</p>
+        <p className="text-xs md:text-sm text-text-3 mt-0.5">전략별 스크리닝 퍼널 · 후보 종목 · 파이프라인 분석</p>
       </div>
 
       {depth.level === "funnel" && (
@@ -58,7 +58,7 @@ export function Component() {
               key={t.key}
               onClick={() => handleTabChange(t.key)}
               className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors ${
-                tab === t.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+                tab === t.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"
               }`}
             >
               {t.label}

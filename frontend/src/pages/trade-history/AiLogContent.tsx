@@ -88,19 +88,19 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
               key={c.key}
               onClick={() => setCategory(c.key)}
               className={`px-3 py-1.5 text-xs rounded-md transition-colors ${
-                category === c.key ? "bg-card text-tx shadow-sm" : "text-tx-3 hover:text-tx-2"
+                category === c.key ? "bg-surface text-text shadow-sm" : "text-text-3 hover:text-text-2"
               }`}
             >{c.label}</button>
           ))}
         </div>
-        <div className="w-px h-5 bg-border" />
+        <div className="w-px h-5 bg-line" />
         <StrategyFilterChips
           strategies={strategies}
           excluded={excluded}
           onToggle={toggle}
           onResetAll={resetAll}
         />
-        <div className="w-px h-5 bg-border" />
+        <div className="w-px h-5 bg-line" />
         <DateRangeFilter value={dateRange} onChange={setDateRange} />
       </div>
 
@@ -109,9 +109,9 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
           {/* 매매 판단 (ai_decision — 스캘핑) */}
           {showTrade && (
             <div className="ui-card">
-              <div className="px-4 md:px-5 py-3 border-b border-border">
-                <span className="text-sm font-semibold text-tx-2">매매 판단</span>
-                <span className="text-[11px] text-tx-3 ml-2">스캘핑 최종 매매 판단 로그</span>
+              <div className="px-4 md:px-5 py-3 border-b border-line">
+                <span className="text-sm font-semibold text-text-2">매매 판단</span>
+                <span className="text-[11px] text-text-3 ml-2">스캘핑 최종 매매 판단 로그</span>
               </div>
               {!tradeData?.items?.length ? (
                 <EmptyState icon="🤖" message="매매 판단 이력이 없습니다" />
@@ -127,23 +127,23 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                       <tbody>
                         {tradeData.items.map((d) => (
                           <tr key={d.id}>
-                            <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{formatDateTime(d.decidedAt)}</td>
+                            <td className="text-center num text-text-3 text-xs whitespace-nowrap">{formatDateTime(d.decidedAt)}</td>
                             <td className="whitespace-nowrap">
                               {d.stockName ? (
-                                <><span className="font-medium text-sm">{d.stockName}</span><span className="text-tx-3 text-xs ml-1 num">{d.stockCode}</span></>
+                                <><span className="font-medium text-sm">{d.stockName}</span><span className="text-text-3 text-xs ml-1 num">{d.stockCode}</span></>
                               ) : (
-                                <span className="num text-gold text-sm">{d.stockCode}</span>
+                                <span className="num text-brand text-sm">{d.stockCode}</span>
                               )}
                             </td>
                             <td className="text-center">{d.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(d.strategyType)}`}>{getStrategyLabel(d.strategyType)}</span>}</td>
                             <td className="text-center"><DecisionBadge decision={d.decision} /></td>
                             <td className="text-right hidden md:table-cell">
-                              {d.confidence ? <span className="num text-gold text-sm">{(d.confidence * 100).toFixed(0)}%</span> : <span className="text-tx-3">-</span>}
+                              {d.confidence ? <span className="num text-brand text-sm">{(d.confidence * 100).toFixed(0)}%</span> : <span className="text-text-3">-</span>}
                             </td>
                             <td className="hidden md:table-cell">
-                              <span className="text-xs text-tx-3 num">{d.provider}</span><span className="text-xs text-tx-3 mx-1">/</span><span className="text-xs text-tx-2 num">{d.model}</span>
+                              <span className="text-xs text-text-3 num">{d.provider}</span><span className="text-xs text-text-3 mx-1">/</span><span className="text-xs text-text-2 num">{d.model}</span>
                             </td>
-                            <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-tx-3 truncate block" title={d.responseText ?? undefined}>{d.responseText}</span></td>
+                            <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-text-3 truncate block" title={d.responseText ?? undefined}>{d.responseText}</span></td>
                           </tr>
                         ))}
                       </tbody>
@@ -166,9 +166,9 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
           {/* 전략 스크리닝 점수 분석 */}
           {showDisclosure && (
             <div className="ui-card">
-              <div className="px-4 md:px-5 py-3 border-b border-border">
-                <span className="text-sm font-semibold text-tx-2">전략 스크리닝 점수 분석</span>
-                <span className="text-[11px] text-tx-3 ml-2">공시/RSI/종가베팅/돌파추격 지표 점수 결과</span>
+              <div className="px-4 md:px-5 py-3 border-b border-line">
+                <span className="text-sm font-semibold text-text-2">전략 스크리닝 점수 분석</span>
+                <span className="text-[11px] text-text-3 ml-2">공시/RSI/종가베팅/돌파추격 지표 점수 결과</span>
               </div>
               {!disclosureData?.items?.length ? (
                 <EmptyState icon="📰" message="분석 이력이 없습니다" />
@@ -186,22 +186,22 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                           const st = getStrategyTypeFromReport(d.reportNm);
                           return (
                             <tr key={d.id}>
-                              <td className="text-center num text-tx-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
+                              <td className="text-center num text-text-3 text-xs whitespace-nowrap">{d.rceptDt.replace(/(\d{4})(\d{2})(\d{2})/, "$1-$2-$3")}</td>
                               <td className="whitespace-nowrap">
-                                <Link to={`/stocks/${d.stockCode}`} className="hover:text-gold transition-colors">
-                                  <span className="font-medium">{d.corpName}</span><span className="text-tx-3 text-xs ml-1.5 num">{d.stockCode}</span>
+                                <Link to={`/stocks/${d.stockCode}`} className="hover:text-brand transition-colors">
+                                  <span className="font-medium">{d.corpName}</span><span className="text-text-3 text-xs ml-1.5 num">{d.stockCode}</span>
                                 </Link>
                               </td>
                               <td className="text-center"><span className={`text-[10px] font-medium ${getStrategyColor(st)}`}>{getStrategyLabel(st)}</span></td>
-                              <td className="max-w-[200px]"><span className="text-xs text-tx-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
+                              <td className="max-w-[200px]"><span className="text-xs text-text-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
                               <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
                               <td className="text-right">
-                                {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 60 ? "text-gold" : "text-tx-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
+                                {d.aiScore != null ? <span className={`num font-semibold text-sm ${d.aiScore >= 60 ? "text-brand" : "text-text-3"}`}>{d.aiScore.toFixed(1)}</span> : "-"}
                               </td>
                               <td className="text-center">
                                 {d.isActionable ? <Badge variant="success">적합</Badge> : d.excludeReason ? <Badge variant="default">제외</Badge> : <Badge variant="default">미달</Badge>}
                               </td>
-                              <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-tx-3 truncate block" title={d.aiReasoning ?? undefined}>{d.aiReasoning}</span></td>
+                              <td className="max-w-xs hidden md:table-cell"><span className="text-xs text-text-3 truncate block" title={d.aiReasoning ?? undefined}>{d.aiReasoning}</span></td>
                             </tr>
                           );
                         })}
