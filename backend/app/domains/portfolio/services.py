@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as aioredis
 import structlog
@@ -13,6 +13,7 @@ from app.domains.portfolio.repositories import PortfolioRepository
 from app.domains.portfolio.schemas import (
     BalanceItemResponse,
     BalanceResponse,
+    EquityCurvePoint,
     ExecutionResponse,
     HoldingDetailResponse,
     TodayTradesSummaryResponse,
@@ -585,3 +586,63 @@ class PortfolioService:
                 )
             )
         return result
+
+    @staticmethod
+    async def _get_current_net_asset(redis_client: aioredis.Redis, db: AsyncSession | None) -> int:
+        """현재 net_asset 조회 — 기존 get_balance 응답 재사용."""
+        balance = await PortfolioService.get_balance(redis_client, db)
+        return int(balance.net_asset)
+
+    @staticmethod
+    async def _get_filled_trades_in_window(db: AsyncSession, since_utc: datetime) -> list:
+        """since_utc 이후 체결된 trade 행 반환 (filled 만)."""
+        from sqlalchemy import select
+
+        from app.domains.trade.models import Trade
+
+        result = await db.execute(select(Trade).where(Trade.status == "filled", Trade.executed_at >= since_utc))
+        return list(result.scalars().all())
+
+    @staticmethod
+    async def get_equity_curve(
+        redis_client: aioredis.Redis,
+        db: AsyncSession,
+        days: int = 30,
+    ) -> list[EquityCurvePoint]:
+        """trade 테이블 기반 days일 net-asset 시뮬레이션.
+
+        net_asset(day=N-k) = net_asset(today) - Σ_{t > day} cashflow_delta(t)
+        cashflow_delta(t) = Σ(sell.total_amount) - Σ(buy.total_amount) on day t.
+
+        KIS 시세 의존 없음 (보유 평가금 변동 무시 — Phase 1 단순화).
+        """
+        from app.common.market.timezone import KST
+
+        now_kst = datetime.now(KST)
+        today_kst = now_kst.replace(hour=0, minute=0, second=0, microsecond=0)
+        earliest_utc = (today_kst - timedelta(days=days - 1)).astimezone(timezone.utc)
+
+        current_net = await PortfolioService._get_current_net_asset(redis_client, db)
+        trades = await PortfolioService._get_filled_trades_in_window(db, earliest_utc) if db else []
+
+        # 일자별 cashflow (KST 기준 날짜로 그룹)
+        cashflow: dict[str, int] = {}
+        for t in trades:
+            if not t.executed_at:
+                continue
+            kst_dt = t.executed_at.astimezone(KST)
+            key = kst_dt.strftime("%Y-%m-%d")
+            delta = int(t.total_amount) * (1 if t.side == "sell" else -1)
+            cashflow[key] = cashflow.get(key, 0) + delta
+
+        # walk today → oldest, subtract each day's cashflow as we step backward
+        points: list[EquityCurvePoint] = []
+        asset_at_day_end = current_net
+        for k in range(days):
+            day = today_kst - timedelta(days=k)
+            key = day.strftime("%Y-%m-%d")
+            points.append(EquityCurvePoint(date=key, net_asset=int(asset_at_day_end)))
+            asset_at_day_end -= cashflow.get(key, 0)
+
+        points.reverse()  # oldest → today
+        return points

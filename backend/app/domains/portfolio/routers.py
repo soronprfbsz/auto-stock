@@ -1,11 +1,12 @@
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
 from app.common.schema import ListResponse
 from app.domains.portfolio.schemas import (
     BalanceResponse,
+    EquityCurvePoint,
     ExecutionResponse,
     HoldingDetailResponse,
     HoldingResponse,
@@ -86,3 +87,14 @@ async def get_recent_executions(
 ):
     """당일 체결 내역 (KIS 우선 + 전략 정보)"""
     return await PortfolioService.get_recent_executions(redis_client, db)
+
+
+@router.get("/equity-curve", response_model=ListResponse[EquityCurvePoint])
+async def get_equity_curve(
+    days: int = Query(default=30, ge=1, le=365),
+    db: AsyncSession = Depends(get_db),
+    redis_client: aioredis.Redis = Depends(get_redis),
+):
+    """30일 자산 곡선 (trade 기반 시뮬레이션)."""
+    items = await PortfolioService.get_equity_curve(redis_client, db, days=days)
+    return ListResponse(items=items)

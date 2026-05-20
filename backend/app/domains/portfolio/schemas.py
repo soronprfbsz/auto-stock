@@ -88,3 +88,10 @@ class BalanceResponse(CamelModel):
     total_profit_rate: float = 0.0
     net_asset: int = 0
     items: list[BalanceItemResponse] = []
+
+
+class EquityCurvePoint(CamelModel):
+    """30일 자산 곡선 한 지점."""
+
+    date: str  # YYYY-MM-DD (KST 영업일 기준)
+    net_asset: int
