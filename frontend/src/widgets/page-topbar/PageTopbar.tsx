@@ -160,7 +160,7 @@ export function PageTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-20 h-16 flex items-center justify-start md:justify-between gap-4 bg-surface border-b border-line px-4 md:pl-4 md:pr-9">
+    <header className="sticky top-0 z-20 h-16 flex items-center justify-center md:justify-between gap-4 bg-surface border-b border-line px-4 md:pl-4 md:pr-9">
       <div className="hidden md:flex items-center gap-4">
         <button
           onClick={toggleSidebar}
