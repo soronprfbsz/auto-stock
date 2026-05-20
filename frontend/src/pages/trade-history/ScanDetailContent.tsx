@@ -232,7 +232,7 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
                     </span>
                   )}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-                  <ChevronRight size={14} className="text-text-4" />
+                  <ChevronRight size={14} className="text-text-3" />
                 </div>
               </button>
             );
@@ -317,7 +317,7 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
           {displayScore != null && (
             <span className="text-xs text-text-3">
               점수 <span className="num font-medium text-text-2">{displayScore.toFixed(0)}</span>
-              <span className="text-text-4">/100</span>
+              <span className="text-text-3">/100</span>
             </span>
           )}
         </div>

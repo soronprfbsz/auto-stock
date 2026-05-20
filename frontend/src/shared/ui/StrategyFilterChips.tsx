@@ -21,7 +21,7 @@ const COLOR_MAP: Record<string, string> = {
   gray: "bg-gray-500/20 text-gray-400 border-gray-500/30",
 };
 
-const INACTIVE_STYLE = "bg-bg text-text-4 border-line opacity-40";
+const INACTIVE_STYLE = "bg-bg text-text-3 border-line opacity-40";
 
 interface StrategyFilterChipsProps {
   strategies: StrategyFilterItem[];

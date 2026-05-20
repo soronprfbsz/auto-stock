@@ -62,7 +62,7 @@ function Section({
         <span className="ml-auto text-xs num text-text-2">{items.length}건</span>
       </div>
       {items.length === 0 ? (
-        <p className="text-xs text-text-4">현재 없음</p>
+        <p className="text-xs text-text-3">현재 없음</p>
       ) : (
         <div className="space-y-1">
           {items.map((item) => (
@@ -106,7 +106,7 @@ export function BlacklistContent() {
         <p className="text-xs text-text-3">
           스캘핑 엔진이 당일 진입을 차단한 종목 목록. 새로고침까지 15초 주기 폴링.
         </p>
-        <span className="text-[11px] text-text-4">
+        <span className="text-[11px] text-text-3">
           {data.updatedAt ? `업데이트 ${new Date(data.updatedAt).toLocaleTimeString("ko-KR")}` : "—"}
         </span>
       </div>

@@ -306,14 +306,14 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
     >
       <button onClick={() => setExpanded(!expanded)} className="w-full px-4 py-3 flex items-center justify-between hover:bg-surface-2/30 transition-colors">
         <div className="flex items-center gap-2 text-xs">
-          {expanded ? <ChevronDown size={13} className="text-text-4" /> : <ChevronRight size={13} className="text-text-4" />}
+          {expanded ? <ChevronDown size={13} className="text-text-3" /> : <ChevronRight size={13} className="text-text-3" />}
           <span className="num text-text-3">{startTime}</span>
-          {startTime !== endTime && (<><span className="text-text-4">→</span><span className="num text-text-3">{endTime}</span></>)}
+          {startTime !== endTime && (<><span className="text-text-3">→</span><span className="num text-text-3">{endTime}</span></>)}
           <Badge variant={endInfo.variant}>{endInfo.label}</Badge>
           {strategyLabel && (
             <span className={`text-[10px] font-medium ${strategyTextColor}`}>{strategyLabel}</span>
           )}
-          <span className="text-text-4">{stepCount}단계</span>
+          <span className="text-text-3">{stepCount}단계</span>
         </div>
         <div className="w-16 h-1 bg-line rounded-full overflow-hidden hidden sm:block">
           <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: pipeline.isBlocked ? "#ef4444" : (effectiveStrategyColor ?? "#22c55e") }} />
@@ -351,8 +351,8 @@ function CollapsedPipelineStep({ collapsed, showDate }: { collapsed: Extract<Col
   return (
     <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-up-500/5" : ""}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-text-4">{startTime}</span>
-        {startTime !== endTime && (<><span className="text-text-4">~</span><span className="num text-text-4">{endTime}</span></>)}
+        <span className="num text-text-3">{startTime}</span>
+        {startTime !== endTime && (<><span className="text-text-3">~</span><span className="num text-text-3">{endTime}</span></>)}
         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
         <span className="text-[10px] num text-text-3 font-medium">×{count}</span>
       </div>
@@ -378,13 +378,13 @@ function AttemptStep({ attempt, showDate }: { attempt: Extract<CollapsedStep, { 
   return (
     <div className="px-3 md:px-4 py-2 text-xs">
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-text-4">{signalTime}</span>
+        <span className="num text-text-3">{signalTime}</span>
         <Badge variant="info">신호 감지</Badge>
         {signal.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-down-500/10 text-down-400 rounded text-[10px]">{s}</span>)}
-        <span className="text-text-4">→</span>
+        <span className="text-text-3">→</span>
         <Badge variant={rejPhaseInfo.variant}>{rejPhaseInfo.label}</Badge>
         <span className="text-[10px] num text-text-3 font-medium">×{rejections.length}</span>
-        <span className="num text-text-4 text-[10px]">({signalTime}~{rejEndTime})</span>
+        <span className="num text-text-3 text-[10px]">({signalTime}~{rejEndTime})</span>
         {signal.priceAtEvent && signal.priceAtEvent > 0 && (
           <span className="num text-text-3 ml-auto">{formatKrw(signal.priceAtEvent)}</span>
         )}
@@ -394,7 +394,7 @@ function AttemptStep({ attempt, showDate }: { attempt: Extract<CollapsedStep, { 
           {uniqueReasons.slice(0, 3).map((r, i) => (
             <p key={i} className="text-up-400 leading-relaxed">{r}</p>
           ))}
-          {uniqueReasons.length > 3 && <p className="text-text-4">외 {uniqueReasons.length - 3}건</p>}
+          {uniqueReasons.length > 3 && <p className="text-text-3">외 {uniqueReasons.length - 3}건</p>}
         </div>
       )}
     </div>
@@ -414,7 +414,7 @@ function PipelineStep({ entry: p, showDate }: { entry: PipelineEntry; showDate?:
   return (
     <div className={`px-3 md:px-4 py-2 text-xs ${isBlocked ? "bg-up-500/5" : ""}`}>
       <div className="flex items-center gap-1.5 flex-wrap">
-        <span className="num text-text-4">{timeStr}</span>
+        <span className="num text-text-3">{timeStr}</span>
         <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
         {p.signals?.map((s) => <span key={s} className="px-1.5 py-0.5 bg-down-500/10 text-down-400 rounded text-[10px]">{s}</span>)}
         {p.confidence != null && <span className="text-[10px] num text-text-3">신뢰도 {(p.confidence * 100).toFixed(0)}%</span>}

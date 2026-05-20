@@ -74,7 +74,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
   const totalProfit = stats?.totalProfit ?? 0;
   const totalProfitRate = stats?.totalProfitRate ?? 0;
   const winRateColor = winRate >= 50 ? "c-up" : "c-down";
-  const profitColor = getPnlClass(totalProfit, "text-text-1");
+  const profitColor = getPnlClass(totalProfit, "text-text");
 
   return (
     <div className="space-y-4">

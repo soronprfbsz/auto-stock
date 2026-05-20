@@ -98,8 +98,8 @@ export function CandidateListContent({ strategyType, onBack, onSelectStock }: Pr
                   {c.priceAtEvent != null && <span className="text-xs num text-text-2">{formatKrw(c.priceAtEvent)}</span>}
                   {c.latestScore != null && <span className="text-xs num text-text-2">{c.latestScore.toFixed(0)}점</span>}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
-                  <span className="text-[10px] text-text-4 num">{c.phaseCount}단계</span>
-                  <ChevronRight size={14} className="text-text-4" />
+                  <span className="text-[10px] text-text-3 num">{c.phaseCount}단계</span>
+                  <ChevronRight size={14} className="text-text-3" />
                 </div>
               </button>
             );

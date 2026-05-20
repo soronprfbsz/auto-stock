@@ -57,14 +57,14 @@ export function FunnelCard({ funnel, onClick }: FunnelCardProps) {
           <span className="text-text-3">스캔</span>
           <span className="num font-medium text-text-2">{scanned.toLocaleString()}</span>
         </div>
-        <span className="text-text-4 mx-1">&rarr;</span>
+        <span className="text-text-3 mx-1">&rarr;</span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <span className="text-text-3">후보</span>
           <span className={`num font-medium ${candidates > 0 ? "text-text-2" : "text-text-3"}`}>
             {candidates.toLocaleString()}
           </span>
         </div>
-        <span className="text-text-4 mx-1">&rarr;</span>
+        <span className="text-text-3 mx-1">&rarr;</span>
         <div className="flex items-center gap-1 flex-1 min-w-0">
           <span className="text-text-3">체결</span>
           <span className={`num font-medium ${entries > 0 ? "text-brand" : "text-text-3"}`}>

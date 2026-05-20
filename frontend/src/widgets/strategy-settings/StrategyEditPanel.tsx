@@ -581,7 +581,7 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {POSITION_SIZING_FIELDS.map((f) => (
                 <div key={f.key}>
-                  <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-4">({f.desc})</span></label>
+                  <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-3">({f.desc})</span></label>
                   <div className="flex items-center gap-1">
                     <input type="number" step="0.01" min="0.01" max="1.0" className="ui-input flex-1 text-xs" value={cfg.position_sizing[f.key] ?? 0} onChange={(e) => setCfg((prev) => ({ ...prev, position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseFloat(e.target.value) || 0 } }))} />
                     <span className="w-10 text-right text-[11px] text-text-3">{((cfg.position_sizing[f.key] ?? 0) * 100).toFixed(0)}%</span>
@@ -591,7 +591,7 @@ export function StrategyEditPanel({ config, onClose }: { config: StrategyConfig;
             </div>
             {POSITION_THRESHOLD_FIELDS.filter((f) => cfg.position_sizing?.[f.key] != null).map((f) => (
               <div key={f.key} className="mt-3">
-                <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-4">({f.desc})</span></label>
+                <label className="mb-1 block text-[11px] text-text-3">{f.label} <span className="text-text-3">({f.desc})</span></label>
                 <input type="number" step="1" min="0" max="100" className="ui-input w-full text-xs" value={cfg.position_sizing[f.key] ?? 0} onChange={(e) => setCfg((prev) => ({ ...prev, position_sizing: { ...(prev.position_sizing || {}), [f.key]: parseInt(e.target.value) || 0 } }))} />
               </div>
             ))}

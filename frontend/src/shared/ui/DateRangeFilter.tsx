@@ -77,7 +77,7 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
           onChange={(e) => onChange({ ...value, from: e.target.value })}
           className="h-7 px-2 text-[11px] num bg-bg border border-line rounded-md text-text-2 focus:outline-none focus:border-brand transition-colors"
         />
-        <span className="text-text-4 text-[11px]">~</span>
+        <span className="text-text-3 text-[11px]">~</span>
         <input
           type="date"
           value={value.to}
