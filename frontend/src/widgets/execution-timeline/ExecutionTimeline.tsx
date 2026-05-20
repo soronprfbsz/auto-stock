@@ -109,45 +109,86 @@ export function ExecutionTimeline() {
       ) : (
         <>
           <ol>
-            {pageRows.map((r) => (
-              <li
-                key={r.key}
-                onClick={() => navigate(`/stocks/${r.stockCode}`)}
-                className="grid grid-cols-[110px_1fr_auto] gap-4.5 px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-[12px] text-text-3 num">
-                    {dayjs(r.time).format("HH:mm:ss")}
-                  </span>
-                  <span
-                    className="text-[11px] font-bold px-1.5 py-0.5 rounded"
-                    style={{
-                      color: r.side === "buy" ? "var(--color-up)" : "var(--color-down)",
-                      backgroundColor:
-                        r.side === "buy" ? "rgba(208,50,56,.12)" : "rgba(56,200,255,.14)",
-                    }}
-                  >
-                    {r.side === "buy" ? "매수" : "매도"}
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[14px] font-bold text-text">{r.stockName}</span>
-                    <span className="text-[11px] text-text-3 num">{r.stockCode}</span>
-                    {r.strategyType && <StrategyChip strategyType={r.strategyType} />}
+            {pageRows.map((r) => {
+              const time = dayjs(r.time).format("HH:mm:ss");
+              const isBuy = r.side === "buy";
+              const badgeColor = isBuy ? "var(--color-up)" : "var(--color-down)";
+              const badgeBg = isBuy ? "rgba(208,50,56,.12)" : "rgba(56,200,255,.14)";
+              const sideLabel = isBuy ? "매수" : "매도";
+              // 종목명 길이에 따라 폰트 사이즈 단계 조정 — 영역 초과 방지
+              const nameLen = r.stockName.length;
+              const nameClass = nameLen > 15 ? "text-[11px]" : nameLen > 10 ? "text-[12px]" : "text-[14px]";
+              return (
+                <li
+                  key={r.key}
+                  onClick={() => navigate(`/stocks/${r.stockCode}`)}
+                  className="px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
+                >
+                  {/* 모바일: stack */}
+                  <div className="md:hidden">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[12px] text-text-3 num">{time}</span>
+                        <span
+                          className="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                          style={{ color: badgeColor, backgroundColor: badgeBg }}
+                        >
+                          {sideLabel}
+                        </span>
+                      </div>
+                      <div className="flex flex-col items-end shrink-0">
+                        <span className="text-[10px] text-text-3 num">
+                          {formatQuantity(r.quantity)} × {formatKrw(r.price)}
+                        </span>
+                        <span className="text-[13px] font-bold num">{formatKrw(r.totalAmount)}</span>
+                      </div>
+                    </div>
+                    <div className="min-w-0 mt-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`font-bold text-text truncate min-w-0 ${nameClass}`}>{r.stockName}</span>
+                        <span className="text-[11px] text-text-3 num shrink-0">{r.stockCode}</span>
+                        {r.strategyType && (
+                          <div className="shrink-0"><StrategyChip strategyType={r.strategyType} /></div>
+                        )}
+                      </div>
+                      {r.tradeReason && (
+                        <p className="text-[11px] text-text-3 mt-0.5 truncate">{r.tradeReason}</p>
+                      )}
+                    </div>
                   </div>
-                  {r.tradeReason && (
-                    <p className="text-[11px] text-text-3 mt-0.5">{r.tradeReason}</p>
-                  )}
-                </div>
-                <div className="text-right">
-                  <p className="text-[11px] text-text-3 num">
-                    {formatQuantity(r.quantity)} × {formatKrw(r.price)}
-                  </p>
-                  <p className="text-[14px] font-bold num">{formatKrw(r.totalAmount)}</p>
-                </div>
-              </li>
-            ))}
+                  {/* 데스크탑: grid */}
+                  <div className="hidden md:grid grid-cols-[110px_1fr_auto] gap-4.5 items-center">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[12px] text-text-3 num">{time}</span>
+                      <span
+                        className="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                        style={{ color: badgeColor, backgroundColor: badgeBg }}
+                      >
+                        {sideLabel}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`font-bold text-text truncate min-w-0 ${nameClass}`}>{r.stockName}</span>
+                        <span className="text-[11px] text-text-3 num shrink-0">{r.stockCode}</span>
+                        {r.strategyType && (
+                          <div className="shrink-0"><StrategyChip strategyType={r.strategyType} /></div>
+                        )}
+                      </div>
+                      {r.tradeReason && (
+                        <p className="text-[11px] text-text-3 mt-0.5 truncate">{r.tradeReason}</p>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[11px] text-text-3 num">
+                        {formatQuantity(r.quantity)} × {formatKrw(r.price)}
+                      </p>
+                      <p className="text-[14px] font-bold num">{formatKrw(r.totalAmount)}</p>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
           </ol>
           {totalPages > 1 && (
             <div className="flex items-center justify-center gap-4 text-xs text-text-3 px-5 py-3 border-t border-line">

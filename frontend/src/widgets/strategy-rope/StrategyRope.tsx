@@ -40,8 +40,29 @@ export function StrategyRope() {
       {active.length === 0 ? (
         <p className="text-[12px] text-text-3">활성 전략이 없습니다</p>
       ) : (
-        <div className="overflow-x-auto md:overflow-visible">
-          <div className="flex gap-[3px] h-11 rounded-[var(--r-card)] overflow-hidden min-w-[640px] md:min-w-0">
+        <>
+          {/* 모바일: 세로 list — 각 전략별 비율 막대 */}
+          <div className="flex flex-col gap-2 md:hidden">
+            {active.map((s) => {
+              const st = getStrategyType(s);
+              const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
+              const pct = Math.round(rawPct);
+              const color = getStrategyColorValue(st);
+              return (
+                <div key={s.id}>
+                  <div className="flex items-center justify-between text-[12px] mb-1">
+                    <span className="text-text font-medium">{getStrategyLabel(st)}</span>
+                    <span className="num font-bold" style={{ color }}>{pct}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* 데스크탑: 가로 막대 */}
+          <div className="hidden md:flex gap-[3px] h-11 rounded-[var(--r-card)] overflow-hidden">
             {active.map((s) => {
               const st = getStrategyType(s);
               const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
@@ -63,7 +84,7 @@ export function StrategyRope() {
               );
             })}
           </div>
-        </div>
+        </>
       )}
     </section>
   );
