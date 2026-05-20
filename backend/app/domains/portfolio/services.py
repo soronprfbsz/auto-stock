@@ -64,6 +64,12 @@ class PortfolioService:
         # 가능수량=0인 종목은 이미 매도 체결됨 (결제 대기) → 제외
         balance.items = [item for item in balance.items if item.sellable_quantity > 0]
 
+        # 주문가능현금 (별도 API). 실패 시 d2_settlement_amount로 fallback.
+        try:
+            orderable_cash = await kis_stock.get_orderable_cash()
+        except Exception:
+            orderable_cash = balance.d2_settlement_amount
+
         # Holding 테이블에서 현재 모드의 holding 조회
         db_holdings: dict[str, Holding] = {}
         if db:
@@ -125,6 +131,7 @@ class PortfolioService:
         return BalanceResponse(
             initial_capital=0,  # deprecated — 프론트에서 net_asset 기반 수익률 계산 권장
             deposit=balance.deposit,
+            orderable_cash=orderable_cash,
             next_day_settlement_amount=balance.next_day_settlement_amount,
             d2_settlement_amount=balance.d2_settlement_amount,
             purchase_amount=balance.purchase_amount + extra_purchase,

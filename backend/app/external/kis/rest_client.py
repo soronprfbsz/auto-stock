@@ -54,6 +54,7 @@ _TR_ID_PRIORITY_MAP: dict[str, RequestPriority] = {
     "change_rank": RequestPriority.BATCH_SCAN,
     "daily_price": RequestPriority.BATCH_SCAN,
     "minute_chart": RequestPriority.BATCH_SCAN,
+    "index_price": RequestPriority.BATCH_SCAN,
 }
 
 

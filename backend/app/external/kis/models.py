@@ -87,6 +87,15 @@ class RankItem(BaseModel):
     volume_change_rate: float = 0.0
 
 
+class IndexPrice(BaseModel):
+    """국내업종 현재 지수"""
+
+    index_code: str  # 0001=KOSPI, 1001=KOSDAQ
+    value: float  # 현재 지수
+    change: float  # 전일대비
+    change_rate: float  # 전일대비율 (%)
+
+
 # 주문
 class OrderRequest(BaseModel):
     """주문 요청"""

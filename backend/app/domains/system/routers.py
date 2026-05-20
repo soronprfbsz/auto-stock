@@ -1,5 +1,6 @@
 """시스템 상태 및 엔진 제어 API"""
 
+import asyncio
 import json
 
 import redis.asyncio as aioredis
@@ -10,8 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.dependency import get_db, get_redis
 from app.config import settings
 from app.domains.stock.models import Stock
-from app.domains.system.schemas import TradingModeRequest
+from app.domains.system.schemas import (
+    MarketIndexResponse,
+    MarketIndicesResponse,
+    TradingModeRequest,
+)
 from app.external.kis.auth import get_trading_mode as _get_trading_mode
+from app.external.kis.factory import create_kis_stock
 
 router = APIRouter()
 
@@ -74,6 +80,34 @@ async def get_engine_status(redis: aioredis.Redis = Depends(get_redis)) -> dict:
     """매매 엔진 상태 조회. 기본값 'running'."""
     status = await redis.get(ENGINE_STATUS_KEY) or "running"
     return {"status": status}
+
+
+@router.get("/market-indices", response_model=MarketIndicesResponse)
+async def get_market_indices(
+    redis: aioredis.Redis = Depends(get_redis),
+) -> MarketIndicesResponse:
+    """KOSPI / KOSDAQ 현재 지수 + 등락률"""
+    kis_stock = await create_kis_stock(redis)
+    kospi_raw, kosdaq_raw = await asyncio.gather(
+        kis_stock.get_index_price("0001"),
+        kis_stock.get_index_price("1001"),
+    )
+    return MarketIndicesResponse(
+        kospi=MarketIndexResponse(
+            code="0001",
+            name="KOSPI",
+            value=kospi_raw.value,
+            change=kospi_raw.change,
+            change_rate=kospi_raw.change_rate,
+        ),
+        kosdaq=MarketIndexResponse(
+            code="1001",
+            name="KOSDAQ",
+            value=kosdaq_raw.value,
+            change=kosdaq_raw.change,
+            change_rate=kosdaq_raw.change_rate,
+        ),
+    )
 
 
 @router.get("/scalping/blacklist")

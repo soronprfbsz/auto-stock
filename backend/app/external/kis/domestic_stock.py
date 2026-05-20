@@ -9,6 +9,7 @@ from app.external.kis.models import (
     BalanceSummary,
     DailyPrice,
     ExecutionItem,
+    IndexPrice,
     MinutePrice,
     OrderResponse,
     RankItem,
@@ -509,6 +510,42 @@ class KisDomesticStock:
         data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
         output = data.get("output", {})
         return int(output.get("nrcvb_buy_amt", 0))
+
+    async def get_orderable_cash(self) -> int:
+        """주문가능현금 조회 — 매수가능조회 API의 ord_psbl_cash 필드.
+
+        ord_psbl_cash는 종목/단가에 무관한 계좌 가용 현금이므로
+        안정적인 더미값(KODEX 200, 1원)으로 호출한다.
+        """
+        params = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "PDNO": "069500",
+            "ORD_UNPR": "1",
+            "ORD_DVSN": "00",
+            "CMA_EVLU_AMT_ICLD_YN": "N",
+            "OVRS_ICLD_YN": "N",
+        }
+        data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
+        output = data.get("output", {})
+        return int(output.get("ord_psbl_cash", 0))
+
+    # --- 지수 ---
+
+    async def get_index_price(self, index_code: str) -> IndexPrice:
+        """국내업종 현재 지수 조회. index_code: 0001=KOSPI, 1001=KOSDAQ."""
+        params = {
+            "fid_cond_mrkt_div_code": "U",
+            "fid_input_iscd": index_code,
+        }
+        data = await self._client.get(API_PATHS["index_price"], "index_price", params=params)
+        output = data.get("output", {})
+        return IndexPrice(
+            index_code=index_code,
+            value=float(output.get("bstp_nmix_prpr", 0) or 0),
+            change=float(output.get("bstp_nmix_prdy_vrss", 0) or 0),
+            change_rate=float(output.get("bstp_nmix_prdy_ctrt", 0) or 0),
+        )
 
     # --- 순위분석 ---
 
