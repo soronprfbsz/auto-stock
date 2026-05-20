@@ -160,8 +160,8 @@ export function PageTopbar() {
   };
 
   return (
-    <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line pl-4 pr-9">
-      <div className="flex items-center gap-4">
+    <header className="sticky top-0 z-20 h-16 flex items-center justify-start md:justify-between gap-4 bg-surface border-b border-line px-4 md:pl-4 md:pr-9">
+      <div className="hidden md:flex items-center gap-4">
         <button
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? "사이드바 펼치기" : "사이드바 접기"}
@@ -178,12 +178,12 @@ export function PageTopbar() {
 
       <div className="flex items-center gap-4">
         {indices && (
-          <div className="hidden md:flex items-center gap-4 text-[11px]">
+          <div className="flex items-center gap-3 md:gap-4 text-[11px]">
             <IndexBadge name={indices.kospi.name} value={indices.kospi.value} rate={indices.kospi.changeRate} />
             <IndexBadge name={indices.kosdaq.name} value={indices.kosdaq.value} rate={indices.kosdaq.changeRate} />
           </div>
         )}
-        <div className="flex flex-col items-stretch justify-center gap-1 py-1">
+        <div className="hidden md:flex flex-col items-stretch justify-center gap-1 py-1">
           <EnginePill label="데이터 수집" active={collectorActive} />
           <EnginePill label="매매 엔진" active={engineRunning} />
         </div>
@@ -192,7 +192,7 @@ export function PageTopbar() {
           disabled={modeMutation.isPending}
           aria-label="투자 모드 전환"
           title={`현재: ${isReal ? "실전투자" : "모의투자"} — 클릭하여 전환`}
-          className={`px-3.5 py-1.5 text-[12px] font-semibold rounded-[7px] transition-colors ${
+          className={`hidden md:block px-3.5 py-1.5 text-[12px] font-semibold rounded-[7px] transition-colors ${
             isReal
               ? "bg-negative text-white"
               : "bg-surface-2 text-text hover:bg-chip"
@@ -206,7 +206,7 @@ export function PageTopbar() {
           disabled={startMutation.isPending || stopMutation.isPending}
           aria-label={engineRunning ? "매매 엔진 중지" : "매매 엔진 시작"}
           title={`현재: ${engineRunning ? "실행 중" : "중지됨"} — 클릭하여 ${engineRunning ? "중지" : "시작"}`}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] text-[12px] font-semibold disabled:opacity-50 transition-colors ${
+          className={`hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] text-[12px] font-semibold disabled:opacity-50 transition-colors ${
             engineRunning
               ? "border border-line-strong text-text hover:bg-surface-2"
               : "bg-brand"

@@ -40,27 +40,29 @@ export function StrategyRope() {
       {active.length === 0 ? (
         <p className="text-[12px] text-text-3">활성 전략이 없습니다</p>
       ) : (
-        <div className="flex gap-[3px] h-11 rounded-[var(--r-card)] overflow-hidden">
-          {active.map((s) => {
-            const st = getStrategyType(s);
-            const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
-            const pct = Math.round(rawPct);
-            return (
-              <div
-                key={s.id}
-                className="flex items-center justify-between px-4 text-white text-[12px] font-bold"
-                style={{ flex: rawPct, backgroundColor: getStrategyColorValue(st) }}
-              >
-                <span className="truncate">{getStrategyLabel(st)}</span>
-                <span
-                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px]"
-                  style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+        <div className="overflow-x-auto md:overflow-visible">
+          <div className="flex gap-[3px] h-11 rounded-[var(--r-card)] overflow-hidden min-w-[640px] md:min-w-0">
+            {active.map((s) => {
+              const st = getStrategyType(s);
+              const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
+              const pct = Math.round(rawPct);
+              return (
+                <div
+                  key={s.id}
+                  className="flex items-center justify-between px-4 text-white text-[12px] font-bold"
+                  style={{ flex: rawPct, backgroundColor: getStrategyColorValue(st) }}
                 >
-                  {pct}%
-                </span>
-              </div>
-            );
-          })}
+                  <span className="truncate">{getStrategyLabel(st)}</span>
+                  <span
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px]"
+                    style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+                  >
+                    {pct}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </section>
