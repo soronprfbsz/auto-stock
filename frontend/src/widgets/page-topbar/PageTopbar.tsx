@@ -94,55 +94,35 @@ export function PageTopbar() {
             <PanelLeftClose size={18} aria-hidden />
           )}
         </button>
-        <div className="flex flex-col gap-px">
-          <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-[-0.02em]">
-            {meta.title}
-          </h1>
-          <span className="text-[11px] text-text-3">{meta.subtitle}</span>
-        </div>
+        <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-[-0.02em]">
+          {meta.title}
+        </h1>
+      </div>
+
+      {/* 우측: 엔진 상태 + 모드 전환 + 시작/중지 */}
+      <div className="flex items-center gap-3">
         <div className="flex items-center gap-1.5">
           <EnginePill label="데이터 수집" active={collectorActive} />
           <EnginePill label="매매 엔진" active={engineRunning} />
         </div>
-      </div>
-
-      {/* 우측: 모드 전환 + 시작/중지 버튼 */}
-      <div className="flex items-center gap-2">
-        <div
-          className="inline-flex items-center bg-surface-2 rounded-[10px] p-[3px]"
-          role="radiogroup"
-          aria-label="투자 모드"
+        <button
+          onClick={() => onClickMode(isReal ? "mock" : "real")}
+          disabled={modeMutation.isPending}
+          aria-label="투자 모드 전환"
+          title={`현재: ${isReal ? "실전투자" : "모의투자"} — 클릭하여 전환`}
+          className={`px-3.5 py-1.5 text-[12px] font-semibold rounded-[7px] transition-colors ${
+            isReal
+              ? "bg-negative text-white"
+              : "bg-surface-2 text-text hover:bg-chip"
+          }`}
         >
-          <button
-            role="radio"
-            aria-checked={!isReal}
-            onClick={() => onClickMode("mock")}
-            disabled={modeMutation.isPending}
-            className={`px-3.5 py-1.5 text-[12px] font-semibold rounded-[7px] transition-colors ${
-              !isReal
-                ? "bg-surface text-text shadow-[0_1px_2px_rgba(14,15,12,0.06)]"
-                : "text-text-3 hover:text-text-2"
-            }`}
-          >
-            모의투자
-          </button>
-          <button
-            role="radio"
-            aria-checked={isReal}
-            onClick={() => onClickMode("real")}
-            disabled={modeMutation.isPending}
-            className={`px-3.5 py-1.5 text-[12px] font-semibold rounded-[7px] transition-colors ${
-              isReal ? "bg-negative text-white" : "text-text-3 hover:text-text-2"
-            }`}
-          >
-            실전투자
-          </button>
-        </div>
+          {isReal ? "실전투자" : "모의투자"}
+        </button>
 
         <button
           onClick={() => startMutation.mutate()}
           disabled={startMutation.isPending || engineRunning}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-brand text-[13px] font-semibold disabled:opacity-50 transition-opacity"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] bg-brand text-[12px] font-semibold disabled:opacity-50 transition-opacity"
           style={{ color: "var(--color-brand-ink)" }}
         >
           <Play size={12} aria-hidden />
@@ -152,7 +132,7 @@ export function PageTopbar() {
         <button
           onClick={() => stopMutation.mutate()}
           disabled={stopMutation.isPending || !engineRunning}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] border border-line-strong text-text text-[13px] font-semibold disabled:opacity-50 transition-opacity"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] border border-line-strong text-text text-[12px] font-semibold disabled:opacity-50 transition-opacity"
         >
           <Square size={12} aria-hidden />
           중지

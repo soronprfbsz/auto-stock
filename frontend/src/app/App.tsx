@@ -20,7 +20,7 @@ function Layout() {
       {/* pb-16 on mobile for bottom tab bar space */}
       <main className="min-h-screen pb-16 md:pb-0 md:ml-[var(--sidebar-w)] transition-[margin] duration-150">
         <PageTopbar />
-        <div className="px-4 md:px-6 xl:px-8 py-4 md:py-6 max-w-[1600px] mx-auto">
+        <div className="px-4 md:px-6 py-4 md:py-6 max-w-[1600px] mx-auto">
           <Outlet />
         </div>
       </main>
