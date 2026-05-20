@@ -25,18 +25,31 @@ export function useFitText<T extends HTMLElement = HTMLDivElement>(
         const startSize = explicitMax ?? parseFloat(getComputedStyle(el).fontSize);
 
         const fit = () => {
+            // 부모의 content area = clientWidth - paddingX (padding 영역은 자식이 침범 불가)
+            const parentStyle = getComputedStyle(parent);
+            const paddingX =
+                (parseFloat(parentStyle.paddingLeft) || 0) +
+                (parseFloat(parentStyle.paddingRight) || 0);
+            const maxWidth = parent.clientWidth - paddingX;
+            if (maxWidth <= 0) return;
+
             el.style.fontSize = `${startSize}px`;
             let fontSize = startSize;
-            while (el.scrollWidth > parent.clientWidth && fontSize > min) {
+            while (el.scrollWidth > maxWidth && fontSize > min) {
                 fontSize -= 1;
                 el.style.fontSize = `${fontSize}px`;
             }
         };
 
+        // 마운트 직후엔 폰트/스타일 로딩 타이밍 영향이 있을 수 있어 한 프레임 뒤 한 번 더
         fit();
+        const raf = requestAnimationFrame(fit);
         const ro = new ResizeObserver(fit);
         ro.observe(parent);
-        return () => ro.disconnect();
+        return () => {
+            cancelAnimationFrame(raf);
+            ro.disconnect();
+        };
     }, deps);
 
     return ref;
