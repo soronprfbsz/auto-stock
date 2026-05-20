@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteScroll } from "@/shared/lib/useInfiniteScroll";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
 import { portfolioApi } from "@/entities/portfolio";
@@ -76,17 +77,23 @@ export function ExecutionTimeline() {
     refetchInterval: 15_000,
   });
 
-  const { data: dbList, isLoading: l2 } = useQuery({
-    queryKey: ["tradesToday"],
-    queryFn: () =>
-      tradeApi.getList({ from: today, to: today, perPage: 200 }).then((r) => r.data),
+  const dbQuery = useInfiniteQuery({
+    queryKey: ["tradesToday", today],
+    queryFn: ({ pageParam = 1 }) =>
+      tradeApi.getList({ from: today, to: today, page: pageParam, perPage: 10 }).then((r) => r.data),
+    getNextPageParam: (last) =>
+      last.pagination.page < last.pagination.totalPages ? last.pagination.page + 1 : undefined,
+    initialPageParam: 1,
     refetchInterval: 15_000,
   });
 
-  const rows = mergeRows(
-    kis as Execution[] | undefined,
-    (dbList?.items ?? []) as Trade[],
-  );
+  const dbItems = (dbQuery.data?.pages ?? []).flatMap((p) => p.items ?? []);
+  const rows = mergeRows(kis as Execution[] | undefined, dbItems as Trade[]);
+
+  const sentinelRef = useInfiniteScroll<HTMLLIElement>({
+    enabled: !!dbQuery.hasNextPage && !dbQuery.isFetchingNextPage,
+    onIntersect: () => dbQuery.fetchNextPage(),
+  });
 
   return (
     <section className="ui-card">
@@ -94,7 +101,7 @@ export function ExecutionTimeline() {
         <h2 className="text-[14px] font-bold text-text">체결 내역</h2>
         <span className="text-[11px] text-text-3">오늘 · {rows.length}건</span>
       </header>
-      {l1 || l2 ? (
+      {l1 || dbQuery.isLoading ? (
         <div className="p-6 flex justify-center">
           <Spinner />
         </div>
@@ -141,6 +148,10 @@ export function ExecutionTimeline() {
               </div>
             </li>
           ))}
+          {dbQuery.hasNextPage && <li ref={sentinelRef} className="h-1" aria-hidden />}
+          {dbQuery.isFetchingNextPage && (
+            <li className="p-4 flex justify-center"><Spinner /></li>
+          )}
         </ol>
       )}
     </section>
