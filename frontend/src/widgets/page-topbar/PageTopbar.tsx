@@ -1,8 +1,11 @@
+// frontend/src/widgets/page-topbar/PageTopbar.tsx
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { PanelLeftClose, PanelLeftOpen, Play, Square } from "lucide-react";
+import { useLocation } from "react-router-dom";
 import { apiClient } from "@/shared/api/client";
 import { EnginePill } from "@/shared/ui/EnginePill";
 import { useSidebarStore } from "@/shared/store/sidebarStore";
+import { resolvePageMeta } from "./routeMeta";
 
 interface StatusData {
   isDataCollectorRunning: boolean;
@@ -15,8 +18,10 @@ interface TradingModeData {
   isReal: boolean;
 }
 
-export function DashboardTopbar() {
+export function PageTopbar() {
   const qc = useQueryClient();
+  const { pathname } = useLocation();
+  const meta = resolvePageMeta(pathname);
   const sidebarCollapsed = useSidebarStore((s) => s.collapsed);
   const toggleSidebar = useSidebarStore((s) => s.toggle);
 
@@ -76,7 +81,7 @@ export function DashboardTopbar() {
 
   return (
     <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line pl-4 pr-9">
-      {/* 좌측: 사이드바 토글 + 페이지 제목 + 엔진 상태 알약 */}
+      {/* 좌측: 사이드바 토글 + 페이지 제목/서브타이틀 + 엔진 상태 알약 */}
       <div className="flex items-center gap-4">
         <button
           onClick={toggleSidebar}
@@ -91,9 +96,9 @@ export function DashboardTopbar() {
         </button>
         <div className="flex flex-col gap-px">
           <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-[-0.02em]">
-            대시보드
+            {meta.title}
           </h1>
-          <span className="text-[11px] text-text-3">AI 자동매매 현황</span>
+          <span className="text-[11px] text-text-3">{meta.subtitle}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <EnginePill label="데이터 수집" active={collectorActive} />
@@ -103,7 +108,6 @@ export function DashboardTopbar() {
 
       {/* 우측: 모드 전환 + 시작/중지 버튼 */}
       <div className="flex items-center gap-2">
-        {/* 모드 토글 */}
         <div
           className="inline-flex items-center bg-surface-2 rounded-[10px] p-[3px]"
           role="radiogroup"
@@ -135,7 +139,6 @@ export function DashboardTopbar() {
           </button>
         </div>
 
-        {/* 시작 버튼 */}
         <button
           onClick={() => startMutation.mutate()}
           disabled={startMutation.isPending || engineRunning}
@@ -146,7 +149,6 @@ export function DashboardTopbar() {
           시작
         </button>
 
-        {/* 중지 버튼 */}
         <button
           onClick={() => stopMutation.mutate()}
           disabled={stopMutation.isPending || !engineRunning}
