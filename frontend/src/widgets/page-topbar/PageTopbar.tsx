@@ -1,11 +1,10 @@
 // frontend/src/widgets/page-topbar/PageTopbar.tsx
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { PanelLeftClose, PanelLeftOpen, Play, Square } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { ChevronRight, PanelLeftClose, PanelLeftOpen, Play, Square } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import { apiClient } from "@/shared/api/client";
 import { EnginePill } from "@/shared/ui/EnginePill";
 import { useSidebarStore } from "@/shared/store/sidebarStore";
-import { resolvePageMeta } from "./routeMeta";
 
 interface StatusData {
   isDataCollectorRunning: boolean;
@@ -18,10 +17,76 @@ interface TradingModeData {
   isReal: boolean;
 }
 
+interface MarketIndex {
+  code: string;
+  name: string;
+  value: number;
+  change: number;
+  changeRate: number;
+}
+
+interface MarketIndices {
+  kospi: MarketIndex;
+  kosdaq: MarketIndex;
+}
+
+const ROUTE_LABELS: Record<string, string> = {
+  "/holdings": "보유 종목",
+  "/trades": "매매 이력",
+  "/analysis": "분석",
+  "/strategy": "전략 설정",
+  "/stocks": "종목 검색",
+};
+
+function Breadcrumb() {
+  const { pathname } = useLocation();
+  const crumbs: { label: string; to?: string }[] = [{ label: "홈", to: "/" }];
+
+  const stockMatch = pathname.match(/^\/stocks\/([^/]+)/);
+  if (stockMatch) {
+    crumbs.push({ label: "종목 검색", to: "/stocks" });
+    crumbs.push({ label: stockMatch[1] });
+  } else if (pathname !== "/") {
+    const label = ROUTE_LABELS[pathname];
+    if (label) crumbs.push({ label });
+  }
+
+  return (
+    <nav aria-label="breadcrumb" className="flex items-center gap-1.5 text-[13px]">
+      {crumbs.map((c, i) => {
+        const isLast = i === crumbs.length - 1;
+        return (
+          <span key={i} className="flex items-center gap-1.5">
+            {i > 0 && <ChevronRight size={12} className="text-text-3" aria-hidden />}
+            {c.to && !isLast ? (
+              <Link to={c.to} className="text-text-3 hover:text-text transition-colors">
+                {c.label}
+              </Link>
+            ) : (
+              <span className={isLast ? "text-text font-semibold" : "text-text-3"}>{c.label}</span>
+            )}
+          </span>
+        );
+      })}
+    </nav>
+  );
+}
+
+function IndexBadge({ name, value, rate }: { name: string; value: number; rate: number }) {
+  const positive = rate >= 0;
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-text-3 font-semibold">{name}</span>
+      <span className="num font-bold text-text">{value.toLocaleString("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+      <span className={`num ${positive ? "text-up" : "text-down"}`}>
+        {positive ? "▲" : "▼"} {Math.abs(rate).toFixed(2)}%
+      </span>
+    </div>
+  );
+}
+
 export function PageTopbar() {
   const qc = useQueryClient();
-  const { pathname } = useLocation();
-  const meta = resolvePageMeta(pathname);
   const sidebarCollapsed = useSidebarStore((s) => s.collapsed);
   const toggleSidebar = useSidebarStore((s) => s.toggle);
 
@@ -47,6 +112,12 @@ export function PageTopbar() {
     queryKey: ["trading-mode"],
     queryFn: () => apiClient.get<TradingModeData>("/systems/trading-mode").then((r) => r.data),
     refetchInterval: 5_000,
+  });
+
+  const { data: indices } = useQuery({
+    queryKey: ["marketIndices"],
+    queryFn: () => apiClient.get<MarketIndices>("/systems/market-indices").then((r) => r.data),
+    refetchInterval: 30_000,
   });
 
   const startMutation = useMutation({
@@ -79,9 +150,17 @@ export function PageTopbar() {
     modeMutation.mutate(target);
   };
 
+  const onClickEngine = () => {
+    const msg = engineRunning
+      ? "매매 엔진을 중지하시겠습니까?\n\n실행 중인 전략의 신규 진입이 멈춥니다."
+      : `매매 엔진을 시작하시겠습니까?\n\n${isReal ? "실전투자" : "모의투자"} 모드로 주문이 발생할 수 있습니다.`;
+    if (!window.confirm(msg)) return;
+    if (engineRunning) stopMutation.mutate();
+    else startMutation.mutate();
+  };
+
   return (
     <header className="sticky top-0 z-20 h-16 flex items-center justify-between gap-4 bg-surface border-b border-line pl-4 pr-9">
-      {/* 좌측: 사이드바 토글 + 페이지 제목/서브타이틀 + 엔진 상태 알약 */}
       <div className="flex items-center gap-4">
         <button
           onClick={toggleSidebar}
@@ -94,14 +173,17 @@ export function PageTopbar() {
             <PanelLeftClose size={18} aria-hidden />
           )}
         </button>
-        <h1 className="font-display font-black text-[22px] leading-[1.1] tracking-[-0.02em]">
-          {meta.title}
-        </h1>
+        <Breadcrumb />
       </div>
 
-      {/* 우측: 엔진 상태 + 모드 전환 + 시작/중지 */}
-      <div className="flex items-center gap-3">
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-4">
+        {indices && (
+          <div className="hidden md:flex items-center gap-4 text-[11px]">
+            <IndexBadge name={indices.kospi.name} value={indices.kospi.value} rate={indices.kospi.changeRate} />
+            <IndexBadge name={indices.kosdaq.name} value={indices.kosdaq.value} rate={indices.kosdaq.changeRate} />
+          </div>
+        )}
+        <div className="flex flex-col items-stretch justify-center gap-1 py-1">
           <EnginePill label="데이터 수집" active={collectorActive} />
           <EnginePill label="매매 엔진" active={engineRunning} />
         </div>
@@ -120,22 +202,19 @@ export function PageTopbar() {
         </button>
 
         <button
-          onClick={() => startMutation.mutate()}
-          disabled={startMutation.isPending || engineRunning}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] bg-brand text-[12px] font-semibold disabled:opacity-50 transition-opacity"
-          style={{ color: "var(--color-brand-ink)" }}
+          onClick={onClickEngine}
+          disabled={startMutation.isPending || stopMutation.isPending}
+          aria-label={engineRunning ? "매매 엔진 중지" : "매매 엔진 시작"}
+          title={`현재: ${engineRunning ? "실행 중" : "중지됨"} — 클릭하여 ${engineRunning ? "중지" : "시작"}`}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] text-[12px] font-semibold disabled:opacity-50 transition-colors ${
+            engineRunning
+              ? "border border-line-strong text-text hover:bg-surface-2"
+              : "bg-brand"
+          }`}
+          style={engineRunning ? undefined : { color: "var(--color-brand-ink)" }}
         >
-          <Play size={12} aria-hidden />
-          시작
-        </button>
-
-        <button
-          onClick={() => stopMutation.mutate()}
-          disabled={stopMutation.isPending || !engineRunning}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] border border-line-strong text-text text-[12px] font-semibold disabled:opacity-50 transition-opacity"
-        >
-          <Square size={12} aria-hidden />
-          중지
+          {engineRunning ? <Square size={12} aria-hidden /> : <Play size={12} aria-hidden />}
+          {engineRunning ? "중지" : "시작"}
         </button>
       </div>
     </header>
