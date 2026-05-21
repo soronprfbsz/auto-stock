@@ -203,12 +203,90 @@ async def analyze(
         ]
         print(f"  [{strat}] " + " | ".join(cells))
 
+    # ── R. 재진입 분석 (같은 종목 반복 진입의 손익 구조) ──
+    _reentry_analysis(strat_matches)
+
     # ── G. 게이트 차단 현황 (진입 게이트 평가용) ──
     await _gate_phase_counts(db, days)
 
     # ── 6. 지표 상관 (옵션) ──
     if indicators:
         await _indicator_correlation(db, strat_matches, rows)
+
+
+def _reentry_analysis(strat_matches: dict[str, list[dict]]) -> None:
+    """같은 종목 반복 진입(round-trip)의 손익 구조 분석.
+
+    Why: 스캘핑/데이트레이딩처럼 같은 종목을 하루에 여러 번 사고파는 전략은,
+    승률은 평탄해도 재진입 깊이가 깊어질수록 기대값이 무너져 누적 손실이 커진다.
+    이 패턴은 candidate 지표 상관([6])에는 안 잡히므로 별도로 본다.
+    직접 튜닝 레버: max_daily_entries_per_stock(0=무제한), reentry_cooldown_sec.
+    """
+    print("\n===== [R] 재진입 분석 (종목별 진입횟수 × 진입순번 기대값) =====")
+    print(
+        "  진입 1회뿐인 전략(종가군/스윙)은 의미 없음 — 재진입형(스캘핑/데이트레이딩) 위주로 본다."
+    )
+    for strat, matches in sorted(strat_matches.items()):
+        by_stock: dict[str, list[dict]] = defaultdict(list)
+        for m in matches:
+            by_stock[m["stock_code"]].append(m)
+        for code in by_stock:
+            by_stock[code].sort(
+                key=lambda x: (
+                    x.get("created_at") or datetime.min.replace(tzinfo=timezone.utc)
+                )
+            )
+        max_rounds = max((len(v) for v in by_stock.values()), default=0)
+        if max_rounds < 2:
+            continue  # 재진입 없는 전략 스킵
+        # 진입횟수 버킷
+        buckets: dict[str, list[int]] = {
+            "1회": [],
+            "2-3회": [],
+            "4-6회": [],
+            "7회+": [],
+        }
+        for ms in by_stock.values():
+            n = len(ms)
+            key = (
+                "1회"
+                if n == 1
+                else "2-3회"
+                if n <= 3
+                else "4-6회"
+                if n <= 6
+                else "7회+"
+            )
+            buckets[key].extend(m["profit"] for m in ms)
+        print(f"\n  [{strat}] 종목 {len(by_stock)}개, 최대 재진입 {max_rounds}회")
+        for key, profs in buckets.items():
+            if not profs:
+                continue
+            win = sum(1 for p in profs if p > 0)
+            print(
+                f"    진입{key:<6} round {len(profs):>3} 승률 {win / len(profs) * 100:>3.0f}% 누적 {sum(profs):>+11,}"
+            )
+        # 진입 순번별 기대값 (1번째 vs 2번째 ... 7+)
+        seq: dict[int, list[int]] = defaultdict(list)
+        for ms in by_stock.values():
+            for i, m in enumerate(ms, start=1):
+                seq[min(i, 7)].append(m["profit"])
+        seq_cells = []
+        for k in sorted(seq):
+            profs = seq[k]
+            win = sum(1 for p in profs if p > 0)
+            label = f"{k}번" if k < 7 else "7번+"
+            seq_cells.append(
+                f"{label}:{len(profs)}건/{win / len(profs) * 100:.0f}%/{sum(profs) // max(1, len(profs)):+,}avg"
+            )
+        print("    순번별 기대값: " + " | ".join(seq_cells))
+        # 다진입(4회+) 종목 누적 손익 — 재진입 캡의 잠재 효과 추정용
+        multi = [(c, ms) for c, ms in by_stock.items() if len(ms) >= 4]
+        if multi:
+            multi_net = sum(m["profit"] for _, ms in multi for m in ms)
+            print(
+                f"    다진입(4회+) {len(multi)}종목 누적 {multi_net:>+11,} ← 재진입 캡 잠재 회피 대상"
+            )
 
 
 async def _gate_phase_counts(db: AsyncSession, days: int | None) -> None:
