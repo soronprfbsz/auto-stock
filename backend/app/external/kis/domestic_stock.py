@@ -512,10 +512,12 @@ class KisDomesticStock:
         return int(output.get("nrcvb_buy_amt", 0))
 
     async def get_orderable_cash(self) -> int:
-        """주문가능현금 조회 — 매수가능조회 API의 ord_psbl_cash 필드.
+        """주문가능금액 조회 — 매수가능조회 API의 nrcvb_buy_amt(미수없는매수금액).
 
-        ord_psbl_cash는 종목/단가에 무관한 계좌 가용 현금이므로
-        안정적인 더미값(KODEX 200, 1원)으로 호출한다.
+        Why: ord_psbl_cash 단독은 출금가능금액(현재 정산된 현금)만 반영하여 미정산 매도
+        대금(ruse_psbl_amt)을 빼먹는다. KIS HTS의 "주문가능금액"과 일치하는 값은
+        nrcvb_buy_amt = ord_psbl_cash + ruse_psbl_amt - 수수료/세금 예약.
+        종목·단가 영향을 제거하기 위해 KODEX 200(069500)/1원 더미로 호출한다.
         """
         params = {
             "CANO": self._cano,
@@ -528,7 +530,7 @@ class KisDomesticStock:
         }
         data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
         output = data.get("output", {})
-        return int(output.get("ord_psbl_cash", 0))
+        return int(output.get("nrcvb_buy_amt", 0))
 
     # --- 지수 ---
 
