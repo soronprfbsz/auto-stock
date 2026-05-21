@@ -1,0 +1,43 @@
+import importlib.util, pathlib
+
+spec = importlib.util.spec_from_file_location(
+    "cf", pathlib.Path(__file__).with_name("counterfactual_scalping.py")
+)
+cf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cf)
+
+
+def test_stop_loss_hit_at_60s():
+    # range_bottom_entry sl=-0.9%. +60s에 -1.0% → sl 청산 -0.009.
+    r = cf.simulate_exit_pnl(
+        "range_bottom_entry", 10000, {60: 9900, 120: 9950, 180: 10100}
+    )
+    assert r["exit_reason"] == "stop_loss"
+    assert round(r["pnl_pct"], 4) == -0.009
+
+
+def test_take_profit_hit():
+    # tp=+1.8%. +120s에 +2.0% → tp 청산 +0.018.
+    r = cf.simulate_exit_pnl(
+        "range_bottom_entry", 10000, {60: 10050, 120: 10200, 180: 10100}
+    )
+    assert r["exit_reason"] == "take_profit"
+    assert round(r["pnl_pct"], 4) == 0.018
+
+
+def test_be_plus_exit():
+    # be_plus: 90s 경과(=120s) + ≥+0.8%. +120s에 +1.0% (tp 미달) → be_plus 청산 = 실제수익률.
+    r = cf.simulate_exit_pnl(
+        "range_bottom_entry", 10000, {60: 10030, 120: 10100, 180: 10050}
+    )
+    assert r["exit_reason"] == "be_plus"
+    assert round(r["pnl_pct"], 4) == 0.010
+
+
+def test_timeout_flat():
+    # 어디에도 안 걸리고 마지막 포인트(180s)에서 timeout 청산.
+    r = cf.simulate_exit_pnl(
+        "range_bottom_entry", 10000, {60: 10010, 120: 10020, 180: 10030}
+    )
+    assert r["exit_reason"] == "timeout"
+    assert round(r["pnl_pct"], 4) == 0.003
