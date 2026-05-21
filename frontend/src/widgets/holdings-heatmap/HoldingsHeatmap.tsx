@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { portfolioApi } from "@/entities/portfolio";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { formatKrw, formatPercent, formatSignedKrw } from "@/shared/lib/format-number";
+import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 function tileColor(profitRate: number): string {
   const intensity = Math.min(1, Math.abs(profitRate) / 16);
@@ -51,11 +52,17 @@ export function HoldingsHeatmap() {
                 }}
               >
                 <span className="text-[14px] font-bold text-text">{h.stockName}</span>
+                {h.strategyType && (
+                  <span className={`text-[10px] font-semibold mt-0.5 ${getStrategyColor(h.strategyType)}`}>
+                    {getStrategyLabel(h.strategyType)}
+                  </span>
+                )}
                 <span
                   className={`font-display num mt-auto ${positive ? "text-up" : "text-down"}`}
                   style={{ fontSize: 22, fontWeight: 900 }}
                 >
-                  {formatPercent(h.profitRate)}
+                  {formatPercent(h.profitRate)}{" "}
+                  <span className="text-[12px] font-bold">({formatSignedKrw(h.profitLoss)})</span>
                 </span>
                 <span className="text-[11px] text-text-3 num">{formatKrw(h.evalAmount)}</span>
               </button>
