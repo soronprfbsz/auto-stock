@@ -41,3 +41,14 @@ def test_timeout_flat():
     )
     assert r["exit_reason"] == "timeout"
     assert round(r["pnl_pct"], 4) == 0.003
+
+
+def test_in_loop_timeout_gate():
+    # strength_surge timeout=180. 180s에 +0.5% (be_plus 미달 <0.8%, tp/sl 미달)
+    # → 루프 내 sec>=timeout_sec 게이트로 timeout 청산 (fallback 아님).
+    r = cf.simulate_exit_pnl(
+        "strength_surge", 10000, {60: 10050, 120: 10050, 180: 10050}
+    )
+    assert r["exit_reason"] == "timeout"
+    assert r["exit_sec"] == 180
+    assert round(r["pnl_pct"], 4) == 0.005

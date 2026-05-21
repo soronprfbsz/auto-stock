@@ -18,9 +18,12 @@ BE_PLUS_PCT = 0.008
 
 
 def simulate_exit_pnl(
-    primary_signal: str, entry_price: int, fwd: dict[int, int | None]
+    primary_signal: str, entry_price: float, fwd: dict[int, float | None]
 ) -> dict:
-    """forward path에 청산룰 재생 → {pnl_pct, exit_reason, exit_sec}. fwd: {60: price|None, 120:..., 180:...}."""
+    """forward path에 청산룰 재생 → {pnl_pct, exit_reason, exit_sec}. fwd: {60: price|None, 120:..., 180:...}.
+
+    유효 forward point가 하나도 없으면(모두 None 또는 entry_price<=0) exit_sec=0으로 timeout 반환.
+    """
     timeout_sec, tp_pct, sl_pct = EXIT_PARAMS.get(primary_signal, _DEFAULT)
     last_pct, last_sec = 0.0, 0
     for sec in (60, 120, 180):
