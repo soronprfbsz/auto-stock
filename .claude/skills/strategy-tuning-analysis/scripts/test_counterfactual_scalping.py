@@ -68,3 +68,25 @@ def test_sweep_threshold_tighten():
     assert r15["kept"] == 2
     assert round(r15["pnl_sum"], 4) == 0.006
     assert round(r15["win_rate"], 2) == 0.5
+
+
+def test_infer_primary_signal():
+    # range_position<=0.4 → range_bottom_entry (두 조건 동시 충족 시 range_position 우선)
+    assert (
+        cf.infer_primary_signal({"range_position": 0.25, "imbalance_ratio": 2.0})
+        == "range_bottom_entry"
+    )
+    # range_position 없고 imbalance_ratio>=1.3 → orderbook_imbalance
+    assert cf.infer_primary_signal({"imbalance_ratio": 1.5}) == "orderbook_imbalance"
+    # range_position>0.4 + imbalance_ratio>=1.3 → orderbook_imbalance
+    assert (
+        cf.infer_primary_signal({"range_position": 0.6, "imbalance_ratio": 1.8})
+        == "orderbook_imbalance"
+    )
+    # 조건 미충족 → default
+    assert (
+        cf.infer_primary_signal({"range_position": 0.7, "imbalance_ratio": 1.1})
+        == "default"
+    )
+    # 피처 없음 → default
+    assert cf.infer_primary_signal({}) == "default"
