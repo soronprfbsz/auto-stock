@@ -37,14 +37,14 @@ class TestFallingKnifeGate:
         """기본값 0 → 비활성. 고점 -10% 빠져도 falling_knife 사유로는 차단되지 않음."""
         ev = TickEventEvaluator(min_signals=2)
         _setup_humrim_like(ev)
-        _, reason = ev.evaluate_with_reason("090710")
+        _, reason, _ = ev.evaluate_with_reason("090710")
         assert "falling_knife" not in reason
 
     def test_blocks_when_threshold_exceeded(self):
         """-7% 임계: drop_from_high=-10.48% 이면 단독 차단."""
         ev = TickEventEvaluator(min_signals=2, max_drop_from_high_single_pct=-0.07)
         _setup_humrim_like(ev)
-        signal, reason = ev.evaluate_with_reason("090710")
+        signal, reason, _ = ev.evaluate_with_reason("090710")
         assert signal is None
         assert "falling_knife" in reason
 
@@ -56,7 +56,7 @@ class TestFallingKnifeGate:
         ev._day_high["090710"] = 14000
         ev._day_open["090710"] = 12710.0
         _feed_tick(ev, "090710", 13580)  # high 대비 -3%
-        _, reason = ev.evaluate_with_reason("090710")
+        _, reason, _ = ev.evaluate_with_reason("090710")
         assert "falling_knife" not in reason
 
     def test_configure_can_enable_or_disable(self):
@@ -64,17 +64,17 @@ class TestFallingKnifeGate:
         ev = TickEventEvaluator(min_signals=2)
         # 처음엔 비활성 → 통과
         _setup_humrim_like(ev)
-        _, reason = ev.evaluate_with_reason("090710")
+        _, reason, _ = ev.evaluate_with_reason("090710")
         assert "falling_knife" not in reason
         # 활성화 → 다음 평가에서 차단
         ev.configure_screening(max_drop_from_high_single_pct=-0.07)
         _feed_tick(ev, "090710", 13150)
-        _, reason = ev.evaluate_with_reason("090710")
+        _, reason, _ = ev.evaluate_with_reason("090710")
         assert "falling_knife" in reason
 
     def test_positive_value_is_treated_as_disabled(self):
         """양수가 들어오면 안전상 비활성. 잘못된 부호로 모든 진입을 막지 않도록."""
         ev = TickEventEvaluator(min_signals=2, max_drop_from_high_single_pct=0.05)
         _setup_humrim_like(ev)
-        _, reason = ev.evaluate_with_reason("090710")
+        _, reason, _ = ev.evaluate_with_reason("090710")
         assert "falling_knife" not in reason

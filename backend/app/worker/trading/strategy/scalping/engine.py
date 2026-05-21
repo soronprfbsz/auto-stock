@@ -1259,7 +1259,7 @@ class TradingEngine(EngineBase):
                             self._finalize_exit_attempt(stock_code, bool(succeeded), tick_exit.reason)
 
                 # 신호 평가 → 파이프라인 기록 → 매수
-                event, reason = self._tick_evaluator.evaluate_with_reason(stock_code)
+                event, reason, _ = self._tick_evaluator.evaluate_with_reason(stock_code)
 
                 # 파이프라인 추적: 같은 종목+같은 사유 카테고리 반복 기록 방지
                 # cache key는 reason의 괄호 앞(카테고리)만 사용. strength_low(99...)처럼

@@ -30,7 +30,7 @@ class TestUpperLimitGuard:
         ev.update_prev_close("098460", 10000)
         _feed_tick(ev, "098460", 13000)  # +30%
 
-        signal, reason = ev.evaluate_with_reason("098460")
+        signal, reason, _ = ev.evaluate_with_reason("098460")
 
         assert signal is None
         assert "near_upper_limit" in reason
@@ -42,7 +42,7 @@ class TestUpperLimitGuard:
         ev.update_prev_close("098460", 10000)
         _feed_tick(ev, "098460", 12000)  # +20%
 
-        _, reason = ev.evaluate_with_reason("098460")
+        _, reason, _ = ev.evaluate_with_reason("098460")
 
         # near_upper_limit 사유로는 탈락하지 않음 (다른 사유는 있을 수 있음)
         assert "near_upper_limit" not in reason
@@ -54,7 +54,7 @@ class TestUpperLimitGuard:
         ev.update_prev_close("098460", 10000)
         _feed_tick(ev, "098460", 11600)  # +16%
 
-        signal, reason = ev.evaluate_with_reason("098460")
+        signal, reason, _ = ev.evaluate_with_reason("098460")
 
         assert signal is None
         assert "near_upper_limit" in reason
@@ -65,6 +65,6 @@ class TestUpperLimitGuard:
         ev = TickEventEvaluator(min_signals=2)
         _feed_tick(ev, "098460", 13000)
 
-        _, reason = ev.evaluate_with_reason("098460")
+        _, reason, _ = ev.evaluate_with_reason("098460")
 
         assert "no_prev_close" in reason

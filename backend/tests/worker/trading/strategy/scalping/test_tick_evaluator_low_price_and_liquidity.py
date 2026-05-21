@@ -33,7 +33,7 @@ class TestMinPriceFilter:
         ev.update_prev_close("012800", 1650)
         _feed_tick(ev, "012800", 2500)
 
-        signal, reason = ev.evaluate_with_reason("012800")
+        signal, reason, _ = ev.evaluate_with_reason("012800")
 
         assert signal is None
         assert "low_price" in reason
@@ -44,7 +44,7 @@ class TestMinPriceFilter:
         ev.update_prev_close("018880", 4230)
         _feed_tick(ev, "018880", 5000)
 
-        _, reason = ev.evaluate_with_reason("018880")
+        _, reason, _ = ev.evaluate_with_reason("018880")
 
         assert "low_price" not in reason
 
@@ -54,7 +54,7 @@ class TestMinPriceFilter:
         ev.update_prev_close("012800", 1650)
         _feed_tick(ev, "012800", 1800)
 
-        _, reason = ev.evaluate_with_reason("012800")
+        _, reason, _ = ev.evaluate_with_reason("012800")
 
         assert "low_price" not in reason
 
@@ -66,7 +66,7 @@ class TestMinPriceFilter:
         ev.evaluate_with_reason("012800")
 
         # 두 번째 호출은 블랙리스트로 빠르게 탈락
-        _, reason2 = ev.evaluate_with_reason("012800")
+        _, reason2, _ = ev.evaluate_with_reason("012800")
         assert "blacklisted" in reason2
 
     def test_configure_screening_min_price(self):
@@ -76,7 +76,7 @@ class TestMinPriceFilter:
         ev.update_prev_close("012800", 1650)
         _feed_tick(ev, "012800", 1800)
 
-        _, reason = ev.evaluate_with_reason("012800")
+        _, reason, _ = ev.evaluate_with_reason("012800")
 
         assert "low_price" in reason
 
@@ -88,7 +88,7 @@ class TestMinTickRateFilter:
         ev.update_prev_close("012800", 1650)
         _feed_tick(ev, "012800", 1800)
 
-        signal, reason = ev.evaluate_with_reason("012800")
+        signal, reason, _ = ev.evaluate_with_reason("012800")
 
         assert signal is None
         assert "low_tick_rate" in reason
@@ -99,7 +99,7 @@ class TestMinTickRateFilter:
         ev.update_prev_close("012800", 1650)
         _feed_tick(ev, "012800", 1800)
 
-        _, reason = ev.evaluate_with_reason("012800")
+        _, reason, _ = ev.evaluate_with_reason("012800")
 
         assert "low_tick_rate" not in reason
 
@@ -110,7 +110,7 @@ class TestMinTickRateFilter:
         for _ in range(100):
             _feed_tick(ev, "018880", 4500)
 
-        _, reason = ev.evaluate_with_reason("018880")
+        _, reason, _ = ev.evaluate_with_reason("018880")
 
         assert "low_tick_rate" not in reason
 
@@ -121,7 +121,7 @@ class TestMinTickRateFilter:
         _feed_tick(ev, "012800", 4500)
         ev.evaluate_with_reason("012800")
 
-        _, reason2 = ev.evaluate_with_reason("012800")
+        _, reason2, _ = ev.evaluate_with_reason("012800")
         assert "blacklisted" in reason2
 
     def test_configure_screening_tick_rate(self):
@@ -131,6 +131,6 @@ class TestMinTickRateFilter:
         ev.update_prev_close("018880", 4230)
         _feed_tick(ev, "018880", 4500)
 
-        _, reason = ev.evaluate_with_reason("018880")
+        _, reason, _ = ev.evaluate_with_reason("018880")
 
         assert "low_tick_rate" in reason

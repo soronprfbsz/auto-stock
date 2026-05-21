@@ -157,6 +157,10 @@ DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
 DEFAULT_LUNCH_PAUSE_START_HHMM = 0  # 0 = 비활성. 운영 권장: 1115
 DEFAULT_LUNCH_PAUSE_END_HHMM = 0  # 0 = 비활성. 운영 권장: 1330 (오후장 재개)
 
+# ── Shadow capture 임계값 (Task 2 에서 signal_shadow 필터에 사용) ────────────
+SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
+SHADOW_RANGE_CEIL = 0.6  # near-miss 기록 range_position 상한
+
 
 def _is_in_lunch_pause(now_hhmm: int, pause_start: int, pause_end: int) -> bool:
     """현재 시각(hhmm)이 점심 일시정지 구간 [start, end) 안인지 판정.
@@ -628,47 +632,53 @@ class TickEventEvaluator:
 
     def evaluate(self, stock_code: str) -> SignalEvent | None:
         """신호 평가. 통과 시 SignalEvent, 탈락 시 None."""
-        result, _ = self.evaluate_with_reason(stock_code)
+        result, _, _ = self.evaluate_with_reason(stock_code)
         return result
 
-    def evaluate_with_reason(self, stock_code: str) -> tuple[SignalEvent | None, str]:
-        """신호 평가 + 탈락 사유 반환. (SignalEvent|None, reason_str)."""
+    def evaluate_with_reason(self, stock_code: str) -> tuple[SignalEvent | None, str, dict | None]:
+        """신호 평가 + 탈락 사유 + 피처 반환. (SignalEvent|None, reason_str, details|None).
+
+        details 는 near-miss shadow capture 용. details 가 None 인 경우는 early reject
+        (틱 없음, 블랙리스트 등 피처 집계 전 단계). range 계산 이후 탈락은 details 포함.
+        """
         now = datetime.now(KST)
 
         # 점심시간 진입 일시정지 — 종목 무관 게이트 (저유동·저변동성 구간 신규 진입 차단).
         # 보유 포지션 청산은 TickExitRules 가 별도 담당하므로 영향 없음.
         now_hhmm = now.hour * 100 + now.minute
         if _is_in_lunch_pause(now_hhmm, self._lunch_pause_start_hhmm, self._lunch_pause_end_hhmm):
-            return None, (
-                f"lunch_pause(now={now_hhmm}, window={self._lunch_pause_start_hhmm}~{self._lunch_pause_end_hhmm})"
+            return (
+                None,
+                (f"lunch_pause(now={now_hhmm}, window={self._lunch_pause_start_hhmm}~{self._lunch_pause_end_hhmm})"),
+                None,
             )
 
         # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
         bl_until = self._blacklist.get(stock_code)
         if bl_until and now < bl_until:
             kind = self._blacklist_reasons.get(stock_code, "unknown")
-            return None, f"blacklisted(kind={kind}, 해제={bl_until.strftime('%H:%M:%S')})"
+            return None, f"blacklisted(kind={kind}, 해제={bl_until.strftime('%H:%M:%S')})", None
 
         # 쿨다운 체크
         last = self._last_signal_ts.get(stock_code)
         if last and now - last < timedelta(seconds=SIGNAL_COOLDOWN_SEC):
             elapsed = (now - last).total_seconds()
-            return None, f"signal_cooldown(elapsed={elapsed:.0f}s<min={SIGNAL_COOLDOWN_SEC:.0f}s)"
+            return None, f"signal_cooldown(elapsed={elapsed:.0f}s<min={SIGNAL_COOLDOWN_SEC:.0f}s)", None
 
         window = self._tick_windows.get(stock_code)
         if not window or window.tick_count == 0:
-            return None, "no_ticks"
+            return None, "no_ticks", None
 
         current_price = window.latest_price()
         if current_price <= 0:
-            return None, "invalid_price"
+            return None, "invalid_price", None
 
         # 0-a. 저가주 차단 (호가단위 비율 큰 종목 — 슬리피지 누적으로 net 기댓값 음수)
         # 매수가 저가주를 5분간 평가에서 배제 → 가격 회복 시 자동 재평가.
         if self._min_price > 0 and current_price < self._min_price:
             self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["low_price"])
             self._blacklist_reasons[stock_code] = "low_price"
-            return None, f"low_price(price={current_price}<min={self._min_price})"
+            return None, f"low_price(price={current_price}<min={self._min_price})", None
 
         # 0-b. 실시간 유동성 — 60초 동안 N틱 미만이면 호가 갱신 멈춘 종목으로 간주.
         # 신호 측정(exec_strength, imbalance) 노이즈가 커서 가짜 신호 위험.
@@ -678,21 +688,21 @@ class TickEventEvaluator:
             if tick_rate < self._min_tick_rate_per_min:
                 self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["low_tick_rate"])
                 self._blacklist_reasons[stock_code] = "low_tick_rate"
-                return None, f"low_tick_rate(60s={tick_rate}<min={self._min_tick_rate_per_min})"
+                return None, f"low_tick_rate(60s={tick_rate}<min={self._min_tick_rate_per_min})", None
 
         # ── 스크리닝 사전 게이트 (3대 원칙) ──────────────────
 
         # 1. 우상향 추세 — 전일 대비 최소 상승률
         prev_close = self._prev_close.get(stock_code, 0.0)
         if prev_close <= 0:
-            return None, "no_prev_close"
+            return None, "no_prev_close", None
         change_pct = (current_price - prev_close) / prev_close * 100.0
         if change_pct < self._min_change_pct:
             # 하락 중이거나 기준 대비 큰 차이 → 5분 블랙리스트
             if change_pct < 0:
                 self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["change_low"])
                 self._blacklist_reasons[stock_code] = "change_low"
-            return None, f"change_low({change_pct:+.1f}%<min={self._min_change_pct}%)"
+            return None, f"change_low({change_pct:+.1f}%<min={self._min_change_pct}%)", None
         # 상한가 근접 차단 — 한국 ±30% 제한에서 임계값 이상 상승한 종목은
         # 당일매매 추가 상승 여력이 사라져 기대값 음수. 당일 장마감까지 블랙리스트.
         if change_pct >= self._max_change_pct:
@@ -701,7 +711,7 @@ class TickEventEvaluator:
                 end_of_day = now + timedelta(hours=1)
             self._blacklist[stock_code] = end_of_day
             self._blacklist_reasons[stock_code] = "near_upper_limit"
-            return None, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct}%)"
+            return None, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct}%)", None
 
         # 1-2. 당일 고가/시가 이중 이탈 — intraday 하락 추세 차단
         # 둘 다 만족해야 차단(AND). 하나만 위반이면 "눌림목" 으로 간주하고 통과.
@@ -711,19 +721,27 @@ class TickEventEvaluator:
             drop_from_high = (current_price - day_high) / day_high  # 음수 = 하락
             drop_from_open = (current_price - day_open) / day_open
             if drop_from_high <= self._day_drop_from_high_pct and drop_from_open <= self._day_drop_from_open_pct:
-                return None, (
-                    f"day_downtrend("
-                    f"from_high={drop_from_high * 100:.2f}%<={self._day_drop_from_high_pct * 100:.1f}%, "
-                    f"from_open={drop_from_open * 100:.2f}%<={self._day_drop_from_open_pct * 100:.1f}%)"
+                return (
+                    None,
+                    (
+                        f"day_downtrend("
+                        f"from_high={drop_from_high * 100:.2f}%<={self._day_drop_from_high_pct * 100:.1f}%, "
+                        f"from_open={drop_from_open * 100:.2f}%<={self._day_drop_from_open_pct * 100:.1f}%)"
+                    ),
+                    None,
                 )
             # 1-2-a. 떨어지는 칼날 단독 게이트 — drop_from_high 만 너무 크게 빠지면
             # day_open 위에 있어도 차단. 갭상승 후 장시간 지속 하락(distribution top)
             # 패턴은 시가 위라는 이유로 위 AND 게이트를 통과해 같은 칼날에 반복 진입하는
             # 사고가 있었다 (2026-05-15 휴림로봇 -10.48% from high, 3회 손절).
             if self._max_drop_from_high_single_pct < 0 and drop_from_high <= self._max_drop_from_high_single_pct:
-                return None, (
-                    f"falling_knife("
-                    f"from_high={drop_from_high * 100:.2f}%<={self._max_drop_from_high_single_pct * 100:.1f}%)"
+                return (
+                    None,
+                    (
+                        f"falling_knife("
+                        f"from_high={drop_from_high * 100:.2f}%<={self._max_drop_from_high_single_pct * 100:.1f}%)"
+                    ),
+                    None,
                 )
 
         # 1-3. Gap 1 — 대장주 판정 (당일 고가가 전일 종가 대비 충분히 상승했는가)
@@ -731,9 +749,13 @@ class TickEventEvaluator:
         if day_high > 0 and prev_close > 0:
             day_high_change = (day_high - prev_close) / prev_close
             if day_high_change < self._min_day_high_change_pct:
-                return None, (
-                    f"not_market_leader("
-                    f"day_high_change={day_high_change * 100:.2f}%<min={self._min_day_high_change_pct * 100:.1f}%)"
+                return (
+                    None,
+                    (
+                        f"not_market_leader("
+                        f"day_high_change={day_high_change * 100:.2f}%<min={self._min_day_high_change_pct * 100:.1f}%)"
+                    ),
+                    None,
                 )
 
         # 1-4. Gap 3 — 장전 재료 급등 종목 배제 (전일 비활성 종목 제외)
@@ -744,9 +766,13 @@ class TickEventEvaluator:
         if prev_vol > 0 and day_avg_for_active > 0:
             active_ratio = prev_vol / day_avg_for_active
             if active_ratio < self._inactive_prev_day_ratio:
-                return None, (
-                    f"inactive_prev_day("
-                    f"ratio={active_ratio * 100:.1f}%<min={self._inactive_prev_day_ratio * 100:.1f}%_of_20d_avg)"
+                return (
+                    None,
+                    (
+                        f"inactive_prev_day("
+                        f"ratio={active_ratio * 100:.1f}%<min={self._inactive_prev_day_ratio * 100:.1f}%_of_20d_avg)"
+                    ),
+                    None,
                 )
 
         # 1-5. 5분봉 상승 추세 확인 (마하세븐: "5분봉 차트로 추세 확인")
@@ -756,7 +782,7 @@ class TickEventEvaluator:
         if not self._is_range_bottom_candidate(stock_code, current_price):
             ok_5m, fail_5m = self._check_5m_uptrend(stock_code)
             if not ok_5m:
-                return None, f"5min_downtrend({fail_5m})"
+                return None, f"5min_downtrend({fail_5m})", None
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
@@ -765,7 +791,7 @@ class TickEventEvaluator:
             if avg_strength < self._min_exec_strength * 0.7:
                 self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["strength_very_low"])
                 self._blacklist_reasons[stock_code] = "strength_very_low"
-            return None, f"strength_low({avg_strength:.0f}<min={self._min_exec_strength:.0f})"
+            return None, f"strength_low({avg_strength:.0f}<min={self._min_exec_strength:.0f})", None
 
         # 3. 거래량 급증
         day_avg = self._day_avg_volume.get(stock_code, 0)
@@ -774,8 +800,10 @@ class TickEventEvaluator:
             threshold = int(day_avg * self._min_volume_ratio)
             if window_vol < threshold:
                 ratio_pct = self._min_volume_ratio * 100
-                return None, (
-                    f"volume_low(vol={window_vol}<min={threshold} ratio={ratio_pct:.2f}%_of_day_avg={day_avg})"
+                return (
+                    None,
+                    (f"volume_low(vol={window_vol}<min={threshold} ratio={ratio_pct:.2f}%_of_day_avg={day_avg})"),
+                    None,
                 )
 
         # 4. 당일 추세 게이트 — 당일 누적 VWAP 이탈 차단
@@ -788,7 +816,7 @@ class TickEventEvaluator:
         vwap_source = "day" if day_vwap > 0 else "60s"
         if eff_vwap > 0 and current_price < eff_vwap * (1 - self._vwap_drop_block_pct):
             drop = (eff_vwap - current_price) / eff_vwap * 100
-            return None, f"below_vwap_{vwap_source}(price={current_price}<vwap={int(eff_vwap)} -{drop:.2f}%)"
+            return None, f"below_vwap_{vwap_source}(price={current_price}<vwap={int(eff_vwap)} -{drop:.2f}%)", None
         recent_change = window.price_change_rate(60.0)
 
         matched: list[str] = []
@@ -871,28 +899,36 @@ class TickEventEvaluator:
                 fails.append(f"no_upside(high={range_high}<=price×1.002={int(current_price * 1.002)})")
             if macro_block:
                 fails.append(f"macro_gate({macro_block})")
-            return None, "no_range_bottom(" + " ".join(fails) + ")"
+            return None, "no_range_bottom(" + " ".join(fails) + ")", details
         confirm_signals = [s for s in matched if s != "range_bottom_entry"]
         if not confirm_signals:
-            return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])"
+            return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])", details
 
         # Gap 2 — 1파 판정: 고가 갱신 이후 눌림 N회까지만 허용.
         # 그 이상은 "돌파 실패 → 추세 전환" 간주하고 차단.
         pullback_count = self._pullback_attempts_since_high.get(stock_code, 0)
         if pullback_count >= self._max_pullback_attempts_per_wave:
-            return None, (
-                f"second_pullback("
-                f"attempts={pullback_count}>=max={self._max_pullback_attempts_per_wave}"
-                f" since_high_update)"
+            return (
+                None,
+                (
+                    f"second_pullback("
+                    f"attempts={pullback_count}>=max={self._max_pullback_attempts_per_wave}"
+                    f" since_high_update)"
+                ),
+                details,
             )
         self._pullback_attempts_since_high[stock_code] = pullback_count + 1
 
         self._last_signal_ts[stock_code] = now
-        return SignalEvent(
-            ts=now,
-            stock_code=stock_code,
-            signals=matched,
-            score=len(matched) / 4.0,
-            price=current_price,
-            details=details,
-        ), "approved"
+        return (
+            SignalEvent(
+                ts=now,
+                stock_code=stock_code,
+                signals=matched,
+                score=len(matched) / 4.0,
+                price=current_price,
+                details=details,
+            ),
+            "approved",
+            details,
+        )
