@@ -32,7 +32,12 @@ export function HeroNetAsset() {
   const positive = balance.totalProfitLoss >= 0;
   const deltaBg = positive ? "rgba(208,50,56,.12)" : "rgba(56,200,255,.14)";
   const deltaFg = positive ? "var(--color-up)" : "var(--color-down)";
-  const cashRatio = balance.totalEvalAmount > 0 ? (balance.deposit / balance.totalEvalAmount) * 100 : 0;
+  // 현금 비중 = (총자산 - 보유주식 평가) / 총자산. deposit 단독은 미정산 매도대금을 빼먹어
+  // 보유종목이 0이어도 100%가 되지 않으므로 stockEvalAmount 차감 방식을 쓴다.
+  const cashRatio =
+    balance.totalEvalAmount > 0
+      ? ((balance.totalEvalAmount - balance.stockEvalAmount) / balance.totalEvalAmount) * 100
+      : 0;
   const values = (curve?.items ?? []).map((p) => p.netAsset);
 
   return (

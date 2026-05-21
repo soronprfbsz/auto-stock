@@ -3,26 +3,33 @@ import { portfolioApi } from "@/entities/portfolio";
 import { Spinner } from "@/shared/ui/Spinner";
 import { formatKrw, formatPercent } from "@/shared/lib/format-number";
 
+type TileTone = "default" | "brand" | "pnl-up" | "pnl-down";
+
+const TONE_STYLES: Record<Exclude<TileTone, "default">, { bg: string; ink: string }> = {
+  brand: { bg: "var(--color-brand)", ink: "var(--color-brand-ink)" },
+  // 한국식 컨벤션: 이익=빨강(color-up), 손실=하늘색(color-down)
+  "pnl-up": { bg: "var(--color-up)", ink: "#ffffff" },
+  "pnl-down": { bg: "var(--color-down)", ink: "var(--color-brand-ink)" },
+};
+
 function Tile({
   label,
   value,
   sub,
-  emphasised,
+  tone = "default",
 }: {
   label: string;
   value: string;
   sub?: string;
-  emphasised?: boolean;
+  tone?: TileTone;
 }) {
-  if (emphasised) {
+  if (tone !== "default") {
+    const { bg, ink } = TONE_STYLES[tone];
     return (
-      <div
-        className="rounded-[var(--r-card)] p-4.5"
-        style={{ background: "var(--color-brand)", color: "var(--color-brand-ink)" }}
-      >
+      <div className="rounded-[var(--r-card)] p-4.5" style={{ background: bg, color: ink }}>
         <p
           className="text-[11px] font-semibold uppercase tracking-[0.04em]"
-          style={{ color: "color-mix(in oklab, var(--color-brand-ink) 60%, transparent)" }}
+          style={{ color: `color-mix(in oklab, ${ink} 60%, transparent)` }}
         >
           {label}
         </p>
@@ -35,7 +42,7 @@ function Tile({
         {sub && (
           <p
             className="text-[11px] mt-0.5"
-            style={{ color: "color-mix(in oklab, var(--color-brand-ink) 70%, transparent)" }}
+            style={{ color: `color-mix(in oklab, ${ink} 70%, transparent)` }}
           >
             {sub}
           </p>
@@ -78,6 +85,7 @@ export function TodayBento() {
   }
 
   const sign = data.realizedProfit >= 0 ? "+" : "";
+  const pnlTone: "pnl-up" | "pnl-down" = data.realizedProfit >= 0 ? "pnl-up" : "pnl-down";
 
   return (
     <div className="grid grid-cols-2 gap-2.5">
@@ -85,7 +93,7 @@ export function TodayBento() {
         label="오늘 손익"
         value={`${sign}${formatKrw(data.realizedProfit)}`}
         sub={`${sign}${formatPercent(data.realizedProfitRate)}`}
-        emphasised
+        tone={pnlTone}
       />
       <Tile
         label="거래 건수"
