@@ -1,31 +1,43 @@
-from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from datetime import datetime, timedelta
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.common.market.timezone import KST
 from app.domains.portfolio.services import PortfolioService
 
 
-def _make_trade(executed_at, side, total_amount):
-    t = AsyncMock()
-    t.executed_at = executed_at
-    t.side = side
-    t.total_amount = total_amount
-    t.status = "filled"
-    return t
+def _today_key() -> str:
+    return datetime.now(KST).strftime("%Y-%m-%d")
+
+
+def _key_offset(days: int) -> str:
+    today = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (today - timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def _patch_pnl(rows: list[dict]):
+    """TradeService(...).get_daily_pnl()이 rows를 반환하도록 패치."""
+    service_instance = MagicMock()
+    service_instance.get_daily_pnl = AsyncMock(return_value=rows)
+    return patch(
+        "app.domains.trade.services.TradeService",
+        return_value=service_instance,
+    )
 
 
 @pytest.mark.asyncio
-async def test_equity_curve_empty_trades_returns_flat_curve():
+async def test_equity_curve_no_pnl_returns_flat_curve():
     with (
         patch(
             "app.domains.portfolio.services.PortfolioService._get_current_net_asset",
             new=AsyncMock(return_value=10_000_000),
         ),
         patch(
-            "app.domains.portfolio.services.PortfolioService._get_filled_trades_in_window",
-            new=AsyncMock(return_value=[]),
+            "app.domains.portfolio.services.get_trading_mode",
+            new=AsyncMock(return_value="real"),
         ),
+        _patch_pnl([]),
     ):
         result = await PortfolioService.get_equity_curve(AsyncMock(), AsyncMock(), days=30)
     assert len(result) == 30
@@ -33,43 +45,44 @@ async def test_equity_curve_empty_trades_returns_flat_curve():
 
 
 @pytest.mark.asyncio
-async def test_equity_curve_subtracts_future_cashflows():
-    """Yesterday a buy of 1,000,000 (cashflow -1,000,000) → day-before's net_asset
-    should be 1,000,000 higher than today's."""
-    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    yesterday = today - timedelta(days=1)
-    trades = [_make_trade(yesterday + timedelta(hours=10), "buy", 1_000_000)]
+async def test_equity_curve_loss_yesterday_makes_prior_days_higher():
+    """Yesterday realized -1,000,000 loss → days before yesterday should be 1M higher than today."""
+    rows = [{"date": _key_offset(1), "profit": -1_000_000}]
     with (
         patch(
             "app.domains.portfolio.services.PortfolioService._get_current_net_asset",
             new=AsyncMock(return_value=10_000_000),
         ),
         patch(
-            "app.domains.portfolio.services.PortfolioService._get_filled_trades_in_window",
-            new=AsyncMock(return_value=trades),
+            "app.domains.portfolio.services.get_trading_mode",
+            new=AsyncMock(return_value="real"),
         ),
+        _patch_pnl(rows),
     ):
         result = await PortfolioService.get_equity_curve(AsyncMock(), AsyncMock(), days=5)
-    assert result[-1].net_asset == 10_000_000
-    # Before yesterday's buy, cash was 1,000,000 higher
-    assert result[-3].net_asset == 11_000_000
+    # result는 oldest → today 순. 끝(today)=10M, 어제까지=10M, 그 이전(2일전 ~)=11M
+    assert result[-1].net_asset == 10_000_000  # today
+    assert result[-2].net_asset == 10_000_000  # yesterday (loss occurred during this day)
+    assert result[-3].net_asset == 11_000_000  # before yesterday's loss
+    assert result[0].net_asset == 11_000_000
 
 
 @pytest.mark.asyncio
-async def test_equity_curve_sell_increases_cashflow():
-    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    yesterday = today - timedelta(days=1)
-    trades = [_make_trade(yesterday + timedelta(hours=10), "sell", 500_000)]
+async def test_equity_curve_profit_yesterday_makes_prior_days_lower():
+    """Yesterday realized +500,000 profit → prior days should be 500K lower than today."""
+    rows = [{"date": _key_offset(1), "profit": 500_000}]
     with (
         patch(
             "app.domains.portfolio.services.PortfolioService._get_current_net_asset",
             new=AsyncMock(return_value=10_000_000),
         ),
         patch(
-            "app.domains.portfolio.services.PortfolioService._get_filled_trades_in_window",
-            new=AsyncMock(return_value=trades),
+            "app.domains.portfolio.services.get_trading_mode",
+            new=AsyncMock(return_value="real"),
         ),
+        _patch_pnl(rows),
     ):
         result = await PortfolioService.get_equity_curve(AsyncMock(), AsyncMock(), days=5)
-    # Before the sell, cash was 500,000 lower
-    assert result[-3].net_asset == 9_500_000
+    assert result[-1].net_asset == 10_000_000  # today
+    assert result[-2].net_asset == 10_000_000  # yesterday
+    assert result[-3].net_asset == 9_500_000  # before yesterday's gain

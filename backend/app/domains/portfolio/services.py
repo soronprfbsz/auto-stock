@@ -624,55 +624,41 @@ class PortfolioService:
         return int(balance.net_asset)
 
     @staticmethod
-    async def _get_filled_trades_in_window(db: AsyncSession, since_utc: datetime) -> list:
-        """since_utc 이후 체결된 trade 행 반환 (filled 만)."""
-        from sqlalchemy import select
-
-        from app.domains.trade.models import Trade
-
-        result = await db.execute(select(Trade).where(Trade.status == "filled", Trade.executed_at >= since_utc))
-        return list(result.scalars().all())
-
-    @staticmethod
     async def get_equity_curve(
         redis_client: aioredis.Redis,
         db: AsyncSession,
         days: int = 30,
     ) -> list[EquityCurvePoint]:
-        """trade 테이블 기반 days일 net-asset 시뮬레이션.
+        """일별 실현손익 기반 net-asset 시뮬레이션.
 
-        net_asset(day=N-k) = net_asset(today) - Σ_{t > day} cashflow_delta(t)
-        cashflow_delta(t) = Σ(sell.total_amount) - Σ(buy.total_amount) on day t.
+        net_asset(day=N-k) = net_asset(today) - Σ_{t > day} realized_profit(t).
 
-        KIS 시세 의존 없음 (보유 평가금 변동 무시 — Phase 1 단순화).
+        Why: 이전엔 (sell_total - buy_total)을 자산변동으로 썼지만, 매수일에 현금이 나가도
+        같은 가치의 주식이 들어오므로 net asset은 거의 불변이다. 매수=하락/매도=상승으로 잡혀
+        실제는 우하향이어도 차트가 출렁였다. FIFO 매칭된 실현손익(get_daily_pnl)을 쓰면
+        실제 자산 흐름과 일치한다. 미실현 변동·입출금은 무시(Phase 1 단순화).
         """
         from app.common.market.timezone import KST
+        from app.domains.trade.services import TradeService
 
         now_kst = datetime.now(KST)
         today_kst = now_kst.replace(hour=0, minute=0, second=0, microsecond=0)
-        earliest_utc = (today_kst - timedelta(days=days - 1)).astimezone(timezone.utc)
 
         current_net = await PortfolioService._get_current_net_asset(redis_client, db)
-        trades = await PortfolioService._get_filled_trades_in_window(db, earliest_utc) if db else []
 
-        # 일자별 cashflow (KST 기준 날짜로 그룹)
-        cashflow: dict[str, int] = {}
-        for t in trades:
-            if not t.executed_at:
-                continue
-            kst_dt = t.executed_at.astimezone(KST)
-            key = kst_dt.strftime("%Y-%m-%d")
-            delta = int(t.total_amount) * (1 if t.side == "sell" else -1)
-            cashflow[key] = cashflow.get(key, 0) + delta
+        # 모드 파악 — trading_mode별로 trade 필터링
+        mode = await get_trading_mode(redis_client)
+        daily_pnl_rows = await TradeService(db, trading_mode=mode).get_daily_pnl(days) if db else []
+        daily_profit: dict[str, int] = {row["date"]: int(row.get("profit", 0)) for row in daily_pnl_rows}
 
-        # walk today → oldest, subtract each day's cashflow as we step backward
+        # walk today → oldest, subtract each day's realized profit as we step backward
         points: list[EquityCurvePoint] = []
         asset_at_day_end = current_net
         for k in range(days):
             day = today_kst - timedelta(days=k)
             key = day.strftime("%Y-%m-%d")
             points.append(EquityCurvePoint(date=key, net_asset=int(asset_at_day_end)))
-            asset_at_day_end -= cashflow.get(key, 0)
+            asset_at_day_end -= daily_profit.get(key, 0)
 
         points.reverse()  # oldest → today
         return points
