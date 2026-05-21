@@ -44,6 +44,26 @@ ssh -i /tmp/oracle_key ubuntu@<oracle> \
 
 `--days N`은 최근 N일 **매도** 기준 손익만 본다(섹션 1·3·5). "오늘자" 요청이라도 게이트 평가([G])·지표 상관([6])은 하루 표본이 너무 얇으니 **누적 전체 표본**으로 평가하라 — 옵션 없이 한 번, 추세 비교가 필요하면 `--days`로 한 번 더 돌린다.
 
+### 스캘핑 임계값 카운터팩추얼 (`counterfactual_scalping.py`)
+
+scalping 진입 임계값(호가 `imbalance_ratio`·구간 `range_position`)을 **"그 값으로 바꿨다면 손익이 어떻게 됐을지"** 청산룰 시뮬 P&L로 정량화하는 전용 스크립트. `analyze_strategy_pnl.py`와 같은 방식으로 운영 컨테이너에서 실행한다.
+
+```bash
+scp -i /tmp/oracle_key .../scripts/counterfactual_scalping.py ubuntu@<oracle>:/tmp/cf.py
+ssh -i /tmp/oracle_key ubuntu@<oracle> \
+  "docker cp /tmp/cf.py auto-stock-api:/app/cf.py && \
+   docker exec -w /app auto-stock-api python cf.py"   # --days N / --mode mock|real 옵션
+# 끝나면 컨테이너/임시 파일 정리
+```
+
+`scan_detail`의 scalping `signal`/`entry`/`signal_shadow` 행에서 틱 피처(context) + forward price(`price_after_1m/2m/3m`)를 끌어와, 신호별 청산룰(`tick_exit_rules.py`의 timeout/tp/sl/be_plus)을 재생해 가상 실현손익률을 라벨링한다. 출력: 모집단 N·커버리지, 현행 임계값 베이스라인(`imbalance_ratio≥1.3 AND range_position≤0.4`), 피처별 단변량 스윕표(★=최소 표본 충족 중 pnl_sum 최대), `imbalance × range_position` pairwise 그리드. 이 출력을 문서 **4번(튜닝 조정점 제안)**의 근거로 쓴다(예: "imbalance 1.3→1.5 시 건수 X, 시뮬 pnl_sum +Y").
+
+방향별 데이터 요건 — **둘 다 데이터 축적이 전제**다:
+- **tighten**(임계값 상향): 발사된 `signal`/`entry` 행으로 분석. 단, 피처 계측(scan_detail.context 저장)은 2026-05 도입분이라, 그 이전 행은 `context`가 JSON `null`이다. 라벨(forward price 존재) + 피처 동시 충족 행이 쌓여야 의미가 생긴다(도입 직후엔 0건일 수 있음 — 정상).
+- **loosen**(near-miss 편입): `signal_shadow` 행 필요. 엔진의 near-miss 캡처가 배포된 뒤 수 주 축적돼야 한다.
+
+한계(출력 풋노트에도 표기): ①라벨 커버리지 부분적(forward price는 `price_history` 의존, ~20-40%) → 저커버리지 결과는 참고용. ②intrabar 3포인트(60/120/180s) 근사 → 절대 P&L은 근사, **임계값 간 상대 비교가 유효**. ③실제 발화 신호 타입이 미저장이라 `primary_signal`을 context 피처로 역추론(청산 파라미터 선택에만 영향). 표본·커버리지가 얇으면 문서 4번에 "관찰됨, 데이터 더 필요"로만 남긴다.
+
 ## 문서 구조
 
 요약 표를 맨 위에 두고(전략·종결표본·승률·평균률·순손익·최종분석일), 전략마다 아래 5개 항목 순서로 쓴다.
