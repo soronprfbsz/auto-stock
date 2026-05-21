@@ -96,31 +96,48 @@ def infer_primary_signal(feat: dict) -> str:
     return "default"
 
 
-async def load_signals(db: "AsyncSession") -> tuple[list[dict], int]:  # type: ignore[name-defined]
+async def load_signals(
+    db: "AsyncSession",  # type: ignore[name-defined]
+    days: int | None = None,
+    mode: str | None = None,
+) -> tuple[list[dict], int]:
     """scan_detail에서 라벨 가능한 scalping signal/entry 행을 로드하고 시뮬레이션 라벨을 붙인다.
+
+    Args:
+        days: 최근 N일만 (created_at >= now-Ndays). None이면 전체.
+        mode: trading_mode 필터 ('mock'/'real'). None이면 전체.
 
     Returns:
         (signals, total_count)
         signals: 라벨 붙은 행 목록 (price_at_event + ≥1 forward price 존재 행만)
-        total_count: strategy_type='scalping', phase IN ('signal','entry','signal_shadow') 전체 건수
+        total_count: 필터 적용 후 phase IN ('signal','entry','signal_shadow') 전체 건수
     """
     import json as _json
+    from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import func, select
 
     from app.domains.scan_detail.models import ScanDetail
 
-    # 전체 건수 (라벨 유무 무관)
-    count_q = select(func.count()).where(
+    # 항상 적용되는 필터 + 선택적 days/mode 필터
+    base_where = [
         ScanDetail.strategy_type == "scalping",
         ScanDetail.phase.in_(["signal", "entry", "signal_shadow"]),
-    )
-    total_count: int = (await db.execute(count_q)).scalar_one()
+    ]
+    if days is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        base_where.append(ScanDetail.created_at >= cutoff)
+    if mode is not None:
+        base_where.append(ScanDetail.trading_mode == mode)
+
+    # 전체 건수 (라벨 유무 무관)
+    total_count: int = (
+        await db.execute(select(func.count()).where(*base_where))
+    ).scalar_one()
 
     # 라벨 가능한 행: price_at_event IS NOT NULL + ≥1 forward price IS NOT NULL
     q = select(ScanDetail).where(
-        ScanDetail.strategy_type == "scalping",
-        ScanDetail.phase.in_(["signal", "entry", "signal_shadow"]),
+        *base_where,
         ScanDetail.context.isnot(None),
         ScanDetail.price_at_event.isnot(None),
         (
@@ -192,7 +209,7 @@ def report(signals: list[dict], total_count: int) -> None:
     n = len(signals)
     coverage_pct = n / total_count * 100 if total_count else 0.0
 
-    print(f"# 스캘핑 반사실적 분석")
+    print("# 스캘핑 반사실적 분석")
     print(f"분석 시각: {datetime.now(timezone.utc).isoformat()}")
     print(f"라벨 모집단: {n}건 / 전체 {total_count}건 ({coverage_pct:.1f}% 커버리지)")
 
@@ -222,8 +239,10 @@ def report(signals: list[dict], total_count: int) -> None:
     baseline = [
         s
         for s in signals
-        if (s.get("imbalance_ratio") or 0) >= 1.3
-        and (s.get("range_position") or 1.0) <= 0.4
+        if s.get("imbalance_ratio") is not None
+        and s["imbalance_ratio"] >= 1.3
+        and s.get("range_position") is not None
+        and s["range_position"] <= 0.4
     ]
     if baseline:
         bl_win = sum(1 for s in baseline if s["pnl_pct"] > 0)
@@ -333,8 +352,6 @@ async def main() -> None:
     import argparse
     import os
 
-    import asyncio  # noqa: F401 (확인용 — asyncio.run은 __main__ 블록에서)
-
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     p = argparse.ArgumentParser(description="스캘핑 반사실적 분석 리포트")
@@ -352,88 +369,10 @@ async def main() -> None:
     sm = async_sessionmaker(engine, expire_on_commit=False)
 
     async with sm() as db:
-        # --days 필터: load_signals 호출 전에 DB 레벨에서 적용하기 위해 내부 처리
-        if args.days is not None or args.mode is not None:
-            signals, total_count = await _load_signals_filtered(
-                db, args.days, args.mode
-            )
-        else:
-            signals, total_count = await load_signals(db)
+        signals, total_count = await load_signals(db, args.days, args.mode)
 
     await engine.dispose()
     report(signals, total_count)
-
-
-async def _load_signals_filtered(
-    db: "AsyncSession",  # type: ignore[name-defined]
-    days: int | None,
-    mode: str | None,
-) -> tuple[list[dict], int]:
-    """--days / --mode 필터를 DB 쿼리에 주입하는 load_signals 변형."""
-    import json as _json
-    from datetime import datetime, timedelta, timezone
-
-    from sqlalchemy import func, select
-
-    from app.domains.scan_detail.models import ScanDetail
-
-    base_where = [
-        ScanDetail.strategy_type == "scalping",
-        ScanDetail.phase.in_(["signal", "entry", "signal_shadow"]),
-    ]
-    if days is not None:
-        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-        base_where.append(ScanDetail.created_at >= cutoff)
-    if mode is not None:
-        base_where.append(ScanDetail.trading_mode == mode)
-
-    total_count: int = (
-        await db.execute(select(func.count()).where(*base_where))
-    ).scalar_one()
-
-    q = select(ScanDetail).where(
-        *base_where,
-        ScanDetail.context.isnot(None),
-        ScanDetail.price_at_event.isnot(None),
-        (
-            ScanDetail.price_after_1m.isnot(None)
-            | ScanDetail.price_after_2m.isnot(None)
-            | ScanDetail.price_after_3m.isnot(None)
-        ),
-    )
-    rows = list((await db.execute(q)).scalars().all())
-
-    signals: list[dict] = []
-    for row in rows:
-        ctx = row.context
-        if isinstance(ctx, str):
-            try:
-                ctx = _json.loads(ctx)
-            except Exception:
-                continue
-        if not isinstance(ctx, dict):
-            continue
-        entry_price = row.price_at_event
-        fwd = {
-            60: row.price_after_1m,
-            120: row.price_after_2m,
-            180: row.price_after_3m,
-        }
-        primary_signal = infer_primary_signal(ctx)
-        exit_info = simulate_exit_pnl(primary_signal, entry_price, fwd)
-        signals.append(
-            {
-                **ctx,
-                "primary_signal": primary_signal,
-                "pnl_pct": exit_info["pnl_pct"],
-                "exit_reason": exit_info["exit_reason"],
-                "exit_sec": exit_info["exit_sec"],
-                "phase": row.phase,
-                "trading_mode": row.trading_mode,
-                "stock_code": row.stock_code,
-            }
-        )
-    return signals, total_count
 
 
 if __name__ == "__main__":
