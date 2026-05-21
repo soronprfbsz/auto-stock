@@ -38,6 +38,7 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     "balance": {"real": "TTTC8434R", "mock": "VTTC8434R"},
     "executions": {"real": "TTTC8001R", "mock": "VTTC8001R"},
     "buyable": {"real": "TTTC8908R", "mock": "VTTC8908R"},
+    "account_balance": {"real": "CTRP6548R", "mock": "VTRP6548R"},
     # 시세 (실전/모의 동일)
     "price": {"real": "FHKST01010100", "mock": "FHKST01010100"},
     "asking_price": {"real": "FHKST01010200", "mock": "FHKST01010200"},
@@ -75,6 +76,7 @@ API_PATHS = {
     "balance": "/uapi/domestic-stock/v1/trading/inquire-balance",
     "executions": "/uapi/domestic-stock/v1/trading/inquire-daily-ccld",
     "buyable": "/uapi/domestic-stock/v1/trading/inquire-psbl-order",
+    "account_balance": "/uapi/domestic-stock/v1/trading/inquire-account-balance",
     "price": "/uapi/domestic-stock/v1/quotations/inquire-price",
     "asking_price": "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn",
     "daily_price": "/uapi/domestic-stock/v1/quotations/inquire-daily-price",

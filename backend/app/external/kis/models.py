@@ -169,3 +169,18 @@ class BalanceSummary(BaseModel):
     purchase_amount: int = 0  # 매입금액 합계
     net_asset: int = 0  # 순자산금액
     items: list[BalanceItem] = []
+
+
+class AccountAssetSummary(BaseModel):
+    """투자계좌 자산현황 (inquire-account-balance output2)
+
+    KIS HTS의 "총자산"·"평가손익"과 일치하는 값을 제공한다. inquire-balance의
+    output2(tot_evlu_amt 등)는 미정산 매도대금까지 합쳐 총자산을 부풀리므로
+    HTS 표시와 어긋날 수 있다.
+    """
+
+    total_asset_amount: int = 0  # 총자산 (tot_asst_amt) — HTS "총자산"
+    purchase_amount_total: int = 0  # 매입금액 합계 (pchs_amt_smtl)
+    evaluation_amount_total: int = 0  # 평가금액 합계 (evlu_amt_smtl, 보유주식 평가)
+    evaluation_profit_loss: int = 0  # 평가손익 합계 (evlu_pfls_amt_smtl)
+    deposit: int = 0  # 예수금 (dncl_amt)

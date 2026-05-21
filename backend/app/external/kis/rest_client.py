@@ -49,6 +49,7 @@ _TR_ID_PRIORITY_MAP: dict[str, RequestPriority] = {
     "balance": RequestPriority.BALANCE,
     "buyable": RequestPriority.BALANCE,
     "executions": RequestPriority.BALANCE,
+    "account_balance": RequestPriority.BALANCE,
     # BATCH_SCAN
     "volume_rank": RequestPriority.BATCH_SCAN,
     "change_rank": RequestPriority.BATCH_SCAN,

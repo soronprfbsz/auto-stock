@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { TrendingUp } from "lucide-react";
 import dayjs from "dayjs";
 import { portfolioApi } from "@/entities/portfolio";
 import { Sparkline } from "@/shared/ui/Sparkline";
@@ -54,7 +53,7 @@ export function HeroNetAsset() {
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[13px] font-bold"
           style={{ backgroundColor: deltaBg, color: deltaFg }}
         >
-          <TrendingUp size={14} aria-hidden />
+          <span aria-hidden>{positive ? "▲" : "▼"}</span>
           {formatSignedKrwWithRate(balance.totalProfitLoss, balance.totalProfitRate)}
         </span>
         <span className="text-[11px] text-text-3">30일</span>

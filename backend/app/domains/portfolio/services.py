@@ -70,6 +70,13 @@ class PortfolioService:
         except Exception:
             orderable_cash = balance.d2_settlement_amount
 
+        # 투자계좌 자산현황 (별도 API) — HTS "총자산"·"평가손익"과 일치하는 값.
+        # 실패 시 inquire-balance 값을 fallback.
+        try:
+            account_asset = await kis_stock.get_account_balance()
+        except Exception:
+            account_asset = None
+
         # Holding 테이블에서 현재 모드의 holding 조회
         db_holdings: dict[str, Holding] = {}
         if db:
@@ -123,10 +130,28 @@ class PortfolioService:
                     extra_purchase += cost
                     extra_eval += cost
 
-        # 현재 보유종목 평가손익은 KIS output2 합계보다 개별 잔고(output1) 합산을 우선한다.
-        # 모의투자에서는 output2.evlu_pfls_smtl_amt가 정산/집계 지연으로 보유종목 손익과 어긋날 수 있다.
-        holding_profit_loss = sum(item.profit_loss for item in items)
-        holding_purchase_amount = sum(item.average_price * item.quantity for item in items)
+        # 총자산·평가손익은 inquire-account-balance(HTS 일치) 우선, 없으면 보유종목 합산.
+        # inquire-balance의 tot_evlu_amt는 미정산 매도대금까지 합산되어 부풀려진다.
+        if account_asset and account_asset.total_asset_amount > 0:
+            total_eval_amount = account_asset.total_asset_amount + extra_eval
+            net_asset = account_asset.total_asset_amount + extra_eval
+            total_profit_loss = account_asset.evaluation_profit_loss
+            total_profit_rate = (
+                round(account_asset.evaluation_profit_loss / account_asset.purchase_amount_total * 100, 2)
+                if account_asset.purchase_amount_total > 0
+                else 0.0
+            )
+            purchase_amount = account_asset.purchase_amount_total + extra_purchase
+        else:
+            holding_profit_loss = sum(item.profit_loss for item in items)
+            holding_purchase_amount = sum(item.average_price * item.quantity for item in items)
+            total_eval_amount = balance.total_eval_amount + extra_eval
+            net_asset = balance.net_asset
+            total_profit_loss = holding_profit_loss
+            total_profit_rate = (
+                round((holding_profit_loss / holding_purchase_amount * 100), 2) if holding_purchase_amount > 0 else 0.0
+            )
+            purchase_amount = balance.purchase_amount + extra_purchase
 
         return BalanceResponse(
             initial_capital=0,  # deprecated — 프론트에서 net_asset 기반 수익률 계산 권장
@@ -134,14 +159,12 @@ class PortfolioService:
             orderable_cash=orderable_cash,
             next_day_settlement_amount=balance.next_day_settlement_amount,
             d2_settlement_amount=balance.d2_settlement_amount,
-            purchase_amount=balance.purchase_amount + extra_purchase,
-            total_eval_amount=balance.total_eval_amount + extra_eval,
+            purchase_amount=purchase_amount,
+            total_eval_amount=total_eval_amount,
             stock_eval_amount=balance.stock_eval_amount + extra_eval,
-            total_profit_loss=holding_profit_loss,
-            total_profit_rate=round((holding_profit_loss / holding_purchase_amount * 100), 2)
-            if holding_purchase_amount > 0
-            else 0.0,
-            net_asset=balance.net_asset,
+            total_profit_loss=total_profit_loss,
+            total_profit_rate=total_profit_rate,
+            net_asset=net_asset,
             items=items,
         )
 

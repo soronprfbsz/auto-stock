@@ -4,6 +4,7 @@ import structlog
 
 from app.external.kis.constants import API_PATHS
 from app.external.kis.models import (
+    AccountAssetSummary,
     AskingPrice,
     BalanceItem,
     BalanceSummary,
@@ -510,6 +511,30 @@ class KisDomesticStock:
         data = await self._client.get(API_PATHS["buyable"], "buyable", params=params)
         output = data.get("output", {})
         return int(output.get("nrcvb_buy_amt", 0))
+
+    async def get_account_balance(self) -> AccountAssetSummary:
+        """투자계좌 자산현황 조회 (inquire-account-balance).
+
+        Why: inquire-balance(주식잔고조회)의 tot_evlu_amt는 미정산 매도대금까지 합산해
+        HTS의 "총자산"보다 부풀려진다. 이 API는 HTS 화면과 일치하는 값을 제공한다.
+        """
+        params = {
+            "CANO": self._cano,
+            "ACNT_PRDT_CD": self._acnt_prdt_cd,
+            "INQR_DVSN_1": "",
+            "BSPR_BF_DT_APLY_YN": "",
+        }
+        data = await self._client.get(API_PATHS["account_balance"], "account_balance", params=params)
+        output2 = data.get("output2", {})
+        if isinstance(output2, list):
+            output2 = output2[0] if output2 else {}
+        return AccountAssetSummary(
+            total_asset_amount=int(output2.get("tot_asst_amt", 0)),
+            purchase_amount_total=int(output2.get("pchs_amt_smtl", 0)),
+            evaluation_amount_total=int(output2.get("evlu_amt_smtl", 0)),
+            evaluation_profit_loss=int(output2.get("evlu_pfls_amt_smtl", 0)),
+            deposit=int(output2.get("dncl_amt", 0)),
+        )
 
     async def get_orderable_cash(self) -> int:
         """주문가능금액 조회 — 매수가능조회 API의 nrcvb_buy_amt(미수없는매수금액).

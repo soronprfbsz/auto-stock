@@ -93,17 +93,7 @@ export function TodayBento() {
         sub={`매수 ${data.buyCount} · 매도 ${data.sellCount}`}
       />
       <Tile label="보유종목 평가액" value={formatKrw(balance?.stockEvalAmount ?? 0)} />
-      <Tile
-        label="총 자산"
-        value={formatKrw(balance?.totalEvalAmount ?? 0)}
-        sub={
-          balance
-            ? `${balance.totalProfitLoss >= 0 ? "+" : ""}${formatKrw(balance.totalProfitLoss)} · ${
-                balance.totalProfitRate >= 0 ? "+" : ""
-              }${formatPercent(balance.totalProfitRate)}`
-            : undefined
-        }
-      />
+      <Tile label="주문 가능 금액" value={formatKrw(balance?.orderableCash ?? 0)} />
     </div>
   );
 }
