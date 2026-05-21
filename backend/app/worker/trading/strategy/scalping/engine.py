@@ -1276,6 +1276,7 @@ class TradingEngine(EngineBase):
                             if scan_log:
                                 from uuid import uuid4
                                 from app.common.logging.scan_detail_logger import record_scan_detail
+                                from app.worker.trading.strategy.scalping.tick_evaluator import is_near_miss
 
                                 # pipeline_id: 종목별 Redis 캐시 (30분 TTL)
                                 pipe_key = f"pipeline:scalping:{stock_code}"
@@ -1304,8 +1305,6 @@ class TradingEngine(EngineBase):
                                         context=dict(event.details) if event.details else None,
                                     )
                                 else:
-                                    from app.worker.trading.strategy.scalping.tick_evaluator import is_near_miss
-
                                     if is_near_miss(details):
                                         await record_scan_detail(
                                             self._db,
