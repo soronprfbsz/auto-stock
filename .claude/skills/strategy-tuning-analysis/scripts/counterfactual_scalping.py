@@ -41,3 +41,23 @@ def simulate_exit_pnl(
         if sec >= timeout_sec:
             return {"pnl_pct": pct, "exit_reason": "timeout", "exit_sec": sec}
     return {"pnl_pct": last_pct, "exit_reason": "timeout", "exit_sec": last_sec}
+
+
+def sweep_threshold(
+    signals: list[dict], feature: str, candidates: list[float]
+) -> list[dict]:
+    """각 후보 임계값에 대해 feature>=threshold인 신호만 남겼을 때의 집계."""
+    out = []
+    for th in candidates:
+        kept = [s for s in signals if s.get(feature) is not None and s[feature] >= th]
+        n = len(kept)
+        win = sum(1 for s in kept if s["pnl_pct"] > 0)
+        out.append(
+            {
+                "threshold": th,
+                "kept": n,
+                "win_rate": win / n if n else 0.0,
+                "pnl_sum": sum(s["pnl_pct"] for s in kept),
+            }
+        )
+    return out

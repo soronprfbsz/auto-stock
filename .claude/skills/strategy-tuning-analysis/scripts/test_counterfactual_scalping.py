@@ -52,3 +52,19 @@ def test_in_loop_timeout_gate():
     assert r["exit_reason"] == "timeout"
     assert r["exit_sec"] == 180
     assert round(r["pnl_pct"], 4) == 0.005
+
+
+def test_sweep_threshold_tighten():
+    # signals: (feature_value, pnl_pct)
+    signals = [
+        {"feat": 1.1, "pnl_pct": -0.009},
+        {"feat": 1.4, "pnl_pct": 0.018},
+        {"feat": 1.6, "pnl_pct": 0.012},
+        {"feat": 2.0, "pnl_pct": -0.006},
+    ]
+    rows = cf.sweep_threshold(signals, feature="feat", candidates=[1.0, 1.3, 1.5])
+    # threshold 1.5: feat>=1.5 → [1.6:+0.012, 2.0:-0.006] = 2건, 합 +0.006, 승률 50%
+    r15 = next(r for r in rows if r["threshold"] == 1.5)
+    assert r15["kept"] == 2
+    assert round(r15["pnl_sum"], 4) == 0.006
+    assert round(r15["win_rate"], 2) == 0.5
