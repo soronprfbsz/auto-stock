@@ -184,6 +184,8 @@ class TickEntryExecutor:
                             strategy_type=strategy_type,
                             trading_mode="mock",
                             pipeline_id=pipe_id.decode() if isinstance(pipe_id, bytes) else str(pipe_id),
+                            # 신호는 발사됐으나 미체결 — 피처 보존(카운터팩추얼 모집단 포함)
+                            context=dict(event.details) if event.details else None,
                         )
                         await db.commit()
             except Exception:
@@ -259,6 +261,8 @@ class TickEntryExecutor:
                         strategy_type=strategy_type,
                         trading_mode=trade.trading_mode,
                         pipeline_id=pipe_id,
+                        # 진입 시점 호가/구간 틱 피처 영속화 — 임계값 튜닝 카운터팩추얼용
+                        context=dict(event.details) if event.details else None,
                     )
                     await db.commit()
             except Exception as e:

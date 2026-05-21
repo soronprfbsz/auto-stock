@@ -1298,6 +1298,10 @@ class TradingEngine(EngineBase):
                                         strategy_type=self._strategy_type,
                                         trading_mode=self._trading_mode,
                                         pipeline_id=pipe_id,
+                                        # 호가/구간 틱 피처 영속화 — 사후 임계값 튜닝 카운터팩추얼용.
+                                        # imbalance_ratio·range_position·range_width_pct 등이 forward price와
+                                        # 결합되어 "임계값 X였다면 이 신호가 빠졌고 그게 이득이었나" 분석 가능.
+                                        context=dict(event.details) if event.details else None,
                                     )
                                 else:
                                     await record_scan_detail(
