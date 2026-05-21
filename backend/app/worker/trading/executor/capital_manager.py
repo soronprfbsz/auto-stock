@@ -150,19 +150,19 @@ class CapitalManager:
         return allocation // current_price, allocation
 
     async def calculate_quantity_progressive(self, strategy: str, current_price: int) -> tuple[int, int]:
-        """매수 직전 KIS 예수금을 재조회해 (현재 예수금 × 할당 비율)로 수량 계산.
+        """매수 직전 KIS 주문가능금액을 재조회해 (현재 주문가능 × 할당 비율)로 수량 계산.
 
-        슬롯/티어 비율 없이 매번 현재 예수금의 `allocation_pct`를 한 번에 투입한다.
-        progressive(매수할수록 감소) 효과는 체결될 때마다 KIS 예수금이 줄어드는
-        것으로 자연히 실현된다 — 로컬 사용액(_used) 추적 없이도 투입액이 감소한다.
-        시작 시점에 고정된 _total_available 을 쓰지 않으므로 장중 입금/정산이 반영된다.
+        슬롯/티어 비율 없이 매번 현재 주문가능금액의 `allocation_pct`를 한 번에 투입한다.
+        progressive(매수할수록 감소) 효과는 체결될 때마다 주문가능금액이 줄어드는 것으로
+        자연히 실현되며, 미정산 매도대금(ruse_psbl_amt)도 nrcvb_buy_amt에 포함되므로
+        장중 매도 직후 재매수에도 정확한 가용금이 반영된다.
 
-        예: 예수금 600만, 스캘핑 할당 10%
-            - 1차: 600만 × 10% = 60만 → 체결 후 예수금 540만
-            - 2차: 540만 × 10% = 54만 → 체결 후 예수금 486만
-            - 3차: 486만 × 10% = 48.6만
+        예: 주문가능 500만, 할당 10%
+            - 1차: 500만 × 10% = 50만 → 체결 후 주문가능 ~450만
+            - 2차: 450만 × 10% = 45만 → 체결 후 주문가능 ~405만
 
-        KIS 조회 실패 시 시작 스냅샷(_total_available − _used)으로 폴백한다.
+        조회 실패 시 KIS get_balance.d2_settlement_amount, 그것도 실패면 시작 스냅샷
+        (_total_available − _used)으로 단계적 폴백한다.
 
         Returns:
             (quantity, allocation_amount) — 수량, 할당 금액 원.
@@ -172,19 +172,29 @@ class CapitalManager:
         pct = self._allocations.get(strategy, 0.0)
         if pct <= 0:
             return 0, 0
+        orderable_cash: int | None = None
         try:
-            balance = await self._kis.get_balance()
-            deposit = max(0, balance.deposit)
+            orderable_cash = await self._kis.get_orderable_cash()
         except Exception as e:
-            used = self._used.get(strategy, 0)
-            deposit = max(0, self._total_available - used)
             logger.warning(
-                "progressive 사이징: KIS 예수금 조회 실패 — 시작 스냅샷 폴백",
+                "progressive 사이징: 주문가능금액 조회 실패 — d2 정산금액 폴백 시도",
                 strategy=strategy,
                 error=str(e),
-                fallback_deposit=deposit,
             )
-        allocation = int(deposit * pct)
+        if orderable_cash is None or orderable_cash <= 0:
+            try:
+                balance = await self._kis.get_balance()
+                orderable_cash = max(0, balance.d2_settlement_amount)
+            except Exception as e:
+                used = self._used.get(strategy, 0)
+                orderable_cash = max(0, self._total_available - used)
+                logger.warning(
+                    "progressive 사이징: 잔고 조회 실패 — 시작 스냅샷 폴백",
+                    strategy=strategy,
+                    error=str(e),
+                    fallback_cash=orderable_cash,
+                )
+        allocation = int(orderable_cash * pct)
         if allocation < current_price:
             return 0, allocation
         return allocation // current_price, allocation

@@ -12,8 +12,10 @@ from app.worker.trading.executor.capital_manager import CapitalManager
 def mock_kis():
     kis = AsyncMock()
     balance = MagicMock()
-    balance.deposit = 10_000_000  # 예수금 1000만원
+    balance.deposit = 10_000_000  # 예수금 1000만원 (initialize 용)
+    balance.d2_settlement_amount = 10_000_000  # progressive 1차 폴백
     kis.get_balance.return_value = balance
+    kis.get_orderable_cash.return_value = 10_000_000  # 주문가능금액 1000만원 (progressive 기본 소스)
     return kis
 
 
@@ -168,70 +170,70 @@ class TestCalculateQuantityByTier:
 
 
 class TestCalculateQuantityProgressive:
-    """매수 직전 KIS 예수금 재조회 × 할당 비율 — 체결로 예수금이 줄며 점진 감소"""
+    """매수 직전 KIS 주문가능금액 재조회 × 할당 비율 — 체결로 가용금이 줄며 점진 감소"""
 
     @pytest.mark.asyncio
-    async def test_first_buy_uses_live_deposit_pct(self, cm):
-        """첫 매수: 현재 KIS 예수금 × 할당 비율 (1000만 × 25% → 2,500,000)"""
+    async def test_first_buy_uses_live_orderable_pct(self, cm):
+        """첫 매수: 현재 주문가능금액 × 할당 비율 (1000만 × 25% → 2,500,000)"""
         await cm.initialize()
         qty, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         assert allocation == 2_500_000
         assert qty == 250
 
     @pytest.mark.asyncio
-    async def test_reflects_intraday_deposit_change(self, cm, mock_kis):
-        """장중 예수금 변동 즉시 반영 — 시작 시점 _total_available 고정값을 쓰지 않는다.
-        시작 시 1000만이었어도 매수 시점 예수금이 600만이면 600만 기준으로 계산.
-        """
-        await cm.initialize()  # _total_available = 1000만 (스냅샷)
-        new_balance = MagicMock()
-        new_balance.deposit = 6_000_000
-        mock_kis.get_balance.return_value = new_balance
+    async def test_reflects_intraday_orderable_change(self, cm, mock_kis):
+        """장중 주문가능금액 변동 즉시 반영 — 시작 시 1000만이었어도 매수 시점에 600만이면 600만 기준."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.return_value = 6_000_000
         _, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         assert allocation == 1_500_000  # 600만 × 25%
 
     @pytest.mark.asyncio
-    async def test_progressive_decay_as_deposit_shrinks(self, cm, mock_kis):
-        """매수 체결로 KIS 예수금이 줄면 다음 투입액도 감소 (progressive)."""
+    async def test_progressive_decay_as_orderable_shrinks(self, cm, mock_kis):
+        """매수 체결로 주문가능금액이 줄면 다음 투입액도 감소 (progressive)."""
         await cm.initialize()
-        mock_kis.get_balance.side_effect = [
-            MagicMock(deposit=10_000_000),
-            MagicMock(deposit=7_500_000),
-            MagicMock(deposit=5_625_000),
-        ]
+        mock_kis.get_orderable_cash.side_effect = [10_000_000, 7_500_000, 5_625_000]
         qty1, alloc1 = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         qty2, alloc2 = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         qty3, alloc3 = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
-        assert alloc1 == 2_500_000  # 1000만 × 25%
-        assert alloc2 == 1_875_000  # 750만 × 25%
-        assert alloc3 == 1_406_250  # 562.5만 × 25%
+        assert alloc1 == 2_500_000
+        assert alloc2 == 1_875_000
+        assert alloc3 == 1_406_250
         assert qty1 > qty2 > qty3
 
     @pytest.mark.asyncio
-    async def test_user_scenario_6m_deposit_10pct(self, mock_kis):
-        """사용자 시나리오: 예수금 600만, 스캘핑 10% 할당 → 첫 매수 60만"""
-        balance = MagicMock()
-        balance.deposit = 6_000_000
+    async def test_user_scenario_500m_orderable_10pct(self, mock_kis):
+        """사용자 시나리오: 주문가능 500만, 데이트레이딩 10% 할당 → 매번 50만"""
+        mock_kis.get_orderable_cash.return_value = 5_000_000
+        balance = MagicMock(deposit=5_000_000, d2_settlement_amount=5_000_000)
         mock_kis.get_balance.return_value = balance
-        cm = CapitalManager(kis_client=mock_kis, allocations={"scalping": 0.10})
+        cm = CapitalManager(kis_client=mock_kis, allocations={"daytrading": 0.10})
         await cm.initialize()
-        _, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
-        assert allocation == 600_000
+        _, allocation = await cm.calculate_quantity_progressive("daytrading", current_price=10_000)
+        assert allocation == 500_000
 
     @pytest.mark.asyncio
-    async def test_falls_back_to_snapshot_on_kis_failure(self, cm, mock_kis):
-        """KIS 예수금 조회 실패 시 시작 스냅샷(_total_available − _used)으로 폴백."""
-        await cm.initialize()  # _total_available = 1000만
-        mock_kis.get_balance.side_effect = RuntimeError("KIS down")
+    async def test_falls_back_to_d2_settlement_when_orderable_fails(self, cm, mock_kis):
+        """get_orderable_cash 실패 시 d2_settlement_amount 폴백."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.side_effect = RuntimeError("psbl down")
+        # d2_settlement_amount = 10_000_000 (fixture 기본값)
+        _, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
+        assert allocation == 2_500_000
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_snapshot_when_both_apis_fail(self, cm, mock_kis):
+        """orderable·balance 둘 다 실패하면 시작 스냅샷으로 폴백."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.side_effect = RuntimeError("psbl down")
+        mock_kis.get_balance.side_effect = RuntimeError("balance down")
         _, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         assert allocation == 2_500_000  # 폴백: (1000만 − 0) × 25%
 
     @pytest.mark.asyncio
     async def test_returns_zero_when_allocation_below_price(self, cm, mock_kis):
         """할당액이 주가보다 작으면 0주"""
-        small = MagicMock()
-        small.deposit = 2_000
-        mock_kis.get_balance.return_value = small
+        mock_kis.get_orderable_cash.return_value = 2_000
         await cm.initialize()
         qty, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
         assert qty == 0
@@ -252,15 +254,14 @@ class TestCalculateQuantityProgressive:
         assert allocation == 0
 
     @pytest.mark.asyncio
-    async def test_zero_deposit_returns_zero(self, cm, mock_kis):
-        """KIS 예수금이 0이면 0주"""
-        zero = MagicMock()
-        zero.deposit = 0
-        mock_kis.get_balance.return_value = zero
+    async def test_zero_orderable_falls_back_to_d2(self, cm, mock_kis):
+        """주문가능금액이 0이면 d2_settlement_amount로 폴백한다."""
+        mock_kis.get_orderable_cash.return_value = 0
         await cm.initialize()
         qty, allocation = await cm.calculate_quantity_progressive("scalping", current_price=10_000)
-        assert qty == 0
-        assert allocation == 0
+        # d2 = 10_000_000 (fixture)
+        assert allocation == 2_500_000
+        assert qty == 250
 
 
 class TestReserveRelease:

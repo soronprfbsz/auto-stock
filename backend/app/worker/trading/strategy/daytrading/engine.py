@@ -1056,33 +1056,12 @@ class DayTradingEngine(EngineBase):
         # scan_detail 가드용 — _process_tick 동일 사유 (다른 전략 후보 종목 차단)
         pipe_id = self._pipeline_ids.get(stock_code)
 
-        # trade_reason 기반 3-tier 포지션 사이징: ORB → max, VWAP → base, 기타 → min
-        if trade_reason and "ORB" in trade_reason:
-            position_ratio = self._ps_max_ratio
-            ps_tier = "large"
-        elif trade_reason and "VWAP" in trade_reason:
-            position_ratio = self._ps_base_ratio
-            ps_tier = "base"
-        else:
-            position_ratio = self._ps_min_ratio
-            ps_tier = "small"
-        logger.info(
-            "포지션 사이징",
-            tier=ps_tier,
-            ratio=position_ratio,
-            score=trade_reason,
-            stock_code=stock_code,
-            strategy=self._strategy_type,
-        )
-
         if self._capital_manager:
-            # 실시간 slot-balanced: 잔여 자본 / 남은 슬롯으로 균등 분배 (max_holdings까지 100% 사용)
-            current_holdings_count = await self._portfolio.get_holdings_count()
-            quantity, allocation = self._capital_manager.calculate_slot_quantity(
+            # 스캘핑과 동일한 progressive 사이징: 매수 직전 주문가능금액 × allocation_pct.
+            # max_holdings·signal-tier 추가 분할 없이 매번 동일 비율을 그대로 투입한다.
+            quantity, allocation = await self._capital_manager.calculate_quantity_progressive(
                 self._strategy_type,
                 current_price,
-                current_holdings=current_holdings_count,
-                max_holdings=self._max_holdings,
             )
             if quantity == 0:
                 logger.info(
@@ -1093,11 +1072,20 @@ class DayTradingEngine(EngineBase):
                     strategy=self._strategy_type,
                 )
                 return
+            logger.info(
+                "포지션 사이징",
+                allocation=allocation,
+                quantity=quantity,
+                price=current_price,
+                score=trade_reason,
+                stock_code=stock_code,
+                strategy=self._strategy_type,
+            )
         else:
             total_asset = await self._portfolio.get_total_asset()
             if total_asset <= 0:
                 total_asset = DEFAULT_INITIAL_CAPITAL
-            buy_amount = int(total_asset * position_ratio)
+            buy_amount = int(total_asset * self._ps_min_ratio)
             quantity = max(1, buy_amount // current_price)
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
 
