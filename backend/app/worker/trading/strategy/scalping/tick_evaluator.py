@@ -162,6 +162,20 @@ SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
 SHADOW_RANGE_CEIL = 0.6  # near-miss 기록 range_position 상한
 
 
+def is_near_miss(details: dict | None) -> bool:
+    """details 딕셔너리가 near-miss 기준을 만족하는지 판정.
+
+    imbalance_ratio >= SHADOW_FLOOR 또는 range_position <= SHADOW_RANGE_CEIL
+    중 하나라도 해당하면 signal_shadow 기록 대상.
+    details 가 None 이거나 빈 dict 이면 False.
+    """
+    if not details:
+        return False
+    imb = details.get("imbalance_ratio")
+    pos = details.get("range_position")
+    return (imb is not None and imb >= SHADOW_FLOOR) or (pos is not None and pos <= SHADOW_RANGE_CEIL)
+
+
 def _is_in_lunch_pause(now_hhmm: int, pause_start: int, pause_end: int) -> bool:
     """현재 시각(hhmm)이 점심 일시정지 구간 [start, end) 안인지 판정.
 

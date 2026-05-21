@@ -1259,7 +1259,7 @@ class TradingEngine(EngineBase):
                             self._finalize_exit_attempt(stock_code, bool(succeeded), tick_exit.reason)
 
                 # 신호 평가 → 파이프라인 기록 → 매수
-                event, reason, _ = self._tick_evaluator.evaluate_with_reason(stock_code)
+                event, reason, details = self._tick_evaluator.evaluate_with_reason(stock_code)
 
                 # 파이프라인 추적: 같은 종목+같은 사유 카테고리 반복 기록 방지
                 # cache key는 reason의 괄호 앞(카테고리)만 사용. strength_low(99...)처럼
@@ -1304,18 +1304,35 @@ class TradingEngine(EngineBase):
                                         context=dict(event.details) if event.details else None,
                                     )
                                 else:
-                                    await record_scan_detail(
-                                        self._db,
-                                        scan_log_id=scan_log.id,
-                                        stock_code=stock_code,
-                                        stock_name="",
-                                        phase="entry_rejected",
-                                        block_reason=reason,
-                                        price_at_event=current_price,
-                                        strategy_type=self._strategy_type,
-                                        trading_mode=self._trading_mode,
-                                        pipeline_id=pipe_id,
-                                    )
+                                    from app.worker.trading.strategy.scalping.tick_evaluator import is_near_miss
+
+                                    if is_near_miss(details):
+                                        await record_scan_detail(
+                                            self._db,
+                                            scan_log_id=scan_log.id,
+                                            stock_code=stock_code,
+                                            stock_name="",
+                                            phase="signal_shadow",
+                                            block_reason=reason,
+                                            price_at_event=current_price,
+                                            strategy_type=self._strategy_type,
+                                            trading_mode=self._trading_mode,
+                                            pipeline_id=pipe_id,
+                                            context=dict(details),
+                                        )
+                                    else:
+                                        await record_scan_detail(
+                                            self._db,
+                                            scan_log_id=scan_log.id,
+                                            stock_code=stock_code,
+                                            stock_name="",
+                                            phase="entry_rejected",
+                                            block_reason=reason,
+                                            price_at_event=current_price,
+                                            strategy_type=self._strategy_type,
+                                            trading_mode=self._trading_mode,
+                                            pipeline_id=pipe_id,
+                                        )
                                 await self._safe_commit()
                         except Exception:
                             await self._safe_rollback()
