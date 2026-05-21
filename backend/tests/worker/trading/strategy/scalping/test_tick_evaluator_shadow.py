@@ -199,8 +199,8 @@ class TestNearMissDetailsPopulated:
         assert "range_position" in details
 
 
-class TestApprovedReturnDetails:
-    """approved 케이스에서도 details 가 반환되어야 한다."""
+class TestEarlyRejectDetails:
+    """details 구축 이전 early reject 는 details=None."""
 
     def test_early_reject_details_is_none(self):
         """early reject (no_ticks, blacklisted 등) 은 details=None."""
@@ -220,5 +220,59 @@ class TestApprovedReturnDetails:
         # _setup_details_reachable 은 no_range_bottom 으로 탈락하도록 설계됨
         assert details is not None
         assert isinstance(details, dict)
-        # IMBALANCE_RATIO_THRESHOLD 참조 상수가 임포트된 것도 확인
-        assert IMBALANCE_RATIO_THRESHOLD == 1.3
+
+
+class TestApprovedReturnDetails:
+    """approved 신호 발생 시 event + details 가 함께 반환되어야 한다.
+
+    Task 2 가 approved 경로의 details 를 소비하므로 실제 통과 경로를 직접 검증한다.
+    """
+
+    def test_approved_signal_returns_event_and_details(self):
+        """range_bottom + 확인 신호(orderbook_imbalance) 충족 → approved.
+
+        강한 호가 불균형(ratio=2.0 >= 1.3)을 주입해 range_bottom_entry +
+        orderbook_imbalance 가 함께 매칭되도록 한다. 이때 event 는 None 이 아니고
+        reason 은 "approved", details 는 피처 dict 여야 한다.
+        """
+        # market leader gate(min_day_high_change_pct)만 비활성화 — 나머지 게이트는 정상 통과
+        ev = TickEventEvaluator(min_day_high_change_pct=0.0)
+        stock_code = "000006"
+        ev.update_prev_close(stock_code, 9_900)
+        ev.update_day_avg_volume(stock_code, 1_000_000)
+        ev._day_high[stock_code] = 10_100
+        ev._day_open[stock_code] = 9_950.0
+
+        # 바닥(10,000) 다수 + 고가(10,040) 1개 → range_bottom 후보, VWAP gate 통과
+        for _ in range(10):
+            _feed_tick(ev, stock_code, 10_000)
+        _feed_tick(ev, stock_code, 10_040)
+        _feed_tick(ev, stock_code, 10_000)  # current=10,000 (바닥)
+
+        ev._intraday_cum_value.clear()
+        ev._intraday_cum_volume.clear()
+
+        ev.update_minute_candles(stock_code, _make_bullish_candles(15))
+
+        # 강한 매수 우위 호가: bid 합 / ask 합 = 400/200 = 2.0 >= 1.3 → orderbook_imbalance
+        snapshot = OrderbookSnapshot(
+            ts=datetime.now(KST),
+            bid_prices=[10_000, 9_995],
+            ask_prices=[10_005, 10_010],
+            bid_qtys=[200, 200],
+            ask_qtys=[100, 100],
+        )
+        ev._orderbooks[stock_code] = snapshot
+
+        event, reason, details = ev.evaluate_with_reason(stock_code)
+
+        assert event is not None, f"approved 되어야 하지만 탈락: {reason}"
+        assert reason == "approved"
+        assert "range_bottom_entry" in event.signals
+        assert details is not None
+        assert isinstance(details, dict)
+        # approved 경로 details 는 SignalEvent.details 와 동일 객체여야 함 (Task 2 소비 대상)
+        assert event.details is details
+        for key in ("imbalance_ratio", "range_position", "range_width_pct", "change_pct"):
+            assert key in details, f"details 에 {key!r} 없음: {details}"
+        assert details["imbalance_ratio"] >= IMBALANCE_RATIO_THRESHOLD
