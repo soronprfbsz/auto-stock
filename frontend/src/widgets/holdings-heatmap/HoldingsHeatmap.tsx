@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { portfolioApi } from "@/entities/portfolio";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
-import { formatKrw, formatPercent, formatSignedKrw } from "@/shared/lib/format-number";
+import { formatKrw } from "@/shared/lib/format-number";
+import { PnlText } from "@/shared/ui/PnlText";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 
 function tileColor(profitRate: number): string {
@@ -37,7 +38,6 @@ export function HoldingsHeatmap() {
       ) : (
         <div className="flex flex-wrap gap-1.5 p-3" style={{ minHeight: 230 }}>
           {items.map((h) => {
-            const positive = h.profitRate >= 0;
             const weight = (h.averagePrice * h.quantity) / totalCost;
             return (
               <button
@@ -57,13 +57,11 @@ export function HoldingsHeatmap() {
                     {getStrategyLabel(h.strategyType)}
                   </span>
                 )}
-                <span
-                  className={`font-display num mt-auto ${positive ? "text-up" : "text-down"}`}
-                  style={{ fontSize: 22, fontWeight: 900 }}
-                >
-                  {formatPercent(h.profitRate)}{" "}
-                  <span className="text-[12px] font-bold">({formatSignedKrw(h.profitLoss)})</span>
-                </span>
+                <PnlText
+                  profit={h.profitLoss}
+                  rate={h.profitRate}
+                  className="font-display mt-auto text-[18px]"
+                />
                 <span className="text-[11px] text-text-3 num">{formatKrw(h.evalAmount)}</span>
               </button>
             );

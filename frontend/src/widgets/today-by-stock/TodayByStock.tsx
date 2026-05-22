@@ -5,7 +5,7 @@ import { tradeApi } from "@/entities/trade";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyChip } from "@/shared/ui/StrategyChip";
-import { formatKrw, formatPercent } from "@/shared/lib/format-number";
+import { PnlText } from "@/shared/ui/PnlText";
 
 const PAGE_SIZE = 5;
 
@@ -36,29 +36,25 @@ export function TodayByStock() {
             ) : (
                 <>
                     <ul>
-                        {pageItems.map((s) => {
-                            const positive = s.totalProfit >= 0;
-                            return (
-                                <li
-                                    key={s.stockCode}
-                                    onClick={() => navigate(`/stocks/${s.stockCode}`)}
-                                    className="grid grid-cols-[1fr_auto_auto] gap-3 px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
-                                >
-                                    <div>
-                                        <p className="text-[14px] font-bold text-text">{s.stockName}</p>
-                                        <p className="text-[11px] text-text-3 num">{s.stockCode}</p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        {s.strategyType && <StrategyChip strategyType={s.strategyType} />}
-                                        <span className="text-[11px] text-text-3 num">{s.totalTrades}건</span>
-                                    </div>
-                                    <div className={positive ? "text-up text-right" : "text-down text-right"}>
-                                        <p className="text-[14px] font-extrabold num">{formatPercent(s.profitRate)}</p>
-                                        <p className="text-[11px] num opacity-80">{(s.totalProfit >= 0 ? "+" : "") + formatKrw(s.totalProfit)}</p>
-                                    </div>
-                                </li>
-                            );
-                        })}
+                        {pageItems.map((s) => (
+                            <li
+                                key={s.stockCode}
+                                onClick={() => navigate(`/stocks/${s.stockCode}`)}
+                                className="grid grid-cols-[1fr_auto_auto] gap-3 px-5 py-3 border-t border-line cursor-pointer hover:bg-chip"
+                            >
+                                <div>
+                                    <p className="text-[14px] font-bold text-text">{s.stockName}</p>
+                                    <p className="text-[11px] text-text-3 num">{s.stockCode}</p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {s.strategyType && <StrategyChip strategyType={s.strategyType} />}
+                                    <span className="text-[11px] text-text-3 num">{s.totalTrades}건</span>
+                                </div>
+                                <div className="text-right self-center">
+                                    <PnlText profit={s.totalProfit} rate={s.profitRate} className="text-[13px]" />
+                                </div>
+                            </li>
+                        ))}
                     </ul>
                     {totalPages > 1 && (
                         <div className="flex items-center justify-center gap-4 text-xs text-text-3 px-5 py-3 border-t border-line">
