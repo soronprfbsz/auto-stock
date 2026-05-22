@@ -26,6 +26,22 @@
 | scalping | 172 (mock71/real101) | 37% | -0.26% | **-139,498** | **real 37% (-109K)** |
 | swing | 0 (real1 미청산) | - | - | - | - |
 
+## 게이트 조치 큐 (지금 무엇을 할지)
+
+> 분류: ①헛수고-제거 / ②유의미-유지·강화 / ③도입 / ④수정·미작동. 각 전략 §4의 요약. 상태로 다음 작업을 고른다.
+
+| 전략 | 게이트/레버 | 분류 | 조치 | 상태 |
+|---|---|---|---|---|
+| scalping | `max_daily_entries_per_stock` 캡 | ④수정 | 인메모리 리셋 → DB 시드로 enforcement 수정 | **배포됨-검증대기**(878fe7a) |
+| scalping | `loss_streak`/`reentry` 쿨다운 | ④수정 | 인메모리라 재시작 리셋 → 영속화 | 후보 |
+| scalping | `falling_knife`·`below_vwap_day` | ①헛수고? | 막은 틱 평균 + → 완화 검토(청산룰 P&L 재검증) | 데이터대기 |
+| scalping | day/5min_downtrend·change_low·strength_low | ②유의미 | 막은 틱 평균 − → 유지 | 완료(유지) |
+| scalping | `IMBALANCE_RATIO_THRESHOLD`·`RANGE_BOTTOM_THRESHOLD` | ②/③ | 카운터팩추얼로 tighten/loosen 검증 후 조정 | 데이터대기 |
+| pullback | `high_change_max` 0.20→0.18 | ②유의미 | 고 tercile 29% → 강화 | 제안 |
+| daytrading | quality 게이트 | ④미작동 | candidate 대비 차단≈0 → 재설계(무엇을 거를지 정의) | 제안 |
+| daytrading | 오후장(13~14시) 진입 | ③도입 | 13~14시 -22K 손실 집중 → 시간대 차단 | 제안(진입시각 재분석 필요) |
+| closing_price | `high_change_min` 0.12 | ②유의미 | 방향 맞으나 단조성 약함 → 유지·표본축적 | 보류 |
+
 ---
 
 ## scalping — 최대 손실원. 재진입 캡 enforcement 수정 배포(검증 대기), 카운터팩추얼 데이터 축적 중
