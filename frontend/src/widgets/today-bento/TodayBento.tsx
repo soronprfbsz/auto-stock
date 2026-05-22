@@ -84,15 +84,16 @@ export function TodayBento() {
     );
   }
 
-  const sign = data.realizedProfit >= 0 ? "+" : "";
-  const pnlTone: "pnl-up" | "pnl-down" = data.realizedProfit >= 0 ? "pnl-up" : "pnl-down";
+  const positive = data.realizedProfit >= 0;
+  const pnlTone: "pnl-up" | "pnl-down" = positive ? "pnl-up" : "pnl-down";
+  const arrow = positive ? "▲" : "▼";
 
   return (
     <div className="grid grid-cols-2 gap-2.5">
       <Tile
         label="오늘 손익"
-        value={`${sign}${formatKrw(data.realizedProfit)}`}
-        sub={`${sign}${formatPercent(data.realizedProfitRate)}`}
+        value={`${arrow} ${formatKrw(Math.abs(data.realizedProfit))}`}
+        sub={formatPercent(data.realizedProfitRate)}
         tone={pnlTone}
       />
       <Tile
