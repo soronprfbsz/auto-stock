@@ -28,14 +28,17 @@ export function StrategyRope() {
   }
 
   const active = data.filter((s) => s.isActive);
-  const total = active.reduce((sum, s) => sum + getCapitalPct(s), 0) || active.length || 1;
   const useEqualWeight = active.every((s) => getCapitalPct(s) === 0);
+  // 설정된 비율을 그대로 표시 (정규화 X). 합이 100%가 아니어도 실제 배분값을 노출한다.
+  const totalPct = useEqualWeight
+    ? 100
+    : Math.round(active.reduce((sum, s) => sum + getCapitalPct(s), 0) * 100);
 
   return (
     <section className="ui-card px-6 py-4.5">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-[13px] font-bold text-text">활성 전략 배분</h2>
-        <span className="text-[12px] text-text-3">총 100%</span>
+        <span className="text-[12px] text-text-3">총 {totalPct}%</span>
       </div>
       {active.length === 0 ? (
         <p className="text-[12px] text-text-3">활성 전략이 없습니다</p>
@@ -45,7 +48,7 @@ export function StrategyRope() {
           <div className="flex flex-col gap-2 md:hidden">
             {active.map((s) => {
               const st = getStrategyType(s);
-              const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
+              const rawPct = useEqualWeight ? 100 / active.length : getCapitalPct(s) * 100;
               const pct = Math.round(rawPct);
               const color = getStrategyColorValue(st);
               return (
@@ -65,7 +68,7 @@ export function StrategyRope() {
           <div className="hidden md:flex gap-[3px] h-11 rounded-[var(--r-card)] overflow-hidden">
             {active.map((s) => {
               const st = getStrategyType(s);
-              const rawPct = useEqualWeight ? 100 / active.length : (getCapitalPct(s) / total) * 100;
+              const rawPct = useEqualWeight ? 100 / active.length : getCapitalPct(s) * 100;
               const pct = Math.round(rawPct);
               return (
                 <div
