@@ -30,10 +30,14 @@ function formatRemaining(sec: number | undefined): string {
 
 function evaluatorKindLabel(kind: string | undefined): string {
   switch (kind) {
-    case "below_ma5":
-      return "5일선 하회";
+    case "low_price":
+      return "저가주";
+    case "low_tick_rate":
+      return "유동성 부족";
     case "change_low":
-      return "하락 중";
+      return "당일 하락 중";
+    case "near_upper_limit":
+      return "상한가 근접";
     case "strength_very_low":
       return "체결강도 매우 낮음";
     default:
@@ -116,7 +120,7 @@ export function BlacklistContent() {
           <EmptyState
             icon="✅"
             message="현재 차단된 종목 없음"
-            description="연속 손절/하락추세/5일선 하회 조건에 해당하는 종목이 없습니다"
+            description="연속 손절/당일 사전 게이트 조건에 해당하는 종목이 없습니다"
           />
         </div>
       )}
@@ -147,8 +151,8 @@ export function BlacklistContent() {
       />
 
       <Section
-        title="추세 차단"
-        desc="하락 추세/5일선 하회로 스크리닝 사전 게이트에서 차단"
+        title="사전 게이트 차단 (당일)"
+        desc="저가주·당일 하락·유동성·체결강도 등 당일 인트라데이 사전 게이트로 일시 차단"
         variant="info"
         items={data.evaluatorBlocked}
         columns={[
