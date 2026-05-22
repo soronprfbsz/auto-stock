@@ -80,7 +80,7 @@ class TickCircuitBreaker:
         max_daily_entries_per_stock 캡이 무력화된다(같은 종목 재진입 난타). 시작 시 오늘 체결된
         매수 건수로 시드해 재시작과 무관하게 일일 캡이 유지되도록 한다. 누적이 아니라 대체.
         """
-        self._stock_daily_entries = {code: int(n) for code, n in counts.items() if n}
+        self._stock_daily_entries = {code: int(n) for code, n in counts.items() if n > 0}
         self._daily_entries = sum(self._stock_daily_entries.values())
 
     def _end_of_day(self, now: datetime) -> datetime:

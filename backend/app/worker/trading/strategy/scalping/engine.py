@@ -437,13 +437,16 @@ class TradingEngine(EngineBase):
 
         `TickCircuitBreaker._stock_daily_entries`는 인메모리라 엔진 재시작 시 0으로 리셋되어
         `max_daily_entries_per_stock` 캡이 무력화된다(같은 종목 재진입 난타의 원인). 시작 시
-        오늘 filled 매수 건수로 시드해 재시작과 무관하게 일일 캡을 유지한다.
+        오늘 매수 성공 건수로 시드해 재시작과 무관하게 일일 캡을 유지한다.
+        상태는 record_entry가 카운트하는 BUY_SUCCESS_STATUSES와 동일하게 잡아야
+        모의(simulated)·미확인(unconfirmed) 진입도 누락 없이 복원된다.
         """
         if not self._tick_circuit_breaker:
             return
         from sqlalchemy import func
 
         from app.domains.trade.models import Trade
+        from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES
 
         today_start_utc = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         rows = (
@@ -452,7 +455,7 @@ class TradingEngine(EngineBase):
                 .where(
                     Trade.strategy_type == self._strategy_type,
                     Trade.side == "buy",
-                    Trade.status == "filled",
+                    Trade.status.in_(BUY_SUCCESS_STATUSES),
                     Trade.trading_mode == self._trading_mode,
                     Trade.created_at >= today_start_utc,
                 )
@@ -954,7 +957,14 @@ class TradingEngine(EngineBase):
             self._tick_circuit_breaker.set_capital_base(float(cap))
 
         # 장중 재시작 시 당일 종목별 진입 횟수 복원 (인메모리 캡이 재시작으로 리셋되는 문제 보정)
-        await self._restore_daily_entry_counts()
+        try:
+            await self._restore_daily_entry_counts()
+        except Exception as e:
+            logger.warning(
+                "당일 진입 횟수 복원 실패 (엔진은 계속 실행)",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
 
         # 엔진 재시작 시 기존 보유 종목을 TickExitRules에 등록 (미등록 시 exit 작동 안 함)
         try:
