@@ -37,7 +37,7 @@
 | scalping | `max_pullback_attempts_per_wave`(=second_pullback) | ①헛수고 | **cf.py 정밀검증: 막은 틱 시뮬 +0.17%/건·52%승(n=63)** → 완화 | **적용됨**(tick_screening 5→10, 2026-05-22, 익일 재시작 후 효과) |
 | scalping | `below_vwap_day`(`vwap_drop_block_pct`) | ①헛수고 | **cf.py 정밀검증: 막은 틱 시뮬 +0.14%/건·50%승(n=484)** → 완화 | **적용됨**(tick_screening 0.008→0.015, 2026-05-22, 익일 재시작 후·진입량↑ 모니터링) |
 | scalping | `falling_knife`(`day_drop_from_high_pct`) | ①헛수고(약) | cf.py: +0.08%/건·43%승(n=152). 마진 얇고 낙폭보호 성격 | 보류·관찰 |
-| scalping | `low_price`·`volume_low` | ①헛수고? | [GE] 막은 틱 평균 +(low_price 슬리피지 명분) | 데이터대기(cf.py 검증 남음) |
+| scalping | `low_price`·`volume_low` | ②유의미(유지) | cf.py: 시뮬 +작음(+0.08/+0.04, 35/44%승). 진입가 저가(중앙 1,938원)·저유동성 슬리피지가 엣지 상쇄 → 유지 | 완료(유지) |
 | scalping | not_market_leader·no_range_bottom·strength_low·day/5min_downtrend·change_low | ②유의미 | [GE] 막은 틱 평균 − → 유지 | 완료(유지) |
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | 카운터팩추얼: 1.3 상향이 P&L 개선 안 함(★≈1.39) → 현행 유지 | 관찰(표본 작음) |
 | scalping | `exec_strength` 하한 | ③도입? | 카운터팩추얼: ≥~140서 pnl_sum +(46%, n=13) → 강화 후보 | 관찰(표본 작음) |
@@ -94,6 +94,7 @@ candidate 30,857 대비 entry_rejected 67,908이 주 필터(틱마다 평가). s
 - 2026-05-22 12:50 재분석 — 종결 표본·손익·지표 11:24과 불변(종결 거래 미증가, 게이트 phase 틱만 누적). 캡 검증: 재시작(10:24) 후 scalping 매수 0건이라 미검증, 익일 풀가동 대기.
 - 2026-05-22 `second_pullback`(`max_pullback_attempts_per_wave`) cf.py 정밀검증 → 막은 틱 시뮬 +0.17%/건·52%승(n=63, default 파라미터로도 동일) → **tick_screening 5→10 완화 적용**(DB config, 익일 재시작 후 효과). 근거: 과차단(헛수고), 평균보다 나은 진입을 막고 있었음.
 - 2026-05-22 `below_vwap_day`·`falling_knife` cf.py 정밀검증 → below_vwap_day +0.14%/건·50%승(n=484, 강한 과차단) → **`vwap_drop_block_pct` 0.008→0.015 완화 적용**(DB config). falling_knife +0.08%·43%승(n=152, 마진 얇음·낙폭보호) → 보류·관찰.
+- 2026-05-22 `low_price`·`volume_low` cf.py 검증 → 시뮬 +0.08/+0.04(35/44%승)로 작고, 저가(중앙 1,938원)·저유동성 슬리피지가 엣지를 상쇄 → **유지**(execution-cost 게이트는 시뮬 P&L만으로 판단 금지).
 - 승률 추이: 2026-05-18 ~49%(손익분기) → 05-21 39% → 05-22 37%(누적 악화).
 
 ---
