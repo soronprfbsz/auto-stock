@@ -34,7 +34,8 @@
 | 전략 | 게이트/레버 | 분류 | 조치 | 상태 |
 |---|---|---|---|---|
 | scalping | `max_daily_entries_per_stock` 캡 | ④수정 | 인메모리 리셋 → DB 시드로 enforcement 수정 | **검증중**(878fe7a 배포·엔진 ~10:24 재시작. 재시작 후 매수 0건이라 미검증 → **익일 풀가동 대기**) |
-| scalping | `second_pullback`·`below_vwap_day`·`falling_knife`·`low_price`·`volume_low` | ①헛수고? | [GE] 막은 틱 평균 + → 완화 검토 | 데이터대기(청산룰 P&L 정밀검증) |
+| scalping | `max_pullback_attempts_per_wave`(=second_pullback) | ①헛수고 | **cf.py 정밀검증: 막은 틱 시뮬 +0.17%/건·52%승(n=63)** → 완화 | **적용됨**(tick_screening 5→10, 2026-05-22, 익일 재시작 후 효과) |
+| scalping | `below_vwap_day`·`falling_knife`·`low_price`·`volume_low` | ①헛수고? | [GE] 막은 틱 평균 + → 완화 검토 | 데이터대기(cf.py 정밀검증 남음) |
 | scalping | not_market_leader·no_range_bottom·strength_low·day/5min_downtrend·change_low | ②유의미 | [GE] 막은 틱 평균 − → 유지 | 완료(유지) |
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | 카운터팩추얼: 1.3 상향이 P&L 개선 안 함(★≈1.39) → 현행 유지 | 관찰(표본 작음) |
 | scalping | `exec_strength` 하한 | ③도입? | 카운터팩추얼: ≥~140서 pnl_sum +(46%, n=13) → 강화 후보 | 관찰(표본 작음) |
@@ -70,7 +71,7 @@ candidate 30,857 대비 entry_rejected 67,908이 주 필터(틱마다 평가). s
 
 ### 4. 튜닝 조정점 제안
 1. **재진입 캡 enforcement (수정 완료·검증중)**: 인메모리 리셋을 DB 시드로 수정·배포(878fe7a). 당일 초과진입은 재시작 前이라 무효 구간 — 수정본으로 하루 풀가동 후 종목·일자별 진입 ≤3 유지되는지 확인. 기대: 4회+ 재진입 누적 -91,869 대부분 차단.
-2. **[GE] 과차단 게이트 완화 (①헛수고 후보, 데이터 검증 후)**: second_pullback·below_vwap_day·falling_knife가 막은 틱 평균 +. 완화 시 진입기회 확보. 단 스캘핑 비대칭 청산 고려 → `cf.py` 청산룰 P&L로 정밀 검증 후 완화. (단순 forward는 근사.)
+2. **[GE] 과차단 게이트 완화 (①헛수고)**: `second_pullback`(=`max_pullback_attempts_per_wave`)은 **cf.py 정밀검증 완료 — 막은 틱 청산룰 시뮬 +0.17%/건·승률 52%(n=63), 스캘핑 실거래 평균(-0.25%)보다 우수** → `tick_screening.max_pullback_attempts_per_wave` **5→10 완화 적용(2026-05-22)**. 일일 캡(=3)이 총량을 묶으므로 wave 눌림 게이트 완화와 상충 없음. below_vwap_day·falling_knife는 아직 [GE] 단순 forward만 +(과차단 의심) → cf.py 정밀검증 남음.
 3. **호가 임계값 — 현행 유지(②)**: 카운터팩추얼상 imbalance 1.3 상향은 P&L 개선 없음(★≈현행). 상향 제안 철회, 현행 유지. range_position·exec_strength는 표본 더 축적 후 재판정.
 4. **연속손절·재진입 쿨다운 영속화 (후보)**: 인메모리라 재시작 리셋 → #1과 동일 방식 영속화.
 5. (관찰) exec_strength 하한 강화 — `cf.py`서 ≥~140 양(+) 신호이나 n=13로 표본 부족. 축적 후 재확인.
@@ -89,6 +90,7 @@ candidate 30,857 대비 entry_rejected 67,908이 주 필터(틱마다 평가). s
 - 2026-05-22 추세 게이트 효용성 점검 + `analyze_strategy_pnl.py` `[GE]` 섹션 추가(커밋 1a152d1). 인트라데이 추세 게이트 정당, second_pullback·below_vwap_day·falling_knife 과차단 의심. `below_ma5`(5일선)는 ~05-18 제거 확인. 프론트 stale 라벨 수정(BlacklistContent.tsx).
 - 2026-05-22 카운터팩추얼 라벨 데이터 도착(0→123건, 13.9%). imbalance 1.3 상향 미개선 → 상향 제안 철회.
 - 2026-05-22 12:50 재분석 — 종결 표본·손익·지표 11:24과 불변(종결 거래 미증가, 게이트 phase 틱만 누적). 캡 검증: 재시작(10:24) 후 scalping 매수 0건이라 미검증, 익일 풀가동 대기.
+- 2026-05-22 `second_pullback`(`max_pullback_attempts_per_wave`) cf.py 정밀검증 → 막은 틱 시뮬 +0.17%/건·52%승(n=63, default 파라미터로도 동일) → **tick_screening 5→10 완화 적용**(DB config, 익일 재시작 후 효과). 근거: 과차단(헛수고), 평균보다 나은 진입을 막고 있었음.
 - 승률 추이: 2026-05-18 ~49%(손익분기) → 05-21 39% → 05-22 37%(누적 악화).
 
 ---
