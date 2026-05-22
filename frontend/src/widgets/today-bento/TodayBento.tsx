@@ -17,12 +17,16 @@ function Tile({
   value,
   sub,
   tone = "default",
+  large = false,
 }: {
   label: string;
   value: string;
   sub?: string;
   tone?: TileTone;
+  large?: boolean;
 }) {
+  const valueSize = large ? 28 : 20;
+  const subClass = large ? "text-[14px] font-semibold" : "text-[11px]";
   if (tone !== "default") {
     const { bg, ink } = TONE_STYLES[tone];
     return (
@@ -35,13 +39,13 @@ function Tile({
         </p>
         <p
           className="font-display num mt-1"
-          style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.015em" }}
+          style={{ fontSize: valueSize, fontWeight: 800, letterSpacing: "-0.015em" }}
         >
           {value}
         </p>
         {sub && (
           <p
-            className="text-[11px] mt-0.5"
+            className={`${subClass} mt-0.5`}
             style={{ color: `color-mix(in oklab, ${ink} 70%, transparent)` }}
           >
             {sub}
@@ -55,11 +59,11 @@ function Tile({
       <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-3">{label}</p>
       <p
         className="font-display num mt-1 text-text"
-        style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-0.015em" }}
+        style={{ fontSize: valueSize, fontWeight: 800, letterSpacing: "-0.015em" }}
       >
         {value}
       </p>
-      {sub && <p className="text-[11px] text-text-3 mt-0.5">{sub}</p>}
+      {sub && <p className={`${subClass} text-text-3 mt-0.5`}>{sub}</p>}
     </div>
   );
 }
@@ -93,8 +97,9 @@ export function TodayBento() {
       <Tile
         label="오늘 손익"
         value={`${arrow} ${formatKrw(Math.abs(data.realizedProfit))}`}
-        sub={formatPercent(data.realizedProfitRate)}
+        sub={`(${formatPercent(data.realizedProfitRate)})`}
         tone={pnlTone}
+        large
       />
       <Tile
         label="거래 건수"
