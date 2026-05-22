@@ -209,6 +209,9 @@ async def analyze(
     # ── G. 게이트 차단 현황 (진입 게이트 평가용) ──
     await _gate_phase_counts(db, days)
 
+    # ── GE. 게이트 효용성 (막힌 틱 forward — 헛수고 vs 유의미) ──
+    await _gate_efficacy(db, days)
+
     # ── 6. 지표 상관 (옵션) ──
     if indicators:
         await _indicator_correlation(db, strat_matches, rows)
@@ -315,6 +318,62 @@ async def _gate_phase_counts(db: AsyncSession, days: int | None) -> None:
         # 흔한 phase 우선 정렬
         ordered = sorted(phases.items(), key=lambda x: -x[1])
         print(f"  [{strat}] " + " | ".join(f"{p}={c:,}" for p, c in ordered))
+
+
+async def _gate_efficacy(db: AsyncSession, days: int | None) -> None:
+    """[GE] 게이트 효용성 — entry_rejected 막힌 틱의 forward 수익률.
+
+    막은 건 롱 진입이므로, 막은 틱이 평균적으로 내렸으면 게이트가 손실을 피한 것(②유의미·유지),
+    올랐으면 과차단(①헛수고 후보·완화 검토). 단순 forward(+60/120/180s) 수익률이라 청산룰
+    (TP/SL/timeout) P&L의 근사다 — 정밀 검증은 counterfactual_scalping.py. 게이트 간 상대
+    비교에는 충분. pct_drop은 -0.6%(스캘핑 SL 수준) 이하로 떨어진 비율.
+    """
+    from sqlalchemy import text
+
+    print("\n===== [GE] 게이트 효용성 (entry_rejected 막힌 틱 forward) =====")
+    print(
+        "  막은 틱 평균 −·손절도달↑ = 정당(유지) / + = 과차단(헛수고 후보). 단순 forward라 청산룰 P&L 근사."
+    )
+    params: dict = {}
+    cutoff_clause = ""
+    if days:
+        params["cutoff"] = datetime.now(timezone.utc) - timedelta(days=days)
+        cutoff_clause = "AND created_at >= :cutoff"
+    sql = text(
+        f"""
+        SELECT strategy_type AS strat, split_part(block_reason, '(', 1) AS gate, count(*) AS n,
+          round(avg((COALESCE(price_after_3m, price_after_2m, price_after_1m) - price_at_event)::numeric
+                / price_at_event * 100), 3) AS avg_fwd_pct,
+          round((count(*) FILTER (WHERE COALESCE(price_after_3m, price_after_2m, price_after_1m) > price_at_event)::numeric
+                / count(*) * 100), 0) AS pct_up,
+          round((count(*) FILTER (WHERE (COALESCE(price_after_3m, price_after_2m, price_after_1m) - price_at_event)::numeric
+                / price_at_event <= -0.006)::numeric / count(*) * 100), 0) AS pct_drop
+        FROM scan_detail
+        WHERE phase = 'entry_rejected' AND price_at_event > 0
+          AND COALESCE(price_after_3m, price_after_2m, price_after_1m) IS NOT NULL
+          {cutoff_clause}
+        GROUP BY 1, 2 HAVING count(*) >= 30
+        ORDER BY 1, 4
+        """
+    )
+    rows = (await db.execute(sql, params)).all()
+    if not rows:
+        print("  라벨된 entry_rejected 표본 부족(30건↑ 게이트 없음).")
+        return
+    by_strat: dict[str, list] = defaultdict(list)
+    for r in rows:
+        by_strat[r.strat or "?"].append(r)
+    for strat in sorted(by_strat):
+        print(f"\n  [{strat}]")
+        print(
+            f"    {'gate':<20}{'n':>6}{'avg_fwd%':>10}{'상승%':>7}{'≤-0.6%':>8}  판정"
+        )
+        for r in by_strat[strat]:
+            verdict = "⚠ 과차단?" if float(r.avg_fwd_pct) >= 0 else "정당"
+            print(
+                f"    {r.gate:<20}{r.n:>6}{float(r.avg_fwd_pct):>+10.3f}"
+                f"{float(r.pct_up):>6.0f}%{float(r.pct_drop):>7.0f}%  {verdict}"
+            )
 
 
 async def _indicator_correlation(

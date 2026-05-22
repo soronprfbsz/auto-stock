@@ -51,6 +51,7 @@ ssh -i /tmp/oracle_key ubuntu@<oracle> \
 - [3] 청산사유별 손익, [4] 진입신호 건수, [5] 시간대별 손익 — 손익 패턴
 - **[R] 재진입 분석** — 같은 종목 반복 진입(round-trip)의 손익 구조. 진입횟수 버킷별 누적손익 + 진입 순번별(1번/2번/…/7번+) 기대값 + 다진입(4회+) 종목 누적. **주의: 재진입의 부호는 전략마다 다르다** — 스캘핑은 intraday 난타(깊을수록 손실), pullback/closing은 multi-day 분할(여러 날 같은 종목 매수가 이익일 수 있음). 순번별 기대값이 단조 하락이면 재진입 캡 후보, 단조 상승이면 캡 금지.
 - **[G] 게이트 phase 분포** — 문서 2번(게이트 평가). candidate(후보) 대비 quality_block·entry_rejected·risk_block(차단) 비율로 게이트가 실제 거르는지 본다. 후보 대비 차단 0이면 미작동 게이트.
+- **[GE] 게이트 효용성** — 문서 2번·조치 큐. entry_rejected 막힌 틱의 forward 수익률을 게이트별 집계(avg_fwd%·상승%·≤-0.6%·판정). 막은 틱 평균 −=②유의미(유지), +=①헛수고/과차단(완화 검토). 단순 forward라 청산룰 P&L 근사(정밀은 `counterfactual_scalping.py`).
 - **[6] 지표 상관**(`--indicators`) — 문서 3번. candidate context를 **재귀 평탄화**해 `score_components.high_change_pct`·`trading_value`·`pullback_pct` 등 중첩 지표까지 추출. 각 지표는 승/패 평균 + tercile(저/중/고) 승률 + **경계값**을 출력한다. 경계값이 있으니 게이트 임계값(예: 0.12)과 비교 가능하고, tercile 승률로 단조 방향성(클수록 좋음/나쁨)을 본다.
 
 스크립트가 주는 건 **원자료**다. 해석·판정은 사람/Claude이 한다. tercile 경계는 표본이 늘면 이동하므로, 문서에 적을 땐 경계값과 분석일을 함께 남긴다.
@@ -59,7 +60,7 @@ ssh -i /tmp/oracle_key ubuntu@<oracle> \
 
 ### 게이트 효용성 판정 (막힌 틱 forward) — ①헛수고 vs ②유의미 구분의 핵심
 
-[G]는 "얼마나 막았나"만 본다. **"그 차단이 옳았나"**는 `scan_detail`의 `entry_rejected` 행에서 **막힌 틱의 forward 수익률**로 본다. 막힌 건 롱 진입이므로: 막은 틱이 평균적으로 **내렸으면 정당(②유의미)**, **올랐으면 과차단(①헛수고 후보)**. 운영 DB에서 직접 쿼리(읽기 전용, statement_timeout):
+[G]는 "얼마나 막았나"만 본다. **"그 차단이 옳았나"**는 `scan_detail`의 `entry_rejected` 행에서 **막힌 틱의 forward 수익률**로 본다. 막힌 건 롱 진입이므로: 막은 틱이 평균적으로 **내렸으면 정당(②유의미)**, **올랐으면 과차단(①헛수고 후보)**. **`analyze_strategy_pnl.py`의 `[GE]` 섹션이 이 표를 자동 출력**하므로 보통 별도 쿼리 불필요. 아래는 그 로직(임시 점검·다른 조건 확인용, 읽기 전용·statement_timeout):
 
 ```sql
 SELECT split_part(block_reason,'(',1) gate, count(*) n,
