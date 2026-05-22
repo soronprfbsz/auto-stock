@@ -74,6 +74,9 @@ class ExecutionResponse(CamelModel):
     price: int
     total_amount: int
     executed_at: str  # ISO 8601 datetime (UTC) — 프론트에서 KST 변환
+    # 매도 거래의 실현손익 (FIFO 전략별 매칭). 매수/미매칭 시 None.
+    realized_profit: int | None = None
+    realized_profit_rate: float | None = None
 
 
 class BalanceResponse(CamelModel):
