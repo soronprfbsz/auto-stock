@@ -2,7 +2,7 @@
 
 > **분석 일시: 2026-05-22 19:55 KST** (장 마감 후, filled 559건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py`)
 > 본문(요약·게이트·지표·제안·평가)은 **위 일시의 스냅샷**이며, 매 실행 시 최신 내용으로 덮어쓴다. 시간에 따른 변화·과거 수치는 각 전략의 **변경 이력**에만 누적한다.
-> 오늘 적용한 scalping config 3건(캡 enforcement 수정 878fe7a / second_pullback 5→10 / below_vwap_day 0.008→0.015)은 **다음 거래일(05-23) 엔진 재시작부터 효과** — 아래 scalping 데이터는 아직 변경 전 기준.
+> 오늘 적용한 scalping config 3건(캡 enforcement 수정 878fe7a / second_pullback 5→10 / below_vwap_day 0.008→0.015)은 **다음 거래일 2026-05-26(화)부터 효과** (05-23 토·24 일·25 공휴일 휴장, 프로젝트 `is_kr_business_day` 확인) — 아래 scalping 데이터는 아직 변경 전 기준.
 
 전략별 실거래 성과와 유의미 지표를 기록하는 살아있는 문서.
 진입 게이트·파라미터를 **어떻게 튜닝할지 판단**하는 근거로 쓴다. `strategy-tuning-analysis` 스킬로 갱신한다.
@@ -32,9 +32,9 @@
 
 | 전략 | 게이트/레버 | 분류 | 조치 | 상태 |
 |---|---|---|---|---|
-| scalping | `max_daily_entries_per_stock` 캡 | ④수정 | 인메모리 리셋 → DB 시드로 enforcement 수정 | **검증 미통과**(878fe7a 배포·instance 정상이나 05-22도 036540 7회 등 초과 → 오늘 세션엔 신코드 미적용 정황. 05-23 확정가동 후 재검증) |
-| scalping | `max_pullback_attempts_per_wave`(second_pullback) | ①헛수고 | cf.py +0.17%/건·52%승(n=63) → 완화 | **적용됨**(5→10, 효과 05-23) |
-| scalping | `below_vwap_day`(`vwap_drop_block_pct`) | ①헛수고 | cf.py +0.14%/건·50%승(n=484) → 완화 | **적용됨**(0.008→0.015, 효과 05-23·진입량↑ 모니터링) |
+| scalping | `max_daily_entries_per_stock` 캡 | ④수정 | 인메모리 리셋 → DB 시드로 enforcement 수정 | **검증 미통과**(878fe7a 배포·instance 정상이나 05-22도 036540 7회 등 초과 → 오늘 세션엔 신코드 미적용 정황. 05-26 확정가동 후 재검증) |
+| scalping | `max_pullback_attempts_per_wave`(second_pullback) | ①헛수고 | cf.py +0.17%/건·52%승(n=63) → 완화 | **적용됨**(5→10, 효과 05-26) |
+| scalping | `below_vwap_day`(`vwap_drop_block_pct`) | ①헛수고 | cf.py +0.14%/건·50%승(n=484) → 완화 | **적용됨**(0.008→0.015, 효과 05-26·진입량↑ 모니터링) |
 | scalping | `falling_knife` | ①헛수고(약) | cf.py +0.08%·43%승(n=152). 마진 얇음·낙폭보호 | 보류·관찰 |
 | scalping | `low_price`·`volume_low` | ②유지 | cf.py 시뮬 + 작고 슬리피지가 상쇄 | 완료(유지) |
 | scalping | 인트라데이 추세 게이트(no_range_bottom·strength_low·day/5min_downtrend 등) | ②유의미 | [GE] 막은 틱 평균 − | 완료(유지) |
@@ -50,7 +50,7 @@
 
 ---
 
-## scalping — 최대 손실원·악화 지속. 캡 enforcement 검증 미통과, 완화 3건 효과는 05-23부터
+## scalping — 최대 손실원·악화 지속. 캡 enforcement 검증 미통과, 완화 3건 효과는 05-26부터
 
 ### 1. 전략 요약
 184건(mock 71 / real 113), 67승 117패 **36%**, -0.25%/건, **-142,437**. real 113건 41승72패 36%·**-111,963**. 손실은 `tick_stop_loss` **61건 -259,964**(건당 -4,262)에 압도적 집중, `tick_time_exit` 62건 26% -44,749, `tick_no_momentum` 10건 -15,480. 수익은 `tick_take_profit` 15건 +88,137·`tick_be_plus_exit` 33건 +78,775. 작은 익절 vs 큰 손절 비대칭이 구조적 손실원.
@@ -58,7 +58,7 @@
 ### 2. 진입 게이트 평가
 candidate 32,984 대비 entry_rejected 72,079가 주 필터. signal 261 → entry 184. `signal_shadow` **631건**(loosen 모집단 축적 중).
 
-**재진입 캡 enforcement — 검증 미통과**: 캡=3 + DB 시드 수정(878fe7a) 배포. 진입 경로(`tick_entry`)가 쓰는 브레이커는 엔진이 시드하는 인스턴스와 동일 확인(코드 정상). 그러나 **05-22도 036540 7회(09:01~13:55), 092200 4회(~14:37), 046970·050890 6회 등 캡 초과** — 오후까지 이어진 걸 보면 엔진이 장중 여러 번 재시작(인메모리 리셋)했고 **신코드(878fe7a)가 오늘 세션엔 실효 적용 안 된 정황**. 05-23 확정가동 후 종목·일자별 진입 ≤3 유지되는지 재검증.
+**재진입 캡 enforcement — 검증 미통과**: 캡=3 + DB 시드 수정(878fe7a) 배포. 진입 경로(`tick_entry`)가 쓰는 브레이커는 엔진이 시드하는 인스턴스와 동일 확인(코드 정상). 그러나 **05-22도 036540 7회(09:01~13:55), 092200 4회(~14:37), 046970·050890 6회 등 캡 초과** — 오후까지 이어진 걸 보면 엔진이 장중 여러 번 재시작(인메모리 리셋)했고 **신코드(878fe7a)가 오늘 세션엔 실효 적용 안 된 정황**. 05-26 확정가동 후 종목·일자별 진입 ≤3 유지되는지 재검증.
 
 **[GE] 게이트 효용성** (막은 틱 forward): 정당(평균 −) — not_market_leader(-0.40)·no_range_bottom(-0.15)·strength_low(-0.11)·day_downtrend(-0.08)·5min_downtrend(-0.04)·blacklisted(-0.08)·change_low(-0.05). 과차단(평균 +) — second_pullback(+0.21)·below_vwap_day(+0.14)·falling_knife(+0.11)·low_price(+0.09)·volume_low(0.00). second_pullback·below_vwap_day는 cf.py 검증 후 완화 적용, low_price·volume_low는 슬리피지로 유지, falling_knife 보류.
 
@@ -69,13 +69,13 @@ candidate 32,984 대비 entry_rejected 72,079가 주 필터. signal 261 → entr
 - **시간대([5])**: 9시 41%·-53,408, 10시 44%·-15,911, 11시 31%·-30,465, 12~14시 전부 0% 승률(13시 -11,362·14시 -19,548).
 
 ### 4. 튜닝 조정점 제안
-1. **재진입 캡 enforcement (수정 배포·검증 미통과)**: instance 정상이나 오늘 세션에 신코드 실효 적용 안 됨(05-22 캡 초과 지속). 05-23 확정가동 후 효과 확인 — 안 되면 deploy/restart 경로 또는 시드 타이밍 재조사. 기대: 4회+ 재진입 -119,889 대부분 차단.
-2. **[GE] 과차단 게이트 완화 (①헛수고) — 적용 완료**: second_pullback `max_pullback_attempts_per_wave` 5→10, below_vwap_day `vwap_drop_block_pct` 0.008→0.015 (둘 다 cf.py 청산룰 시뮬 +0.14~0.17%/건). 효과 05-23부터, 진입량·손익 모니터링. falling_knife는 보류.
+1. **재진입 캡 enforcement (수정 배포·검증 미통과)**: instance 정상이나 오늘 세션에 신코드 실효 적용 안 됨(05-22 캡 초과 지속). 05-26 확정가동 후 효과 확인 — 안 되면 deploy/restart 경로 또는 시드 타이밍 재조사. 기대: 4회+ 재진입 -119,889 대부분 차단.
+2. **[GE] 과차단 게이트 완화 (①헛수고) — 적용 완료**: second_pullback `max_pullback_attempts_per_wave` 5→10, below_vwap_day `vwap_drop_block_pct` 0.008→0.015 (둘 다 cf.py 청산룰 시뮬 +0.14~0.17%/건). 효과 05-26부터, 진입량·손익 모니터링. falling_knife는 보류.
 3. **호가 임계값 — 현행 유지(②)**: cf.py상 imbalance 1.3 상향 미개선. range_position·exec_strength는 표본 더 축적 후 재판정.
 4. **연속손절·재진입 쿨다운 영속화 (후보)**: 인메모리라 재시작 리셋 → #1과 동일 방식 영속화.
 
 ### 5. 전략 자체 평가
-누적 -142K로 **최대 손실 전략, 악화 지속**. 1차 관문은 캡 enforcement 실효(05-23 검증) + 완화 3건 효과. 모두 적용·검증된 뒤 재평가하고, 양(+)전환 안 되면 new-scalping(별도) 전환 검토.
+누적 -142K로 **최대 손실 전략, 악화 지속**. 1차 관문은 캡 enforcement 실효(05-26 검증) + 완화 3건 효과. 모두 적용·검증된 뒤 재평가하고, 양(+)전환 안 되면 new-scalping(별도) 전환 검토.
 
 **변경 이력**
 - 2026-05-15 14일 분석으로 헛수고 게이트 7개 완화(가장 무용: `max_pullback_attempts_per_wave`).
