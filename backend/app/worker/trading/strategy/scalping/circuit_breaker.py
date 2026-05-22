@@ -73,6 +73,16 @@ class TickCircuitBreaker:
         if max_daily_entries_per_stock is not None:
             self._max_daily_entries_per_stock = max(0, int(max_daily_entries_per_stock))
 
+    def seed_daily_entries(self, counts: dict[str, int]) -> None:
+        """엔진 재시작 시 당일 종목별 진입 횟수를 DB 집계로 복원한다.
+
+        `_stock_daily_entries`는 인메모리라 트레이딩 엔진이 장중 재시작하면 0으로 리셋돼
+        max_daily_entries_per_stock 캡이 무력화된다(같은 종목 재진입 난타). 시작 시 오늘 체결된
+        매수 건수로 시드해 재시작과 무관하게 일일 캡이 유지되도록 한다. 누적이 아니라 대체.
+        """
+        self._stock_daily_entries = {code: int(n) for code, n in counts.items() if n}
+        self._daily_entries = sum(self._stock_daily_entries.values())
+
     def _end_of_day(self, now: datetime) -> datetime:
         """당일 15:30 (KST). 이미 지났으면 다음날 09:00."""
         eod = now.replace(
