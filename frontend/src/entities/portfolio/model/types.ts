@@ -26,6 +26,8 @@ export interface Execution {
     price: number;
     totalAmount: number;
     executedAt: string;
+    realizedProfit: number | null;
+    realizedProfitRate: number | null;
 }
 
 export interface BalanceItem {

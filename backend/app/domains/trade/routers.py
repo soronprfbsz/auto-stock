@@ -30,6 +30,11 @@ async def get_trades(
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
     trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code, strategy_type)
+
+    # 페이지 내 매도 거래의 실현손익 (관련 종목 전체 이력 FIFO 매칭)
+    sell_codes = {t.stock_code for t in trades if t.side == "sell"}
+    pnl_by_trade_id, _ = await service.compute_sell_pnl(sell_codes)
+
     items = [
         TradeResponse(
             id=t.id,
@@ -47,6 +52,10 @@ async def get_trades(
             kis_order_no=t.kis_order_no,
             executed_at=t.executed_at,
             created_at=t.created_at,
+            realized_profit=pnl_by_trade_id.get(t.id, {}).get("profit") if t.side == "sell" else None,
+            realized_profit_rate=(
+                round(pnl_by_trade_id[t.id]["rate"] * 100, 2) if t.side == "sell" and t.id in pnl_by_trade_id else None
+            ),
         )
         for t in trades
     ]

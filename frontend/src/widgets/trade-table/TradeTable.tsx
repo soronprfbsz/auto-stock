@@ -6,6 +6,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { portfolioApi } from "@/entities/portfolio";
 import { tradeApi } from "@/entities/trade";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
+import { PnlText } from "@/shared/ui/PnlText";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
@@ -65,6 +66,8 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
     executedAt: t.executedAt ?? t.createdAt,
     strategyType: t.strategyType,
     tradeReason: t.tradeReason,
+    realizedProfit: t.realizedProfit,
+    realizedProfitRate: t.realizedProfitRate,
   });
 
   let executions;
@@ -130,7 +133,12 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                 </div>
                 <div className="flex items-center justify-between gap-3 mt-2 text-[11px]">
                   <span className="num text-text-3">{e.executedAt ? formatDateTime(e.executedAt) : "-"}</span>
-                  <span className="num text-text-2">{formatKrw(e.totalAmount)}</span>
+                  <div className="flex items-center gap-2">
+                    {e.side === "sell" && e.realizedProfit != null && (
+                      <PnlText profit={e.realizedProfit} rate={e.realizedProfitRate} className="text-[11px]" />
+                    )}
+                    <span className="num text-text-2">{formatKrw(e.totalAmount)}</span>
+                  </div>
                 </div>
               </div>
             ))}
@@ -147,6 +155,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                   <th className="text-right whitespace-nowrap hidden sm:table-cell">수량</th>
                   <th className="text-right whitespace-nowrap">가격</th>
                   <th className="text-right whitespace-nowrap hidden md:table-cell">금액</th>
+                  <th className="text-right whitespace-nowrap">손익</th>
                 </tr>
               </thead>
               <tbody>
@@ -180,6 +189,13 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                     </td>
                     <td className="text-right num font-medium whitespace-nowrap hidden md:table-cell">
                       {formatKrw(e.totalAmount)}
+                    </td>
+                    <td className="text-right num whitespace-nowrap">
+                      {e.side === "sell" && e.realizedProfit != null ? (
+                        <PnlText profit={e.realizedProfit} rate={e.realizedProfitRate} className="text-[11px]" />
+                      ) : (
+                        <span className="text-text-3">-</span>
+                      )}
                     </td>
                   </tr>
                 ))}

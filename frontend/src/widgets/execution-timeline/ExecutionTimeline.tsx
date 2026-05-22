@@ -9,6 +9,7 @@ import { type Trade } from "@/entities/trade/model/types";
 import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { StrategyChip } from "@/shared/ui/StrategyChip";
+import { PnlText } from "@/shared/ui/PnlText";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 
 const PAGE_SIZE = 10;
@@ -24,6 +25,8 @@ interface Row {
   totalAmount: number;
   strategyType: string | null;
   tradeReason: string | null;
+  realizedProfit: number | null;
+  realizedProfitRate: number | null;
 }
 
 function mergeRows(kis: Execution[] | undefined, db: Trade[] | undefined): Row[] {
@@ -41,6 +44,8 @@ function mergeRows(kis: Execution[] | undefined, db: Trade[] | undefined): Row[]
       totalAmount: e.totalAmount,
       strategyType: e.strategyType,
       tradeReason: e.tradeReason,
+      realizedProfit: e.realizedProfit,
+      realizedProfitRate: e.realizedProfitRate,
     });
   }
 
@@ -63,6 +68,8 @@ function mergeRows(kis: Execution[] | undefined, db: Trade[] | undefined): Row[]
       totalAmount: t.totalAmount,
       strategyType: t.strategyType,
       tradeReason: t.tradeReason,
+      realizedProfit: t.realizedProfit,
+      realizedProfitRate: t.realizedProfitRate,
     });
   }
 
@@ -141,6 +148,9 @@ export function ExecutionTimeline() {
                           {formatQuantity(r.quantity)} × {formatKrw(r.price)}
                         </span>
                         <span className="text-[13px] font-bold num">{formatKrw(r.totalAmount)}</span>
+                        {r.side === "sell" && r.realizedProfit != null && (
+                          <PnlText profit={r.realizedProfit} rate={r.realizedProfitRate} className="text-[10px] mt-0.5" />
+                        )}
                       </div>
                     </div>
                     <div className="min-w-0 mt-1">
@@ -184,6 +194,9 @@ export function ExecutionTimeline() {
                         {formatQuantity(r.quantity)} × {formatKrw(r.price)}
                       </p>
                       <p className="text-[14px] font-bold num">{formatKrw(r.totalAmount)}</p>
+                      {r.side === "sell" && r.realizedProfit != null && (
+                        <PnlText profit={r.realizedProfit} rate={r.realizedProfitRate} className="text-[11px]" />
+                      )}
                     </div>
                   </div>
                 </li>

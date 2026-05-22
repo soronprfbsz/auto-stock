@@ -21,6 +21,9 @@ class TradeResponse(CamelModel):
     kis_order_no: str | None = None
     executed_at: datetime | None = None
     created_at: datetime
+    # 매도 거래의 실현손익 (FIFO 전략별 매칭). 매수/미매칭 시 None.
+    realized_profit: int | None = None
+    realized_profit_rate: float | None = None
 
 
 class TradeStatsResponse(CamelModel):

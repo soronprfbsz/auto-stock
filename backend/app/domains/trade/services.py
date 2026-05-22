@@ -308,10 +308,31 @@ class TradeService:
                         "rate": rate,
                         "created_at": t.created_at,
                         "sell_trade_id": t.id,
+                        "kis_order_no": getattr(t, "kis_order_no", None),
                     }
                 )
 
         return results
+
+    async def compute_sell_pnl(self, stock_codes: set[str]) -> tuple[dict[str, dict], dict[str, dict]]:
+        """매도 거래별 실현손익 맵 — 종목 집합 전체 이력을 FIFO 매칭하여 산출.
+
+        반환: (by_trade_id, by_kis_order_no). 각 값은 {"profit": int, "rate": float}.
+        rate는 비율(소수). 전략별 독립 매칭이므로 같은 종목 다른 전략의 매수가 섞이지 않는다.
+        """
+        if not stock_codes:
+            return {}, {}
+        trades = await self._repo.get_filled_trades_by_stock_codes(stock_codes)
+        matches = self._fifo_match(trades)
+        by_trade_id: dict[str, dict] = {}
+        by_kis_order_no: dict[str, dict] = {}
+        for m in matches:
+            pnl = {"profit": m["profit"], "rate": m["rate"]}
+            if m.get("sell_trade_id"):
+                by_trade_id[m["sell_trade_id"]] = pnl
+            if m.get("kis_order_no"):
+                by_kis_order_no[m["kis_order_no"]] = pnl
+        return by_trade_id, by_kis_order_no
 
     @staticmethod
     def _calc_profit_stats_from_matches(matches: list[dict]) -> tuple[int, int, int, list[float]]:

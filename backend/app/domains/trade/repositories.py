@@ -58,6 +58,19 @@ class TradeRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_filled_trades_by_stock_codes(self, stock_codes: set[str]) -> list[Trade]:
+        """종목 집합의 전체 체결 거래 — FIFO 손익 매칭용 (시계열 매수/매도 전체 필요)."""
+        if not stock_codes:
+            return []
+        result = await self._db.execute(
+            select(Trade).where(
+                Trade.status.in_(_EXEC_STATUSES),
+                Trade.trading_mode == self._trading_mode,
+                Trade.stock_code.in_(stock_codes),
+            )
+        )
+        return list(result.scalars().all())
+
     async def get_filled_trades_by_period(
         self,
         period_filter=None,

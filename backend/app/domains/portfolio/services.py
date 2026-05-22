@@ -386,6 +386,14 @@ class PortfolioService:
                 if r.stock_code not in stock_trade_map:
                     stock_trade_map[r.stock_code] = (r.strategy_type, r.trade_reason)
 
+        # 매도 체결의 실현손익 맵 (kis_order_no 기준, 전략별 FIFO)
+        pnl_by_order_no: dict[str, dict] = {}
+        if db:
+            from app.domains.trade.services import TradeService
+
+            sell_codes = {e.stock_code for e in executions if e.side == "sell"}
+            _, pnl_by_order_no = await TradeService(db, trading_mode=mode).compute_sell_pnl(sell_codes)
+
         from app.common.market.timezone import KST as _KST
 
         today_kst = datetime.now(_KST).strftime("%Y-%m-%d")
@@ -401,6 +409,7 @@ class PortfolioService:
                     executed_at_str = kst_dt.astimezone(timezone.utc).isoformat()
                 except ValueError:
                     executed_at_str = ""
+            pnl = pnl_by_order_no.get(e.order_no) if e.side == "sell" else None
             items.append(
                 ExecutionResponse(
                     order_no=e.order_no,
@@ -413,6 +422,8 @@ class PortfolioService:
                     price=e.price,
                     total_amount=e.total_amount,
                     executed_at=executed_at_str,
+                    realized_profit=pnl["profit"] if pnl else None,
+                    realized_profit_rate=round(pnl["rate"] * 100, 2) if pnl else None,
                 )
             )
         return items
@@ -436,8 +447,17 @@ class PortfolioService:
             )
             .order_by(Trade.created_at.desc())
         )
+        trades = list(result.scalars().all())
+
+        # 매도 거래의 실현손익 맵 (trade.id 기준, 전략별 FIFO)
+        from app.domains.trade.services import TradeService
+
+        sell_codes = {t.stock_code for t in trades if t.side == "sell"}
+        pnl_by_trade_id, _ = await TradeService(db, trading_mode=mode).compute_sell_pnl(sell_codes)
+
         items: list[ExecutionResponse] = []
-        for t in result.scalars().all():
+        for t in trades:
+            pnl = pnl_by_trade_id.get(t.id) if t.side == "sell" else None
             items.append(
                 ExecutionResponse(
                     order_no=t.kis_order_no or "",
@@ -452,6 +472,8 @@ class PortfolioService:
                     executed_at=t.executed_at.isoformat()
                     if t.executed_at
                     else (t.created_at.isoformat() if t.created_at else ""),
+                    realized_profit=pnl["profit"] if pnl else None,
+                    realized_profit_rate=round(pnl["rate"] * 100, 2) if pnl else None,
                 )
             )
         return items

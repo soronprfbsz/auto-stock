@@ -21,6 +21,8 @@ export interface Trade {
     kisOrderNo: string | null;
     executedAt: string | null;
     createdAt: string;
+    realizedProfit: number | null;
+    realizedProfitRate: number | null;
 }
 
 export interface DailyPnl {
