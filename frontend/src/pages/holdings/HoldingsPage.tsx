@@ -7,6 +7,8 @@ import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { useLivePrices } from "@/shared/hooks/useLivePrices";
+import { applyLivePrice } from "@/shared/lib/apply-live-price";
 
 interface HoldingDetail {
   stockCode: string;
@@ -36,9 +38,14 @@ export function Component() {
   });
 
   const isLoading = isDetailLoading;
-  const items = details ?? [];
+  const rawItems = details ?? [];
 
-  // 보유종목만의 평가금액/손익 (계좌 전체가 아닌 보유종목 합계)
+  // 실시간 현재가 (/ticks WS) → 행마다 currentPrice/평가금액/손익 즉시 갱신.
+  // WS 가격 없으면 REST 값(currentPrice) 그대로.
+  const livePrices = useLivePrices(rawItems.map((h) => h.stockCode));
+  const items = rawItems.map((h) => applyLivePrice(h, livePrices[h.stockCode]));
+
+  // 보유종목만의 평가금액/손익 (계좌 전체가 아닌 보유종목 합계) — live 적용 후 재계산
   const holdingsEval = items.reduce((sum, h) => sum + h.evalAmount, 0);
   const holdingsPnl = items.reduce((sum, h) => sum + h.profitLoss, 0);
   const holdingsCostBasis = items.reduce((sum, h) => sum + (h.averagePrice * h.quantity), 0);

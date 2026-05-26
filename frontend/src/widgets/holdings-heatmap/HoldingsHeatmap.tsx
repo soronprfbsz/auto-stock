@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { portfolioApi } from "@/entities/portfolio";
@@ -7,7 +6,8 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
 import { PnlText } from "@/shared/ui/PnlText";
 import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
-import { WS_BASE_URL } from "@/shared/config/constants";
+import { useLivePrices } from "@/shared/hooks/useLivePrices";
+import { applyLivePrice } from "@/shared/lib/apply-live-price";
 
 function tileColor(profitRate: number): string {
   const intensity = Math.min(1, Math.abs(profitRate) / 16);
@@ -26,26 +26,7 @@ export function HoldingsHeatmap() {
 
   const items = data?.items ?? [];
   // 실시간 현재가 (stock_code → price). /ticks WS로 갱신, 없으면 REST 값 사용.
-  const [livePrices, setLivePrices] = useState<Record<string, number>>({});
-  const codesKey = items.map((h) => h.stockCode).join(",");
-
-  useEffect(() => {
-    if (!codesKey) return;
-    const codes = new Set(codesKey.split(","));
-    const ws = new WebSocket(`${WS_BASE_URL}/ticks`);
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (!codes.has(msg.stock_code)) return;
-        const price = Number(msg.current_price);
-        if (!price) return;
-        setLivePrices((prev) => (prev[msg.stock_code] === price ? prev : { ...prev, [msg.stock_code]: price }));
-      } catch {
-        /* ignore parse errors */
-      }
-    };
-    return () => ws.close();
-  }, [codesKey]);
+  const livePrices = useLivePrices(items.map((h) => h.stockCode));
 
   const totalCost = items.reduce((s, h) => s + h.averagePrice * h.quantity, 0) || 1;
 
@@ -61,14 +42,10 @@ export function HoldingsHeatmap() {
         <EmptyState message="보유 종목이 없습니다" />
       ) : (
         <div className="flex flex-wrap gap-1.5 p-3" style={{ minHeight: 230 }}>
-          {items.map((h) => {
+          {items.map((raw) => {
+            const h = applyLivePrice(raw, livePrices[raw.stockCode]);
             const weight = (h.averagePrice * h.quantity) / totalCost;
-            // 실시간 틱이 있으면 평가손익 재계산, 없으면 REST 값 사용
-            const live = livePrices[h.stockCode];
-            const evalAmount = live ? live * h.quantity : h.evalAmount;
-            const profitLoss = live ? (live - h.averagePrice) * h.quantity : h.profitLoss;
-            const profitRate =
-              live && h.averagePrice ? ((live - h.averagePrice) / h.averagePrice) * 100 : h.profitRate;
+            const { evalAmount, profitLoss, profitRate } = h;
             return (
               <button
                 key={h.stockCode}
