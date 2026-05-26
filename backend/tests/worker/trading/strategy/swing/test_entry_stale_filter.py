@@ -57,6 +57,7 @@ def _make_engine(*, db_session, strategy_type: str = "swing") -> SwingEngine:
     eng._db = db_session
     eng._strategy_type = strategy_type
     eng._is_rsi_momentum = strategy_type == "swing_rsi_momentum"
+    eng._is_ma20_pullback = strategy_type == "swing_ma20_pullback"
     eng._trading_mode = "mock"
     eng._order_manager = object()  # 진입 SQL 까지만 진입하면 되므로 sentinel
     eng._cfg = {"max_holdings": 5}

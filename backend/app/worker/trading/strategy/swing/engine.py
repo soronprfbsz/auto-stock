@@ -132,6 +132,11 @@ class SwingEngine(EngineBase):
         else:
             self._is_rsi_momentum = False
 
+        # swing_ma20_pullback: MA20 ±2% + 양봉 반등 + 거래량 1.3× 신호 (백테스트 2026-05-26).
+        # RsiMomentumScanService와 동일한 일봉 스캔 + 진입 흐름을 재사용하므로 별도 scorer는
+        # ScanService 내부에 둔다. 시장 레짐 캐시는 RSI 전용 — MA20은 normal로 남아 multiplier=1.0.
+        self._is_ma20_pullback = self._strategy_type == "swing_ma20_pullback"
+
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
@@ -270,7 +275,12 @@ class SwingEngine(EngineBase):
                 error=str(e),
             )
         await self._restore_partial_done()
-        strategy_label = "스윙(RSI)" if self._is_rsi_momentum else "스윙(공시)"
+        if self._is_rsi_momentum:
+            strategy_label = "스윙(RSI)"
+        elif self._is_ma20_pullback:
+            strategy_label = "스윙(MA20)"
+        else:
+            strategy_label = "스윙(공시)"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
 
         # 매수 윈도우 catchup — 늦은 시작/재기동으로 09:45~10:30 윈도우를 놓친
@@ -309,9 +319,9 @@ class SwingEngine(EngineBase):
                     )
 
                 # 분석 시간:
-                #   - RSI 모멘텀: 15:40~15:50 (장 마감 후 일봉 데이터로 RSI 계산)
+                #   - RSI 모멘텀 / MA20 눌림목: 15:40~15:50 (장 마감 후 일봉 분석)
                 #   - 공시: 16:00~16:05 (장 마감 후 DART 공시 수집)
-                if self._is_rsi_momentum:
+                if self._is_rsi_momentum or self._is_ma20_pullback:
                     analysis_hour, analysis_min_start, analysis_min_end = 15, 40, 50
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
@@ -339,6 +349,15 @@ class SwingEngine(EngineBase):
                     # 14:00~14:10 청산 체크
                     elif hour == 14 and minute < 10:
                         await self._rsi_momentum_check_exits()
+                        await asyncio.sleep(300)
+                        continue
+                elif self._is_ma20_pullback:
+                    if _SWING_ENTRY_START_MIN <= now_min < _SWING_ENTRY_END_MIN:
+                        await self._ma20_pullback_entry()
+                        self._entry_attempted_today = today
+                    # 14:00~14:10 기본 청산(_check_exits, exit_rules 기반 TP/SL/max_hold)
+                    elif hour == 14 and minute < 10:
+                        await self._check_exits()
                         await asyncio.sleep(300)
                         continue
                 else:
@@ -445,6 +464,8 @@ class SwingEngine(EngineBase):
         )
         if self._is_rsi_momentum:
             await self._rsi_momentum_entry()
+        elif self._is_ma20_pullback:
+            await self._ma20_pullback_entry()
         else:
             await self._check_emergency_stop()
             await self._conditional_entry()
@@ -455,6 +476,9 @@ class SwingEngine(EngineBase):
     async def _daily_analysis(self) -> None:
         if self._is_rsi_momentum:
             await self._rsi_momentum_scan()
+            return
+        if self._is_ma20_pullback:
+            await self._ma20_pullback_scan()
             return
 
         from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
@@ -480,6 +504,25 @@ class SwingEngine(EngineBase):
             self._rsi_market_regime = svc._market_regime
             self._rsi_regime_date = datetime.now(KST).strftime("%Y-%m-%d")
 
+    async def _ma20_pullback_scan(self) -> None:
+        """MA20 ±2% + 양봉 반등 + 거래량 1.3× 스캔 — 장 마감 후 (15:40~).
+
+        백테스트 shadow_vpvr_strategies.entry_ma20_pullback 룰 운영 적용.
+        """
+        from app.worker.trading.strategy.swing.ma20_pullback_scan_service import (
+            Ma20PullbackScanService,
+        )
+
+        svc = Ma20PullbackScanService(self._db, self._redis, self._cfg)
+        await svc.run()
+
+    async def _ma20_pullback_entry(self) -> None:
+        """MA20 눌림목 진입 — _rsi_momentum_entry를 [MA20눌림목] 태그로 재사용."""
+        await self._rsi_momentum_entry(
+            candidate_tag="[MA20눌림목]",
+            trade_reason="MA20눌림목",
+        )
+
     async def _get_vkospi(self, kis_stock: "KisDomesticStock") -> float | None:
         """VKOSPI(코스피변동성지수) 현재값 조회. 실패 시 None 반환."""
         try:
@@ -489,10 +532,20 @@ class SwingEngine(EngineBase):
         except Exception:
             return None
 
-    async def _rsi_momentum_entry(self) -> None:
-        """RSI 모멘텀 진입 — 09:10~09:20 (전날 스캔 후보 진입)
+    async def _rsi_momentum_entry(
+        self,
+        candidate_tag: str = "[RSI모멘텀",
+        trade_reason: str = "RSI모멘텀",
+    ) -> None:
+        """일봉 스윙 신호 후보 진입 — 09:45~10:30 윈도우.
 
-        jabberw0ckee 전략 적용:
+        Disclosure.report_nm에 candidate_tag가 포함된 후보를 가져와 매수한다.
+        RSI 모멘텀(default)과 MA20 눌림목(swing_ma20_pullback)이 동일 진입 흐름을 공유.
+
+        시장 레짐 분기는 _rsi_market_regime 캐시 기반 — RSI 스캔에서만 채워지므로
+        MA20 호출 시에는 항상 'normal' → multiplier=1.0 (보수 동작).
+
+        jabberw0ckee 전략 적용 (RSI 호출 경로):
           - 시장 레짐이 crisis면 진입 보류
           - elevated면 포지션 축소(50%)
           - normal이면 풀 포지션
@@ -516,8 +569,8 @@ class SwingEngine(EngineBase):
             .all()
         )
 
-        # RSI 모멘텀 후보만 필터 ([RSI모멘텀] 태그)
-        rsi_candidates = [c for c in candidates if c.report_nm and "[RSI모멘텀" in c.report_nm]
+        # candidate_tag로 후보 필터 (RSI 또는 MA20 등 스윙 일봉 신호 식별)
+        rsi_candidates = [c for c in candidates if c.report_nm and candidate_tag in c.report_nm]
         if not rsi_candidates:
             return
 
@@ -734,7 +787,7 @@ class SwingEngine(EngineBase):
                     0,
                     estimated_price=current_price,
                     stock_name=candidate.corp_name,
-                    trade_reason="RSI모멘텀",
+                    trade_reason=trade_reason,
                 )
                 if trade.status in BUY_SUCCESS_STATUSES:
                     await self._portfolio.update_after_buy(
@@ -777,7 +830,7 @@ class SwingEngine(EngineBase):
                         regime=self._rsi_market_regime,
                     )
                     await send_telegram(
-                        f"[RSI모멘텀 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
+                        f"[{trade_reason} 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
                         f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
                         f"  점수: {score}/100 | 포지션: {position_ratio:.0%}\n"
                         f"  {candidate.report_nm[:50]}"
