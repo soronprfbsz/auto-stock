@@ -110,7 +110,7 @@ VPVR 계산: 60일 lookback·50 bin·일봉 volume을 high~low 사이 균등 분
 - 2026-05 단월 -1.59M은 noise일 수도, 신호 셰이프 시작일 수도. 6개월 추가 운영 데이터 필요.
 
 ### 도입 결정 (2026-05-26)
-- **MA20 눌림목 → 소규모 신규 운영 도입 결정** (사용자 컨펌). 신규 strategy_type `swing_ma20_pullback` 추가, 비중 0.05~0.1, scan_universe_limit=100. 운영 도입 작업 완료 시 strategy-tuning.md로 이관 예정.
+- **✅ MA20 눌림목 → 운영 도입 완료 (2026-05-26)**. 신규 strategy_type `swing_ma20_pullback` 코드/시드/Alembic 머지 완료. **운영값**: 비중 0.10·max_holdings 7·universe 100·min_score 30·is_active=True 즉시 가동. 1차 도입은 AI 평가 생략(Scorer만), `MA20_PULLBACK_PROMPT`는 ai_advisor에 등록만 됨(향후 통합 검토). 실거래 표본 1~2개월 누적 후 strategy-tuning.md 본문 섹션 이관 예정.
 - **VPVR VAL Reversal → 보류**: 단순 일봉 추정으로는 한계. 분봉 데이터 누적 후 재시도 검토.
 - **BB+RSI → 보류**: 최근 6개월 적자, 시장 환경 의존성 명확.
 - 스크립트: `.claude/skills/strategy-tuning-analysis/scripts/shadow_vpvr_strategies.py`
