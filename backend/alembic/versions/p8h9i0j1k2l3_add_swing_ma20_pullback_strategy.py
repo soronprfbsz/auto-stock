@@ -77,11 +77,16 @@ _CONFIG = {
 
 def upgrade() -> None:
     config_json = json.dumps(_CONFIG, ensure_ascii=False).replace("'", "''")
+    # id 컬럼은 모델에 Python-side default(uuid4)만 있어 raw SQL INSERT에서는 NULL이 된다.
+    # Postgres 내장 gen_random_uuid()로 채운다. 후속 마이그레이션 q9i0j1k2l3m4가
+    # ALTER COLUMN id SET DEFAULT gen_random_uuid()로 영구화하므로 이후 마이그레이션부터는
+    # id 명시 없이도 동작하지만, 이 마이그레이션은 그 ALTER 이전 단계라 명시한다.
     op.execute(f"""
         INSERT INTO strategy_config (
-            name, display_name, category, color, sort_order, scan_tag, is_active, config
+            id, name, display_name, category, color, sort_order, scan_tag, is_active, config
         )
         VALUES (
+            gen_random_uuid(),
             'swing_ma20_pullback_strategy',
             '스윙(MA20)',
             'strategy',
