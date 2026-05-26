@@ -41,7 +41,7 @@
 | scalping | 시초가 추세 게이트 warmup skip(`trend_gate_warmup_min`) | ③도입 | **09:00~09:30 한정 cf.py 정밀검증: day_downtrend(+0.83%·81%TP, n=32)·strength_low(+0.28%·52%, n=128)·below_vwap_day(+0.20%·48%, n=61)·5min_downtrend(+0.18%·46%, n=24) 모두 시뮬 + → 시초가 후 30분간 4게이트 skip** | **적용됨**(커밋 fe2af45 + config 0→30, 효과 다음 거래일 재시작) |
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | cf.py 1.3 상향 미개선(★≈1.39) | 관찰(표본 작음) |
 | scalping | `exec_strength` 하한 | ③도입? | cf.py ≥~140서 + (46%, n=13) | 관찰(표본 작음) |
-| scalping | `loss_streak`/`reentry` 쿨다운 | ④수정 | 인메모리 리셋 → 영속화 | 후보 |
+| scalping | `loss_streak`/`reentry` 쿨다운 분류·영속화 | ④수정 | (1) time_exit·no_momentum·be_plus·trailing이 record_loss/profit 매칭 밖이라 streak 갱신 누락(027360 아주IB투자 2026-05-26 3회 진입·3회 손해 사례) → classify_exit_reason 분류기로 확장. (2) 인메모리 streak·last_entry → DB sell trade 역순 walk·last buy로 시드 영속화 | **적용됨**(커밋 28f8181, 효과 다음 거래일 재시작) |
 | pullback | `high_change_max` 0.20→0.18 | ②유의미 | 고 tercile 29% → 강화 | 제안 |
 | daytrading | `volume_ratio` 상한 | ②유의미 | 고 tercile 25%(저50/중70, n=30) → 고volume_ratio 감점/차단 강화 | 제안(신뢰선 근접) |
 | daytrading | 14시 진입 | ③도입 | 14시 17%·-12,481(13시는 +로 개선) → 14시만 제한 | 제안(진입시각 재분석) |
@@ -88,6 +88,7 @@ candidate 32,984 대비 entry_rejected 72,079가 주 필터. signal 261 → entr
 - 2026-05-22 cf.py 정밀검증: second_pullback +0.17%(n=63) → `max_pullback_attempts_per_wave` 5→10 완화; below_vwap_day +0.14%(n=484) → `vwap_drop_block_pct` 0.008→0.015 완화; low_price·volume_low → 슬리피지 상쇄로 유지; falling_knife → 보류.
 - 2026-05-22 카운터팩추얼 라벨 0→171건(15.9%). imbalance 1.3 상향 미개선 → 상향 제안 철회.
 - 2026-05-26 시초가 09:00~09:30 차단 사유 분석 → 직접 원인은 `low_tick_rate`(전체 차단의 55%, warmup 윈도우 채워지기 전 발동, [GE]상 -0.14%로 약 정당). 그러나 같은 시간대에서 **day_downtrend·5min_downtrend·strength_low·below_vwap_day가 모두 막은 틱 청산룰 시뮬 +(과차단)** → 시초가 warmup 데이터 부족 헛발동. **`trend_gate_warmup_min` 신규 도입(tick_evaluator + config) 0→30 적용**(커밋 fe2af45). 시초가 후 30분간 4게이트 skip, 효과 다음 거래일 재시작 후.
+- 2026-05-26 027360 아주IB투자 사례(3회 진입·3회 손해) 조사 → engine `_on_exit_result`가 `stop_loss`·`take_profit` 부분 매치만 사용해 **tick_time_exit·tick_no_momentum·tick_be_plus·tick_trailing이 record_loss/profit 호출 누락** → 연속손절 streak이 갱신 안 돼 cooldown(2회 15분, 3회 30분) 사실상 무력화 확인. **`classify_exit_reason` 분류기 도입 + `seed_loss_streaks`/`seed_last_entry_ts`로 영속화(엔진 재시작 시 오늘 sell trade 역순으로 streak 복원)**(커밋 28f8181). 효과 다음 거래일 재시작 후.
 - 승률 추이: 2026-05-18 ~49% → 05-21 39% → 05-22 36%(누적 악화).
 
 ---
