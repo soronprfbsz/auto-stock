@@ -88,6 +88,10 @@ async def _route_scan(
         from app.domains.setting.routers import _run_rsi_scan
 
         scan_resp = await _run_rsi_scan(db, redis, config)
+    elif strategy_type == "swing_ma20_pullback":
+        from app.domains.setting.routers import _run_ma20_pullback_scan
+
+        scan_resp = await _run_ma20_pullback_scan(db, redis, config)
     elif strategy_type == "swing":
         from app.domains.setting.routers import _run_disclosure_scan
 
