@@ -157,6 +157,11 @@ DEFAULT_MIN_PRICE = 0  # 0 = 비활성. 권장: 3000 (3000원 미만 차단)
 DEFAULT_LUNCH_PAUSE_START_HHMM = 0  # 0 = 비활성. 운영 권장: 1115
 DEFAULT_LUNCH_PAUSE_END_HHMM = 0  # 0 = 비활성. 운영 권장: 1330 (오후장 재개)
 
+# 시초가 후 N분간 추세 게이트(day/5min_downtrend·strength_low·below_vwap) skip — warmup 데이터 부족
+# 으로 시초가에 헛발동하는 게이트들을 건너뛴다(09:00~09:30 한정 [GE] cf.py 검증으로 과차단 확인).
+# 0 = 비활성. 운영 권장: 30 (KST 09:00~09:30).
+DEFAULT_TREND_GATE_WARMUP_MIN = 0
+
 # ── Shadow capture 임계값 (Task 2 에서 signal_shadow 필터에 사용) ────────────
 SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
 SHADOW_RANGE_CEIL = 0.6  # near-miss 기록 range_position 상한
@@ -256,6 +261,7 @@ class TickEventEvaluator:
         min_price: int = DEFAULT_MIN_PRICE,
         lunch_pause_start_hhmm: int = DEFAULT_LUNCH_PAUSE_START_HHMM,
         lunch_pause_end_hhmm: int = DEFAULT_LUNCH_PAUSE_END_HHMM,
+        trend_gate_warmup_min: int = DEFAULT_TREND_GATE_WARMUP_MIN,
         blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         self._min_signals = min_signals
@@ -279,6 +285,7 @@ class TickEventEvaluator:
         self._min_price = max(0, int(min_price))
         self._lunch_pause_start_hhmm = max(0, int(lunch_pause_start_hhmm))
         self._lunch_pause_end_hhmm = max(0, int(lunch_pause_end_hhmm))
+        self._trend_gate_warmup_min = max(0, int(trend_gate_warmup_min))
         self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
@@ -332,6 +339,7 @@ class TickEventEvaluator:
         min_price: int | None = None,
         lunch_pause_start_hhmm: int | None = None,
         lunch_pause_end_hhmm: int | None = None,
+        trend_gate_warmup_min: int | None = None,
         blacklist_ttl_min: dict[str, int] | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
@@ -370,6 +378,8 @@ class TickEventEvaluator:
             self._lunch_pause_start_hhmm = max(0, int(lunch_pause_start_hhmm))
         if lunch_pause_end_hhmm is not None:
             self._lunch_pause_end_hhmm = max(0, int(lunch_pause_end_hhmm))
+        if trend_gate_warmup_min is not None:
+            self._trend_gate_warmup_min = max(0, int(trend_gate_warmup_min))
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
                 if k in self._blacklist_ttl_min:
@@ -623,6 +633,19 @@ class TickEventEvaluator:
         hhmm = ref.hour * 100 + ref.minute
         return _is_in_lunch_pause(hhmm, self._lunch_pause_start_hhmm, self._lunch_pause_end_hhmm)
 
+    def is_in_open_warmup(self, now: datetime | None = None) -> bool:
+        """시초가 후 추세 게이트 warmup 구간(KST 09:00 + N분) 여부.
+
+        day/5min_downtrend·strength_low·below_vwap 게이트는 분봉·VWAP·체결강도 baseline이
+        쌓이기 전엔 헛발동(09:00~09:30 [GE] cf.py 검증: 막은 틱 시뮬 +0.18~+0.83%/건).
+        이 구간엔 호출부에서 해당 게이트를 skip한다. `trend_gate_warmup_min`=0이면 항상 False.
+        """
+        if self._trend_gate_warmup_min <= 0:
+            return False
+        ref = now or datetime.now(KST)
+        minutes_since_open = (ref.hour - 9) * 60 + ref.minute  # KST 시초가 09:00 기준
+        return 0 <= minutes_since_open < self._trend_gate_warmup_min
+
     def blacklist_snapshot(self) -> list[dict]:
         """활성 블랙리스트 종목 목록 (UI/모니터링용). expires_at은 ISO 문자열."""
         now = datetime.now(KST)
@@ -731,7 +754,7 @@ class TickEventEvaluator:
         # 둘 다 만족해야 차단(AND). 하나만 위반이면 "눌림목" 으로 간주하고 통과.
         day_high = self._day_high.get(stock_code, 0)
         day_open = self._day_open.get(stock_code, 0.0)
-        if day_high > 0 and day_open > 0:
+        if not self.is_in_open_warmup(now) and day_high > 0 and day_open > 0:
             drop_from_high = (current_price - day_high) / day_high  # 음수 = 하락
             drop_from_open = (current_price - day_open) / day_open
             if drop_from_high <= self._day_drop_from_high_pct and drop_from_open <= self._day_drop_from_open_pct:
@@ -793,14 +816,14 @@ class TickEventEvaluator:
         # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단.
         # 단, range_bottom_entry(눌림목) 후보면 게이트 자체를 skip — 신호 정의와 모순되기 때문.
         # 어차피 range_bottom 아니면 line ~582에서 no_range_bottom으로 차단되므로 진입 안전.
-        if not self._is_range_bottom_candidate(stock_code, current_price):
+        if not self.is_in_open_warmup(now) and not self._is_range_bottom_candidate(stock_code, current_price):
             ok_5m, fail_5m = self._check_5m_uptrend(stock_code)
             if not ok_5m:
                 return None, f"5min_downtrend({fail_5m})", None
 
         # 2. 추적 매수세 — 체결강도
         avg_strength = window.avg_exec_strength()
-        if avg_strength < self._min_exec_strength:
+        if not self.is_in_open_warmup(now) and avg_strength < self._min_exec_strength:
             # 기준 대비 크게 미달 → 3분 블랙리스트
             if avg_strength < self._min_exec_strength * 0.7:
                 self._blacklist[stock_code] = now + timedelta(minutes=self._blacklist_ttl_min["strength_very_low"])
@@ -828,7 +851,11 @@ class TickEventEvaluator:
         window_vwap = window.vwap()
         eff_vwap = day_vwap if day_vwap > 0 else window_vwap
         vwap_source = "day" if day_vwap > 0 else "60s"
-        if eff_vwap > 0 and current_price < eff_vwap * (1 - self._vwap_drop_block_pct):
+        if (
+            not self.is_in_open_warmup(now)
+            and eff_vwap > 0
+            and current_price < eff_vwap * (1 - self._vwap_drop_block_pct)
+        ):
             drop = (eff_vwap - current_price) / eff_vwap * 100
             return None, f"below_vwap_{vwap_source}(price={current_price}<vwap={int(eff_vwap)} -{drop:.2f}%)", None
         recent_change = window.price_change_rate(60.0)
