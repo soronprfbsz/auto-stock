@@ -198,3 +198,93 @@ class TestSeedLastEntryTs:
         now = datetime.now(KST)
         cb.seed_last_entry_ts({"005930": now - timedelta(seconds=120)})
         assert cb.can_enter("005930", now) is True
+
+
+class TestMaxDailyLossesPerStock:
+    """일일 손실 cap — profit으로 리셋 안 되는 누적 카운터.
+
+    047040 대우건설 2026-05-26 패턴(익절→손실→재진입→손실) 회귀 방지.
+    streak는 profit으로 리셋되지만 이 카운터는 안 됨 → "오늘 N번 손실 = 종료" 강제.
+    """
+
+    def test_blocks_after_threshold(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=2)
+        cb.record_loss("005930")
+        assert cb.can_enter("005930") is True  # 1회
+        cb.record_loss("005930")
+        assert cb.can_enter("005930") is False  # 2회 도달
+        assert "max_daily_losses_per_stock" in cb.block_reason
+
+    def test_profit_does_not_reset_daily_losses(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=2)
+        cb.record_loss("005930")  # daily=1, streak=1
+        cb.record_profit("005930")  # streak=0, daily 유지=1
+        cb.record_loss("005930")  # daily=2 → 차단
+        assert cb.can_enter("005930") is False
+
+    def test_zero_means_disabled(self):
+        # max_daily_losses_per_stock=0이면 손실이 누적돼도 이 게이트로 인한 차단 없음.
+        # (loss_streak cooldown은 별개라 격리 테스트 위해 seed로 직접 카운트 주입.)
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=0)
+        cb.seed_daily_losses({"005930": 99})
+        assert cb.can_enter("005930") is True
+
+    def test_per_stock(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=2)
+        cb.record_loss("005930")
+        cb.record_loss("005930")
+        assert cb.can_enter("005930") is False
+        assert cb.can_enter("000660") is True
+
+    def test_reset_daily_clears_daily_losses(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=2)
+        cb.record_loss("005930")
+        cb.record_loss("005930")
+        cb.reset_daily()
+        assert cb.can_enter("005930") is True
+
+    def test_seed_daily_losses(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, max_daily_losses_per_stock=2)
+        cb.seed_daily_losses({"005930": 2, "000660": 1})
+        assert cb.can_enter("005930") is False
+        assert cb.can_enter("000660") is True
+
+
+class TestPostSellCooldown:
+    """매도 후 같은 종목 재진입 cooldown — sell 시각 기준.
+
+    `_last_entry_ts` 기반 reentry_cooldown(buy 시각)과 직교 — 1초 만에 sell→buy 같은
+    충동 재진입을 막는다(047040 2026-05-26 사례).
+    """
+
+    def test_blocks_within_window(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, post_sell_cooldown_sec=300)
+        now = datetime.now(KST)
+        cb.record_sell("005930", now)
+        assert cb.can_enter("005930", now + timedelta(seconds=1)) is False
+        assert "post_sell_cooldown" in cb.block_reason
+        assert cb.can_enter("005930", now + timedelta(seconds=299)) is False
+
+    def test_allows_after_window(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, post_sell_cooldown_sec=300)
+        now = datetime.now(KST)
+        cb.record_sell("005930", now)
+        assert cb.can_enter("005930", now + timedelta(seconds=301)) is True
+
+    def test_zero_means_disabled(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, post_sell_cooldown_sec=0)
+        now = datetime.now(KST)
+        cb.record_sell("005930", now)
+        assert cb.can_enter("005930", now + timedelta(seconds=1)) is True
+
+    def test_per_stock(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, post_sell_cooldown_sec=300)
+        now = datetime.now(KST)
+        cb.record_sell("005930", now)
+        assert cb.can_enter("000660", now + timedelta(seconds=1)) is True
+
+    def test_seed_last_sell_ts(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=0, post_sell_cooldown_sec=300)
+        now = datetime.now(KST)
+        cb.seed_last_sell_ts({"005930": now - timedelta(seconds=60)})
+        assert cb.can_enter("005930", now) is False
