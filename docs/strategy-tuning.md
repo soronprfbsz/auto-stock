@@ -42,6 +42,8 @@
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | cf.py 1.3 상향 미개선(★≈1.39) | 관찰(표본 작음) |
 | scalping | `exec_strength` 하한 | ③도입? | cf.py ≥~140서 + (46%, n=13) | 관찰(표본 작음) |
 | scalping | `loss_streak`/`reentry` 쿨다운 분류·영속화 | ④수정 | (1) time_exit·no_momentum·be_plus·trailing이 record_loss/profit 매칭 밖이라 streak 갱신 누락(027360 아주IB투자 2026-05-26 3회 진입·3회 손해 사례) → classify_exit_reason 분류기로 확장. (2) 인메모리 streak·last_entry → DB sell trade 역순 walk·last buy로 시드 영속화 | **적용됨**(커밋 28f8181, 효과 다음 거래일 재시작) |
+| scalping | `post_sell_cooldown_sec` (신규) | ③도입 | 같은 종목 매도 후 N초간 진입 금지(sell 시각 기준, reentry_cooldown(buy 기준)과 직교). 047040 대우건설 1초 만의 sell→buy 패턴 차단 | **적용됨**(코드 24c5b6d, config 0→300, 효과 다음 거래일) |
+| scalping | `max_daily_losses_per_stock` (신규) | ③도입 | 일일 손실 누적 ≥N이면 진입 금지(profit으로 리셋 안 됨, streak와 별개). 익절→손실→재진입→손실 같은 누적 손실 패턴 차단 | **적용됨**(코드 24c5b6d, config 0→2, 효과 다음 거래일) |
 | pullback | `high_change_max` 0.20→0.18 | ②유의미 | 고 tercile 29% → 강화 | 제안 |
 | daytrading | `volume_ratio` 상한 | ②유의미 | 고 tercile 25%(저50/중70, n=30) → 고volume_ratio 감점/차단 강화 | 제안(신뢰선 근접) |
 | daytrading | 14시 진입 | ③도입 | 14시 17%·-12,481(13시는 +로 개선) → 14시만 제한 | 제안(진입시각 재분석) |
@@ -89,6 +91,7 @@ candidate 32,984 대비 entry_rejected 72,079가 주 필터. signal 261 → entr
 - 2026-05-22 카운터팩추얼 라벨 0→171건(15.9%). imbalance 1.3 상향 미개선 → 상향 제안 철회.
 - 2026-05-26 시초가 09:00~09:30 차단 사유 분석 → 직접 원인은 `low_tick_rate`(전체 차단의 55%, warmup 윈도우 채워지기 전 발동, [GE]상 -0.14%로 약 정당). 그러나 같은 시간대에서 **day_downtrend·5min_downtrend·strength_low·below_vwap_day가 모두 막은 틱 청산룰 시뮬 +(과차단)** → 시초가 warmup 데이터 부족 헛발동. **`trend_gate_warmup_min` 신규 도입(tick_evaluator + config) 0→30 적용**(커밋 fe2af45). 시초가 후 30분간 4게이트 skip, 효과 다음 거래일 재시작 후.
 - 2026-05-26 027360 아주IB투자 사례(3회 진입·3회 손해) 조사 → engine `_on_exit_result`가 `stop_loss`·`take_profit` 부분 매치만 사용해 **tick_time_exit·tick_no_momentum·tick_be_plus·tick_trailing이 record_loss/profit 호출 누락** → 연속손절 streak이 갱신 안 돼 cooldown(2회 15분, 3회 30분) 사실상 무력화 확인. **`classify_exit_reason` 분류기 도입 + `seed_loss_streaks`/`seed_last_entry_ts`로 영속화(엔진 재시작 시 오늘 sell trade 역순으로 streak 복원)**(커밋 28f8181). 효과 다음 거래일 재시작 후.
+- 2026-05-26 047040 대우건설 사례(익절→손실→1초 만에 재진입) → 기존 cooldown으론 못 막는 패턴 확인(reentry_cooldown=buy 기준이라 sell 직후 통과, loss_streak=profit으로 리셋, cap=3은 4회째부터). **신규 2 게이트 도입**: `post_sell_cooldown_sec`(매도 후 N초 진입 금지, sell 기준) + `max_daily_losses_per_stock`(profit 리셋 없는 누적 손실 cap). 코드 24c5b6d 배포 + config 300·2 적용. 효과 다음 거래일.
 - 승률 추이: 2026-05-18 ~49% → 05-21 39% → 05-22 36%(누적 악화).
 
 ---
