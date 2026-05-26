@@ -31,6 +31,7 @@ interface Disclosure {
 
 function getStrategyTypeFromReport(reportNm: string): string {
   if (reportNm.includes("[RSI모멘텀")) return "swing_rsi_momentum";
+  if (reportNm.includes("[MA20눌림목")) return "swing_ma20_pullback";
   if (reportNm.includes("[종가베팅")) return "closing_price";
   if (reportNm.includes("[돌파추격")) return "breakout";
   if (reportNm.includes("[눌림목반등")) return "pullback";

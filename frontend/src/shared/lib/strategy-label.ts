@@ -5,6 +5,7 @@
 const DEFAULT_LABELS: Record<string, string> = {
   swing: "스윙(공시)",
   swing_rsi_momentum: "스윙(RSI)",
+  swing_ma20_pullback: "스윙(MA20)",
   closing_price: "Dante",
   breakout: "종가돌파추격",
   scalping: "스캘핑",
@@ -18,6 +19,7 @@ const _labels: Record<string, string> = { ...DEFAULT_LABELS };
 const DEFAULT_COLORS: Record<string, string> = {
   swing: "blue",
   swing_rsi_momentum: "purple",
+  swing_ma20_pullback: "teal",
   closing_price: "orange",
   breakout: "emerald",
   scalping: "fuchsia",
@@ -53,6 +55,7 @@ const TEXT_COLOR_MAP: Record<string, string> = {
   fuchsia: "text-fuchsia-400",
   red: "text-red-400",
   cyan: "text-cyan-400",
+  teal: "text-teal-400",
   amber: "text-amber-400",
   gray: "text-gray-400",
 };
@@ -65,6 +68,7 @@ const HEX_COLOR_MAP: Record<string, string> = {
   fuchsia: "#E879F9",
   red: "#F87171",
   cyan: "#22D3EE",
+  teal: "#2DD4BF",
   amber: "#FBBF24",
   gray: "#9CA3AF",
 };
@@ -95,6 +99,7 @@ const BORDER_COLOR_MAP: Record<string, string> = {
   fuchsia: "border-fuchsia-500/40",
   red: "border-red-500/40",
   cyan: "border-cyan-500/40",
+  teal: "border-teal-500/40",
   amber: "border-amber-500/40",
   gray: "border-gray-500/40",
 };
@@ -107,6 +112,7 @@ const ACCENT_LINE_MAP: Record<string, string> = {
   fuchsia: "via-fuchsia-400",
   red: "via-red-400",
   cyan: "via-cyan-400",
+  teal: "via-teal-400",
   amber: "via-amber-400",
   gray: "via-gray-400",
 };
