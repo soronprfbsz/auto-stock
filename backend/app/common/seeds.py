@@ -324,6 +324,68 @@ SEED_CONFIGS = [
         },
     },
     {
+        "name": "swing_ma20_pullback_strategy",
+        "display_name": "스윙(MA20)",
+        "category": "strategy",
+        "color": "teal",
+        # 기존 closing_price=4가 점유 중이므로 끝쪽 sort_order. 운영 DB에 이미 시드된 다른
+        # 행의 sort_order는 seeds가 덮지 않으므로 신규 행만 99에 배치한다.
+        "sort_order": 8,
+        "scan_tag": "[MA20눌림목",
+        "is_active": True,
+        "config": {
+            "strategy_type": "swing_ma20_pullback",
+            "engine_type": "swing",
+            "capital_allocation_pct": 0.10,
+            "max_hold_days": 10,
+            "take_profit_pct": 0.10,
+            "stop_loss_pct": -0.05,
+            "max_holdings": 7,
+            "min_ma20_pullback_score": 30,
+            "ma20_pullback": {
+                "ma20_tolerance": 0.02,
+                "vol_ratio_min": 1.3,
+                "near_52w_low_factor": 1.03,
+            },
+            "scan_universe_limit": 100,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.10},
+                "partial_take_profit": {"is_enabled": False, "levels": []},
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": True, "mode": "days", "value": 10},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": False},
+            },
+            "position_sizing": {
+                "min_ratio": 0.25,
+                "base_ratio": 0.35,
+                "max_ratio": 0.50,
+                "tier_max_threshold": 70,
+                "tier_base_threshold": 45,
+            },
+            "risk": {
+                "max_concurrent_holdings": 7,
+            },
+            "guide": {
+                "summary": (
+                    "주린맵 MA20 눌림목 + 거래량 동반 반등 전략. 2024-05~2026-05 KOSPI 대형주 "
+                    "100종목·769거래 백테스트에서 누적 +1.50M (ROI +0.097%/거래), 특히 한국 시장 평균회귀 "
+                    "전략 전반이 작동 안 한 최근 6개월에도 +4.44M 흑자 유지가 확인된 신호. "
+                    "단순 평균회귀가 아닌 '거래량 동반'이 차별점."
+                ),
+                "buyTiming": (
+                    "15:40~15:50 장 마감 후 KOSPI 대형주 100종목의 일봉을 스캔. "
+                    "|close - MA20|/MA20 ≤ 2% AND close > 전일 종가 AND 일중 거래량 ≥ 20일평균×1.3 "
+                    "AND 260일 저점 +3% 이내가 아닐 것. 다음 날 09:45 진입(갭 흡수 후 표준 진입 시각)."
+                ),
+                "holdTiming": ("매일 14:00에 기본 청산 조건(익절/손절/기간만료)을 점검. 평균 보유 ≈ 7거래일."),
+                "sellTiming": "익절 +10% / 손절 -5% / 최대 10거래일 (손익비 1:2)",
+            },
+        },
+    },
+    {
         "name": "closing_price_strategy",
         "display_name": "Dante(Core)",
         "category": "strategy",
