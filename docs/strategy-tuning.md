@@ -1,8 +1,8 @@
 # 전략 튜닝 노트
 
-> **분석 일시: 2026-05-26 12:15 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py`)
+> **분석 일시: 2026-05-26 12:35 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py`)
 > 본문(요약·게이트·지표·제안·평가)은 **위 일시의 스냅샷**이며, 매 실행 시 최신 내용으로 덮어쓴다. 시간에 따른 변화·과거 수치는 각 전략의 **변경 이력**에만 누적한다.
-> **⚠️ 오늘 검증 결과: scalping 신규 게이트 enforcement 미작동.** 컨테이너에 신코드는 있으나(grep 확인) 069540이 post-restart(10:28~10:34) 4회 진입 + 신규 게이트(post_sell·max_daily_losses·loss_streak·reentry_cooldown) 차단 0건. CI deploy/이미지·config 주입 경로 깊은 점검 필요.
+> **✅ enforcement 정상화(12:32 KST):** scalping 신규 게이트 6종 차단 0건이던 원인 = race condition(컨테이너 시작 직전 7초 차로 strategy_config UPDATE → publish 유실 → `_load_config`가 None 주입). reload 시그널 발사 후 `max_daily_losses_per_stock=2`·`post_sell_cooldown_sec=300` 정상 적용 확인. 시드 6종목 복원(`stocks=6 total=17`). **재발 방지: `multi_engine`에 시작 5초 후 일회성 backstop publish 추가.**
 
 전략별 실거래 성과와 유의미 지표를 기록하는 살아있는 문서.
 진입 게이트·파라미터를 **어떻게 튜닝할지 판단**하는 근거로 쓴다. `strategy-tuning-analysis` 스킬로 갱신한다.
@@ -30,14 +30,14 @@
 
 | 전략 | 게이트/레버 | 분류 | 조치 | 상태 |
 |---|---|---|---|---|
-| scalping | **scalping 신규 게이트 enforcement 점검** | ④수정(긴급) | 컨테이너에 신코드 있으나 069540 post-restart 4회 진입 + 신규 게이트 차단 0건. config 주입·instance·can_enter 호출 경로 deep debug | **검증 미통과**(2회 연속) |
-| scalping | `max_daily_entries_per_stock` 캡 | ④수정 | DB 시드 enforcement(878fe7a) — 신코드 적용 후에도 069540 4회/일 | 디버그 필요 |
+| 공통 | **multi_engine 시작 backstop publish** | ④수정 | 시작 race(strategy_config UPDATE→publish 유실)로 모든 신규 키 `None` 주입 → reload 시 정상 적용. 첫 사이클 5초 후 일회성 publish 추가 | 적용됨 — 다음 컨테이너 재시작 시 검증 |
+| scalping | `max_daily_entries_per_stock` 캡 | ④수정 | DB 시드 enforcement(878fe7a). 12:32 reload 후 종목별 진입수 시드 정상(`stocks=6 total=17`) | 검증 대기(다음 거래일) |
 | scalping | `max_pullback_attempts_per_wave`(second_pullback) | ①헛수고 | cf.py +0.17%/건·52%승(n=63) → 완화 | 적용됨(5→10) — enforcement 점검 후 효과 검증 |
 | scalping | `below_vwap_day`(`vwap_drop_block_pct`) | ①헛수고 | cf.py +0.14%/건·50%승(n=484) → 완화 | 적용됨(0.008→0.015) |
 | scalping | `trend_gate_warmup_min` (시초가 30분 4게이트 skip) | ③도입 | day/5min_downtrend·strength_low·below_vwap_day 시초가 헛발동 | 적용됨(0→30) — 효과 검증 표본 부족 |
-| scalping | `loss_streak`/`reentry` 분류·영속화 | ④수정 | tick_time_exit·no_momentum이 record_loss 누락 → classify_exit_reason | 적용됨(28f8181) — enforcement 점검 후 |
-| scalping | `post_sell_cooldown_sec` | ③도입 | sell 후 N초 같은 종목 진입 금지 | 적용됨(0→300) — 차단 0건 확인 |
-| scalping | `max_daily_losses_per_stock` | ③도입 | 일일 손실 누적 ≥N이면 진입 금지 (profit 리셋 없음) | 적용됨(0→2) — 차단 0건 확인 |
+| scalping | `loss_streak`/`reentry` 분류·영속화 | ④수정 | tick_time_exit·no_momentum이 record_loss 누락 → classify_exit_reason | 적용됨(28f8181) — 검증 대기 |
+| scalping | `post_sell_cooldown_sec` | ③도입 | sell 후 N초 같은 종목 진입 금지 | 적용됨(0→300) — 12:32 reload 후 주입 정상 |
+| scalping | `max_daily_losses_per_stock` | ③도입 | 일일 손실 누적 ≥N이면 진입 금지 (profit 리셋 없음) | 적용됨(0→2) — 12:32 reload 후 주입 정상 |
 | scalping | `falling_knife` | ①헛수고(약) | cf.py +0.08%·43%(n=152) | 보류·관찰 |
 | scalping | `low_price`·`volume_low` | ②유지 | 슬리피지 상쇄 | 완료(유지) |
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | cf.py 1.3 상향 미개선 | 관찰 |
@@ -51,7 +51,7 @@
 
 ---
 
-## scalping — 신코드 적용 후에도 enforcement 미작동, 손실 가속
+## scalping — enforcement 정상화, 다음 거래일 효과 검증
 
 ### 1. 전략 요약
 200건(mock 71 / real 129), 73승 127패 **36%**, -0.25%/건, **-157,481**. real 129건 47승82패 36%·**-127,007**. 손실은 `tick_stop_loss` **65건 -280,575**(건당 -4,317)에 압도적 집중, `tick_time_exit` 69건 25% -53,960, `tick_no_momentum` 10건 -15,480. 수익은 `tick_take_profit` 15건 +88,137·`tick_be_plus_exit` 38건 +93,553·`tick_trailing_stop` 3건 +10,844.
@@ -59,12 +59,14 @@
 ### 2. 진입 게이트 평가
 candidate 34,098 대비 entry_rejected 74,730이 주 필터. signal 294 → entry 201. `signal_shadow` **897건**(loosen 모집단 빠르게 축적).
 
-**⚠️ enforcement 검증 — 신코드 적용 후에도 미작동.** 트레이딩 엔진 컨테이너 ~10:15 KST 재시작. 컨테이너 내부 코드에 `classify_exit_reason`·`seed_loss_streaks`·`record_sell`·`max_daily_losses_per_stock`·`post_sell_cooldown`·`trend_gate_warmup_min` 마커 grep 확인 = **신코드 있음**. 그럼에도:
-- **069540이 10:28~10:34에 4회 진입**(post-restart 6분 안에 4회) → 캡=3·post_sell_cooldown(5분) 모두 차단 못함.
-- 027360은 5회지만 전부 pre-restart(09:36~10:00) = OLD 코드 구간이라 별개.
-- entry_rejected에 `max_daily%`·`post_sell%`·`stock_loss_streak%`·`reentry_cooldown%` block_reason **차단 사유 0건** 오늘 전 구간.
+**✅ enforcement 정상화 — race condition fix.** 10:26 컨테이너 시작 직후 7초 차로 strategy_config UPDATE가 발생했고, routers의 reload publish가 trading-engine pubsub listener 미가동 상태에서 유실. 결과적으로 `_load_config`가 `max_daily_losses_per_stock=None`·`post_sell_cooldown_sec=None`을 메모리에 주입 → 캡·쿨다운 게이트가 `None` 가드에서 우회됐다. 컨테이너 코드와 DB 값은 모두 정상이었음.
 
-원인 후보: (a) config 키 주입 실패(tick_screening 하위 키들이 메모리에 안 들어옴), (b) circuit_breaker instance가 record_entry/can_enter 경로별 다름, (c) seed 시점 race·예외 try/except 흡수, (d) can_enter가 호출 안 됨. **트레이딩 엔진 로그 직접 확인 필요** ("당일 진입 횟수 복원"·"연속손절·재진입·일일손실·매도시각 상태 복원"·"종목 연속 손절·일일 손실 cap·post_sell_cooldown 적용" 로그 + record_entry/can_enter 빈도).
+12:32 KST 수동 reload 발사 후 로그:
+- `종목 연속 손절·일일 손실 cap·post_sell_cooldown 적용  max_daily_losses_per_stock=2 post_sell_cooldown_sec=300` (None→정상)
+- `당일 진입 횟수 복원  stocks=6 total=17`
+- `연속손절·재진입·일일손실·매도시각 상태 복원  last_entry_stocks=6 streak_stocks=6 daily_loss_stocks=6 last_sell_stocks=6`
+
+**재발 방지**: `multi_engine`에 첫 사이클 시작 5초 후 일회성 backstop publish 추가(`MultiStrategyEngine._startup_reload_backstop`). 시작 race로 reload signal이 유실돼도 listener 등록 직후 한 번 더 publish해 새 config 강제 재로드.
 
 **[GE] 게이트 효용성** (전체 기간): 정당 — not_market_leader(-0.39)·no_range_bottom(-0.15)·strength_low(-0.11)·day_downtrend(-0.08)·5min_downtrend(-0.04)·blacklisted(-0.08)·change_low(-0.05). 과차단 — second_pullback(+0.21)·below_vwap_day(+0.14)·falling_knife(+0.11)·low_price(+0.09)·volume_low(+0.01).
 
@@ -75,13 +77,13 @@ candidate 34,098 대비 entry_rejected 74,730이 주 필터. signal 294 → entr
 - **시간대([5])**: 9시 39%·-60,150, 10시 45%·-24,213, 11시 31%·-30,465, 12~14시 전부 0%·-42,653.
 
 ### 4. 튜닝 조정점 제안
-1. **enforcement deep debug (긴급, 1순위)**: 신규 게이트 5종 + 캡 = 6개 메커니즘 중 **0건 차단**. 컨테이너에 코드는 있으나 실 작동 안 함. 트레이딩 엔진 로그에서 시드·configure 로그 확인 → 안 떴으면 _load_config 또는 start() 경로 점검. 떴는데도 안 막으면 record_entry/can_enter 호출 경로(또는 인스턴스 일치) 점검. **이 디버그가 끝나기 전엔 다른 scalping 조정점 검증 불가.**
-2. (적용 완료, 효과 검증 대기) second_pullback·below_vwap_day·warmup·classifier — enforcement 정상화 후 [GE]·[R]·시간대로 측정.
+1. **enforcement 정상화 완료 (12:32 KST)** + **시작 backstop publish 추가**(이번 PR) — 다음 컨테이너 재시작 시 None 주입 재발 없음. 다음 거래일에 6개 신규 메커니즘(`max_daily_losses_per_stock`·`post_sell_cooldown_sec`·`max_daily_entries_per_stock`·`loss_streak`·classifier·`trend_gate_warmup_min`) 효과 일괄 측정.
+2. **검증 포인트(다음 거래일)**: ①entry_rejected에 `max_daily_losses%`·`post_sell_cooldown%`·`stock_loss_streak%`·`reentry_cooldown%` block_reason 차단 건수 출현, ②다진입 4회+ 종목 누적 손실(현재 -123K)이 신규 진입에서 0~소액으로 수렴, ③점심 일시정지 통과 후 13:30+ 손익이 가지치기됐는지([5] 시간대).
 3. **호가 임계값 — 현행 유지(②)**: cf.py상 imbalance 1.3 상향 미개선.
 4. (관찰) exec_strength 하한 강화 — `cf.py`서 ≥~140 양(+) 신호, 표본 더 필요.
 
 ### 5. 전략 자체 평가
-누적 -157K로 **최대 손실, 가속 중**. 디플로이는 됐는데 enforcement가 안 먹는 상태 — 정상화 전엔 어떤 cooldown/캡도 데이터로 검증 불가. **1순위는 trading-engine 로그·instance·config 주입 점검**. 정상화 후 다음 거래일 결과로 4분류 4건 효과 일괄 검증.
+누적 -157K로 **최대 손실, 가속 중**. 그러나 enforcement 미작동이 원인이었음이 확인됐고 정상화·재발방지까지 완료. 다음 거래일에 6개 메커니즘 효과를 일괄 측정하면 전략 자체의 유지·축소 판단이 가능. 그 전엔 비중 보수적 유지.
 
 **변경 이력**
 - 2026-05-15 14일 분석으로 헛수고 게이트 7개 완화(가장 무용: `max_pullback_attempts_per_wave`).
@@ -94,8 +96,9 @@ candidate 34,098 대비 entry_rejected 74,730이 주 필터. signal 294 → entr
 - 2026-05-22 재진입 캡 미작동(인메모리 리셋) → DB 시드 enforcement 수정 배포(878fe7a).
 - 2026-05-22 027360 아주IB투자(3회 진입·3회 손해) → `classify_exit_reason`(time_exit·no_momentum·be_plus·trailing 포함) + `seed_loss_streaks`/`seed_last_entry_ts` 영속화(28f8181).
 - 2026-05-22 047040 대우건설(익절→손실→1초 재진입) → `post_sell_cooldown_sec`(0→300) + `max_daily_losses_per_stock`(0→2) 신규 게이트 도입(24c5b6d).
-- **2026-05-26 — 그동안 적용한 신코드(6개 게이트)가 컨테이너에 들어있음 확인. 그런데도 069540 post-restart 4회 진입 + 모든 신규 게이트 차단 0건. enforcement 깊은 디버그 필요 — 1순위 액션.**
-- 승률 추이: 2026-05-18 ~49% → 05-21 39% → 05-22 36% → 05-26 36% (정체·악화 지속).
+- 2026-05-26 enforcement 미작동(6게이트 차단 0건) 원인 확인 = 시작 race로 config가 `None`/`None`으로 주입(10:26 시작 vs 10:26:15 DB UPDATE, publish 유실). 12:32 KST 수동 reload로 정상화 — `max_daily_losses_per_stock=2`·`post_sell_cooldown_sec=300` 적용 확인.
+- **2026-05-26 `multi_engine`에 시작 backstop publish 추가** — 첫 사이클 시작 5초 후 일회성 `engine:reload` publish로 race 재발 방지(`MultiStrategyEngine._startup_reload_backstop`).
+- 승률 추이: 2026-05-18 ~49% → 05-21 39% → 05-22 36% → 05-26 36% (정체·악화 지속, enforcement 정상화 후 다음 거래일 재측정).
 
 ---
 

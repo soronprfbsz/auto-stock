@@ -52,14 +52,38 @@ __all__ = [
 class MultiStrategyEngine:
     """멀티 전략 오케스트레이터 — 핫 리로드 지원"""
 
+    # 시작 직전 strategy_config UPDATE의 reload signal이 listener 미가동으로
+    # 유실되는 race를 막기 위한 일회성 backstop publish 지연(초).
+    STARTUP_RELOAD_BACKSTOP_DELAY_SEC = 5
+
     def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
         self._db = db
         self._redis = redis_client
         self._tasks: list[asyncio.Task] = []
         self._reload_requested = False
+        self._backstop_fired = False
         self._engine_sessions: list[AsyncSession] = []
         # 컴포넌트 (기본 DB를 사용하는 것은 여기에 바인딩)
         self._holding_sync = HoldingSync(db, redis_client)
+
+    async def _startup_reload_backstop(self, delay: int) -> None:
+        """첫 사이클 시작 ``delay`` 초 후 일회성 reload publish.
+
+        엔진 시작 직전 strategy_config가 UPDATE되면 routers의 publish가
+        trading-engine pubsub listener 미가동 상태에서 유실될 수 있다.
+        watch_reload 등록이 끝난 뒤 한 번 더 publish해 새 config를 강제로 재로드.
+        """
+        if self._backstop_fired or self._reload_requested:
+            return
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        if self._reload_requested:
+            return
+        await self._redis.publish(RELOAD_CHANNEL, "startup_backstop")
+        self._backstop_fired = True
+        logger.info("시작 backstop reload publish", delay_sec=delay)
 
     async def start(self) -> None:
         while True:
@@ -187,8 +211,12 @@ class MultiStrategyEngine:
             scan_request_listener(self._redis, async_session_factory),
             name="scan-listener",
         )
+        startup_backstop_task = asyncio.create_task(
+            self._startup_reload_backstop(self.STARTUP_RELOAD_BACKSTOP_DELAY_SEC),
+            name="startup-reload-backstop",
+        )
 
-        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector + scan listener 동시 실행
+        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector + scan listener + backstop 동시 실행
         all_tasks = self._tasks + [
             reload_task,
             sync_task,
@@ -196,6 +224,7 @@ class MultiStrategyEngine:
             reconcile_task,
             selector_task,
             scan_listener_task,
+            startup_backstop_task,
         ]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 
