@@ -1,6 +1,7 @@
 # 전략 튜닝 노트
 
-> **분석 일시: 2026-05-26 14:50 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py` + `shadow_swing_kr_reversal.py`)
+> **분석 일시: 2026-05-26 15:30 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py` + `shadow_swing_kr_reversal.py`)
+> 신규 전략 후보 발굴·백테스트는 별도 — [docs/strategy-research.md](strategy-research.md) 참조.
 > 본문(요약·게이트·지표·제안·평가)은 **위 일시의 스냅샷**이며, 매 실행 시 최신 내용으로 덮어쓴다. 시간에 따른 변화·과거 수치는 각 전략의 **변경 이력**에만 누적한다.
 > **✅ enforcement 정상화(12:32 KST):** scalping 신규 게이트 6종 차단 0건이던 원인 = race condition(컨테이너 시작 직전 7초 차로 strategy_config UPDATE → publish 유실 → `_load_config`가 None 주입). reload 시그널 발사 후 `max_daily_losses_per_stock=2`·`post_sell_cooldown_sec=300` 정상 적용 확인. 시드 6종목 복원(`stocks=6 total=17`). **재발 방지: `multi_engine`에 시작 5초 후 일회성 backstop publish 추가.**
 
@@ -246,3 +247,5 @@ shadow 결과로 폐기 결정 번복. **universe 확대 후 재가동, 운영 6
 - 2026-05-26 한국 적합 변형(4주패자+RSI<30) shadow 시뮬(N=675) → ROI 거의 0으로 폐기.
 - 2026-05-26 baseline shadow(N=85) ROI +0.376% 발견 → 재활성(비중 0.0→0.1) + `scan_universe_limit` 60→200. 운영 검증 대기.
 - 스크립트: `.claude/skills/strategy-tuning-analysis/scripts/shadow_swing_kr_reversal.py`
+
+> 신규 전략 후보 발굴·백테스트 기록은 [docs/strategy-research.md](strategy-research.md) 참조.
