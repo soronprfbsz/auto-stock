@@ -411,9 +411,12 @@ class TradingEngine(EngineBase):
         if self._tick_exit_rules:
             self._tick_exit_rules.unregister(stock_code)
         if self._tick_circuit_breaker:
-            if "stop_loss" in reason:
+            from app.worker.trading.strategy.scalping.circuit_breaker import classify_exit_reason
+
+            kind = classify_exit_reason(reason)
+            if kind == "loss":
                 self._tick_circuit_breaker.record_loss(stock_code)
-            elif "take_profit" in reason:
+            elif kind == "profit":
                 self._tick_circuit_breaker.record_profit(stock_code)
 
     async def _dump_blacklist_snapshot(self) -> None:
@@ -473,6 +476,97 @@ class TradingEngine(EngineBase):
                 strategy=self._strategy_type,
                 stocks=len(counts),
                 total=sum(counts.values()),
+            )
+
+    async def _restore_loss_streaks_and_last_entry(self) -> None:
+        """엔진 재시작 시 종목별 연속손절 streak + 마지막 진입 시각 복원.
+
+        `_stock_loss_streak`/`_stock_blocked_until`/`_last_entry_ts`도 인메모리라 재시작 시
+        리셋된다(연속손절 cooldown·재진입 쿨다운 무력화). 오늘의 sell trade를 시간 역순으로
+        훑어 첫 profit 만나기 전까지 연속 손실 수 = 현재 streak로 시드한다.
+        """
+        if not self._tick_circuit_breaker:
+            return
+        from sqlalchemy import select as _select
+
+        from app.domains.trade.models import Trade
+        from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES
+        from app.worker.trading.strategy.scalping.circuit_breaker import classify_exit_reason
+
+        today_start_utc = datetime.now(KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+        # 1) 마지막 진입 시각 (재진입 쿨다운)
+        buy_rows = (
+            await self._db.execute(
+                _select(Trade.stock_code, Trade.created_at)
+                .where(
+                    Trade.strategy_type == self._strategy_type,
+                    Trade.side == "buy",
+                    Trade.status.in_(BUY_SUCCESS_STATUSES),
+                    Trade.trading_mode == self._trading_mode,
+                    Trade.created_at >= today_start_utc,
+                )
+                .order_by(Trade.stock_code, Trade.created_at.desc())
+            )
+        ).all()
+        last_entry: dict[str, datetime] = {}
+        for code, ts in buy_rows:
+            if code not in last_entry and ts is not None:
+                last_entry[code] = ts.astimezone(KST)
+        if last_entry:
+            self._tick_circuit_breaker.seed_last_entry_ts(last_entry)
+
+        # 2) 종목별 연속 손절 streak (sell 시각 역순 → 첫 profit까지 loss 카운트)
+        sell_rows = (
+            await self._db.execute(
+                _select(Trade.stock_code, Trade.trade_reason, Trade.created_at)
+                .where(
+                    Trade.strategy_type == self._strategy_type,
+                    Trade.side == "sell",
+                    Trade.status == "filled",
+                    Trade.trading_mode == self._trading_mode,
+                    Trade.created_at >= today_start_utc,
+                )
+                .order_by(Trade.stock_code, Trade.created_at.desc())
+            )
+        ).all()
+        streak_by_stock: dict[str, tuple[int, datetime | None]] = {}
+        cur_code: str | None = None
+        cur_streak = 0
+        cur_last_loss_ts: datetime | None = None
+        finalized: set[str] = set()
+        for code, reason, ts in sell_rows:
+            if code != cur_code:
+                if cur_code is not None and cur_streak > 0:
+                    streak_by_stock[cur_code] = (cur_streak, cur_last_loss_ts)
+                cur_code, cur_streak, cur_last_loss_ts = code, 0, None
+                finalized.add(cur_code)
+            if cur_code in streak_by_stock:
+                continue  # 이미 첫 profit으로 walk 종료된 종목
+            kind = classify_exit_reason(reason or "")
+            if kind == "loss":
+                cur_streak += 1
+                if cur_last_loss_ts is None and ts is not None:
+                    cur_last_loss_ts = ts.astimezone(KST)
+            elif kind == "profit":
+                # 가장 최근 profit 이전 streak로 확정
+                if cur_streak > 0:
+                    streak_by_stock[cur_code] = (cur_streak, cur_last_loss_ts)
+                # 더 이상 이 종목 안 봄
+                streak_by_stock.setdefault(cur_code, (0, None))
+        # 마지막 종목 마무리
+        if cur_code is not None and cur_code not in streak_by_stock and cur_streak > 0:
+            streak_by_stock[cur_code] = (cur_streak, cur_last_loss_ts)
+        # streak 0인 마커는 제거
+        streak_by_stock = {c: v for c, v in streak_by_stock.items() if v[0] > 0}
+        if streak_by_stock:
+            self._tick_circuit_breaker.seed_loss_streaks(streak_by_stock)
+        if last_entry or streak_by_stock:
+            logger.info(
+                "연속손절·재진입 상태 복원",
+                strategy=self._strategy_type,
+                last_entry_stocks=len(last_entry),
+                streak_stocks=len(streak_by_stock),
             )
 
     def _reset_intraday_state_if_needed(self) -> None:
@@ -965,6 +1059,16 @@ class TradingEngine(EngineBase):
         except Exception as e:
             logger.warning(
                 "당일 진입 횟수 복원 실패 (엔진은 계속 실행)",
+                error=str(e),
+                strategy=self._strategy_type,
+            )
+
+        # 장중 재시작 시 연속손절 streak·마지막 진입 시각 복원 (cooldown 무력화 보정)
+        try:
+            await self._restore_loss_streaks_and_last_entry()
+        except Exception as e:
+            logger.warning(
+                "연속손절·재진입 상태 복원 실패 (엔진은 계속 실행)",
                 error=str(e),
                 strategy=self._strategy_type,
             )

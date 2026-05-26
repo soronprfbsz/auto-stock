@@ -112,3 +112,89 @@ class TestMaxDailyEntriesPerStock:
         cb = self._cb(0)
         cb.seed_daily_entries({"005930": 99})
         assert cb.can_enter("005930", datetime.now(KST)) is True
+
+
+class TestClassifyExitReason:
+    """청산사유 분류 — engine._on_exit_result의 record_loss/profit 매칭에 사용.
+
+    2026-05-26 아주IB투자(027360) 사례에서 tick_time_exit이 분류 밖이라 streak가 갱신
+    안 됐던 버그 회귀 방지. stop_loss/time_exit/no_momentum=loss,
+    take_profit/be_plus/trailing=profit.
+    """
+
+    def test_loss_reasons(self):
+        from app.worker.trading.strategy.scalping.circuit_breaker import classify_exit_reason
+
+        assert classify_exit_reason("tick_stop_loss") == "loss"
+        assert classify_exit_reason("tick_time_exit") == "loss"
+        assert classify_exit_reason("tick_no_momentum") == "loss"
+
+    def test_profit_reasons(self):
+        from app.worker.trading.strategy.scalping.circuit_breaker import classify_exit_reason
+
+        assert classify_exit_reason("tick_take_profit") == "profit"
+        assert classify_exit_reason("tick_be_plus_exit") == "profit"
+        assert classify_exit_reason("tick_trailing_stop") == "profit"
+
+    def test_unknown_or_empty(self):
+        from app.worker.trading.strategy.scalping.circuit_breaker import classify_exit_reason
+
+        assert classify_exit_reason("") == "unknown"
+        assert classify_exit_reason("market_close") == "unknown"
+        assert classify_exit_reason(None) == "unknown"  # type: ignore[arg-type]
+
+
+class TestSeedLossStreaks:
+    """엔진 재시작 시 streak·cooldown 복원."""
+
+    def _cb(self, loss_streak_cooldown_min: int = 15) -> TickCircuitBreaker:
+        return TickCircuitBreaker(
+            reentry_cooldown_sec=0,
+            loss_streak_cooldown_min=loss_streak_cooldown_min,
+            loss_streak_hard_limit=4,
+        )
+
+    def test_streak_2_with_recent_loss_blocks_for_cooldown(self):
+        # 2회 손실 + 최근(now-1분) → 15분 cooldown 활성 → can_enter False
+        cb = self._cb(15)
+        now = datetime.now(KST)
+        cb.seed_loss_streaks({"005930": (2, now - timedelta(minutes=1))}, now=now)
+        assert cb.can_enter("005930", now) is False
+        assert cb.block_reason.startswith("stock_loss_streak")
+
+    def test_streak_2_with_old_loss_no_active_cooldown(self):
+        # 2회 손실 + 오래 전(now-30분) → cooldown 이미 만료 → can_enter True
+        cb = self._cb(15)
+        now = datetime.now(KST)
+        cb.seed_loss_streaks({"005930": (2, now - timedelta(minutes=30))}, now=now)
+        assert cb.can_enter("005930", now) is True
+
+    def test_streak_zero_ignored(self):
+        cb = self._cb(15)
+        now = datetime.now(KST)
+        cb.seed_loss_streaks({"005930": (0, now)}, now=now)
+        assert cb.can_enter("005930", now) is True
+
+    def test_streak_hard_limit_blocks_until_eod(self):
+        # 4회+ → hard limit, 당일 종료까지 차단
+        cb = self._cb(15)
+        now = datetime.now(KST).replace(hour=10, minute=0, second=0, microsecond=0)
+        cb.seed_loss_streaks({"005930": (4, now - timedelta(minutes=5))}, now=now)
+        assert cb.can_enter("005930", now) is False
+
+
+class TestSeedLastEntryTs:
+    """엔진 재시작 시 마지막 진입 시각 복원 → 재진입 쿨다운 영속화."""
+
+    def test_recent_entry_blocks_reentry(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=60)
+        now = datetime.now(KST)
+        cb.seed_last_entry_ts({"005930": now - timedelta(seconds=20)})
+        assert cb.can_enter("005930", now) is False
+        assert cb.block_reason.startswith("reentry_cooldown")
+
+    def test_old_entry_does_not_block(self):
+        cb = TickCircuitBreaker(reentry_cooldown_sec=60)
+        now = datetime.now(KST)
+        cb.seed_last_entry_ts({"005930": now - timedelta(seconds=120)})
+        assert cb.can_enter("005930", now) is True

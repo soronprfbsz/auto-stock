@@ -19,6 +19,28 @@ from app.common.market.timezone import KST
 _HARD_LIMIT_END_OF_DAY_HOUR = 15
 _HARD_LIMIT_END_OF_DAY_MIN = 30
 
+# 청산사유 분류 — record_loss/record_profit 호출 매칭용. 부분 문자열 매치.
+# tick_time_exit·tick_no_momentum이 빠지면 연속손절 streak 카운터가 갱신 안 돼
+# loss_streak cooldown이 무력화된다(2026-05-26 아주IB투자 027360 사례로 발견).
+LOSS_EXIT_REASONS = ("stop_loss", "time_exit", "no_momentum")
+PROFIT_EXIT_REASONS = ("take_profit", "be_plus", "trailing")
+
+
+def classify_exit_reason(reason: str) -> str:
+    """청산사유 문자열을 'loss' / 'profit' / 'unknown' 으로 분류.
+
+    tick_time_exit·tick_no_momentum은 통계상 다수가 손실이지만 일부 +로 끝나는 경우도 있어
+    이 분류는 근사(반면 PnL 부호 기반은 정확하나 시그니처 확장 필요). 운영상 streak 카운터가
+    "전혀 안 갱신"되던 버그를 즉시 해소하는 우선 처방.
+    """
+    if not reason:
+        return "unknown"
+    if any(k in reason for k in LOSS_EXIT_REASONS):
+        return "loss"
+    if any(k in reason for k in PROFIT_EXIT_REASONS):
+        return "profit"
+    return "unknown"
+
 
 class TickCircuitBreaker:
     """종목별 재진입 cooldown + 단계별 연속 손절 cooldown + 일일 PnL 메트릭."""
@@ -82,6 +104,35 @@ class TickCircuitBreaker:
         """
         self._stock_daily_entries = {code: int(n) for code, n in counts.items() if n > 0}
         self._daily_entries = sum(self._stock_daily_entries.values())
+
+    def seed_loss_streaks(
+        self,
+        streak_by_stock: dict[str, tuple[int, datetime | None]],
+        now: datetime | None = None,
+    ) -> None:
+        """엔진 재시작 시 종목별 연속 손절 streak + cooldown 복원.
+
+        `_stock_loss_streak`/`_stock_blocked_until`도 인메모리라 재시작 시 0으로 리셋돼
+        cooldown이 무력화된다(같은 종목 연속 손절 후 대기 시간 손실). 시작 시 오늘 sell trade를
+        시간 역순으로 훑어 첫 profit 만나기 전까지의 연속 손실 수 = 현재 streak로 시드.
+
+        streak_by_stock: {stock_code: (streak_count, last_loss_ts)}. streak<=0이면 무시.
+        last_loss_ts 기준으로 cooldown 만료 시각을 재계산해 현재 살아있는 cooldown만 등록.
+        """
+        ref_now = now or datetime.now(KST)
+        for code, (streak, last_ts) in streak_by_stock.items():
+            if streak <= 0:
+                continue
+            self._stock_loss_streak[code] = int(streak)
+            if last_ts is None:
+                continue
+            expiry = self._compute_loss_streak_cooldown(int(streak), last_ts)
+            if expiry is not None and expiry > ref_now:
+                self._stock_blocked_until[code] = expiry
+
+    def seed_last_entry_ts(self, ts_by_stock: dict[str, datetime]) -> None:
+        """엔진 재시작 시 종목별 마지막 진입 시각 복원 (재진입 쿨다운 영속화)."""
+        self._last_entry_ts.update(ts_by_stock)
 
     def _end_of_day(self, now: datetime) -> datetime:
         """당일 15:30 (KST). 이미 지났으면 다음날 09:00."""
