@@ -25,6 +25,9 @@ analysis/
 session-report-*.html
 docs/superpowers
 
+# Strategy tuning shadow 시뮬 결과 (대용량 JSON, 단발성)
+.claude/skills/strategy-tuning-analysis/scripts/shadow_*_result_*.json
+
 # OS
 .DS_Store
 Thumbs.db

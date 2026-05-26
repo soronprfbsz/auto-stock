@@ -1,6 +1,6 @@
 # 전략 튜닝 노트
 
-> **분석 일시: 2026-05-26 12:35 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py`)
+> **분석 일시: 2026-05-26 14:50 KST** (filled 599건, `analyze_strategy_pnl.py --indicators` + `counterfactual_scalping.py` + `shadow_swing_kr_reversal.py`)
 > 본문(요약·게이트·지표·제안·평가)은 **위 일시의 스냅샷**이며, 매 실행 시 최신 내용으로 덮어쓴다. 시간에 따른 변화·과거 수치는 각 전략의 **변경 이력**에만 누적한다.
 > **✅ enforcement 정상화(12:32 KST):** scalping 신규 게이트 6종 차단 0건이던 원인 = race condition(컨테이너 시작 직전 7초 차로 strategy_config UPDATE → publish 유실 → `_load_config`가 None 주입). reload 시그널 발사 후 `max_daily_losses_per_stock=2`·`post_sell_cooldown_sec=300` 정상 적용 확인. 시드 6종목 복원(`stocks=6 total=17`). **재발 방지: `multi_engine`에 시작 5초 후 일회성 backstop publish 추가.**
 
@@ -22,7 +22,8 @@
 | breakout | 11 (mock7/real4) | 55% | +1.19% | -48,502 | real 25% (-161K) |
 | closing_price | 25 (mock9/real16) | 44% | -0.39% | -21,517 | real 44% (-18K) |
 | scalping | 200 (mock71/real129) | 36% | -0.25% | **-157,481** | **real 36% (-127K)** |
-| swing | 0 (real1 미청산) | - | - | - | - |
+| swing(공시) | 0 (real1 미청산) | - | - | - | - |
+| swing(RSI) | shadow N=85 | 68.2% | +0.376% | shadow +638,632 | universe 60→200·재활성(2026-05-26) |
 
 ## 게이트 조치 큐 (지금 무엇을 할지)
 
@@ -42,6 +43,8 @@
 | scalping | `low_price`·`volume_low` | ②유지 | 슬리피지 상쇄 | 완료(유지) |
 | scalping | `IMBALANCE_RATIO_THRESHOLD` | ②유지 | cf.py 1.3 상향 미개선 | 관찰 |
 | scalping | `exec_strength` 하한 | ③도입? | cf.py ≥~140서 +(46%, n=13) | 관찰(표본 작음) |
+| swing(RSI) | universe 확대 + 재활성 | ④수정·④도입 | scan_universe_limit 60→200 + 비중 0.0→0.1. shadow 시뮬 ROI +0.376%/거래, 승률 68%(N=85) | 적용됨(2026-05-26) — 운영 6개월 후 재평가 |
+| swing(RSI) | 한국 적합 변형(4주패자) | ①헛수고 | shadow N=675서 ROI +0.015% (사실상 0). 도입 안 함 | 폐기(2026-05-26) |
 | pullback | `high_change_max` 0.20→0.18 | ②유의미 | 고 tercile 33%(저82/중75, n=28) | 제안(신뢰선 근접) |
 | daytrading | `volume_ratio` 상한 | ②유의미 | 고 tercile 33%(저50/중70, n=31) → 고volume_ratio 차단 | 제안(신뢰선 근접) |
 | daytrading | 14시 진입 | ③도입 | 14시 17%·-12,481(13시는 +개선) | 제안 |
@@ -202,6 +205,44 @@ real 25%·-161K. 첫 익절 발견됐으나 손실 여전. `closing_price` 엔�
 
 ---
 
-## swing — 거래 이력 거의 없음
+## swing(공시) — 거래 이력 거의 없음
 
 real 매수 1건(주요사항보고서 트리거) 미청산. 종결 표본 0. quality_block 24/candidate 26으로 게이트는 동작. 분석 보류.
+
+---
+
+## swing(RSI) — shadow 시뮬로 폐기 결정 번복, universe 확대 후 재가동
+
+### 진단 경위
+운영 데이터 후보 0건(2026-04-29~05-22, 4,800건 모두 quality_block). 92.9%가 `rsi_not_oversold`(RSI≥32). 학술 연구는 한국 시장에서 전통 모멘텀 효과 음(-)·부재를 보고([ScienceDirect](https://www.sciencedirect.com/science/article/abs/pii/S0275531921000258), [ResearchGate](https://www.researchgate.net/publication/388410691_Momentum_and_reversal_effects_in_the_Korean_stock_market)) → 초기엔 폐기·한국 적합 변형(단기 reversal) shadow 시뮬 권장.
+
+### Shadow 시뮬 결과 (universe=200 KOSPI 대형주, 2024-05-26 ~ 2026-05-26, 자본 200만원/거래)
+| 변형 | n | 승률 | TP 평균 | SL 평균 | 누적 순익 | ROI/거래 |
+|---|---|---|---|---|---|---|
+| **기존 가설**(3M모멘텀+RSI<30) | 85 | **68.2%** | +52,644 | -105,603 | **+638,632원** | **+0.376%** |
+| 한국 적합(4주패자+RSI<30) | 675 | 65.0% | +52,473 | -106,104 | +207,502 | +0.015% |
+
+**의외의 발견**: 학술 권고와 정반대 — 기존 가설이 ROI 25배 좋음. TP/SL 평균은 동일(+52K/-106K)이나 시그널 품질이 다름. kr_reversal은 표본 8배 많지만 노이즈 다수, 3M 모멘텀 필터가 진짜 reversal candidate 선별. 종목 분포: kr 174/200(분산) vs baseline 60/200(강한 모멘텀주 집중).
+
+### 운영 0건의 진짜 원인
+`scan_universe_limit=60`이 너무 좁음. KIS 마스터 코드순 KOSPI 60종목으로는 RSI<32까지 도달하는 종목이 거의 없음. 시뮬에서 baseline이 60종목에 분포한 사실 = 200으로 확대해야 후보 출현.
+
+### 적용된 변경 (2026-05-26)
+- `scan_universe_limit` 60 → **200** (KOSPI 대형주 풀 확대)
+- `capital_allocation_pct` 0.0 → **0.1** (재활성, swing(공시) 0.2→0.1 환원)
+- `rsi_threshold=32` 유지, `min_3m_performance=0` 유지 (기존 가설 그대로)
+
+### 한계·caveats
+- 슬리피지·체결 지연 미반영 (시가 매수 가정, 왕복비용 0.33%만 차감)
+- 2024-08 한 달이 누적의 큰 부분(+2.6M) → 시장 환경 의존성 높음
+- 백테스트 표본 85건은 신뢰선 근접(연 ~320K). 운영 6개월 데이터로 재검증 필요
+- 일중 TP·SL 동시 충족 시 보수적 SL 우선 처리 (실제는 시가 위치로 결정)
+
+### 5. 전략 자체 평가
+shadow 결과로 폐기 결정 번복. **universe 확대 후 재가동, 운영 6개월 후 후보 출현·승률 재평가**. ROI/거래 +0.376% 백테스트 수치를 못 따라가면 다시 비활성.
+
+### 변경 이력
+- 2026-05-26 후보 0건 분석 → 일시 비활성(비중 0.1→0.0).
+- 2026-05-26 한국 적합 변형(4주패자+RSI<30) shadow 시뮬(N=675) → ROI 거의 0으로 폐기.
+- 2026-05-26 baseline shadow(N=85) ROI +0.376% 발견 → 재활성(비중 0.0→0.1) + `scan_universe_limit` 60→200. 운영 검증 대기.
+- 스크립트: `.claude/skills/strategy-tuning-analysis/scripts/shadow_swing_kr_reversal.py`
