@@ -6,23 +6,28 @@ DB 세션과 Redis 클라이언트는 생성자 주입으로 받는다.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.stock.code import normalize_stock_code
 from app.external.kis.domestic_stock import KisDomesticStock
 
+if TYPE_CHECKING:
+    from app.domains.portfolio.models import Holding
+
 logger = structlog.get_logger()
 
 
-def _find_exact_quantity_subset(holdings, target_quantity: int):
+def _find_exact_quantity_subset(holdings: list[Holding], target_quantity: int) -> list[Holding] | None:
     """KIS 총수량과 정확히 일치하는 전략 holding 조합을 찾는다."""
     if target_quantity <= 0:
         return []
 
-    matches = []
+    matches: list[Holding] = []
 
-    def _search(index: int, selected: list, quantity: int) -> bool:
+    def _search(index: int, selected: list[Holding], quantity: int) -> bool:
         if quantity == target_quantity:
             matches.extend(selected)
             return True
@@ -39,9 +44,41 @@ def _find_exact_quantity_subset(holdings, target_quantity: int):
 class HoldingSync:
     """KIS 잔고와 DB Holding을 동기화하고 비활성 전략 보유를 청산한다."""
 
-    def __init__(self, db: AsyncSession, redis_client) -> None:
+    def __init__(self, db: AsyncSession, redis_client: Any) -> None:
         self._db = db
         self._redis = redis_client
+
+    def _sync_single_holding_metadata(self, holding: Holding, item: Any) -> int:
+        """단일 전략 보유 종목의 메타데이터를 KIS 잔고와 동기화. 변경 건수 반환.
+
+        전략별 평단은 내부 거래 이력이 source of truth(단일 창구 가정)다. 다른 전략이
+        같은 종목을 추가 매수한 직후에는 KIS 총잔고가 혼합 평단으로 보이므로, 그 값으로
+        덮으면 전략별 평단이 오염된다(2026-05-27 396500).
+
+        규칙:
+        - 수량이 KIS와 일치 → 다른 전략 추가분 없음(혼합/race 아님) → 실 체결가(KIS 평단)
+          보정 허용(unconfirmed→filled 슬리피지 보정).
+        - 수량 불일치 → 다른 전략 holding 미반영 가능 → 내부 평단·수량 보존, 로깅만.
+        - 종목명은 항상 동기화.
+        """
+        changed = 0
+        new_name = item.stock_name or holding.stock_name
+        if holding.stock_name != new_name:
+            holding.stock_name = new_name
+            changed += 1
+        if holding.quantity == item.quantity:
+            if holding.average_buy_price != item.average_price:
+                holding.average_buy_price = item.average_price
+                changed += 1
+        else:
+            logger.info(
+                "KIS 동기화: 단일 전략 수량 불일치 — 내부 이력 신뢰(평단 보존)",
+                stock_code=holding.stock_code,
+                strategy_type=holding.strategy_type,
+                db_quantity=holding.quantity,
+                kis_quantity=item.quantity,
+            )
+        return changed
 
     async def _find_recent_strategy_type(self, stock_code: str, trading_mode: str) -> str | None:
         """전략 타입을 추정 — 우선순위 기반 매핑.
@@ -283,13 +320,12 @@ class HoldingSync:
             holdings = db_map.get(code, [])
             if holdings:
                 if len(holdings) == 1:
-                    # 단일 전략 보유 종목은 KIS 잔고를 그대로 반영한다.
+                    # 단일 전략 보유 종목 메타데이터 동기화. 다른 전략이 같은 종목을 추가
+                    # 매수한 직후(holding 반영 전/race)에는 KIS 총잔고가 혼합 평단으로 보여,
+                    # 이를 덮으면 전략별 평단이 오염된다(2026-05-27 396500). 수량이 일치할
+                    # 때만(= 혼합/race 아님) 실 체결가 보정을 허용한다.
                     h = holdings[0]
-                    if h.quantity != item.quantity or h.average_buy_price != item.average_price:
-                        h.quantity = item.quantity
-                        h.average_buy_price = item.average_price
-                        h.stock_name = item.stock_name or h.stock_name
-                        changed += 1
+                    changed += self._sync_single_holding_metadata(h, item)
                     # 전략이 미확정인 경우에만 최근 체결 이력으로 보정한다.
                     recent_strategy = await self._find_recent_strategy_type(code, trading_mode)
                     if recent_strategy and h.strategy_type == "unknown":
