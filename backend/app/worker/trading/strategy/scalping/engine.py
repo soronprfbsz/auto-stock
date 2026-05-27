@@ -73,11 +73,11 @@ class TradingEngine(EngineBase):
         self._parse_common_position_sizing(None)
 
         # 틱 기반 진입/청산 모듈 (항상 활성)
+        from app.worker.trading.core.defaults import TICK_CB_REENTRY_COOLDOWN_SEC
         from app.worker.trading.strategy.scalping.circuit_breaker import TickCircuitBreaker
         from app.worker.trading.strategy.scalping.tick_entry import TickEntryExecutor
         from app.worker.trading.strategy.scalping.tick_evaluator import TickEventEvaluator
         from app.worker.trading.strategy.scalping.tick_exit_rules import TickExitRules
-        from app.worker.trading.core.defaults import TICK_CB_REENTRY_COOLDOWN_SEC
 
         self._tick_signal_count: int = 0
         self._tick_reject_cache: dict[str, int] = {}  # 파이프라인 기록 반복 방지
@@ -394,14 +394,28 @@ class TradingEngine(EngineBase):
 
         buy_price 동기화: unconfirmed→filled 승격으로 holding.average_buy_price 가
         갱신되면 기존 entry 의 buy_price 도 따라 갱신되어야 SL/TP 정확도 보존.
+
+        전략 격리: holding.average_buy_price 는 종목 전체 평단이라, 다른 전략이 먼저
+        보유한 종목에 이 전략이 추가 매수하면 혼합 평단이 된다(2026-05-27 396500:
+        breakout 50,190 + scalping 52,900 → 평단 51,816). 그 평단으로 buy_price 를
+        덮으면 tick TP/SL 이 자기 진입가가 아닌 혼합 평단 기준으로 발동한다. 따라서
+        holding 의 소유 전략이 이 전략과 다르면 평단 동기화·재등록을 하지 않고
+        register_entry 시점의 자기 진입가를 신뢰한다(없으면 청산도 위임).
         """
         if not self._tick_exit_rules:
             return False
+        is_own = getattr(holding, "strategy_type", None) == self._strategy_type
         if self._tick_exit_rules.has_entry(holding.stock_code):
-            self._tick_exit_rules.update_entry_price(
-                holding.stock_code,
-                float(holding.average_buy_price),
-            )
+            # 자기 전략 보유일 때만 평단으로 보정(unconfirmed→filled). 다른 전략 보유
+            # 종목은 자기 진입가 유지.
+            if is_own:
+                self._tick_exit_rules.update_entry_price(
+                    holding.stock_code,
+                    float(holding.average_buy_price),
+                )
+            return False
+        if not is_own:
+            # 자기 전략이 진입하지 않은(다른 전략 소유) 종목 → 이 전략이 청산하지 않음.
             return False
         self._tick_exit_rules.register_entry(
             holding.stock_code,
@@ -686,8 +700,8 @@ class TradingEngine(EngineBase):
 
         tr_list, plus_dm_list, minus_dm_list = [], [], []
         for i in range(1, len(closes)):
-            h, l, pc = highs[i], lows[i], closes[i - 1]
-            tr = max(h - l, abs(h - pc), abs(l - pc))
+            h, lo, pc = highs[i], lows[i], closes[i - 1]
+            tr = max(h - lo, abs(h - pc), abs(lo - pc))
             up = highs[i] - highs[i - 1]
             dn = lows[i - 1] - lows[i]
             plus_dm = up if up > dn and up > 0 else 0.0
@@ -930,7 +944,6 @@ class TradingEngine(EngineBase):
         한 사이클에 추적 종목 최대 5개를 순차 조회 → 5종목 / 5초 = 평균 1 req/s.
         KIS 한도(실전 20 req/s, 모의 4 req/s) 대비 여유 충분.
         """
-        from app.worker.trading.strategy.scalping.orderbook import OrderbookSnapshot
 
         poll_interval = 5.0  # mock 4req/s 공유 환경 → 5초 간격 (다른 전략과 경쟁 완화)
         while self._is_running:
@@ -1457,6 +1470,7 @@ class TradingEngine(EngineBase):
                             scan_log = await self._get_latest_scan_log()
                             if scan_log:
                                 from uuid import uuid4
+
                                 from app.common.logging.scan_detail_logger import record_scan_detail
                                 from app.worker.trading.strategy.scalping.tick_evaluator import is_near_miss
 
