@@ -603,7 +603,7 @@ class SwingEngine(EngineBase):
                 else:
                     w = self._ps_min_ratio
                 weights_rsi.append((candidate.stock_code, w * position_multiplier))
-            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_rsi)
+            batch_allocations = await self._capital_manager.allocate_batch(self._strategy_type, weights_rsi)
 
         for candidate in rsi_candidates:
             # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소
@@ -1146,7 +1146,7 @@ class SwingEngine(EngineBase):
                 else:
                     w = self._ps_min_ratio
                 weights_sw.append((candidate.stock_code, w))
-            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights_sw)
+            batch_allocations = await self._capital_manager.allocate_batch(self._strategy_type, weights_sw)
 
         for candidate in candidates:
             # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소

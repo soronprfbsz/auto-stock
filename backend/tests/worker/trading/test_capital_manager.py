@@ -355,75 +355,113 @@ class TestTryReserve:
 
 
 class TestAllocateBatch:
-    """후보 종목별 자본 분배 — 잔여 자본 기준으로 분배해야 try_reserve 와 일관."""
+    """후보 종목별 자본 분배 — 라이브 주문가능금액 × 비율을 점수 가중 분배.
+
+    예수금 스냅샷이 아닌 매수 직전 주문가능금액(get_orderable_cash)을 기준으로 삼아
+    daytrading/scalping 의 progressive 사이징과 통일한다. _live_allocated 에 예산을
+    캐시해 get_allocated_capital / try_reserve 가 동일 기준을 보도록 한다.
+    """
 
     @pytest.mark.asyncio
-    async def test_distributes_full_capital_when_no_used(self, cm):
-        """첫 사이클(_used=0): 전략자본 100% 를 후보에 분배."""
+    async def test_distributes_full_budget_from_orderable(self, cm):
+        """주문가능 1000만 × scalping 0.25 = 2,500,000 을 후보에 분배."""
         await cm.initialize()
-        # scalping 배분 2,500,000
-        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        result = await cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
         assert result == {"A": 1_250_000, "B": 1_250_000}
 
     @pytest.mark.asyncio
-    async def test_distributes_remaining_capital_when_used(self, cm):
-        """후속 사이클(_used>0): 잔여 자본만 후보에 분배.
+    async def test_sources_from_live_orderable_not_deposit(self, cm, mock_kis):
+        """핵심 수정: 배분 기준은 예수금 스냅샷이 아니라 매수 직전 라이브 주문가능금액.
 
-        과거 버그: 절대 자본으로 분배해서 try_reserve 와 불일치 → 거절 발생.
+        시작 예수금 1000만이어도 배분 시점 주문가능 600만이면 600만 기준으로 분배한다.
         """
-        await cm.initialize()
-        # scalping 배분 2,500,000 중 1,500,000 사용 → 잔여 1,000,000
-        await cm.reserve("scalping", 1_500_000)
-        result = cm.allocate_batch("scalping", [("A", 0.4), ("B", 0.6)])
-        assert result == {"A": 400_000, "B": 600_000}
+        await cm.initialize()  # deposit 1000만 스냅샷
+        mock_kis.get_orderable_cash.return_value = 6_000_000
+        result = await cm.allocate_batch("scalping", [("A", 0.4), ("B", 0.6)])
+        # 예산 600만 × 0.25 = 1,500,000 → 0.4/0.6 분배
+        assert result == {"A": 600_000, "B": 900_000}
 
     @pytest.mark.asyncio
-    async def test_returns_zero_when_fully_used(self, cm):
-        """_used 가 배분 한도와 같으면 잔여 0 → 모두 0 분배."""
+    async def test_prior_used_does_not_shrink_budget(self, cm):
+        """라이브 통일: 직전 _used(예약)는 예산을 깎지 않고 리셋된다.
+
+        라이브 주문가능금액이 이미 체결분을 반영하므로 used 차감은 중복 계산이다.
+        """
         await cm.initialize()
-        await cm.reserve("scalping", 2_500_000)
-        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        await cm.reserve("scalping", 1_500_000)  # 구 모델이면 잔여 100만으로 축소됐을 것
+        result = await cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        # 주문가능 1000만 × 0.25 = 2,500,000 (used 무시·리셋)
+        assert result == {"A": 1_250_000, "B": 1_250_000}
+        # _used 는 0 으로 리셋되어 분배 전액이 다시 예약 가능
+        assert cm.get_remaining_capital("scalping") == 2_500_000
+
+    @pytest.mark.asyncio
+    async def test_sets_live_allocated_for_get_allocated_capital(self, cm, mock_kis):
+        """allocate 후 get_allocated_capital 은 라이브 예산을 반환한다 (예수금 아님)."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.return_value = 6_000_000
+        await cm.allocate_batch("scalping", [("A", 1.0)])
+        # 예수금 기준이면 2,500,000 이지만 라이브 예산은 1,500,000
+        assert cm.get_allocated_capital("scalping") == 1_500_000
+
+    @pytest.mark.asyncio
+    async def test_returns_zero_when_orderable_zero(self, cm, mock_kis):
+        """주문가능금액·d2 모두 0 이면 예산 0 → 모두 0 분배."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.return_value = 0
+        mock_kis.get_balance.return_value.d2_settlement_amount = 0
+        result = await cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
         assert result == {"A": 0, "B": 0}
 
     @pytest.mark.asyncio
-    async def test_single_candidate_gets_full_remaining(self, cm):
-        """단일 후보 — 잔여 전액을 그 종목에 할당."""
+    async def test_single_candidate_gets_full_budget(self, cm):
+        """단일 후보 — 예산 전액 할당. 주문가능 1000만 × 0.25 = 2,500,000."""
         await cm.initialize()
-        await cm.reserve("scalping", 800_000)
-        # 잔여 1,700,000
-        result = cm.allocate_batch("scalping", [("A", 0.3)])
-        assert result["A"] == 1_700_000
+        result = await cm.allocate_batch("scalping", [("A", 0.3)])
+        assert result["A"] == 2_500_000
 
     @pytest.mark.asyncio
     async def test_zero_weights_fallback_to_equal_split(self, cm):
-        """모든 가중치가 0이면 균등 분배 (잔여 기준)."""
+        """모든 가중치가 0이면 균등 분배 (예산 기준). 2,500,000 / 3."""
         await cm.initialize()
-        await cm.reserve("scalping", 1_000_000)
-        # 잔여 1,500,000
-        result = cm.allocate_batch("scalping", [("A", 0.0), ("B", 0.0), ("C", 0.0)])
-        assert result == {"A": 500_000, "B": 500_000, "C": 500_000}
+        result = await cm.allocate_batch("scalping", [("A", 0.0), ("B", 0.0), ("C", 0.0)])
+        assert result == {"A": 833_333, "B": 833_333, "C": 833_333}
 
     @pytest.mark.asyncio
-    async def test_allocations_sum_does_not_exceed_remaining(self, cm):
-        """분배 합계는 잔여 자본을 초과하지 않는다 (반올림 손실은 허용)."""
+    async def test_allocations_sum_does_not_exceed_budget(self, cm):
+        """분배 합계는 예산을 초과하지 않는다 (반올림 손실은 허용)."""
         await cm.initialize()
-        await cm.reserve("scalping", 700_000)
-        result = cm.allocate_batch("scalping", [("A", 0.3), ("B", 0.3), ("C", 0.4)])
+        result = await cm.allocate_batch("scalping", [("A", 0.3), ("B", 0.3), ("C", 0.4)])
         total = sum(result.values())
-        assert total <= 1_800_000  # 잔여
-        assert total >= 1_800_000 - 3  # 정수 반올림 손실 허용
+        assert total <= 2_500_000
+        assert total >= 2_500_000 - 3  # 정수 반올림 손실 허용
 
     @pytest.mark.asyncio
     async def test_subsequent_reserve_after_allocate_succeeds(self, cm):
         """allocate_batch 결과를 try_reserve 로 잡을 때 모두 성공해야 일관."""
         await cm.initialize()
-        await cm.reserve("scalping", 1_500_000)
-        result = cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
-        # 분배: 각 500_000 — 모두 try_reserve 가능해야 함
+        result = await cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        # 분배: 각 1,250,000 — 라이브 예산(2,500,000) 안에서 모두 try_reserve 가능
         ok_a = await cm.try_reserve("scalping", result["A"])
         ok_b = await cm.try_reserve("scalping", result["B"])
         assert ok_a is True
         assert ok_b is True
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_snapshot_when_apis_fail(self, cm, mock_kis):
+        """주문가능·잔고 조회 둘 다 실패하면 시작 스냅샷(예수금)으로 폴백 분배."""
+        await cm.initialize()
+        mock_kis.get_orderable_cash.side_effect = RuntimeError("psbl down")
+        mock_kis.get_balance.side_effect = RuntimeError("balance down")
+        result = await cm.allocate_batch("scalping", [("A", 0.5), ("B", 0.5)])
+        # 폴백: (1000만 − 0) × 0.25 = 2,500,000
+        assert result == {"A": 1_250_000, "B": 1_250_000}
+
+    @pytest.mark.asyncio
+    async def test_empty_candidates_returns_empty(self, cm):
+        await cm.initialize()
+        result = await cm.allocate_batch("scalping", [])
+        assert result == {}
 
 
 class TestConcurrentReserveRelease:

@@ -27,14 +27,22 @@ class CapitalManager:
         self._allocations = allocations
         self._total_available: int = 0
         self._used: dict[str, int] = {}
+        # allocate_batch 가 설정하는 라이브 주문가능금액 기반 전략별 예산.
+        # 설정되면 get_allocated_capital 이 예수금 스냅샷 대신 이 값을 쓴다.
+        self._live_allocated: dict[str, int] = {}
         self._lock = asyncio.Lock()
 
     async def initialize(self) -> None:
-        """KIS API로 예수금 조회하여 초기화. 실패 시 예외 전파."""
+        """KIS API로 예수금 조회하여 초기화. 실패 시 예외 전파.
+
+        예수금(deposit)은 주문가능금액 조회 실패 시의 폴백 기준선으로만 보관한다.
+        실제 배분 기준은 매수 직전 라이브 주문가능금액(get_orderable_cash)이다.
+        """
         balance = await self._kis.get_balance()
         async with self._lock:
             self._total_available = balance.deposit
             self._used = {strategy: 0 for strategy in self._allocations}
+            self._live_allocated = {}
         logger.info(
             "자금 관리 초기화 완료",
             deposit=self._total_available,
@@ -46,7 +54,14 @@ class CapitalManager:
         return self._total_available
 
     def get_allocated_capital(self, strategy: str) -> int:
-        """전략의 총 배분금액"""
+        """전략의 총 배분금액.
+
+        allocate_batch 가 라이브 주문가능금액 기반 예산을 설정했으면 그 값을,
+        아니면 시작 시 예수금 스냅샷(_total_available) × 비율을 폴백으로 반환한다.
+        """
+        live = self._live_allocated.get(strategy)
+        if live is not None:
+            return live
         pct = self._allocations.get(strategy, 0.0)
         return int(self._total_available * pct)
 
@@ -66,25 +81,53 @@ class CapitalManager:
             return 0
         return invest_amount // current_price
 
-    def allocate_batch(
+    async def _resolve_orderable_cash(self, strategy: str) -> int:
+        """라이브 주문가능금액(미수없는 매수금액) 조회. progressive·batch 공용.
+
+        nrcvb_buy_amt 는 미정산 매도대금(ruse_psbl_amt)까지 포함하므로 예수금보다
+        장중 실제 매수여력을 정확히 반영한다. 조회 실패 시 d2 정산금액 →
+        시작 스냅샷(_total_available − _used) 순으로 단계 폴백한다.
+        """
+        orderable_cash: int | None = None
+        try:
+            orderable_cash = await self._kis.get_orderable_cash()
+        except Exception as e:
+            logger.warning(
+                "주문가능금액 조회 실패 — d2 정산금액 폴백 시도",
+                strategy=strategy,
+                error=str(e),
+            )
+        if orderable_cash is None or orderable_cash <= 0:
+            try:
+                balance = await self._kis.get_balance()
+                orderable_cash = max(0, balance.d2_settlement_amount)
+            except Exception as e:
+                used = self._used.get(strategy, 0)
+                orderable_cash = max(0, self._total_available - used)
+                logger.warning(
+                    "잔고 조회 실패 — 시작 스냅샷 폴백",
+                    strategy=strategy,
+                    error=str(e),
+                    fallback_cash=orderable_cash,
+                )
+        return orderable_cash
+
+    async def allocate_batch(
         self,
         strategy: str,
         candidates: list[tuple[str, float]],
     ) -> dict[str, int]:
-        """선정된 종목 전체에 점수 기반 정규화 비율로 전략자본을 일괄 배분.
+        """선정된 종목 전체에 라이브 주문가능금액 기반 예산을 점수 가중으로 일괄 배분.
 
-        기존 `remaining × ratio` 순차 방식은 종목 수 증가 시 뒤쪽 투입액이 급감해
-        max_holdings 까지 매수하지 못하는 구조적 문제가 있다. 이 메서드는 스캔 직후
-        한 번만 호출해 각 종목에 **고정 금액**을 미리 할당한다 → 항상 전략자본 100%
-        사용 + 선정된 모든 종목 매수 가능.
+        예산 = 주문가능금액(get_orderable_cash) × 할당 비율. 매수 직전 라이브 조회라
+        미정산 매도대금까지 반영되며(예수금 스냅샷의 과소평가 문제 해소), daytrading·
+        scalping 의 calculate_quantity_progressive 와 동일하게 주문가능금액 기준으로
+        통일된다.
 
-        주의: 이 메서드는 _used 를 변경하지 않는다. 동시에 두 전략 엔진이 호출해도
-        각자의 _allocated_capital 안에서만 분배하므로 안전하지만, 분배 결과를 실제로
-        매수에 사용할 때는 try_reserve 로 원자적 차감을 권장한다.
-
-        분배 기준: **잔여 자본** (allocated - used). 절대 자본으로 분배하면 후속
-        사이클에서 try_reserve 와 기준 불일치로 거절이 발생한다 (allocate 는 100% 분배,
-        reserve 는 잔여 검사).
+        예산을 전략별 _live_allocated 에 캐시하고 _used 를 0으로 리셋한다 — 라이브
+        주문가능금액이 이미 직전 체결분을 반영하므로 used 차감은 중복 계산이 되기 때문.
+        이후 get_allocated_capital / try_reserve 가 동일한 라이브 예산을 보게 되어
+        분배(allocate)와 검증(reserve) 기준이 항상 일치한다.
 
         Args:
             strategy: 전략명
@@ -92,11 +135,16 @@ class CapitalManager:
                         tier_weight = 점수 기반 0.3 / 0.4 / 0.5 등
 
         Returns:
-            {stock_code: allocated_amount (원)} — 합계는 잔여 자본
+            {stock_code: allocated_amount (원)} — 합계는 전략 예산(주문가능 × 비율)
         """
         if not candidates:
             return {}
-        total_capital = self.get_remaining_capital(strategy)
+        pct = self._allocations.get(strategy, 0.0)
+        orderable = await self._resolve_orderable_cash(strategy)
+        total_capital = int(orderable * pct)
+        async with self._lock:
+            self._live_allocated[strategy] = total_capital
+            self._used[strategy] = 0
         if total_capital <= 0:
             return {code: 0 for code, _ in candidates}
         total_weight = sum(max(0.0, w) for _, w in candidates)
@@ -112,6 +160,7 @@ class CapitalManager:
             "자금 배치 배분",
             strategy=strategy,
             capital=total_capital,
+            source="orderable_cash",
             candidates=len(candidates),
             allocations={k: f"{v:,}" for k, v in allocations.items()},
         )
@@ -172,28 +221,7 @@ class CapitalManager:
         pct = self._allocations.get(strategy, 0.0)
         if pct <= 0:
             return 0, 0
-        orderable_cash: int | None = None
-        try:
-            orderable_cash = await self._kis.get_orderable_cash()
-        except Exception as e:
-            logger.warning(
-                "progressive 사이징: 주문가능금액 조회 실패 — d2 정산금액 폴백 시도",
-                strategy=strategy,
-                error=str(e),
-            )
-        if orderable_cash is None or orderable_cash <= 0:
-            try:
-                balance = await self._kis.get_balance()
-                orderable_cash = max(0, balance.d2_settlement_amount)
-            except Exception as e:
-                used = self._used.get(strategy, 0)
-                orderable_cash = max(0, self._total_available - used)
-                logger.warning(
-                    "progressive 사이징: 잔고 조회 실패 — 시작 스냅샷 폴백",
-                    strategy=strategy,
-                    error=str(e),
-                    fallback_cash=orderable_cash,
-                )
+        orderable_cash = await self._resolve_orderable_cash(strategy)
         allocation = int(orderable_cash * pct)
         if allocation < current_price:
             return 0, allocation

@@ -606,7 +606,7 @@ class PullbackEngine(EngineBase):
                 else:
                     w = self._ps_min_ratio
                 weights.append((c.stock_code, w))
-            batch_allocations = self._capital_manager.allocate_batch(self._strategy_type, weights)
+            batch_allocations = await self._capital_manager.allocate_batch(self._strategy_type, weights)
 
         for c in self._candidates:
             # 매번 재조회: KIS sync 등 외부 갱신과의 격차 해소
