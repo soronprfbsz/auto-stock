@@ -31,7 +31,7 @@ depends_on: Union[str, Sequence[str], None] = None
 _CONFIG = {
     "strategy_type": "scalping_morning",
     "engine_type": "scalping",
-    "capital_allocation_pct": 0.10,
+    "capital_allocation_pct": 0.05,  # 기존 운영 scalping 실제 비중(0.05)과 동일
     "min_signal_count": 2,
     "min_buy_signal_count": 2,
     "max_opposing_signals": 1,

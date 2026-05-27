@@ -282,7 +282,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "scalping_morning",
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.10,  # 기존 scalping과 동일 비중 (사용자 지정)
+            "capital_allocation_pct": 0.05,  # 기존 운영 scalping 실제 비중(0.05)과 동일 (사용자 지정)
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,

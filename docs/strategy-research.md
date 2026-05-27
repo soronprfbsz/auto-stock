@@ -197,5 +197,5 @@ S1 유지 + 새 수익 조합 추가 탐색. 진입 7아키타입 × 확장청�
 - **신규 strategy_type `scalping_morning`** 구현(기존 scalping 엔진 TradingEngine 재사용). 진입 게이트(오전 한정 `max_entry_hhmm`=1000, `range_bottom_threshold`=0.25, `vwap_reversion_enabled` 토글, `max_change_pct`=12)와 매도(고정 120초+SL−0.6%, be_plus/trailing 비활성)는 전부 **config 주입**으로 구현 → 기존 scalping 동작 불변(기본값=현행).
 - **초기 런타임은 S1-core**(`vwap_reversion_enabled=false`, per-trade +0.044%로 더 견고). 데이터 축적 후 config 토글만으로 UNION 전환.
 - **기존 `scalping`은 `is_active=false`로 완전 중단**(비중 0% + 엔진 미가동 → 불필요한 호가 폴링/API 0). 컨슈머 그룹 strategy_type별 격리(`trading-engine-scalping_morning`)로 향후 동시 가동 시에도 틱 충돌 없음.
-- 마이그레이션 `r0j1k2l3m4n5_add_scalping_morning_strategy.py`(신규 INSERT + scalping is_active=false). 프론트 화이트리스트 6곳 + 색상맵(pink) 갱신. 자본비중 0.10(기존 scalping과 동일).
+- 마이그레이션 `r0j1k2l3m4n5_add_scalping_morning_strategy.py`(신규 INSERT + scalping is_active=false) + `s1k2l3m4n5o6`(자본비중 0.05 고정). 프론트 화이트리스트 6곳 + 색상맵(pink) 갱신. **자본비중 0.05**(기존 운영 scalping 실제 비중과 동일 — 시드 기본값 0.10이 아닌 라이브 값 기준).
 - **재검토**: shadow/실거래 누적 N≥150(2026-06 중순) 시 `scalping_morning_pullback_backtest.py` 재실행해 엣지 유지·S1↔UNION 우열 확인. 실거래 표본 쌓이면 strategy-tuning.md로 이관.
