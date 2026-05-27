@@ -162,6 +162,18 @@ DEFAULT_LUNCH_PAUSE_END_HHMM = 0  # 0 = 비활성. 운영 권장: 1330 (오후�
 # 0 = 비활성. 운영 권장: 30 (KST 09:00~09:30).
 DEFAULT_TREND_GATE_WARMUP_MIN = 0
 
+# ── 오전 한정 진입창 (scalping_morning 전략) ──
+# now_hhmm(시*100+분) >= max_entry_hhmm 이면 신규 진입 차단. 보유 청산은 영향 없음.
+# 0 = 비활성(현행). scalping_morning 운영값: 1000 (KST 09:00~10:59 한정 진입).
+DEFAULT_MAX_ENTRY_HHMM = 0
+
+# ── VWAP 회귀 진입 (scalping_morning 전략, S2 분기) ──
+# 활성 시 range_bottom 이 아니어도 현재가가 당일 VWAP 이하면 진입 허용.
+# 백테스트(2026-05-27): 오전 & change≤12 & vwap_day_gap≤0 구간 net 흑자.
+# 기본 False = 현행(range_bottom 필수). 하한 이탈은 below_vwap 게이트가 담당.
+DEFAULT_VWAP_REVERSION_ENABLED = False
+DEFAULT_VWAP_REVERSION_MAX_GAP_PCT = 0.0  # price ≤ vwap*(1+gap). 0.0 = 정확히 VWAP 이하
+
 # ── Shadow capture 임계값 (Task 2 에서 signal_shadow 필터에 사용) ────────────
 SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
 SHADOW_RANGE_CEIL = 0.6  # near-miss 기록 range_position 상한
@@ -192,6 +204,17 @@ def _is_in_lunch_pause(now_hhmm: int, pause_start: int, pause_end: int) -> bool:
     return pause_start <= now_hhmm < pause_end
 
 
+def _is_after_morning(now_hhmm: int, max_entry_hhmm: int) -> bool:
+    """현재 시각(hhmm)이 오전 진입창 마감(max_entry_hhmm) 이후인지 판정.
+
+    max_entry_hhmm 가 0(falsy)이면 게이트 비활성으로 보고 항상 False.
+    now_hhmm >= max_entry_hhmm 이면 True(신규 진입 차단). 예: max=1000 → 10:00 이상 차단.
+    """
+    if not max_entry_hhmm:
+        return False
+    return now_hhmm >= max_entry_hhmm
+
+
 # Blacklist TTL (분) 기본값 — 종목이 사유별로 잠시 진입 평가에서 배제되는 시간.
 # 운영 config 의 tick_screening.blacklist_ttl_min 으로 부분 override 가능.
 # near_upper_limit 은 당일 마감까지로 고정 (상한 부근 종목은 종일 회피).
@@ -217,6 +240,7 @@ class SignalEvent:
     def primary_signal(self) -> str:
         priority = [
             "range_bottom_entry",
+            "vwap_reversion_entry",
             "strength_surge",
             "orderbook_imbalance",
             "tick_impulse",
@@ -263,6 +287,10 @@ class TickEventEvaluator:
         lunch_pause_end_hhmm: int = DEFAULT_LUNCH_PAUSE_END_HHMM,
         trend_gate_warmup_min: int = DEFAULT_TREND_GATE_WARMUP_MIN,
         blacklist_ttl_min: dict[str, int] | None = None,
+        range_bottom_threshold: float = RANGE_BOTTOM_THRESHOLD,
+        max_entry_hhmm: int = DEFAULT_MAX_ENTRY_HHMM,
+        vwap_reversion_enabled: bool = DEFAULT_VWAP_REVERSION_ENABLED,
+        vwap_reversion_max_gap_pct: float = DEFAULT_VWAP_REVERSION_MAX_GAP_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -286,6 +314,10 @@ class TickEventEvaluator:
         self._lunch_pause_start_hhmm = max(0, int(lunch_pause_start_hhmm))
         self._lunch_pause_end_hhmm = max(0, int(lunch_pause_end_hhmm))
         self._trend_gate_warmup_min = max(0, int(trend_gate_warmup_min))
+        self._range_bottom_threshold = float(range_bottom_threshold)
+        self._max_entry_hhmm = max(0, int(max_entry_hhmm))
+        self._vwap_reversion_enabled = bool(vwap_reversion_enabled)
+        self._vwap_reversion_max_gap_pct = float(vwap_reversion_max_gap_pct)
         self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
@@ -341,6 +373,10 @@ class TickEventEvaluator:
         lunch_pause_end_hhmm: int | None = None,
         trend_gate_warmup_min: int | None = None,
         blacklist_ttl_min: dict[str, int] | None = None,
+        range_bottom_threshold: float | None = None,
+        max_entry_hhmm: int | None = None,
+        vwap_reversion_enabled: bool | None = None,
+        vwap_reversion_max_gap_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -384,6 +420,14 @@ class TickEventEvaluator:
             for k, v in blacklist_ttl_min.items():
                 if k in self._blacklist_ttl_min:
                     self._blacklist_ttl_min[k] = max(0, int(v))
+        if range_bottom_threshold is not None:
+            self._range_bottom_threshold = float(range_bottom_threshold)
+        if max_entry_hhmm is not None:
+            self._max_entry_hhmm = max(0, int(max_entry_hhmm))
+        if vwap_reversion_enabled is not None:
+            self._vwap_reversion_enabled = bool(vwap_reversion_enabled)
+        if vwap_reversion_max_gap_pct is not None:
+            self._vwap_reversion_max_gap_pct = float(vwap_reversion_max_gap_pct)
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -426,7 +470,7 @@ class TickEventEvaluator:
         range_high = window.range_high()
         return (
             range_width >= RANGE_MIN_WIDTH_PCT
-            and position <= RANGE_BOTTOM_THRESHOLD
+            and position <= self._range_bottom_threshold
             and range_high > current_price * 1.002
         )
 
@@ -690,6 +734,11 @@ class TickEventEvaluator:
                 None,
             )
 
+        # 오전 한정 진입창 — 종목 무관 게이트 (scalping_morning 전략). max_entry_hhmm=0이면 비활성.
+        # 보유 청산은 TickExitRules 별도 담당이라 영향 없음(lunch_pause와 동일 성질).
+        if _is_after_morning(now_hhmm, self._max_entry_hhmm):
+            return None, f"after_morning(now={now_hhmm}>=max={self._max_entry_hhmm})", None
+
         # 블랙리스트 체크 — 가망 없는 종목 평가 자체 스킵
         bl_until = self._blacklist.get(stock_code)
         if bl_until and now < bl_until:
@@ -921,29 +970,46 @@ class TickEventEvaluator:
         macro_block = self._check_range_bottom_macro_gates(stock_code, current_price)
         is_range_bottom = (
             range_width >= RANGE_MIN_WIDTH_PCT
-            and position <= RANGE_BOTTOM_THRESHOLD
+            and position <= self._range_bottom_threshold
             and range_high > current_price * 1.002
             and macro_block is None
         )
         if is_range_bottom:
             matched.append("range_bottom_entry")
 
-        # 진입 조건: range_bottom_entry(필수) + 확인 신호 1개 이상
-        if "range_bottom_entry" not in matched:
+        # ── VWAP 회귀 진입 (S2) — config opt-in (scalping_morning). range_bottom 이 아니어도
+        # 현재가가 당일 VWAP 이하면 진입 허용. 하한 이탈(VWAP -0.8%↓)은 위 below_vwap 게이트가
+        # 이미 차단하므로 모순 없음. day VWAP만 사용(백테스트 vwap_day_gap 정의와 일치).
+        is_vwap_reversion = False
+        if self._vwap_reversion_enabled and day_vwap > 0:
+            vwap_day_gap = (current_price - day_vwap) / day_vwap
+            details["vwap_day_gap"] = round(vwap_day_gap, 4)
+            if vwap_day_gap <= self._vwap_reversion_max_gap_pct:
+                is_vwap_reversion = True
+                matched.append("vwap_reversion_entry")
+
+        # 진입 조건: range_bottom_entry OR vwap_reversion_entry
+        if not is_range_bottom and not is_vwap_reversion:
             # 어떤 sub-condition이 실패했는지 기준과 함께 명시
             fails: list[str] = []
             if range_width < RANGE_MIN_WIDTH_PCT:
                 fails.append(f"width={range_width:.2f}%<min={RANGE_MIN_WIDTH_PCT}%")
-            if position > RANGE_BOTTOM_THRESHOLD:
-                fails.append(f"pos={position:.2f}>max={RANGE_BOTTOM_THRESHOLD}")
+            if position > self._range_bottom_threshold:
+                fails.append(f"pos={position:.2f}>max={self._range_bottom_threshold}")
             if range_high <= current_price * 1.002:
                 fails.append(f"no_upside(high={range_high}<=price×1.002={int(current_price * 1.002)})")
             if macro_block:
                 fails.append(f"macro_gate({macro_block})")
+            if self._vwap_reversion_enabled and "vwap_day_gap" in details:
+                fails.append(f"vwap_gap={details['vwap_day_gap']:.4f}>max={self._vwap_reversion_max_gap_pct}")
             return None, "no_range_bottom(" + " ".join(fails) + ")", details
-        confirm_signals = [s for s in matched if s != "range_bottom_entry"]
-        if not confirm_signals:
-            return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])", details
+
+        # 확인 신호: range_bottom 단독 진입은 confirm 1개 필요(현행 유지).
+        # vwap_reversion 진입(S2)은 백테스트 정의상 confirm 불요 → S2 매칭 시 스킵.
+        if is_range_bottom and not is_vwap_reversion:
+            confirm_signals = [s for s in matched if s not in ("range_bottom_entry", "vwap_reversion_entry")]
+            if not confirm_signals:
+                return None, "no_confirm_signal(need≥1_of[imbalance,impulse,volume,strength])", details
 
         # Gap 2 — 1파 판정: 고가 갱신 이후 눌림 N회까지만 허용.
         # 그 이상은 "돌파 실패 → 추세 전환" 간주하고 차단.

@@ -190,4 +190,12 @@ S1 유지 + 새 수익 조합 추가 탐색. 진입 7아키타입 × 확장청�
 
 비용 민감도(UNION): 0.25%→+0.036% / 0.30%→−0.014%(브레이크이븐) / 0.20%→+0.086%. 일별: 05-22 +0.148%·05-26 **−0.102%(손실일)**·05-27 +0.060% (S1과 동일하게 05-26만 손실, 05-27 집중).
 
-**도입 결정**: 위 1차안과 동일하게 **forward 검증 대기**(표본 4일·과적합). 단 매도전략 변경(고정보유+SL−0.6%)은 진입과 무관한 독립 개선이라, 운영 도입 시 **S1·S2 공통 매도룰로 우선 채택** 검토. 비효율적 임펄스추격(net −0.30%)·오후 진입(net −0.29%)은 명시적 회피 대상으로 확인. 스크립트 동일(`scalping_morning_pullback_backtest.py`, S1/S2/UNION × 신규/1차 매도 비교 출력).
+**도입 결정**: 비효율적 임펄스추격(net −0.30%)·오후 진입(net −0.29%)은 명시적 회피 대상으로 확인. 스크립트 동일(`scalping_morning_pullback_backtest.py`, S1/S2/UNION × 신규/1차 매도 비교 출력).
+
+### ✅ 운영 도입 (2026-05-27) — 사용자 결정으로 실거래 배포
+사용자 지시로 **forward 검증 전 즉시 실거래 도입**(엣지가 슬리피지 수준·표본 4일 과적합 위험을 고지·승인). 실거래 자체를 forward 검증으로 활용, 소액·가역 운영 전제.
+- **신규 strategy_type `scalping_morning`** 구현(기존 scalping 엔진 TradingEngine 재사용). 진입 게이트(오전 한정 `max_entry_hhmm`=1000, `range_bottom_threshold`=0.25, `vwap_reversion_enabled` 토글, `max_change_pct`=12)와 매도(고정 120초+SL−0.6%, be_plus/trailing 비활성)는 전부 **config 주입**으로 구현 → 기존 scalping 동작 불변(기본값=현행).
+- **초기 런타임은 S1-core**(`vwap_reversion_enabled=false`, per-trade +0.044%로 더 견고). 데이터 축적 후 config 토글만으로 UNION 전환.
+- **기존 `scalping`은 `is_active=false`로 완전 중단**(비중 0% + 엔진 미가동 → 불필요한 호가 폴링/API 0). 컨슈머 그룹 strategy_type별 격리(`trading-engine-scalping_morning`)로 향후 동시 가동 시에도 틱 충돌 없음.
+- 마이그레이션 `r0j1k2l3m4n5_add_scalping_morning_strategy.py`(신규 INSERT + scalping is_active=false). 프론트 화이트리스트 6곳 + 색상맵(pink) 갱신. 자본비중 0.10(기존 scalping과 동일).
+- **재검토**: shadow/실거래 누적 N≥150(2026-06 중순) 시 `scalping_morning_pullback_backtest.py` 재실행해 엣지 유지·S1↔UNION 우열 확인. 실거래 표본 쌓이면 strategy-tuning.md로 이관.

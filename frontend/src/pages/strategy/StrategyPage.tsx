@@ -75,6 +75,7 @@ export function Component() {
     pullback: 5,
     daytrading: 6,
     scalping: 7,
+    scalping_morning: 8,
     default: 99,
   };
 

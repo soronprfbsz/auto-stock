@@ -33,7 +33,7 @@ export const STRATEGY_GROUPS: {
     key: "realtime",
     title: "실시간 신호",
     description: "장중 신호를 지속 평가하며 짧은 시간 안에 진입과 청산이 반복되는 전략 그룹입니다.",
-    strategyTypes: ["scalping", "daytrading"],
+    strategyTypes: ["scalping", "scalping_morning", "daytrading"],
   },
   {
     key: "close",
@@ -330,6 +330,17 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   const cfg = config.config as Record<string, any>;
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
 
+  if (st === "scalping_morning") {
+    const maxEntry = cfg.tick_screening?.max_entry_hhmm ?? cfg.tickScreening?.maxEntryHhmm ?? 1000;
+    const endH = String(Math.floor(Number(maxEntry) / 100)).padStart(2, "0");
+    const endM = String(Number(maxEntry) % 100).padStart(2, "0");
+    return {
+      scanTime: "상시",
+      entryWindow: `09:00 ~ ${endH}:${endM}`,
+      exitTime: "+120초 고정 청산 (SL -0.6%)",
+      mode: "realtime",
+    };
+  }
   if (st === "scalping") {
     const ew = cfg.screener?.entry_window;
     // 15:00~15:05 동안 다른 전략들의 일괄 청산으로 KIS 부하가 크므로 스캘핑은

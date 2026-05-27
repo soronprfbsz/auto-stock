@@ -6,7 +6,7 @@ import { useAnalysisDateRange } from "@/shared/hooks/useDateRangeStore";
 import { screeningApi, type StrategyFunnel } from "@/entities/screening";
 import { FunnelCard } from "@/widgets/funnel-card/FunnelCard";
 
-const STRATEGY_ORDER = ["scalping", "daytrading"];
+const STRATEGY_ORDER = ["scalping", "scalping_morning", "daytrading"];
 
 interface Props {
   onSelectStrategy: (strategyType: string) => void;

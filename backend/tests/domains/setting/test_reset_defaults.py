@@ -61,7 +61,9 @@ async def test_reset_defaults_updates_existing_config_in_place():
 
     assert db.commits == 1
     assert existing.display_name == "스캘핑"
-    assert existing.is_active is True
+    # 2026-05-27: scalping은 scalping_morning(오전 눌림목/VWAP) 전략으로 대체·운영 중단.
+    # 시드 is_active=False 이므로 reset 시에도 비활성으로 복원된다.
+    assert existing.is_active is False
     assert existing.config["min_data_length"] == 5
     assert existing.config["risk"]["daily_max_loss_rate"] == -0.10
     # 2026-05-15 분석 후 적용된 trailing stop / blacklist TTL override 가 reset 으로

@@ -33,6 +33,16 @@ logger = structlog.get_logger()
 
 CONSUMER_GROUP = "trading-engine"
 CONSUMER_NAME = "engine-1"
+
+
+def _consumer_ids_for(strategy_type: str) -> tuple[str, str]:
+    """strategy_type별 Redis 컨슈머 (group, name). scalping은 기존값 유지(회귀 0),
+    그 외(scalping_morning 등)는 suffix로 격리 — 같은 stream을 여러 tick 엔진이
+    동일 (group,name)으로 읽으면 틱이 분할돼 둘 다 오작동하는 것을 방지."""
+    suffix = "" if strategy_type == "scalping" else f"-{strategy_type}"
+    return f"{CONSUMER_GROUP}{suffix}", f"{CONSUMER_NAME}{suffix}"
+
+
 MARKET_OPEN_HOUR = 9
 MARKET_OPEN_MIN = 0
 EXIT_RETRY_COOLDOWN_SEC = 30  # 일시적 장애(rate limit/예외)용 재시도 주기. 장종료 분기는 별도 긴 delay 사용
@@ -57,6 +67,12 @@ class TradingEngine(EngineBase):
             capital_manager=capital_manager,
             default_strategy_type="scalping",
         )
+
+        # Redis 컨슈머 그룹/이름 — strategy_type별 분리. 여러 tick 엔진(scalping,
+        # scalping_morning 등)이 같은 stream:market:tick 을 동일 (group,name)으로
+        # xreadgroup 하면 틱이 무작위 분할돼 둘 다 오작동 → strategy_type suffix로 격리.
+        # scalping 은 기존 그룹명("trading-engine"/"engine-1") 유지 → 회귀 0.
+        self._consumer_group, self._consumer_name = _consumer_ids_for(self._strategy_type)
 
         # AI
         self._ai_advisor = None  # _load_config에서 전략 타입에 맞게 생성
@@ -187,6 +203,11 @@ class TradingEngine(EngineBase):
         trend_gate_warmup_min = tick_screening.get("trend_gate_warmup_min")
         blacklist_ttl_min = tick_screening.get("blacklist_ttl_min")
         max_drop_from_high_single_pct = tick_screening.get("max_drop_from_high_single_pct")
+        # scalping_morning 전략 게이트 (기본 None → 현행 동작 불변)
+        range_bottom_threshold = tick_screening.get("range_bottom_threshold")
+        max_entry_hhmm = tick_screening.get("max_entry_hhmm")
+        vwap_reversion_enabled = tick_screening.get("vwap_reversion_enabled")
+        vwap_reversion_max_gap_pct = tick_screening.get("vwap_reversion_max_gap_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             max_change_pct=max_change_pct,
@@ -207,6 +228,10 @@ class TradingEngine(EngineBase):
             trend_gate_warmup_min=trend_gate_warmup_min,
             blacklist_ttl_min=blacklist_ttl_min,
             max_drop_from_high_single_pct=max_drop_from_high_single_pct,
+            range_bottom_threshold=range_bottom_threshold,
+            max_entry_hhmm=max_entry_hhmm,
+            vwap_reversion_enabled=vwap_reversion_enabled,
+            vwap_reversion_max_gap_pct=vwap_reversion_max_gap_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
@@ -1131,7 +1156,7 @@ class TradingEngine(EngineBase):
                 await self._seed_tick_evaluator(code)
 
         try:
-            await self._redis.xgroup_create(STREAM_KEY, CONSUMER_GROUP, id="0", mkstream=True)
+            await self._redis.xgroup_create(STREAM_KEY, self._consumer_group, id="0", mkstream=True)
         except Exception:
             pass
 
@@ -1178,8 +1203,8 @@ class TradingEngine(EngineBase):
                         logger.error("보유종목 주기 체크 실패", error=str(e), strategy=self._strategy_type)
 
                 messages = await self._redis.xreadgroup(
-                    CONSUMER_GROUP,
-                    CONSUMER_NAME,
+                    self._consumer_group,
+                    self._consumer_name,
                     {STREAM_KEY: ">"},
                     count=10,
                     block=1000,
@@ -1202,7 +1227,7 @@ class TradingEngine(EngineBase):
                                 await self._process_tick(d)
                             except Exception as e:
                                 logger.error("틱 처리 오류", stock_code=sc, error=str(e), strategy=self._strategy_type)
-                            await self._redis.xack(STREAM_KEY, CONSUMER_GROUP, mid)
+                            await self._redis.xack(STREAM_KEY, self._consumer_group, mid)
 
                 if stock_batches:
                     await asyncio.gather(
