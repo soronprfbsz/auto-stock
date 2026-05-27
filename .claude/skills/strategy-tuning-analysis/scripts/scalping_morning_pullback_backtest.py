@@ -1,14 +1,20 @@
-"""신규 스캘핑 전략 백테스트 — "오전 눌림목 바운스" 후보 검증.
+"""신규 스캘핑 전략 백테스트 — "오전 눌림목/VWAP 회귀" 후보 검증.
 
 scan_detail scalping 행 중 **풀 틱 피처(context object) + forward price** 보유분
 (주로 signal_shadow near-miss 캡처)에 청산룰을 재생해 가상 실현 손익을 라벨링하고,
-여러 진입 필터(전략)별 net ROI 를 비교한다.
+여러 진입 필터(전략)×매도전략별 net ROI 를 비교한다.
+
+발견(2026-05-27):
+    - 진입: 오전(KST≤10시) & change_pct≤12(과열차단) & (range_position≤0.25 OR
+      vwap_day_gap≤0) 가 net 흑자 구간. 오전 시간대가 수익의 결정적 동인
+      (오후·임펄스추격·강체결강도 단독은 전부 net 음수).
+    - 매도: **고정 120초 보유 + 보호 SL -0.6%**(조기 TP/be_plus 없음)가
+      타이트 SL(-0.3%)+조기익절보다 우수 — 노이즈 휩쏘를 피하고 2분 바운스를 끝까지 수취.
 
 counterfactual_scalping.py 와 차이:
     - phase 를 signal/entry 에 한정하지 않고 signal_shadow 까지 포함(피처 분산 확보)
-    - 파생 지표(vwap 이격·임펄스비·체결강도 모멘텀) 계산
-    - 진입 필터 = 다중 피처 조합 전략으로 일반화, 청산룰 파라미터화
-    - 왕복비용 차감 net 손익으로 평가(25bp 현실·30bp 보수)
+    - 파생 지표(vwap 이격·임펄스비) 계산, 진입=다중피처 조합, 청산 파라미터화
+    - 왕복비용 차감 net 손익 평가(25bp 현실·30bp 보수)
 
 auto-stock-api 컨테이너 안에서 실행:
     docker cp scalping_morning_pullback_backtest.py auto-stock-api:/app/
@@ -17,8 +23,8 @@ auto-stock-api 컨테이너 안에서 실행:
 옵션: --days N (최근 N일), --cost 0.0025 (왕복비용)
 
 한계:
-    - 라벨 모집단 = 틱피처+forward 보유 행만(현재 ~340). signal_shadow 캡처 도입(2026-05-22)
-      이후 누적분이라 표본이 얇고 최근에 쏠림 → 결과는 후보 발굴용, 운영 전 forward 검증 필수.
+    - 라벨 모집단 = 틱피처+forward 보유 행만(현재 ~360). signal_shadow 캡처 도입(2026-05-22)
+      이후 누적분이라 표본이 얇고 최근에 쏠림 → 후보 발굴용, 운영 전 forward 검증 필수.
     - intrabar 3-포인트(60/120/180s) 근사 → 절대 P&L 근사, 전략 간 상대비교 유효.
     - P&L 은 forward price(실제 시장가) 기반이라 trading_mode(mock/real) 무관 → 풀링.
 """
@@ -40,7 +46,11 @@ def simulate_exit(
     be_plus_pct=0.008,
     points=POINTS,
 ):
-    """forward path에 청산룰 재생 → {pnl, reason, sec}."""
+    """forward path에 청산룰 재생 → {pnl, reason, sec}.
+
+    tp_pct 를 크게(예 9), be_plus_sec 를 크게(예 9999) 주면 해당 규칙 비활성화 →
+    "고정 timeout 보유 + SL 만" 매도전략을 표현할 수 있다.
+    """
     last_pct, last_sec = 0.0, 0
     for sec in points:
         price = fwd.get(sec)
@@ -60,7 +70,6 @@ def simulate_exit(
 
 
 def derive(ctx, p0):
-    """파생 지표 계산."""
     d = dict(ctx)
     vd, v60 = ctx.get("vwap_day"), ctx.get("vwap_60s")
     d["vwap_day_gap"] = (p0 - vd) / vd * 100 if vd else None
@@ -70,45 +79,51 @@ def derive(ctx, p0):
     return d
 
 
-# ── 전략 정의 (진입 필터: rec -> bool) ──────────────────────
-def S1(r):  # 오전 눌림목 바운스 (정제 승자)
+# ── 진입 전략 (rec -> bool) ─────────────────────────────────
+def _morning(r):
+    return r["hour"] <= 10
+
+
+def S1(r):  # 오전 눌림목 — 깊은 레인지 바닥
     return (
-        r["hour"] <= 10
+        _morning(r)
         and r.get("change_pct", 99) <= 12
         and r.get("range_position", 9) <= 0.25
     )
 
 
-def S2(r):  # VWAP 지지 저변동
+def S2_vwap(r):  # 오전 VWAP 회귀 — 당일 VWAP 이하 (S1과 다른 진입축)
     return (
-        r.get("vwap_day_gap") is not None
-        and r["vwap_day_gap"] <= 0.2
-        and r.get("range_width_pct", 9) <= 0.5
+        _morning(r)
         and r.get("change_pct", 99) <= 12
-        and r.get("range_position", 9) <= 0.4
+        and r.get("vwap_day_gap") is not None
+        and r["vwap_day_gap"] <= 0
     )
 
 
-def S3(r):  # 적정 매수우위 바닥 (극단 imbalance 배제)
+def UNION(r):  # 오전 통합 (S1 ∪ S2) — S1을 부분집합으로 포함
     return (
-        r.get("imbalance_ratio") is not None
-        and 1.3 <= r["imbalance_ratio"] <= 2.5
-        and r.get("range_position", 9) <= 0.35
+        _morning(r)
+        and r.get("change_pct", 99) <= 12
+        and (
+            r.get("range_position", 9) <= 0.25
+            or (r.get("vwap_day_gap") is not None and r["vwap_day_gap"] <= 0)
+        )
     )
 
 
-# 청산: 승자 포켓 재최적화 결과
-EXIT_WINNER = (
-    120,
-    0.020,
-    -0.003,
-)  # timeout 120s / TP +2.0% / SL -0.3% / be_plus +0.8%@90s
+# ── 매도 전략 ───────────────────────────────────────────────
+SELL_NEW = dict(
+    timeout_sec=120, tp_pct=9, sl_pct=-0.006, be_plus_sec=9999
+)  # 고정120s 보유 + SL-0.6%
+SELL_OLD = dict(
+    timeout_sec=120, tp_pct=0.020, sl_pct=-0.003
+)  # TO120/TP2.0/SL-0.3 (1차안)
 
 
-def evaluate(rows, ent, exit_params, cost):
-    to, tp, sl = exit_params
+def evaluate(rows, ent, sell, cost):
     kept = [r for r in rows if ent(r)]
-    sims = [simulate_exit(r["p0"], r["fwd"], to, tp, sl) for r in kept]
+    sims = [simulate_exit(r["p0"], r["fwd"], **sell) for r in kept]
     n = len(sims)
     if n == 0:
         return None
@@ -119,13 +134,8 @@ def evaluate(rows, ent, exit_params, cost):
         "n": n,
         "win": win,
         "gross_mean": gm,
-        "gross_sum": sum(g) * 100,
         "net_mean": gm - cost * 100,
         "net_sum": (gm - cost * 100) * n,
-        "reasons": {
-            x: sum(1 for s in sims if s["reason"] == x)
-            for x in set(s["reason"] for s in sims)
-        },
     }
 
 
@@ -151,9 +161,8 @@ async def load(db, days=None):
         where.append(
             ScanDetail.created_at >= datetime.now(timezone.utc) - timedelta(days=days)
         )
-    q = select(ScanDetail).where(*where)
     rows = []
-    for row in (await db.execute(q)).scalars().all():
+    for row in (await db.execute(select(ScanDetail).where(*where))).scalars().all():
         ctx = row.context
         if not isinstance(ctx, dict) or "range_position" not in ctx:
             continue
@@ -170,61 +179,56 @@ async def load(db, days=None):
         }
         rec["hour"] = ts_kst.hour
         rec["date"] = ts_kst.strftime("%Y-%m-%d")
-        rec["phase"] = row.phase
         rows.append(rec)
     return rows
 
 
 def report(rows, cost):
-    print("# 신규 스캘핑 백테스트 — 오전 눌림목 바운스 후보")
-    print(
-        f"라벨 모집단: {len(rows)}행  |  왕복비용 {cost * 100:.2f}%  |  청산 TO120/TP2.0/SL-0.3\n"
-    )
-    print("===== 3개 전략 비교 =====")
-    for name, fn in [
-        ("S1 오전눌림목(hour<=10 & change<=12 & range_pos<=0.25)", S1),
-        ("S2 VWAP지지저변동(vwap_gap<=0.2 & width<=0.5 & change<=12 & pos<=0.4)", S2),
-        ("S3 적정매수우위(imb 1.3~2.5 & range_pos<=0.35)", S3),
-    ]:
-        r = evaluate(rows, fn, EXIT_WINNER, cost)
-        if not r:
-            print(f"  [{name}] N=0")
-            continue
-        print(
-            f"  [{name}]\n     N={r['n']} 승{r['win']:.1f}% gross_mean{r['gross_mean']:+.3f}% "
-            f"net_mean{r['net_mean']:+.3f}% net_sum{r['net_sum']:+.2f}% {r['reasons']}"
-        )
+    print("# 신규 스캘핑 백테스트 — 오전 눌림목/VWAP 회귀 후보")
+    print(f"라벨 모집단: {len(rows)}행  |  왕복비용 {cost * 100:.2f}%\n")
 
-    print("\n===== 승자(S1) 일별 분해 =====")
-    pocket = [r for r in rows if S1(r)]
+    print("===== 진입전략 × 매도전략 (net%) =====")
+    print(
+        f"  {'전략':28s} {'매도':22s} {'N':>4} {'승률':>6} {'gross':>8} {'net':>8} {'net_sum':>8}"
+    )
+    entries = [
+        ("S1 오전눌림목(pos<=0.25)", S1),
+        ("S2 오전VWAP회귀(gap<=0)", S2_vwap),
+        ("UNION 오전(S1+S2)", UNION),
+    ]
+    sells = [
+        ("고정120s+SL-0.6%(신규)", SELL_NEW),
+        ("TO120/TP2.0/SL-0.3(1차)", SELL_OLD),
+    ]
+    for ename, efn in entries:
+        for sname, skw in sells:
+            r = evaluate(rows, efn, skw, cost)
+            if not r:
+                continue
+            flag = " O" if r["net_mean"] > 0 else ""
+            print(
+                f"  {ename:28s} {sname:22s} {r['n']:>4} {r['win']:>5.1f}% "
+                f"{r['gross_mean']:>+7.3f}% {r['net_mean']:>+7.3f}% {r['net_sum']:>+7.2f}%{flag}"
+            )
+
+    print("\n===== UNION x 신규매도 일별 분해 =====")
+    pocket = [r for r in rows if UNION(r)]
     for d in sorted(set(r["date"] for r in pocket)):
         sub = [r for r in pocket if r["date"] == d]
-        r = evaluate(sub, lambda x: True, EXIT_WINNER, cost)
+        r = evaluate(sub, lambda x: True, SELL_NEW, cost)
         print(
             f"  {d}: N={r['n']:2d} 승{r['win']:5.1f}% gross{r['gross_mean']:+.3f}% net{r['net_mean']:+.3f}%"
         )
 
-    print("\n===== 승자(S1) 비용 민감도 =====")
+    print("\n===== UNION x 신규매도 비용 민감도 =====")
     for c in (0.0035, 0.0030, 0.0025, 0.0020):
-        r = evaluate(pocket, lambda x: True, EXIT_WINNER, c)
+        r = evaluate(pocket, lambda x: True, SELL_NEW, c)
         print(
             f"  비용{c * 100:.2f}%: net_mean{r['net_mean']:+.3f}%/건 net_sum{r['net_sum']:+.2f}%"
         )
 
-    print("\n===== 선택도 검증 (필터가 손익을 변별하는가) =====")
-    morning_rb = [
-        r for r in rows if r["hour"] <= 10 and r.get("range_position", 9) <= 0.4
-    ]
-    rejected = [r for r in morning_rb if not S1(r)]
-    rk = evaluate(pocket, lambda x: True, EXIT_WINNER, cost)
-    rr = evaluate(rejected, lambda x: True, EXIT_WINNER, cost)
-    print(f"  통과 {rk['n']}행: net{rk['net_mean']:+.3f}% (승{rk['win']:.0f}%)")
-    if rr:
-        print(
-            f"  탈락 {rr['n']}행: net{rr['net_mean']:+.3f}% (승{rr['win']:.0f}%) <- 걸러낸 게 옳은가"
-        )
     print(
-        "\n  ※ 표본 얇음(signal_shadow 2026-05-22 캡처 도입 이후). 운영 전 forward 검증 필수."
+        "\n  ※ 표본 얇음(signal_shadow 2026-05-22 캡처 도입 이후, 4거래일). 운영 전 forward 검증 필수."
     )
 
 
