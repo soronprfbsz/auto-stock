@@ -278,7 +278,8 @@ SEED_CONFIGS = [
         "color": "pink",
         "sort_order": 8,
         "scan_tag": None,
-        "is_active": True,
+        # 2026-05-27: -0.6% 손절 노이즈 휩쏘로 당일 운영 중단. VWAP회귀 5분 후보로 재탐색 중(strategy-research.md).
+        "is_active": False,
         "config": {
             "strategy_type": "scalping_morning",
             "engine_type": "scalping",
