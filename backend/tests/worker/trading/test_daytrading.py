@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
-from app.worker.trading.strategy.scalping.candle import Candle
+from app.worker.trading.strategy._shared.candle import Candle
 
 # ── ORB Detector ──────────────────────────────────────────
 

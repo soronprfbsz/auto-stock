@@ -282,7 +282,7 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
     (it) => it.aiReasoning != null || it.aiScore != null || it.excludeReason != null || it.entryScore != null,
   ) ?? null;
 
-  // 폴백: disclosure 매칭 실패 시 (scalping 등 비공시 전략) scan_detail 자체 필드 사용
+  // 폴백: disclosure 매칭 실패 시 (scalping_vwap 등 비공시 전략) scan_detail 자체 필드 사용
   // ai_* phase 엔트리의 detail(AI 추론)과 score를 사용
   const AI_PHASES = new Set(["ai_pass", "ai_block", "ai_buy", "ai_sell", "ai_hold"]);
   const aiEntry = items.find((it) => AI_PHASES.has(it.phase));

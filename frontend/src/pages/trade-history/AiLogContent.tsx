@@ -41,7 +41,7 @@ function getStrategyTypeFromReport(reportNm: string): string {
 
 export function AiLogContent({ initialStrategy }: { initialStrategy?: string } = {}) {
   const resolvedInitialCategory: Category =
-    initialStrategy === "scalping" ? "trade" : initialStrategy ? "disclosure" : "all";
+    initialStrategy === "scalping_vwap" ? "trade" : initialStrategy ? "disclosure" : "all";
   const [category, setCategory] = useState<Category>(resolvedInitialCategory);
   const { strategies, excluded, toggle, resetAll, strategyTypeParam } = useStrategyFilter();
   const [dateRange, setDateRange] = useState(getDefaultDateRange);

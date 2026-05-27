@@ -961,7 +961,7 @@ class SwingEngine(EngineBase):
                         daily_prices = await kis_stock.get_daily_price(h.stock_code, period="D")
                         if daily_prices and len(daily_prices) >= 20:
                             closes = [float(c.close_price) for c in daily_prices]
-                            from app.worker.trading.strategy.scalping.indicators.bollinger import BollingerBandIndicator
+                            from app.worker.trading.strategy._shared.indicators.bollinger import BollingerBandIndicator
 
                             bb = BollingerBandIndicator(period=20)
                             bb_result = bb.calculate(closes)
@@ -971,7 +971,7 @@ class SwingEngine(EngineBase):
 
                             # 3. RSI ≥ rsi_exit_threshold (평균회귀 완료)
                             if not sell_reason:
-                                from app.worker.trading.strategy.scalping.indicators.rsi import RsiIndicator
+                                from app.worker.trading.strategy._shared.indicators.rsi import RsiIndicator
 
                                 rsi_ind = RsiIndicator(period=14)
                                 rsi_result = rsi_ind.calculate(closes)

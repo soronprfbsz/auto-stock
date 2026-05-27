@@ -1,6 +1,6 @@
 """VwapIndicator 테스트"""
 
-from app.worker.trading.strategy.scalping.indicators.vwap import VwapIndicator
+from app.worker.trading.strategy._shared.indicators.vwap import VwapIndicator
 
 
 class TestVwapIndicatorName:

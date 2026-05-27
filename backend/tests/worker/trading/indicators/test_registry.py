@@ -1,6 +1,6 @@
 """지표 레지스트리 테스트"""
 
-from app.worker.trading.strategy.scalping.indicators.registry import (
+from app.worker.trading.strategy._shared.indicators.registry import (
     create_default_registry,
     create_registry_from_config,
 )

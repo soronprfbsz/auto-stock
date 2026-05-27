@@ -18,7 +18,7 @@ class _Config:
         self.name = name
         self.display_name = display_name
         self.category = category
-        self.config = config or {"strategy_type": "scalping", "risk": {"daily_max_loss_rate": -0.03}}
+        self.config = config or {"strategy_type": "daytrading", "risk": {"daily_max_loss_rate": -0.03}}
         self.is_active = is_active
         self.color = color
         self.sort_order = sort_order
@@ -52,28 +52,25 @@ class _FakeDB:
         self.commits += 1
 
 
+# 2026-05-27: 구 scalping·scalping_morning 시드 제거(scalping_vwap로 대체). reset 메커니즘
+# 검증 예시를 안정적인 daytrading_strategy 로 재타겟. (scalping_vwap 시드 검증은 별도.)
 @pytest.mark.asyncio
 async def test_reset_defaults_updates_existing_config_in_place():
-    existing = _Config(name="scalping_strategy", display_name="legacy", is_active=True)
+    existing = _Config(name="daytrading_strategy", display_name="legacy", is_active=False)
     db = _FakeDB([existing])
 
     await reset_to_defaults(db)
 
     assert db.commits == 1
-    assert existing.display_name == "스캘핑"
-    # 2026-05-27: scalping은 scalping_morning(오전 눌림목/VWAP) 전략으로 대체·운영 중단.
-    # 시드 is_active=False 이므로 reset 시에도 비활성으로 복원된다.
-    assert existing.is_active is False
-    assert existing.config["min_data_length"] == 5
-    assert existing.config["risk"]["daily_max_loss_rate"] == -0.10
-    # 2026-05-15 분석 후 적용된 trailing stop / blacklist TTL override 가 reset 으로
-    # 복원되어야 함 — 신규 환경/reset 시 운영 동작과 자동 일치.
-    assert existing.config["tick_exit"]["trailing_stop_activation_pct"] == 0.012
-    assert existing.config["tick_exit"]["trailing_stop_drop_pct"] == 0.005
-    assert existing.config["tick_screening"]["blacklist_ttl_min"]["low_tick_rate"] == 0
-    # 2026-05-15 휴림로봇 사고 — 떨어지는 칼날 단독 차단 + cap 3 회귀 방지.
-    assert existing.config["tick_screening"]["max_drop_from_high_single_pct"] == -0.07
-    assert existing.config["max_daily_entries_per_stock"] == 3
+    assert existing.display_name == "데이트레이딩"
+    # 시드 is_active=True 이므로 reset 시 활성으로 복원된다 (in-place 갱신 확인).
+    assert existing.is_active is True
+    assert existing.config["strategy_type"] == "daytrading"
+    assert existing.config["max_holdings"] == 3
+    assert existing.config["capital_allocation_pct"] == 0.10
+    assert existing.config["exit_rules"]["take_profit"]["pct"] == 0.045
+    assert existing.config["entry_filters"]["max_rsi"] == 75
+    assert existing.config["risk"]["max_concurrent_holdings"] == 3
 
 
 @pytest.mark.asyncio
@@ -83,4 +80,4 @@ async def test_reset_defaults_adds_missing_seed_configs():
     await reset_to_defaults(db)
 
     assert db.commits == 1
-    assert any(cfg.name == "scalping_strategy" for cfg in db.added)
+    assert any(cfg.name == "daytrading_strategy" for cfg in db.added)

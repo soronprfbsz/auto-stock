@@ -6,7 +6,7 @@
 
 from dataclasses import dataclass
 
-from app.worker.trading.strategy.scalping.candle import Candle
+from app.worker.trading.strategy._shared.candle import Candle
 
 
 @dataclass

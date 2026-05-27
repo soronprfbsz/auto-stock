@@ -15,8 +15,8 @@ Reddit r/swingtrading + r/algotrading 전략 요약:
 
 from dataclasses import dataclass, field
 
-from app.worker.trading.strategy.scalping.indicators.bollinger import BollingerBandIndicator
-from app.worker.trading.strategy.scalping.indicators.rsi import RsiIndicator
+from app.worker.trading.strategy._shared.indicators.bollinger import BollingerBandIndicator
+from app.worker.trading.strategy._shared.indicators.rsi import RsiIndicator
 
 
 @dataclass

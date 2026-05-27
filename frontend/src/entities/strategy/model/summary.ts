@@ -33,7 +33,7 @@ export const STRATEGY_GROUPS: {
     key: "realtime",
     title: "실시간 신호",
     description: "장중 신호를 지속 평가하며 짧은 시간 안에 진입과 청산이 반복되는 전략 그룹입니다.",
-    strategyTypes: ["scalping", "scalping_morning", "daytrading"],
+    strategyTypes: ["scalping_vwap", "daytrading"],
   },
   {
     key: "close",
@@ -330,27 +330,15 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   const cfg = config.config as Record<string, any>;
   const st = String(cfg.strategyType || cfg.strategy_type || "default");
 
-  if (st === "scalping_morning") {
-    const maxEntry = cfg.tick_screening?.max_entry_hhmm ?? cfg.tickScreening?.maxEntryHhmm ?? 1000;
+  if (st === "scalping_vwap") {
+    // 오전 한정 VWAP 회귀 5분 바운스. max_entry_hhmm(기본 1100)까지 진입, 5분 고정 청산.
+    const maxEntry = cfg.tick_screening?.max_entry_hhmm ?? cfg.tickScreening?.maxEntryHhmm ?? 1100;
     const endH = String(Math.floor(Number(maxEntry) / 100)).padStart(2, "0");
     const endM = String(Number(maxEntry) % 100).padStart(2, "0");
     return {
       scanTime: "상시",
       entryWindow: `09:00 ~ ${endH}:${endM}`,
-      exitTime: "+120초 고정 청산 (SL -0.6%)",
-      mode: "realtime",
-    };
-  }
-  if (st === "scalping") {
-    const ew = cfg.screener?.entry_window;
-    // 15:00~15:05 동안 다른 전략들의 일괄 청산으로 KIS 부하가 크므로 스캘핑은
-    // 15:05까지만 신규 진입을 받고 그 이후 5분간 강제 청산을 시도한다.
-    // (실제 코드는 매 tick 시도하므로 보유 0이 되면 자동 종료. 데이트레이딩의
-    // 15:00~15:05 강제청산 표시와 일관성 유지.)
-    return {
-      scanTime: "상시",
-      entryWindow: `${ew?.start ?? "09:00"} ~ ${ew?.end ?? "15:05"}`,
-      exitTime: "15:05 ~ 15:10 강제청산",
+      exitTime: "+300초(5분) 고정 청산 (재난 SL -2%)",
       mode: "realtime",
     };
   }

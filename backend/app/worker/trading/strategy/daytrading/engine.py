@@ -33,14 +33,14 @@ from app.worker.trading.core.defaults import (
 )
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
+from app.worker.trading.strategy._shared.candle import Candle, CandleAggregator
+from app.worker.trading.strategy._shared.indicators.atr import AtrIndicator
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
 from app.worker.trading.strategy.daytrading.regime_detector import RegimeDetector
 from app.worker.trading.strategy.daytrading.scanner import DayTradingScanner
 from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
-from app.worker.trading.strategy.scalping.candle import Candle, CandleAggregator
-from app.worker.trading.strategy.scalping.indicators.atr import AtrIndicator
 
 logger = structlog.get_logger()
 

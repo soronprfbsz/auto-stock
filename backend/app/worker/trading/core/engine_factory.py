@@ -19,13 +19,13 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
     "closing_price": ("app.worker.trading.strategy.closing_price.engine", "ClosingPriceEngine"),
     "breakout": ("app.worker.trading.strategy.closing_price.engine", "ClosingPriceEngine"),
     "pullback": ("app.worker.trading.strategy.pullback.engine", "PullbackEngine"),
-    "scalping": ("app.worker.trading.strategy.scalping.engine", "TradingEngine"),
-    "scalping_morning": ("app.worker.trading.strategy.scalping.engine", "TradingEngine"),
     "daytrading": ("app.worker.trading.strategy.daytrading.engine", "DayTradingEngine"),
-    "default": ("app.worker.trading.strategy.scalping.engine", "TradingEngine"),
+    "scalping_vwap": ("app.worker.trading.strategy.scalping_vwap.engine", "ScalpingVwapEngine"),
+    # "default" 폴백 — 공유 틱 레이어(TickEngine). 미등록 tick 전략의 안전 폴백.
+    "default": ("app.worker.trading.strategy._shared.tick.engine", "TickEngine"),
 }
 
-TICK_BASED_STRATEGIES = {"scalping", "scalping_morning", "daytrading", "default"}
+TICK_BASED_STRATEGIES = {"scalping_vwap", "daytrading", "default"}
 
 
 def _load_engine_class(strategy_type: str):

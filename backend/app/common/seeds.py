@@ -66,336 +66,6 @@ SEED_CONFIGS = [
         },
     },
     {
-        "name": "scalping_strategy",
-        "display_name": "스캘핑",
-        "category": "strategy",
-        "color": "red",
-        "sort_order": 0,
-        "scan_tag": None,
-        # 2026-05-27: scalping_morning(오전 눌림목/VWAP) 전략으로 대체, 운영 중단.
-        "is_active": False,
-        "config": {
-            "strategy_type": "scalping",
-            "engine_type": "scalping",
-            "capital_allocation_pct": 0.10,
-            "min_signal_count": 2,
-            "min_buy_signal_count": 2,
-            "max_opposing_signals": 1,
-            "min_data_length": 5,
-            # 종목당 1일 최대 진입 횟수. 2026-05-15 휴림로봇 사고에서 같은 떨어지는 칼날에
-            # 3회 반복 손절(-3% 누적) 발생 → 4 → 3 으로 단축. 정상 익절-재진입 1회는 허용.
-            "max_daily_entries_per_stock": 3,
-            "stop_loss_reentry_cooldown_minutes": 15,
-            "fast_fail_reentry_cooldown_minutes": 3,
-            # 품질 필터
-            "max_open_drop_pct": -0.01,
-            "min_trading_value": 300000000,
-            "max_spread_pct": 0.015,
-            "min_top_bid_ask_ratio": 1.1,
-            "min_top3_bid_ask_ratio": 1.05,
-            # 레짐 필터 (모멘텀 눌림목 전략 기반)
-            "regime_filter_enabled": True,
-            "market_crash_threshold": -0.015,  # KOSPI ≤ -1.5% → 전체 차단
-            "adx_trending_threshold": 25.0,  # -DI > +DI이면서 ADX > 25 → 하락 추세 차단
-            "adx_min_candles": 30,
-            "max_gap_down_pct": -0.02,  # 시가 갭하락 -2% 이상 → 당일 차단
-            "skip_ai": False,
-            # 지표 파라미터 (모멘텀 눌림목 최적화)
-            "indicators": {
-                # RSI: 9기간 / 임계값 ≤35 (5기간 ≤30 보다 안정적이고 빈도 적정)
-                "rsi": {"period": 9, "oversold": 35, "overbought": 70},
-                # MACD: 단기 민감 설정 유지 (1분봉 스캘핑용), 보조 신호로 사용
-                "macd": {"fast": 5, "slow": 13, "signal": 6},
-                # VWAP: 1.0% 이탈 기준 (0.3%는 정상 변동 범위 내로 변별력 없음)
-                "vwap": {"min_bars": 5, "deviation_threshold": 1.0, "direction_filter": False},
-                # Volume Ratio: 2.0x 이상 (1.5x는 통계적 유의성 부족)
-                "volume_ratio": {"ma_period": 20, "threshold": 2.0},
-                # 볼린저밴드: 핵심 지표로 사용 (20기간 2σ 유지)
-                "bollinger": {"period": 20, "num_std": 2.0},
-                "atr": {"period": 14},
-            },
-            # 스캘핑은 tick_exit_rules._SIGNAL_EXIT_PARAMS에서 신호별 차등 TP/SL 적용
-            # DB exit_rules는 UI 표시용 대표값만 유지 (실제 동작은 코드 하드코딩)
-            "exit_rules": {
-                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.01},
-                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.005},
-                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 3},
-            },
-            "screener": {
-                "polling_interval_sec": 60,
-                "min_volume_change_rate": 100.0,
-                "min_change_rate": 2.0,
-                "max_change_rate": 15.0,
-                "max_price": 500000,
-                # 저가주 차단 (호가단위 비율 큰 종목 — 1800원+5원호가 = 0.28%/tick →
-                # 시장가 매수 슬리피지가 TP threshold 의 큰 부분을 까먹음).
-                # 운영 데이터(2026-05-04 대창 012800 6진입 5손실) 기반.
-                "min_price": 3000,
-                # 300M → 1B: 저가주가 거래량 많아 통과하던 패턴 차단.
-                "min_trading_value": 1000000000,
-                # momentum_exception 우회 경로의 거래대금도 100M → 300M 로 강화.
-                "momentum_exception_min_trading_value": 300000000,
-                "max_spread_pct": 0.015,
-                "quality_check_limit": 4,
-                "quality_cache_ttl_sec": 180,
-                "candidate_retention_sec": 300,
-                "max_candidates": 20,
-            },
-            # 틱 평가 스크리닝 임계값 (DB→tick_evaluator 주입)
-            "tick_screening": {
-                "min_change_pct": 0.8,  # 전일 대비 최소 상승률 (%)
-                # 체결강도 최소값. 130=매우 강한 우위, 120=강한 우위, 110=우위 확실, 100=균형.
-                # 2026-05-15 단조성 분석 (entry_rejected 14일치):
-                # - 90-99 구간: avg_3m -0.30%, 익절률 15% (보호 효과 ↑)
-                # - 100-104 구간: avg_3m +0.26%, p50 +0.19%, 익절률 27.7% (가장 수익적)
-                # - 105-109 구간: avg_3m -0.05% (중간)
-                # 110 → 100: 가장 수익적인 100-104 구간을 통과시킨다.
-                "min_exec_strength": 100.0,
-                "max_change_pct": 27.0,  # 전일대비 이 비율(%) 이상 상승 종목은 상한가 근접 차단. TP_max 2%+슬리피지 감안 1.30/1.02−1≈27.45% 이하
-                # 2026-05-15 게이트 효용성 분석: 0.5% 컷 차단 후
-                # -1% 손실 비율 3%로 보호력 미약. 0.005 → 0.003.
-                "min_volume_ratio": 0.003,  # 60초 거래량 / 일평균 거래량 최소 비율 (0.3%)
-                # 당일 추세 게이트 — 하락 추세 종목 진입 차단
-                # 2026-05-15 게이트 효용성 분석: 0.3% 컷 차단 후
-                # 2분 평균 +0.13%, 35%가 +0.3% 이상 상승 → 보호력 없음. 0.003 → 0.008.
-                "vwap_drop_block_pct": 0.008,  # VWAP 아래 이 비율 이상이면 차단 (0.8%)
-                # 당일 고가/시가 이중 이탈 (둘 다 만족 시 차단 = 추세 전환 판정)
-                # 하나만 위반이면 눌림목으로 간주해 통과. 눌림목 스캘핑 성격 유지.
-                "day_drop_from_high_pct": -0.02,  # 고가 대비 -2%↓
-                "day_drop_from_open_pct": -0.005,  # 시가 대비 -0.5%↓
-                # 떨어지는 칼날 단독 차단 (마하세븐 "떨어지는 칼날은 잡지 마라").
-                # day_open 위에 있어도 고점에서 이 비율 이상 하락이면 단독 차단.
-                # 2026-05-15 휴림로봇(090710): drop_from_high=-10.48% 인데 drop_from_open=+3.46%
-                # 라 day_downtrend AND 게이트 통과 → 같은 칼날 3회 반복 손절. -7% 로 봉쇄.
-                "max_drop_from_high_single_pct": -0.07,
-                # 대장주 판정 (마하세븐 "시장 주도주만") — 당일 고가 상승률 기준
-                "min_day_high_change_pct": 0.03,  # 고가 기준 전일 대비 +3%↑ 필수
-                # 장전 재료 급등 배제 (마하세븐 "기존 분석 종목만")
-                # 전일 거래량 / 20일 평균 이 비율 미만이면 비활성 종목 → 배제
-                "inactive_prev_day_ratio": 0.10,  # 10% 미만이면 배제
-                # 1파 매수 (마하세븐 "고점 후 1차 눌림만") — 돌파 실패형 차단
-                # 2026-05-15 게이트 효용성 분석: 14일 39건 차단 중 -1% 손실 사례 0건, 38%가 +0.3% 이상 상승,
-                # 평균 +0.302% (전 게이트 최대 헛수고). 1 → 5 로 사실상 비활성화.
-                "max_pullback_attempts_per_wave": 5,  # 고가 갱신 이후 눌림 N회까지만 허용
-                # 5분봉 상승 추세 게이트 (마하세븐 "5분봉 차트로 추세 확인")
-                # 장 시작 15분 미만(5분봉 3개 확보 전)은 엄격히 차단.
-                "min_5m_up_candles": 2,  # 직전 3개 5분봉 중 N개 이상 양봉 (2=느슨, 3=엄격)
-                "require_5m_rising_close": True,  # 최근 종가 > 이전 종가 요구
-                # 실시간 유동성 필터 — 60초 동안 N틱 미만이면 호가 갱신 멈춘 종목으로 간주.
-                # 운영 데이터(2026-05-04) 분석에서 LOSS 평균 117.6 ticks/min vs WIN 평균
-                # 205.4 ticks/min 으로 유동성이 win/loss 의 강한 구분자임이 확인됨 → 60→120
-                # 으로 상향. 1분 블랙리스트 후 활성화되면 자동 재평가.
-                "min_tick_rate_per_min": 120,
-                # 저가주 차단 (실시간 — screener 우회 momentum_exception 보호)
-                "min_price": 3000,
-                # 점심시간 진입 일시정지 (hhmm) — 저유동·저변동성 구간 신규 진입 차단.
-                # 운영 DB 30일 분석: 스캘핑 trade 09:30~11:00 누적 +7.33 vs 11:30 이후 -8.63.
-                # 11:15~13:30 차단, 13:30 오후장 재개. 보유 청산은 영향 없음. 0=비활성.
-                "lunch_pause_start_hhmm": 1115,
-                "lunch_pause_end_hhmm": 1330,
-                # 종목별 연속 손절 단계별 cooldown (마하세븐: "꺾인 종목 대기")
-                # 2회=N분, 3회=2N분, 4회 이상=장마감까지. 수익 시 즉시 리셋.
-                "loss_streak_cooldown_min": 15,  # 2회째 cooldown 시작 단위 (분)
-                "loss_streak_hard_limit": 4,  # 이 횟수 이상 시 당일 종료까지 차단
-                # Blacklist TTL override (분 단위). 코드 default 는 low_tick_rate=1 분이지만
-                # 운영 데이터(2026-05-13~14)에서 매시간 700~1,000건 누적되어 5/14 10시 이후
-                # candidate 3,045건이 전부 reject → 거래 0건. 0=즉시 해제로 평가 재시도 회복.
-                "blacklist_ttl_min": {"low_tick_rate": 0},
-            },
-            # 틱 청산 규칙 (신호별 TP/SL/timeout — UI에서 조정)
-            "tick_exit": {
-                # 마하세븐 정렬 (A안): 왕복 비용 약 0.3% 반영 Net R:R 재검증.
-                # 모든 신호 R:R 2:1 유지, -1~2% 손절 원칙에 맞춰 체류 여유 확대.
-                # timeout: 운영 데이터(2026-04-30~05-04) 분석에서 timeout 직후 5분 내
-                # +2~3.86% 추가 상승 케이스 다수 → 보수 120→180s, 공격 180→240s 로
-                # 모멘텀 시작 직전 cut 차단. 진입 직후 흔들림 흡수 + 추세 확인 시간 확보.
-                "orderbook_imbalance": {"tp": 0.012, "sl": -0.006, "timeout": 180},
-                "strength_surge": {"tp": 0.012, "sl": -0.006, "timeout": 180},
-                "range_bottom_entry": {"tp": 0.018, "sl": -0.009, "timeout": 180},
-                # 2026-05-15 14일 trade 분석: TP 2% 도달 13%(3/23), SL 39%. net 비용 0.3% 반영 시
-                # gross 1%/-1% 는 R:R 0.54 비대칭. 다른 보수 신호와 동일 1.2%/-0.6% 로 정렬 (R:R gross 2:1).
-                "tick_impulse": {"tp": 0.012, "sl": -0.006, "timeout": 240},
-                "volume_spike": {"tp": 0.020, "sl": -0.010, "timeout": 240},
-                # 모멘텀 소멸 청산: N초 경과 + 손실이 임계 이하일 때만 발동.
-                # 기존(90s/pnl≤0)은 pnl=0 근처에서도 즉시 청산해 반등 기회를 놓쳤음.
-                "no_momentum_sec": 150,  # 90 → 150 (더 기다림)
-                # 2026-05-15 분석: no_momentum 청산 9건 100% 손실 마감(평균 -0.41%).
-                # -0.2% 임계가 빠르게 컷되어 손실 확장 → -0.5% 로 완화. timeout(평균 -0.015%) 으로 흘러 손실 축소.
-                "no_momentum_min_loss_pct": -0.005,
-                # Time-based BE+ 익절 ("먹으면 튀어라"): be_plus_sec 경과 + pnl ≥ be_plus_pct
-                # 이면 즉시 익절. 0.5% 임계는 +0.41~0.47% 작은 수익에서 끊어 직후 +1.6~2.2%
-                # 추가 상승을 놓치는 패턴 다수 → 0.8% 로 상향해 의미 있는 수익에서만 발동.
-                "be_plus_sec": 90,
-                "be_plus_pct": 0.008,
-                # Trailing stop — peak 수익률이 activation 이상 도달 후 그 peak 에서 drop
-                # 이상 되돌리면 청산. BE+ 위 단계의 익절 보호로 추세 추격 후 반전 지점 확정.
-                # 운영 데이터(2026-05-13~14)의 "BE+ 0.8% 익절 후 추가 상승 놓침" 패턴 보완.
-                "trailing_stop_activation_pct": 0.012,
-                "trailing_stop_drop_pct": 0.005,
-                # 호가단위 기반 SL 최소 여유 (저가주 노이즈 튕김 방지)
-                # effective_sl = min(설정 SL %, -min_sl_ticks × 호가단위 / 매수가)
-                # 예) 2,280원(5원 tick) + sl_pct=-0.5% + min_sl_ticks=3:
-                #     tick_based = -3×5/2280 = -0.66% → -0.66% 적용 (설정보다 느슨)
-                # 100,000원(100원 tick) + sl_pct=-0.5%: tick_based=-0.3% → -0.5% 적용
-                "min_sl_ticks": 3,
-            },
-            # 포지션 사이징: slot-balanced 방식 사용 (잔여자본 ÷ 남은슬롯)
-            # tier 기반 필드는 제거. 실시간 신호는 다음 신호 점수를 예측 못해 균등 배분이 최적.
-            "risk": {
-                "max_concurrent_holdings": 3,
-                # 계좌 안전장치: 당일 누적 손실이 이 비율 이하로 내려가면 해당 전략 신규 진입 중단.
-                # 현재는 데이터 수집 단계라 -10% 까지 열어둠(마하세븐 기본 -3% 대비 3배↑).
-                # TP/SL 튜닝 검증 끝나면 -3%~-5% 수준으로 좁히는 것을 권장.
-                "daily_max_loss_rate": -0.10,
-            },
-            "guide": {
-                "summary": (
-                    "실시간 틱·호가 이벤트 기반 단타 스캘핑. "
-                    "상승 모멘텀 종목에서 체결강도·호가불균형·레인지하단 등 "
-                    "틱 신호로 짧게 진입·청산합니다."
-                ),
-                "buyTiming": (
-                    "전일 대비 상승 + 체결강도·거래량 스크리닝 통과 + "
-                    "레인지 하단 진입·체결 임펄스·호가 불균형 등 "
-                    "틱 신호 동시 감지 시 매수. "
-                    "배분액 = 전략자본 × 1/최대보유수 (신호당 균등, slot-balanced)"
-                ),
-                "holdTiming": ("실시간 품질 필터(스프레드·유동성) 통과 + 회로차단기(일일 손실·진입 한도) 점검"),
-                # sellTiming 제거: summary.ts가 exit_rules에서 자동 계산 (값 변경 시 동기화됨)
-            },
-        },
-    },
-    {
-        # 신규 스캘핑 전략 (2026-05-27 백테스트 도입) — "오전 눌림목/VWAP 회귀".
-        # 기존 scalping 엔진(TradingEngine) 재사용 + config로 게이트 차등.
-        # 진입: 오전(≤10시) & change_pct≤12 & (range_position≤0.25 OR 현재가≤당일VWAP).
-        # 매도: 고정 120초 보유 + 보호 SL -0.6% (조기 TP/be_plus/trailing 제거).
-        # ⚠️ 백테스트 표본 4거래일(과적합 위험) — 소액·forward 검증 전제. vwap_reversion은
-        # 초기 false(S1-core, per-trade 더 견고)로 시작, 데이터 축적 후 true(UNION) 토글.
-        "name": "scalping_morning_strategy",
-        "display_name": "스캘핑(오전)",
-        "category": "strategy",
-        "color": "pink",
-        "sort_order": 8,
-        "scan_tag": None,
-        # 2026-05-27: -0.6% 손절 노이즈 휩쏘로 당일 운영 중단. VWAP회귀 5분 후보로 재탐색 중(strategy-research.md).
-        "is_active": False,
-        "config": {
-            "strategy_type": "scalping_morning",
-            "engine_type": "scalping",
-            "capital_allocation_pct": 0.05,  # 기존 운영 scalping 실제 비중(0.05)과 동일 (사용자 지정)
-            "min_signal_count": 2,
-            "min_buy_signal_count": 2,
-            "max_opposing_signals": 1,
-            "min_data_length": 5,
-            "max_daily_entries_per_stock": 3,
-            "stop_loss_reentry_cooldown_minutes": 15,
-            "fast_fail_reentry_cooldown_minutes": 3,
-            "max_open_drop_pct": -0.01,
-            "min_trading_value": 300000000,
-            "max_spread_pct": 0.015,
-            "min_top_bid_ask_ratio": 1.1,
-            "min_top3_bid_ask_ratio": 1.05,
-            "regime_filter_enabled": True,
-            "market_crash_threshold": -0.015,
-            "adx_trending_threshold": 25.0,
-            "adx_min_candles": 30,
-            "max_gap_down_pct": -0.02,
-            "skip_ai": False,
-            "indicators": {
-                "rsi": {"period": 9, "oversold": 35, "overbought": 70},
-                "macd": {"fast": 5, "slow": 13, "signal": 6},
-                "vwap": {"min_bars": 5, "deviation_threshold": 1.0, "direction_filter": False},
-                "volume_ratio": {"ma_period": 20, "threshold": 2.0},
-                "bollinger": {"period": 20, "num_std": 2.0},
-                "atr": {"period": 14},
-            },
-            # UI 표시용 대표값 (실제 청산은 tick_exit). 고정 120초 + SL -0.6%.
-            "exit_rules": {
-                "take_profit": {"is_enabled": False, "mode": "fixed", "pct": 0.02},
-                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.006},
-                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 2},
-            },
-            "screener": {
-                "polling_interval_sec": 60,
-                "min_volume_change_rate": 100.0,
-                "min_change_rate": 2.0,
-                "max_change_rate": 12.0,  # 과열 추격 차단 (scalping 15 → 12)
-                "max_price": 500000,
-                "min_price": 3000,
-                "min_trading_value": 1000000000,
-                "momentum_exception_min_trading_value": 300000000,
-                "max_spread_pct": 0.015,
-                "quality_check_limit": 4,
-                "quality_cache_ttl_sec": 180,
-                "candidate_retention_sec": 300,
-                "max_candidates": 20,
-            },
-            "tick_screening": {
-                "min_change_pct": 0.8,
-                "min_exec_strength": 100.0,
-                # 과열 추격 차단 (백테스트 change_pct≤12). scalping 27 → 12.
-                "max_change_pct": 12.0,
-                "min_volume_ratio": 0.003,
-                "vwap_drop_block_pct": 0.008,
-                "day_drop_from_high_pct": -0.02,
-                "day_drop_from_open_pct": -0.005,
-                "max_drop_from_high_single_pct": -0.07,
-                "min_day_high_change_pct": 0.03,
-                "inactive_prev_day_ratio": 0.10,
-                "max_pullback_attempts_per_wave": 5,
-                "min_5m_up_candles": 2,
-                "require_5m_rising_close": True,
-                "min_tick_rate_per_min": 120,
-                "min_price": 3000,
-                # 오전 한정 전략 — 점심 게이트는 max_entry_hhmm(10:00)이 이미 차단하므로 비활성.
-                "lunch_pause_start_hhmm": 0,
-                "lunch_pause_end_hhmm": 0,
-                "loss_streak_cooldown_min": 15,
-                "loss_streak_hard_limit": 4,
-                "blacklist_ttl_min": {"low_tick_rate": 0},
-                # ── 신규 게이트 (scalping_morning 전용) ──
-                "max_entry_hhmm": 1000,  # KST 10:00 이후 신규 진입 차단 (오전 한정)
-                "range_bottom_threshold": 0.25,  # S1: range_position ≤ 0.25 (scalping 0.4)
-                "vwap_reversion_enabled": False,  # S2 분기 토글. 초기 S1-core, 검증 후 true(UNION)
-                "vwap_reversion_max_gap_pct": 0.0,  # 현재가 ≤ 당일 VWAP
-            },
-            # 매도전략(백테스트 SELL_NEW): 고정 120초 보유 + 보호 SL -0.6%.
-            # 조기 익절 제거 — tp 매우 크게(미발동), be_plus/trailing 비활성. timeout(120)이
-            # 항상 no_momentum(150)보다 먼저 발동하므로 순수 "120초 또는 -0.6%" 청산.
-            "tick_exit": {
-                "orderbook_imbalance": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "strength_surge": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "range_bottom_entry": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "vwap_reversion_entry": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "tick_impulse": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "volume_spike": {"tp": 9.99, "sl": -0.006, "timeout": 120},
-                "no_momentum_sec": 150,  # >120 timeout → 사실상 미발동
-                "no_momentum_min_loss_pct": -0.005,
-                "be_plus_sec": 999999,  # be_plus 비활성
-                "be_plus_pct": 9.99,
-                "trailing_stop_activation_pct": 0.0,  # trailing 비활성
-                "trailing_stop_drop_pct": 0.0,
-                "min_sl_ticks": 3,
-            },
-            "risk": {
-                "max_concurrent_holdings": 3,
-                "daily_max_loss_rate": -0.10,
-            },
-            "guide": {
-                "summary": (
-                    "오전(09:00~10:00) 한정 눌림목/VWAP 회귀 스캘핑. 과열되지 않은(전일比 ≤12%) "
-                    "종목의 레인지 하단 또는 당일 VWAP 이하에서 진입, 120초 보유 후 청산."
-                ),
-                "buyTiming": (
-                    "KST 10:00 이전 + 전일比 ≤12% + (60초 레인지 하단 25% 이내 OR 현재가 ≤ 당일 VWAP). "
-                    "배분액 = 전략자본 × 1/최대보유수 (slot-balanced)"
-                ),
-                "holdTiming": "고정 120초 보유 + 보호 손절 -0.6%. 조기 익절 없음(2분 바운스 수취).",
-            },
-        },
-    },
-    {
         "name": "swing_rsi_momentum_strategy",
         "display_name": "스윙(RSI)",
         "category": "strategy",
@@ -852,6 +522,135 @@ SEED_CONFIGS = [
                     "1차 익절 +2.5%(40%) → 잔량 VWAP 이탈 또는 2차 익절 +4.5% 전량."
                 ),
                 "sellTiming": "15:00 미청산 포지션 강제 청산 시작, 15:05까지 전량 종료. overnight 보유 금지.",
+            },
+        },
+    },
+    {
+        # 스캘핑(VWAP) — 오전 VWAP 회귀 5분 바운스 (2026-05-27 백테스트 C1 도입).
+        # 구 scalping·scalping_morning 대체. 공유 틱 레이어(TickEngine) + entry_mode=range_and_vwap.
+        # 진입: 오전(≤10시) & 전일比≤12% & 레인지하단(≤0.25) AND 당일 VWAP 근처(≤+0.2%).
+        # 청산: 고정 300초(5분) + 재난 SL −2% (조기 TP/be_plus/trailing 없음 — 넓은 SL은 노이즈 무관).
+        # ⚠️ 표본 3거래일·체제의존(평균회귀) → 손익보다 forward 데이터 수집이 1차 목적. 소액(0.05).
+        "name": "scalping_vwap_strategy",
+        "display_name": "스캘핑(VWAP)",
+        "category": "strategy",
+        "color": "pink",
+        "sort_order": 8,
+        "scan_tag": None,
+        "is_active": True,
+        "config": {
+            "strategy_type": "scalping_vwap",
+            # engine_type 은 코드에서 읽지 않는 문서용 필드. 후보 파이프라인은 콜렉터가 "scalping"
+            # 네임스페이스로 하드코딩 생성하고 scalping_vwap 이 그 후보를 소비한다.
+            "engine_type": "scalping",
+            "capital_allocation_pct": 0.05,
+            "min_signal_count": 2,
+            "min_buy_signal_count": 2,
+            "max_opposing_signals": 1,
+            "min_data_length": 5,
+            "max_daily_entries_per_stock": 3,
+            "stop_loss_reentry_cooldown_minutes": 15,
+            "fast_fail_reentry_cooldown_minutes": 3,
+            "max_open_drop_pct": -0.01,
+            "min_trading_value": 300000000,
+            "max_spread_pct": 0.015,
+            "min_top_bid_ask_ratio": 1.1,
+            "min_top3_bid_ask_ratio": 1.05,
+            "regime_filter_enabled": True,
+            "market_crash_threshold": -0.015,
+            "adx_trending_threshold": 25.0,
+            "adx_min_candles": 30,
+            "max_gap_down_pct": -0.02,
+            "skip_ai": False,
+            "indicators": {
+                "rsi": {"period": 9, "oversold": 35, "overbought": 70},
+                "macd": {"fast": 5, "slow": 13, "signal": 6},
+                "vwap": {"min_bars": 5, "deviation_threshold": 1.0, "direction_filter": False},
+                "volume_ratio": {"ma_period": 20, "threshold": 2.0},
+                "bollinger": {"period": 20, "num_std": 2.0},
+                "atr": {"period": 14},
+            },
+            # UI 표시용 대표값 (실제 청산은 tick_exit). 고정 300초 + 재난 SL −2%.
+            "exit_rules": {
+                "take_profit": {"is_enabled": False, "mode": "fixed", "pct": 0.02},
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.02},
+                "max_hold": {"is_enabled": True, "mode": "minutes", "value": 5},
+            },
+            "screener": {
+                "polling_interval_sec": 60,
+                "min_volume_change_rate": 100.0,
+                "min_change_rate": 2.0,
+                "max_change_rate": 12.0,  # 과열 추격 차단 (백테스트 change_pct≤12)
+                "max_price": 500000,
+                "min_price": 3000,
+                "min_trading_value": 1000000000,
+                "momentum_exception_min_trading_value": 300000000,
+                "max_spread_pct": 0.015,
+                "quality_check_limit": 4,
+                "quality_cache_ttl_sec": 180,
+                "candidate_retention_sec": 300,
+                "max_candidates": 20,
+            },
+            "tick_screening": {
+                "min_change_pct": 0.8,
+                "min_exec_strength": 100.0,
+                "max_change_pct": 12.0,  # 전일比 ≤12% (C1)
+                "min_volume_ratio": 0.003,
+                "vwap_drop_block_pct": 0.008,
+                "day_drop_from_high_pct": -0.02,
+                "day_drop_from_open_pct": -0.005,
+                "max_drop_from_high_single_pct": -0.07,
+                "min_day_high_change_pct": 0.03,
+                "inactive_prev_day_ratio": 0.10,
+                "max_pullback_attempts_per_wave": 5,
+                "min_5m_up_candles": 2,
+                "require_5m_rising_close": True,
+                "min_tick_rate_per_min": 120,
+                "min_price": 3000,
+                # 오전 한정 전략 — 점심 게이트는 max_entry_hhmm(11:00)이 이미 차단하므로 비활성.
+                "lunch_pause_start_hhmm": 0,
+                "lunch_pause_end_hhmm": 0,
+                "loss_streak_cooldown_min": 15,
+                "loss_streak_hard_limit": 4,
+                "blacklist_ttl_min": {"low_tick_rate": 0},
+                # ── 진입 모드 (scalping_vwap C1) ──
+                "max_entry_hhmm": 1100,  # KST 11:00 이후 진입 차단 (백테스트 hour≤10 = 09:00~10:59)
+                "range_bottom_threshold": 0.25,  # 레인지 하단 25% 이내
+                "entry_mode": "range_and_vwap",  # 레인지하단 AND 당일 VWAP 근처 (둘 다 필수, 확인신호 불요)
+                "vwap_max_gap_pct": 0.002,  # 현재가 ≤ 당일 VWAP×1.002 (백테스트 vwap_day_gap ≤ +0.2%)
+            },
+            # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
+            # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.
+            "tick_exit": {
+                "orderbook_imbalance": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "strength_surge": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "range_bottom_entry": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "vwap_reversion_entry": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "tick_impulse": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "volume_spike": {"tp": 9.99, "sl": -0.02, "timeout": 300},
+                "no_momentum_sec": 999999,  # 비활성 (timeout 300 이 항상 먼저 발동)
+                "no_momentum_min_loss_pct": -0.02,
+                "be_plus_sec": 999999,  # be_plus 비활성
+                "be_plus_pct": 9.99,
+                "trailing_stop_activation_pct": 0.0,  # trailing 비활성
+                "trailing_stop_drop_pct": 0.0,
+                "min_sl_ticks": 3,
+            },
+            "risk": {
+                "max_concurrent_holdings": 3,
+                # 데이터 수집 단계 — −10%까지 열어둠. 검증 후 −3~−5%로 좁히는 것 권장.
+                "daily_max_loss_rate": -0.10,
+            },
+            "guide": {
+                "summary": (
+                    "오전(09:00~11:00) 한정 VWAP 회귀 5분 바운스 스캘핑. 과열되지 않은(전일比 ≤12%) "
+                    "종목이 레인지 하단이면서 당일 VWAP 근처/이하일 때 진입, 5분 보유 후 청산."
+                ),
+                "buyTiming": (
+                    "KST 11:00 이전 + 전일比 ≤12% + 60초 레인지 하단 25% 이내 AND 현재가 ≤ 당일 VWAP×1.002. "
+                    "배분액 = 전략자본 × 1/최대보유수 (slot-balanced)"
+                ),
+                "holdTiming": "고정 300초(5분) 보유 + 재난 손절 −2%. 조기 익절 없음(5분 바운스 수취).",
             },
         },
     },
