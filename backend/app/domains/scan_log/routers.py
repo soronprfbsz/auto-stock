@@ -14,8 +14,8 @@ from app.external.kis.auth import get_trading_mode
 
 router = APIRouter()
 
-REALTIME_STRATEGIES = {"scalping", "daytrading"}
-SCHEDULED_STRATEGIES = {"swing", "swing_rsi_momentum", "closing_price", "breakout", "pullback"}
+REALTIME_STRATEGIES = {"scalping_vwap", "daytrading"}
+SCHEDULED_STRATEGIES = {"swing", "swing_rsi_momentum", "swing_ma20_pullback", "closing_price", "breakout", "pullback"}
 
 
 @router.get("/funnel-summary", response_model=ListResponse[StrategyFunnelResponse])

@@ -109,6 +109,7 @@ async def test_disclosure_rcept_no_prefix_resolution():
         ("closing_002780_20260429", "closing_price"),
         ("breakout_393890_20260429", "breakout"),
         ("pullback_098460_20260429", "pullback"),
+        ("ma20_pullback_000590_20260429", "swing_ma20_pullback"),
     ]
     for rcept_no, expected in cases:
         disclosure = SimpleNamespace(rcept_no=rcept_no, report_nm=None)

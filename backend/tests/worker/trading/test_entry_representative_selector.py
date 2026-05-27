@@ -1,13 +1,15 @@
 """EntryRepresentativeSelector 단위/통합 테스트"""
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from app.worker.trading.executor.entry_selector import (
-    CandidateEntry,
     GROUP_1,
     GROUP_2,
+    CandidateEntry,
+    _extract_strategy_type,
     select_representatives,
 )
 
@@ -80,7 +82,36 @@ class TestSelectRepresentatives:
         assert "breakout" in GROUP_1
         assert "swing" in GROUP_2
         assert "swing_rsi_momentum" in GROUP_2
+        assert "swing_ma20_pullback" in GROUP_2
         assert GROUP_1.isdisjoint(GROUP_2)
+
+
+class TestExtractStrategyType:
+    @staticmethod
+    def _d(rcept_no: str = "", report_nm: str = "") -> SimpleNamespace:
+        return SimpleNamespace(rcept_no=rcept_no, report_nm=report_nm)
+
+    def test_ma20_pullback_classified_by_rcept_prefix(self):
+        d = self._d(rcept_no="ma20_pullback_000590_20260527", report_nm="[MA20눌림목] MA20=-1.2%")
+        assert _extract_strategy_type(d) == "swing_ma20_pullback"
+
+    def test_ma20_not_misclassified_as_pullback_group1(self):
+        # rcept "ma20_pullback_" 가 group1의 "pullback_" prefix로 오인되면 안 됨
+        assert _extract_strategy_type(self._d(rcept_no="ma20_pullback_X_Y")) == "swing_ma20_pullback"
+
+    def test_rsi_momentum_by_report_marker(self):
+        assert (
+            _extract_strategy_type(self._d(rcept_no="20260527000123", report_nm="[RSI모멘텀] x"))
+            == "swing_rsi_momentum"
+        )
+
+    def test_group1_prefixes(self):
+        assert _extract_strategy_type(self._d(rcept_no="pullback_AAA_x")) == "pullback"
+        assert _extract_strategy_type(self._d(rcept_no="closing_AAA_x")) == "closing_price"
+        assert _extract_strategy_type(self._d(rcept_no="breakout_AAA_x")) == "breakout"
+
+    def test_dart_disclosure_defaults_to_swing(self):
+        assert _extract_strategy_type(self._d(rcept_no="20260527000001", report_nm="주요사항보고서(수주)")) == "swing"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -256,3 +287,41 @@ class TestCrossStrategyDedup:
             await db_session.execute(select(Disclosure).where(Disclosure.rcept_no == "swing_CCC_20260413"))
         ).scalar_one()
         assert swing_row.is_representative is False
+
+
+class TestSwingMa20InGroup2:
+    @pytest.mark.asyncio
+    async def test_ma20_pullback_candidate_marked_representative(self, db_session):
+        """swing_ma20_pullback 후보가 GROUP_2 대표 선정에서 자기 정체성으로 선정돼야 한다.
+
+        회귀 가드: GROUP_2 / _extract_strategy_type 가 ma20 을 인식하지 못하면 이 후보가
+        대표로 안 찍히거나 'swing'으로 오분류돼 진입 파이프라인(funnel/매수)에서 누락된다.
+        """
+        today = "20260413"
+        now = datetime.now(timezone.utc)
+        db_session.add(
+            Disclosure(
+                id=str(uuid4()),
+                rcept_no=f"ma20_pullback_DDD_{today}",
+                stock_code="DDD",
+                corp_name="라라",
+                report_nm="[MA20눌림목] MA20=-1.2% vol=1.5× 반등 +0.8%",
+                rcept_dt=today,
+                corp_cls="Y",
+                entry_score=60.0,
+                is_actionable=True,
+                trading_mode="mock",
+                created_at=now,
+            )
+        )
+        await db_session.commit()
+
+        selector = EntryRepresentativeSelector(db=db_session, allocations={"swing_ma20_pullback": 0.1})
+        count = await selector.select_for_group(GROUP_2, today)
+        assert count == 1
+
+        row = (
+            await db_session.execute(select(Disclosure).where(Disclosure.rcept_no == f"ma20_pullback_DDD_{today}"))
+        ).scalar_one()
+        assert row.is_representative is True
+        assert _extract_strategy_type(row) == "swing_ma20_pullback"

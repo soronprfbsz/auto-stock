@@ -127,6 +127,9 @@ class HoldingSync:
         if rep is not None and rep.rcept_no:
             rcept = rep.rcept_no
             for prefix, strategy in (
+                # ma20_pullback_ 은 pullback_ 보다 먼저 — "ma20_pullback_X" 가 pullback_ 에
+                # 오인되진 않지만(접두 불일치) 명시적으로 우선 매칭.
+                ("ma20_pullback_", "swing_ma20_pullback"),
                 ("closing_", "closing_price"),
                 ("breakout_", "breakout"),
                 ("pullback_", "pullback"),

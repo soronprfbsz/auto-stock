@@ -1126,6 +1126,15 @@ class SwingEngine(EngineBase):
             .all()
         )
 
+        # 정규 스윙(공시)은 순수 DART 공시만 매수한다. is_representative 풀에는 다른 전략의
+        # 합성 후보(swing_rsi_momentum=[RSI모멘텀], swing_ma20_pullback=[MA20눌림목], 그리고
+        # group1의 closing/breakout/pullback)도 섞여 있어, 같은 09:45 윈도우에서 정규 스윙이
+        # 이들을 가로채면 해당 전략이 자기 거래를 못 남긴다. _extract_strategy_type 으로
+        # "swing"(=태그/prefix 없는 순수 DART)만 남긴다.
+        from app.worker.trading.executor.entry_selector import _extract_strategy_type
+
+        candidates = [c for c in candidates if _extract_strategy_type(c) == "swing"]
+
         if not candidates:
             return
 
