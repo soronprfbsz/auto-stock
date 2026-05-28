@@ -851,7 +851,7 @@ class TickEngine(EngineBase):
             recent_scan = (
                 await self._db.execute(
                     select(ScanLog)
-                    .where(ScanLog.strategy_type == "scalping", ScanLog.trading_mode == self._trading_mode)
+                    .where(ScanLog.strategy_type == self._strategy_type, ScanLog.trading_mode == self._trading_mode)
                     .order_by(ScanLog.scanned_at.desc())
                     .limit(1)
                 )
@@ -1089,7 +1089,7 @@ class TickEngine(EngineBase):
             await self._db.execute(
                 select(ScanLog)
                 .where(
-                    ScanLog.strategy_type == "scalping",
+                    ScanLog.strategy_type == self._strategy_type,
                     ScanLog.trading_mode == self._trading_mode,
                 )
                 .order_by(ScanLog.scanned_at.desc())

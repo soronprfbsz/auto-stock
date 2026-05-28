@@ -32,6 +32,11 @@ logger = structlog.get_logger().bind(strategy="collector")
 BULK_SAVE_INTERVAL_SEC = 30
 # 시세 데이터 보존 기간 (일)
 PRICE_HISTORY_RETENTION_DAYS = 90
+# 스캘핑 후보 스크리닝 스캔의 strategy_type.
+# scalping_vwap 엔진(ScalpingVwapEngine.DEFAULT_STRATEGY_TYPE)이 이 스캔을 소비하고,
+# 실시간 펀넬(scan_log.routers.REALTIME_STRATEGIES)·프론트 화이트리스트가 이 값으로 카드를 표시한다.
+# 세 곳이 같은 값이어야 분석>스크리닝>실시간 카드가 노출된다.
+SCALPING_SCAN_STRATEGY_TYPE = "scalping_vwap"
 
 
 class DataCollector:
@@ -188,7 +193,7 @@ class DataCollector:
                     total = self._screener.last_total_checked
                     scan_log = await record_scan(
                         self._db,
-                        "scalping",
+                        SCALPING_SCAN_STRATEGY_TYPE,
                         total_checked=total,
                         candidates_passed=passed,
                         filter_passed=passed,
@@ -230,7 +235,7 @@ class DataCollector:
                                     "volume_change_rate": c.volume_change_rate,
                                     "change_rate": c.change_rate,
                                 },
-                                strategy_type="scalping",
+                                strategy_type=SCALPING_SCAN_STRATEGY_TYPE,
                                 trading_mode=self._trading_mode,
                                 pipeline_id=pipe_id,
                             )
