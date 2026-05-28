@@ -8,7 +8,7 @@ import { tradeApi } from "@/entities/trade";
 import { formatKrw, formatQuantity } from "@/shared/lib/format-number";
 import { PnlText } from "@/shared/ui/PnlText";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 
 const PER_PAGE = 10;
@@ -122,7 +122,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                       <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>
                         {e.side === "buy" ? "매수" : "매도"}
                       </span>
-                      {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
+                      {e.strategyType && <StrategyChip strategyType={e.strategyType} />}
                       {e.tradeReason && <span className="text-[10px] text-text-3">{e.tradeReason}</span>}
                     </div>
                   </div>
@@ -171,7 +171,7 @@ export default function TradeTable({ dateRange }: TradeTableProps) {
                       </Link>
                     </td>
                     <td className="text-center whitespace-nowrap hidden sm:table-cell">
-                      {e.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(e.strategyType)}`}>{getStrategyLabel(e.strategyType)}</span>}
+                      {e.strategyType && <StrategyChip strategyType={e.strategyType} />}
                     </td>
                     <td className="text-center whitespace-nowrap">
                       <span className={`text-xs font-semibold ${e.side === "buy" ? "c-up" : "c-down"}`}>

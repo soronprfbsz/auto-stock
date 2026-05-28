@@ -16,7 +16,8 @@ import { portfolioApi } from "@/entities/portfolio";
 import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatQuantity, formatPercent, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel, getStrategyColor, getStrategyColorValue } from "@/shared/lib/strategy-label";
+import { getStrategyColorValue } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import dayjs from "dayjs";
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
@@ -202,7 +203,7 @@ export function Component() {
                   <tr key={t.id} className="border-b border-line/50 last:border-0">
                     <td className="py-2 text-center num text-text-2 text-xs">{formatDateTime(t.executedAt ?? t.createdAt)}</td>
                     <td className="py-2 text-center">
-                      {t.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(t.strategyType)}`}>{getStrategyLabel(t.strategyType)}</span>}
+                      {t.strategyType && <StrategyChip strategyType={t.strategyType} />}
                     </td>
                     <td className="py-2 text-center">
                       <Badge variant={t.side === "buy" ? "danger" : "info"}>

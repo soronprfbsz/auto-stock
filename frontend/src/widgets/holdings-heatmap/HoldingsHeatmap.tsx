@@ -5,7 +5,7 @@ import { Spinner } from "@/shared/ui/Spinner";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { formatKrw } from "@/shared/lib/format-number";
 import { PnlText } from "@/shared/ui/PnlText";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { useLivePrices } from "@/shared/hooks/useLivePrices";
 import { applyLivePrice } from "@/shared/lib/apply-live-price";
 
@@ -59,11 +59,7 @@ export function HoldingsHeatmap() {
                 }}
               >
                 <span className="text-[14px] font-bold text-text">{h.stockName}</span>
-                {h.strategyType && (
-                  <span className={`text-[10px] font-semibold mt-0.5 ${getStrategyColor(h.strategyType)}`}>
-                    {getStrategyLabel(h.strategyType)}
-                  </span>
-                )}
+                {h.strategyType && <StrategyChip strategyType={h.strategyType} className="mt-0.5" />}
                 <PnlText
                   profit={profitLoss}
                   rate={profitRate}

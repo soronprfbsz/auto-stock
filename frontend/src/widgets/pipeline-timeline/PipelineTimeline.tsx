@@ -9,7 +9,8 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/shared/ui/Badge";
 import { formatKrw } from "@/shared/lib/format-number";
-import { getStrategyColor, getStrategyColorValue, getStrategyLabel } from "@/shared/lib/strategy-label";
+import { getStrategyColorValue } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import dayjs from "dayjs";
 
 // ── 타입 ──
@@ -296,8 +297,6 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
   // strategyColor prop이 미지정이면 파이프라인의 strategyType으로 자동 매칭
   // (여러 전략이 섞여 있는 화면에서 카드별 색상 구분이 가능하도록)
   const effectiveStrategyColor = strategyColor ?? (pipeline.strategyType ? getStrategyColorValue(pipeline.strategyType) : undefined);
-  const strategyLabel = getStrategyLabel(pipeline.strategyType);
-  const strategyTextColor = getStrategyColor(pipeline.strategyType);
 
   return (
     <div
@@ -310,9 +309,7 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
           <span className="num text-text-3">{startTime}</span>
           {startTime !== endTime && (<><span className="text-text-3">→</span><span className="num text-text-3">{endTime}</span></>)}
           <Badge variant={endInfo.variant}>{endInfo.label}</Badge>
-          {strategyLabel && (
-            <span className={`text-[10px] font-medium ${strategyTextColor}`}>{strategyLabel}</span>
-          )}
+          {pipeline.strategyType && <StrategyChip strategyType={pipeline.strategyType} />}
           <span className="text-text-3">{stepCount}단계</span>
         </div>
         <div className="w-16 h-1 bg-line rounded-full overflow-hidden hidden sm:block">

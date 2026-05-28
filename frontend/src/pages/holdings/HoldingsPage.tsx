@@ -6,7 +6,7 @@ import { apiClient } from "@/shared/api/client";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { useLivePrices } from "@/shared/hooks/useLivePrices";
 import { applyLivePrice } from "@/shared/lib/apply-live-price";
 
@@ -81,7 +81,7 @@ export function Component() {
                         <span className="text-text-3 text-xs ml-1.5 num">{h.stockCode}</span>
                       </Link>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
+                        {h.strategyType && <StrategyChip strategyType={h.strategyType} />}
                         <span className="text-[10px] text-text-3">{h.quantity.toLocaleString()}주</span>
                         {h.enteredAt && <span className="text-[10px] text-text-3">{formatDateTime(h.enteredAt)}</span>}
                       </div>
@@ -150,7 +150,7 @@ export function Component() {
                         )}
                       </td>
                       <td className="text-center">
-                        {h.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(h.strategyType)}`}>{getStrategyLabel(h.strategyType)}</span>}
+                        {h.strategyType && <StrategyChip strategyType={h.strategyType} />}
                       </td>
                       <td className="max-w-[160px]">
                         {h.tradeReason && <span className="text-[10px] text-text-3 line-clamp-1" title={h.tradeReason}>{h.tradeReason}</span>}

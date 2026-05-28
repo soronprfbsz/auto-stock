@@ -9,7 +9,7 @@ import { DateRangeFilter, getDefaultDateRange, dateRangeToParams } from "@/share
 import { DecisionBadge, aiDecisionApi } from "@/entities/ai-decision";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
 import usePagination from "@/shared/hooks/usePagination";
 import { PaginationControls } from "@/shared/ui/PaginationControls";
@@ -136,7 +136,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                                 <span className="num text-brand text-sm">{d.stockCode}</span>
                               )}
                             </td>
-                            <td className="text-center">{d.strategyType && <span className={`text-[10px] font-medium ${getStrategyColor(d.strategyType)}`}>{getStrategyLabel(d.strategyType)}</span>}</td>
+                            <td className="text-center">{d.strategyType && <StrategyChip strategyType={d.strategyType} />}</td>
                             <td className="text-center"><DecisionBadge decision={d.decision} /></td>
                             <td className="text-right hidden md:table-cell">
                               {d.confidence ? <span className="num text-brand text-sm">{(d.confidence * 100).toFixed(0)}%</span> : <span className="text-text-3">-</span>}
@@ -193,7 +193,7 @@ export function AiLogContent({ initialStrategy }: { initialStrategy?: string } =
                                   <span className="font-medium">{d.corpName}</span><span className="text-text-3 text-xs ml-1.5 num">{d.stockCode}</span>
                                 </Link>
                               </td>
-                              <td className="text-center"><span className={`text-[10px] font-medium ${getStrategyColor(st)}`}>{getStrategyLabel(st)}</span></td>
+                              <td className="text-center"><StrategyChip strategyType={st} /></td>
                               <td className="max-w-[200px]"><span className="text-xs text-text-2 line-clamp-1" title={d.reportNm}>{d.reportNm}</span></td>
                               <td className="text-center">{d.eventType && <Badge variant="info">{EVENT_LABELS[d.eventType] ?? d.eventType}</Badge>}</td>
                               <td className="text-right">

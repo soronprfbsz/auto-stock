@@ -9,20 +9,9 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Spinner } from "@/shared/ui/Spinner";
 import { formatPercent } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 
 const PER_PAGE = 5;
-
-const CHIP_BG: Record<string, string> = {
-  "text-blue-400": "bg-blue-500/10",
-  "text-purple-400": "bg-purple-500/10",
-  "text-orange-400": "bg-orange-500/10",
-  "text-emerald-400": "bg-emerald-500/10",
-  "text-red-400": "bg-red-500/10",
-  "text-cyan-400": "bg-cyan-500/10",
-  "text-amber-400": "bg-amber-500/10",
-  "text-fuchsia-400": "bg-fuchsia-500/10",
-};
 
 export interface StockListItem {
   stockCode: string;
@@ -45,15 +34,9 @@ function StockRow({ item }: { item: StockListItem }) {
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="text-[13px] font-medium text-text">{item.stockName}</span>
-          {item.strategies.map((st) => {
-            const sc = getStrategyColor(st);
-            const bg = CHIP_BG[sc] ?? "bg-text-3/10";
-            return (
-              <span key={st} className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${sc} ${bg}`}>
-                {getStrategyLabel(st)}
-              </span>
-            );
-          })}
+          {item.strategies.map((st) => (
+            <StrategyChip key={st} strategyType={st} />
+          ))}
         </div>
         <div className="text-[11px] text-text-3 num mt-0.5">{item.stockCode}</div>
       </div>

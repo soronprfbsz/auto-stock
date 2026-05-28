@@ -47,20 +47,6 @@ export function getStrategyLabel(strategyType: string | null | undefined): strin
   return _labels[strategyType] ?? strategyType;
 }
 
-const TEXT_COLOR_MAP: Record<string, string> = {
-  blue: "text-blue-400",
-  purple: "text-purple-400",
-  orange: "text-orange-400",
-  emerald: "text-emerald-400",
-  fuchsia: "text-fuchsia-400",
-  pink: "text-pink-400",
-  red: "text-red-400",
-  cyan: "text-cyan-400",
-  teal: "text-teal-400",
-  amber: "text-amber-400",
-  gray: "text-gray-400",
-};
-
 const HEX_COLOR_MAP: Record<string, string> = {
   blue: "#60A5FA",
   purple: "#C084FC",
@@ -75,22 +61,10 @@ const HEX_COLOR_MAP: Record<string, string> = {
   gray: "#9CA3AF",
 };
 
-export function getStrategyColor(strategyType: string | null | undefined): string {
-  if (!strategyType) return "text-text-3";
-  const c = _colors[strategyType];
-  if (c) return TEXT_COLOR_MAP[c] ?? `text-${c}-400`;
-  return "text-text-3";
-}
-
 export function getStrategyColorValue(strategyType: string | null | undefined): string {
   if (!strategyType) return HEX_COLOR_MAP.gray;
   const c = _colors[strategyType];
   return c ? HEX_COLOR_MAP[c] ?? HEX_COLOR_MAP.gray : HEX_COLOR_MAP.gray;
-}
-
-export function getStrategyColorKey(strategyType: string | null | undefined): string {
-  if (!strategyType) return "gray";
-  return _colors[strategyType] ?? "gray";
 }
 
 const BORDER_COLOR_MAP: Record<string, string> = {

@@ -12,7 +12,7 @@ import { StrategyFilterChips } from "@/shared/ui/StrategyFilterChips";
 import { formatKrw, formatSignedKrwWithRate } from "@/shared/lib/format-number";
 import { getPnlClass } from "@/shared/lib/pnl-color";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
-import { getStrategyLabel, getStrategyColor } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import { dateRangeToParams, type DateRange } from "@/shared/ui/DateRangeFilter";
 import usePagination from "@/shared/hooks/usePagination";
 import { PaginationControls } from "@/shared/ui/PaginationControls";
@@ -151,7 +151,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
-                          <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
+                          <StrategyChip key={strategyType} strategyType={strategyType} />
                         ))}
                         <span className="text-[10px] text-text-3 num">{stock.totalTrades}건</span>
                         <Badge variant={stock.winRate >= 50 ? "success" : "danger"}>{stock.winRate.toFixed(1)}%</Badge>
@@ -187,7 +187,7 @@ export function StatsContent({ dateRange }: StatsContentProps) {
                       <td className="text-center">
                         <div className="flex flex-wrap justify-center gap-1">
                           {(stock.strategyType ? [stock.strategyType] : []).map((strategyType) => (
-                            <span key={strategyType} className={`text-[10px] font-medium ${getStrategyColor(strategyType)}`}>{getStrategyLabel(strategyType)}</span>
+                            <StrategyChip key={strategyType} strategyType={strategyType} />
                           ))}
                         </div>
                       </td>

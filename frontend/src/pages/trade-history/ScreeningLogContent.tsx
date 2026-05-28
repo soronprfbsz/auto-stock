@@ -9,7 +9,8 @@ import { useAnalysisDateRange } from "@/shared/hooks/useDateRangeStore";
 import { apiClient } from "@/shared/api/client";
 import { formatDateTime } from "@/shared/lib/format-date";
 import { useStrategyFilter } from "@/shared/hooks/useStrategyFilter";
-import { getStrategyColor, getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
+import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
+import { StrategyChip } from "@/shared/ui/StrategyChip";
 import usePagination from "@/shared/hooks/usePagination";
 import { PaginationControls } from "@/shared/ui/PaginationControls";
 
@@ -138,9 +139,11 @@ export function ScreeningLogContent({ onDrilldown, fixedStrategyType, onBack }: 
                   <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:gap-4">
                     <div className="flex items-center gap-2 md:gap-4">
                       <span className="text-[11px] num text-text-3 shrink-0">{formatDateTime(log.scannedAt)}</span>
-                      <span className={`text-xs font-medium shrink-0 ${getStrategyColor(log.strategyType)}`}>
-                        {log.strategyLabel || log.strategyType}
-                      </span>
+                      <StrategyChip
+                        strategyType={log.strategyType}
+                        label={log.strategyLabel || undefined}
+                        className="shrink-0"
+                      />
                     </div>
                     <p className={`text-xs md:text-sm md:flex-1 md:min-w-0 ${statusColor}`}>{listMessage || "스캔 완료"}</p>
                     <div className="flex items-center justify-between md:justify-end gap-3">
