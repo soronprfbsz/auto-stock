@@ -21,7 +21,6 @@ from app.worker.trading.ai_advisor.config import create_ai_advisor
 from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, SELL_SUCCESS_STATUSES
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
-from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
@@ -269,15 +268,7 @@ class SwingEngine(EngineBase):
         self._is_running = True
         await self._init_kis()
         await self._load_config()
-        try:
-            kis_stock = await self._get_kis_stock()
-            await verify_today_trades(self._db, kis_stock, self._trading_mode)
-        except Exception as e:
-            logger.error(
-                "시작 시 동기화/검증 실패 (엔진은 계속 실행)",
-                strategy=self._strategy_type,
-                error=str(e),
-            )
+        # KIS↔DB 체결 정합성 검증은 오케스트레이터(multi_engine)에서 사이클당 1회.
         await self._restore_partial_done()
         if self._is_rsi_momentum:
             strategy_label = "스윙(RSI)"

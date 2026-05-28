@@ -28,6 +28,7 @@ from app.worker.trading.core.strategy_loader import RELOAD_CHANNEL, StrategyLoad
 from app.worker.trading.executor.capital_manager import CapitalManager
 from app.worker.trading.executor.holding_sync import HoldingSync
 from app.worker.trading.executor.order_gateway import SharedOrderGateway
+from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.jobs.scan_worker import scan_request_listener
 from app.worker.trading.jobs.scheduler import (
     periodic_kis_sync,
@@ -122,6 +123,9 @@ class MultiStrategyEngine:
         auth = KisAuth(redis_client=self._redis, mode=mode)
         kis_stock = KisDomesticStock(KisRestClient(auth))
         is_mock = mode == "mock"
+
+        # 3.5. KIS↔DB 체결 정합성 검증 — 사이클당 1회 (과거: 엔진별 호출로 알림 폭주)
+        await self._verify_trades_once(kis_stock, mode)
 
         # 4. 전체 holding을 KIS 잔고와 동기화 (유령 holding 정리)
         await self._holding_sync.global_sync(kis_stock, is_mock=is_mock)
@@ -251,6 +255,18 @@ class MultiStrategyEngine:
             except Exception:
                 pass
         self._engine_sessions.clear()
+
+    async def _verify_trades_once(self, kis_stock: KisDomesticStock, trading_mode: str) -> None:
+        """KIS 체결내역 vs DB trade 정합성 검증 — 사이클당 1회.
+
+        이 호출은 과거 SwingEngine·TickEngine startup 마다 발화돼 한 사이클에
+        5~6번 텔레그램 알림이 폭주했다. 검증은 KIS/DB 글로벌 상태 점검이라
+        엔진별 호출이 본질적으로 불필요 — 오케스트레이터에서 단일 호출로 통합.
+        """
+        try:
+            await verify_today_trades(self._db, kis_stock, trading_mode)
+        except Exception as e:
+            logger.error("체결 정합성 검증 실패 (사이클은 계속 진행)", error=str(e))
 
     # ----- 테스트 호환용 thin wrapper -----
 

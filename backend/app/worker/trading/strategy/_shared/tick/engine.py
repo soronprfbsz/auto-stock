@@ -26,7 +26,6 @@ from app.worker.trading.core.defaults import (
 )
 from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
-from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.strategy._shared.candle import CandleAggregator
 
 logger = structlog.get_logger()
@@ -1104,11 +1103,7 @@ class TickEngine(EngineBase):
 
         await self._init_kis()
         await self._load_config()
-        try:
-            await verify_today_trades(self._db, self._kis_stock, self._trading_mode)
-            pass
-        except Exception as e:
-            logger.error("시작 시 검증 실패 (엔진은 계속 실행)", error=str(e), strategy=self._strategy_type)
+        # KIS↔DB 체결 정합성 검증은 오케스트레이터(multi_engine)에서 사이클당 1회.
 
         # 기존 구독 종목의 과거 분봉 사전 로드 (재기동 시 즉시 지표 계산 가능)
         await self._preload_candles()
