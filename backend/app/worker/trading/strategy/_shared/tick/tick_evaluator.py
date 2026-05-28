@@ -678,6 +678,17 @@ class TickEventEvaluator:
         hhmm = ref.hour * 100 + ref.minute
         return _is_in_lunch_pause(hhmm, self._lunch_pause_start_hhmm, self._lunch_pause_end_hhmm)
 
+    def is_after_max_entry(self, now: datetime | None = None) -> bool:
+        """현재(또는 주어진) 시각이 오전 진입창 마감(max_entry_hhmm) 이후인지.
+
+        scalping_vwap 같은 오전 한정 전략에서 호가 폴링·스크리닝 등 진입 평가
+        부수 작업을 일찍 멈추기 위한 public 조회. max_entry_hhmm=0(비활성)이면
+        항상 False — 종일 진입 가능한 전략에는 영향 없다.
+        """
+        ref = now or datetime.now(KST)
+        hhmm = ref.hour * 100 + ref.minute
+        return _is_after_morning(hhmm, self._max_entry_hhmm)
+
     def is_in_open_warmup(self, now: datetime | None = None) -> bool:
         """시초가 후 추세 게이트 warmup 구간(KST 09:00 + N분) 여부.
 

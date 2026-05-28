@@ -15,8 +15,8 @@ from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
 from app.domains.setting.repositories import SettingRepository
 from app.worker.trading.core.constants import (
-    MARKET_CLOSE_EXIT_HOUR,
-    MARKET_CLOSE_EXIT_MIN,
+    SCALPING_FORCE_EXIT_HOUR,
+    SCALPING_FORCE_EXIT_MIN,
 )
 from app.worker.trading.core.defaults import (
     HOLDING_CHECK_INTERVAL_SEC,
@@ -378,12 +378,14 @@ class TickEngine(EngineBase):
         return False
 
     def _can_check_exit_now(self, now_kst: datetime) -> bool:
+        # scalping_vwap 강제 청산 시각(11:07) 이후엔 정상 exit 평가를 멈추고
+        # _force_close_all_if_market_closed 가 잔여 보유분을 일괄 시장가로 정리한다.
         if not is_kr_business_day(now_kst):
             return False
         current_min = now_kst.hour * 60 + now_kst.minute
         market_open_min = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
-        market_close_min = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
-        return market_open_min <= current_min < market_close_min
+        force_exit_min = SCALPING_FORCE_EXIT_HOUR * 60 + SCALPING_FORCE_EXIT_MIN
+        return market_open_min <= current_min < force_exit_min
 
     def _is_exit_retry_blocked(self, stock_code: str, now_mono: float) -> bool:
         retry_after = self._exit_retry_after.get(stock_code, 0.0)
@@ -988,7 +990,7 @@ class TickEngine(EngineBase):
                 if (
                     not is_kr_business_day(_now)
                     or _now_min < MARKET_OPEN_HOUR * 60
-                    or _now_min >= MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+                    or _now_min >= SCALPING_FORCE_EXIT_HOUR * 60 + SCALPING_FORCE_EXIT_MIN
                 ):
                     await asyncio.sleep(60)
                     continue
@@ -996,6 +998,13 @@ class TickEngine(EngineBase):
                 # 점심 진입 일시정지 구간 — 신규 진입을 안 하므로 호가 폴링도 중지 (API 절약).
                 # 보유 포지션 청산은 tick(체결가) 기반이라 호가 폴링과 무관.
                 if self._tick_evaluator and self._tick_evaluator.is_in_lunch_pause(_now):
+                    await asyncio.sleep(60)
+                    continue
+
+                # 오전 진입창 마감(max_entry_hhmm) 이후 — 신규 진입 없으므로 호가 폴링 중지.
+                # scalping_vwap 은 11:00 컷오프라 11:00~15:05 동안 5종목/5초 폴링이 낭비됐다.
+                # max_entry_hhmm=0(종일 진입 전략)이면 is_after_max_entry 가 항상 False 라 영향 없음.
+                if self._tick_evaluator and self._tick_evaluator.is_after_max_entry(_now):
                     await asyncio.sleep(60)
                     continue
 
@@ -1176,7 +1185,8 @@ class TickEngine(EngineBase):
                 _now = _now_kst()
                 _now_min = _now.hour * 60 + _now.minute
                 _market_open = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
-                _market_close = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+                # scalping_vwap 은 11:07 이후 잔여 청산 후 다음 장까지 sleep.
+                _market_close = SCALPING_FORCE_EXIT_HOUR * 60 + SCALPING_FORCE_EXIT_MIN
                 if not is_kr_business_day(_now) or _now_min < _market_open or _now_min >= _market_close:
                     # 장 외 진입 직전 — 잔여 보유 종목 강제 청산 (어제 종가 근처 매수분 포함)
                     try:
@@ -1338,18 +1348,19 @@ class TickEngine(EngineBase):
             logger.error("전일 잔여 보유 강제 청산 실패", error=str(e), strategy=self._strategy_type)
 
     async def _force_close_all_if_market_closed(self) -> None:
-        """장 외(장마감 후 / 장시작 전 / 휴장) 에 보유 종목이 있으면 전량 시장가 청산.
+        """scalping_vwap 강제 청산 시각(11:07) 이후 또는 장 외에 보유 종목이 있으면 전량 시장가 청산.
 
-        장중(09:00~15:20)에 호출되면 no-op. 장외에서는 어제 매수 후 청산 못 한
-        잔여분까지 포함해 정리를 시도한다. 장 시작 전에는 `_execute_sell` 이
-        '장종료' 거절을 받으면 `_schedule_exit_retry` 로 다음 장 시작까지 대기.
+        장중-매매창(09:00~11:07)에 호출되면 no-op. 그 외(11:07 이후·장외)에서는
+        어제 매수 후 청산 못 한 잔여분까지 포함해 정리를 시도한다. 장 시작 전에는
+        `_execute_sell` 이 '장종료' 거절을 받으면 `_schedule_exit_retry` 로 다음 장
+        시작까지 대기.
         """
         now_kst = datetime.now(KST)
         open_time = MARKET_OPEN_HOUR * 60 + MARKET_OPEN_MIN
-        close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        close_time = SCALPING_FORCE_EXIT_HOUR * 60 + SCALPING_FORCE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
 
-        # 장중(09:00 ~ 15:20) 에는 개별 exit 규칙이 처리 — force close 건너뜀
+        # 매매창(09:00 ~ 11:07) 에는 개별 exit 규칙이 처리 — force close 건너뜀
         if is_kr_business_day(now_kst) and open_time <= current_time < close_time:
             return
 
@@ -1677,10 +1688,10 @@ class TickEngine(EngineBase):
         if self._tick_evaluator:
             self._tick_evaluator.update_minute_candles(stock_code, agg.get_candles())
 
-        # 0. 장마감 강제 청산 (KST 15:20 이후 모든 보유 종목 매도)
+        # 0. scalping_vwap 강제 청산 (KST 11:07 = max_entry + max_hold + 슬랙 이후 보유 종목 매도)
         holding = await self._portfolio.get_holding(stock_code)
         now_kst = datetime.now(KST)
-        market_close_time = MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        market_close_time = SCALPING_FORCE_EXIT_HOUR * 60 + SCALPING_FORCE_EXIT_MIN
         current_time = now_kst.hour * 60 + now_kst.minute
         if holding and current_time >= market_close_time:
             if self._is_sell_pending(stock_code):

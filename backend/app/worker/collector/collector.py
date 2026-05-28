@@ -24,7 +24,7 @@ from app.external.kis.constants import (
 from app.external.kis.ws_client import KisWebSocketClient
 from app.worker.collector.handlers import MessageHandler
 from app.worker.collector.subscriptions import SubscriptionManager
-from app.worker.trading.core.constants import MARKET_CLOSE_EXIT_HOUR, MARKET_CLOSE_EXIT_MIN
+from app.worker.trading.core.constants import SCALPING_ENTRY_CUTOFF_HOUR, SCALPING_ENTRY_CUTOFF_MIN
 
 logger = structlog.get_logger().bind(strategy="collector")
 
@@ -156,13 +156,17 @@ class DataCollector:
                 await self._db.rollback()
 
     def _is_trading_hours(self) -> bool:
-        """스크리너 호출 가능 시간: 한국 영업일의 장 개장(09:00) ~ 스캘핑 진입 차단(15:05).
+        """스크리너 호출 가능 시간: 한국 영업일의 장 개장(09:00) ~ 스캘핑 진입 마감(11:00).
 
-        스캘핑은 MARKET_CLOSE_EXIT(15:05) 이후 신규 진입을 차단하므로 그 시각
-        이후의 스크리닝/구독 갱신은 무의미하고 KIS rate limit 만 소모한다.
-        장 마감(15:30)이 아니라 진입 차단 시각으로 윈도우를 맞춰 불필요한
-        스캔을 멈춘다. 기존 보유 종목의 시세 구독은 sub_manager 가 유지하므로
-        매도 평가에는 영향 없다.
+        collector 스크리닝은 scalping_vwap 전용 후보 생성 경로다(SCALPING_SCAN_STRATEGY_TYPE).
+        scalping_vwap 는 strategy_config.scalping_vwap.max_entry_hhmm=11:00 이후 진입을
+        차단하므로, 그 시각 이후 스크리닝/구독 갱신은 무의미하고 KIS rate limit 만
+        소모한다(11:00~15:05 4시간+ 낭비). 같은 시각으로 윈도우를 끊어 절감한다.
+
+        다른 전략(daytrading/swing/closing_price 등)은 _external_subscribe_loop 로
+        자기 종목을 별도 구독하므로 영향 없다. 보유 종목 시세 구독은 sub_manager 가
+        유지하고 ws_receive_loop 는 _is_market_hours(15:30) 로 게이팅되므로 매도 tick
+        수신도 11:00 이후 정상 작동한다.
         """
         from app.common.market.calendar import is_kr_business_day
         from app.common.market.timezone import now_kst as _now_kst
@@ -171,7 +175,7 @@ class DataCollector:
         if not is_kr_business_day(now_kst):
             return False
         t = now_kst.hour * 60 + now_kst.minute
-        return MARKET_OPEN_HOUR * 60 <= t < MARKET_CLOSE_EXIT_HOUR * 60 + MARKET_CLOSE_EXIT_MIN
+        return MARKET_OPEN_HOUR * 60 <= t < SCALPING_ENTRY_CUTOFF_HOUR * 60 + SCALPING_ENTRY_CUTOFF_MIN
 
     async def _sync_subscription_loop(self) -> None:
         """구독 동기화 루프 — 스크리너 결과 기반 (시작 시 즉시 1회 실행)"""
