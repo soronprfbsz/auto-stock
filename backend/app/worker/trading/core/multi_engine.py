@@ -264,7 +264,8 @@ class MultiStrategyEngine:
         엔진별 호출이 본질적으로 불필요 — 오케스트레이터에서 단일 호출로 통합.
         """
         try:
-            await verify_today_trades(self._db, kis_stock, trading_mode)
+            # self._redis 주입 → 동일 불일치 알림 25h dedup (교차-사이클)
+            await verify_today_trades(self._db, kis_stock, trading_mode, redis_client=self._redis)
         except Exception as e:
             logger.error("체결 정합성 검증 실패 (사이클은 계속 진행)", error=str(e))
 

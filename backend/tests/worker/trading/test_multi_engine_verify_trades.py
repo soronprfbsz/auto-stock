@@ -24,8 +24,8 @@ async def test_verify_trades_once_invokes_verifier(monkeypatch, engine):
     """헬퍼는 verify_today_trades 를 정확히 1회 호출한다."""
     called = []
 
-    async def _fake_verify(db, kis_stock, trading_mode):
-        called.append((db, kis_stock, trading_mode))
+    async def _fake_verify(db, kis_stock, trading_mode, redis_client=None):
+        called.append((db, kis_stock, trading_mode, redis_client))
 
     monkeypatch.setattr("app.worker.trading.core.multi_engine.verify_today_trades", _fake_verify)
 
@@ -35,13 +35,14 @@ async def test_verify_trades_once_invokes_verifier(monkeypatch, engine):
     assert len(called) == 1
     assert called[0][1] is fake_kis
     assert called[0][2] == "real"
+    assert called[0][3] is engine._redis  # dedup용 redis 주입 확인
 
 
 @pytest.mark.asyncio
 async def test_verify_trades_once_swallows_exception(monkeypatch, engine):
     """KIS 조회 실패 등 예외는 삼키고 cycle 진행을 막지 않는다."""
 
-    async def _raising_verify(db, kis_stock, trading_mode):
+    async def _raising_verify(db, kis_stock, trading_mode, redis_client=None):
         raise RuntimeError("KIS unavailable")
 
     monkeypatch.setattr("app.worker.trading.core.multi_engine.verify_today_trades", _raising_verify)
