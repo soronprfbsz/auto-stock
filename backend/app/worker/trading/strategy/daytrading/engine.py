@@ -103,6 +103,19 @@ class DayTradingEngine(EngineBase):
         self._pb_end = self._parse_time(windows.get("pullback_end", "14:30"))
         self._force_exit_start = self._parse_time(windows.get("force_exit_start", "15:00"))
         self._force_exit_end = self._parse_time(windows.get("force_exit_end", "15:05"))
+        # 시간대별 진입 차단 (entry_blackout_windows). strategy-tuning.md §210: 14시 진입은 -14,933,
+        # 12·13·15시는 +. blackout 동안 _run_scan 호출과 신규 진입 평가를 단락해 KIS REST 폴링·
+        # 콜렉터 구독 요청까지 모두 차단한다 (보유 청산은 정상). 잘못된 페어(end ≤ start)는 무시.
+        self._entry_blackouts: list[tuple[tuple[int, int], tuple[int, int]]] = []
+        for w in windows.get("entry_blackout_windows", []) or []:
+            try:
+                start = self._parse_time(w["start"])
+                end = self._parse_time(w["end"])
+            except (KeyError, ValueError, TypeError):
+                continue
+            if self._to_minutes(*start) >= self._to_minutes(*end):
+                continue
+            self._entry_blackouts.append((start, end))
 
         self._max_holdings: int = self._cfg.get("max_holdings", 3)
 
@@ -205,6 +218,13 @@ class DayTradingEngine(EngineBase):
 
     def _in_window(self, now_min: int, start: tuple[int, int], end: tuple[int, int]) -> bool:
         return self._to_minutes(*start) <= now_min < self._to_minutes(*end)
+
+    def _is_entry_blackout(self, now_min: int) -> bool:
+        """현재 시각이 entry_blackout_windows 중 하나에 속하는지.
+
+        True 면 _run_scan 과 _process_tick 의 신규 진입 평가가 모두 단락된다. 보유 청산은 영향 없음.
+        """
+        return any(self._in_window(now_min, s, e) for s, e in self._entry_blackouts)
 
     async def _force_close_carryover_holdings(self, now: datetime) -> None:
         """엔진 시작 시 어제 이전 매수 잔여분(intraday 규칙 위반) 강제 시장가 청산.
@@ -348,10 +368,14 @@ class DayTradingEngine(EngineBase):
                     _last_holding_check = now_mono
                     await self._check_held_positions(now)
 
-                # 종목 스캔 (5분 간격, 09:00~14:30): OR 관찰 구간부터 시작해 구독 확보
-                if now_mono - self._last_scan >= self._scan_interval_sec and self._to_minutes(
-                    9, 0
-                ) <= now_min < self._to_minutes(14, 30):
+                # 종목 스캔 (5분 간격, 09:00~14:30): OR 관찰 구간부터 시작해 구독 확보.
+                # entry_blackout 동안엔 신규 진입을 안 하므로 KIS REST 폴링·콜렉터 구독요청까지
+                # 모두 skip (불필요 API 콜 차단).
+                if (
+                    now_mono - self._last_scan >= self._scan_interval_sec
+                    and self._to_minutes(9, 0) <= now_min < self._to_minutes(14, 30)
+                    and not self._is_entry_blackout(now_min)
+                ):
                     self._last_scan = now_mono
                     await self._run_scan()
 
@@ -697,6 +721,11 @@ class DayTradingEngine(EngineBase):
                 return  # 보유 종목은 신규 진입 평가 안 함
 
         # ── 2. 신규 진입 조건 ──
+
+        # entry_blackout 시간대(예: 14:00~15:00)에는 신규 진입 평가 전부 단락 — preload·ORB
+        # 돌파·VWAP 풀백 등 KIS API/DB 사이드이펙트 차단. 보유 청산은 위에서 이미 처리됨.
+        if self._is_entry_blackout(now_min):
+            return
 
         # 시간 윈도우: OR 수집 09:00~10:30, 진입은 09:30(orb_entry_start) 이후만 허용
         in_orb_window = self._in_window(now_min, self._orb_start, self._orb_end)  # OR 수집 포함

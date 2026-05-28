@@ -436,6 +436,11 @@ SEED_CONFIGS = [
                 "pullback_end": "14:30",
                 "force_exit_start": "15:00",
                 "force_exit_end": "15:05",
+                # 시간대별 진입 차단 — strategy-tuning.md §210 데이터(14시 14건 14% -14,933 손실 심화,
+                # 12·13·15시는 + 수익)에 근거해 14시 한 시간을 진입 자체에서 차단. blackout 구간엔
+                # _run_scan 호출 skip (KIS REST 폴링 안 함) + _process_tick의 신규 진입 평가 단락.
+                # 보유 종목 청산은 정상 동작. 윈도우는 KST HH:MM start ≤ now < end 반개구간.
+                "entry_blackout_windows": [{"start": "14:00", "end": "15:00"}],
             },
             "screening": {
                 "min_trading_value": 5_000_000_000,  # 300억 → 50억 (현실 시장 반영)
@@ -612,6 +617,16 @@ SEED_CONFIGS = [
                 "lunch_pause_end_hhmm": 0,
                 "loss_streak_cooldown_min": 15,
                 "loss_streak_hard_limit": 4,
+                # 같은 종목 N회 손절 시 당일 추가 진입 차단. 레거시 scalping_strategy 에서 도입돼
+                # 운영 효과를 본 게이트인데 t2→u3 마이그레이션에서 누락됐다. day-1 (2026-05-28)
+                # 034220 2연패(-5,950/-1,360) 가 이 게이트가 필요한 패턴 — w5 마이그레이션 복원.
+                "max_daily_losses_per_stock": 2,
+                # 같은 종목 매도 직후 재매수 차단 (초)도 함께 복원. day-1 034220 09:29 손절→09:31
+                # 재매수(-1,360) / 242040 10:57 익절→10:58 재매수(-3,550) 케이스 정확히 매칭.
+                "post_sell_cooldown_sec": 300,
+                # KST 09:00~+N분 동안 day/5min_downtrend·strength_low·below_vwap 4게이트 skip.
+                # 분봉·VWAP·체결강도 baseline 미정착 구간 헛발동 회피 (cf.py +0.18~+0.83/건).
+                "trend_gate_warmup_min": 30,
                 "blacklist_ttl_min": {"low_tick_rate": 0},
                 # ── 진입 모드 (scalping_vwap C1) ──
                 "max_entry_hhmm": 1100,  # KST 11:00 이후 진입 차단 (백테스트 hour≤10 = 09:00~10:59)
