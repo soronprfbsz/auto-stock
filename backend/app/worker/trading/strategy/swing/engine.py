@@ -118,6 +118,12 @@ class SwingEngine(EngineBase):
         self._collector = SwingDisclosureCollector(db)
         self._analyzer = SwingAnalyzer()
 
+        # 시장 레짐 캐시 — RSI 모멘텀 스캔에서만 갱신되지만, MA20 눌림목이 동일
+        # 진입 경로(_rsi_momentum_entry)를 공유하므로 전략 종류와 무관하게 초기화한다.
+        # (RSI 분기 안에서만 초기화하면 MA20 진입 시 AttributeError → 매수 무산)
+        self._rsi_market_regime: str = "normal"  # 당일 캐시
+        self._rsi_regime_date: str = ""
+
         if self._strategy_type == "swing_rsi_momentum":
             from app.worker.trading.strategy.swing.rsi_momentum_scorer import RsiMomentumScorer
 
@@ -127,8 +133,6 @@ class SwingEngine(EngineBase):
                 min_3m_performance=rsi_cfg.get("min_3m_performance", 0.0),
             )
             self._is_rsi_momentum = True
-            self._rsi_market_regime: str = "normal"  # 당일 캐시
-            self._rsi_regime_date: str = ""
         else:
             self._is_rsi_momentum = False
 
@@ -578,9 +582,11 @@ class SwingEngine(EngineBase):
         if (await self._portfolio.get_holdings_count()) >= max_holdings:
             return
 
-        # 시장 레짐 체크 (당일 캐시 없으면 skip하지 않고 진행)
+        # 시장 레짐 체크 — RSI 모멘텀 전용. RSI 스캔만 _rsi_regime_date를 채우므로
+        # 당일 미평가면 보수적 "elevated"로 강등한다. MA20 눌림목은 레짐 평가를 하지
+        # 않으므로 강등 대상에서 제외 → 항상 'normal'(multiplier=1.0, 전략자본 full 배분).
         today = datetime.now(KST).strftime("%Y-%m-%d")
-        if self._rsi_regime_date != today:
+        if self._is_rsi_momentum and self._rsi_regime_date != today:
             # 오늘 레짐 미평가 → 보수적 "elevated" 가정
             self._rsi_market_regime = "elevated"
 
