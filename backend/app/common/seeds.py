@@ -452,7 +452,9 @@ SEED_CONFIGS = [
             },
             "entry_filters": {
                 "max_intraday_pullback_pct": 0.08,  # B: 0.04 → 0.08 (고점 대비 눌림 한도 완화)
-                "min_recent_up_candles": 2,
+                # 2026-05-29 [GE] not_enough_up_candles 과차단(+0.237%·51%상승·n=102 신뢰선) → 2→1.
+                # 최근 3봉 중 양봉 1개면 통과 = 3봉 전부 음봉인 명백한 하락만 차단. (fallback 경로는 3 유지)
+                "min_recent_up_candles": 1,
                 "require_above_vwap": True,
                 "max_rsi": 75,
                 # 상한가 근접 차단 — 고영 098460 +30% 체결 재발 방지.
@@ -477,7 +479,8 @@ SEED_CONFIGS = [
             "vwap_pullback": {
                 "vwap_range_pct": 0.005,  # A: 0.003 → 0.005 (VWAP 허용 범위 확장)
                 "pullback_volume_ratio": 0.7,  # A: 0.5 → 0.7 (눌림 거래량 허용 완화)
-                "min_recent_up_candles": 2,
+                # 2026-05-29 [GE] not_enough_up_candles 과차단(VWAP 풀백 경로 동일 라벨) → 2→1.
+                "min_recent_up_candles": 1,
             },
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 2.0},
@@ -598,7 +601,9 @@ SEED_CONFIGS = [
             },
             "tick_screening": {
                 "min_change_pct": 0.8,
-                "min_exec_strength": 100.0,
+                # 2026-05-29 [GE] strength_low 과차단(막힌 틱 +0.375%·57%상승·n=123 신뢰선) → 100→80.
+                # avg_exec_strength<80 만 차단, <56(80×0.7)은 strength_very_low 3분 블랙리스트(배율 유지).
+                "min_exec_strength": 80.0,
                 "max_change_pct": 12.0,  # 전일比 ≤12% (C1)
                 "min_volume_ratio": 0.003,
                 "vwap_drop_block_pct": 0.008,
