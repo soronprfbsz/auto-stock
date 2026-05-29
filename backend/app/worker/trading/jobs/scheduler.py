@@ -92,6 +92,50 @@ async def periodic_kis_sync(
             logger.debug("KIS 주기 동기화 실패", error=f"{type(e).__name__}: {e}")
 
 
+async def periodic_holdings_subscribe(db, redis_client) -> None:
+    """장중 30초마다 현재 보유종목을 collector 구독에 publish.
+
+    daytrading 만 SUBSCRIBE_REQUEST_CHANNEL 을 사용하던 구조 때문에
+    closing_price/swing/pullback/breakout 등 다른 전략의 보유종목은 KIS WebSocket 에
+    구독되지 않아 프론트에 실시간 가격이 흐르지 않았다. holdings 를 external 구독으로
+    강제해 30초 주기 REST 폴링이 아니라 tick 단위로 보유종목 평가금액이 갱신되도록 한다.
+    """
+    import json
+
+    from sqlalchemy import select
+
+    from app.domains.portfolio.models import Holding
+    from app.worker.trading.core.defaults import SUBSCRIBE_REQUEST_CHANNEL
+
+    while True:
+        if not is_engine_active_hours():
+            wait_sec = seconds_until_engine_active()
+            await asyncio.sleep(wait_sec)
+            continue
+        await asyncio.sleep(30)
+        try:
+            stmt = select(Holding.stock_code).where(Holding.quantity > 0)
+            result = await db.execute(stmt)
+            codes = sorted({row[0] for row in result.all()})
+            # SELECT 만 한 세션도 autobegin 트랜잭션이 떠 있으므로 commit 으로 종료
+            # (trading-engine read-only 세션 누수 메모 참조).
+            await db.commit()
+            if not codes:
+                continue
+            await redis_client.publish(
+                SUBSCRIBE_REQUEST_CHANNEL,
+                json.dumps({"codes": codes, "source": "holdings", "force": False}),
+            )
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.debug("holdings 구독 publish 실패", error=f"{type(e).__name__}: {e}")
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+
+
 async def periodic_price_backfill(db) -> None:
     """5분마다 scan_detail의 price_after_5m/10m을 백필."""
     from app.worker.trading.jobs.price_backfill import backfill_prices

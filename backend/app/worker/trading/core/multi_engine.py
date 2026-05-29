@@ -31,6 +31,7 @@ from app.worker.trading.executor.order_gateway import SharedOrderGateway
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.jobs.scan_worker import scan_request_listener
 from app.worker.trading.jobs.scheduler import (
+    periodic_holdings_subscribe,
     periodic_kis_sync,
     periodic_price_backfill,
     periodic_trade_reconciliation,
@@ -194,6 +195,9 @@ class MultiStrategyEngine:
         reconcile_db = async_session_factory()
         self._engine_sessions.append(reconcile_db)
 
+        holdings_sub_db = async_session_factory()
+        self._engine_sessions.append(holdings_sub_db)
+
         reload_task = asyncio.create_task(loader.watch_reload(), name="reload-watcher")
         sync_task = asyncio.create_task(
             periodic_kis_sync(sync_holding, kis_stock, is_mock=is_mock),
@@ -219,8 +223,12 @@ class MultiStrategyEngine:
             self._startup_reload_backstop(self.STARTUP_RELOAD_BACKSTOP_DELAY_SEC),
             name="startup-reload-backstop",
         )
+        holdings_sub_task = asyncio.create_task(
+            periodic_holdings_subscribe(holdings_sub_db, self._redis),
+            name="holdings-subscribe",
+        )
 
-        # 엔진 tasks + reload watcher + sync + backfill + reconcile + selector + scan listener + backstop 동시 실행
+        # 엔진 tasks + reload watcher + 주기 배치 동시 실행
         all_tasks = self._tasks + [
             reload_task,
             sync_task,
@@ -229,6 +237,7 @@ class MultiStrategyEngine:
             selector_task,
             scan_listener_task,
             startup_backstop_task,
+            holdings_sub_task,
         ]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 

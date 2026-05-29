@@ -191,7 +191,7 @@ class DataCollector:
                 if self._screener and self._is_trading_hours():
                     candidates = await self._screener.screen_once()
                     new_codes = {c.stock_code for c in candidates} if candidates else set()
-                    await self._sub_manager.replace_subscriptions(new_codes)
+                    await self._sub_manager.replace_internal(new_codes)
 
                     passed = len(candidates) if candidates else 0
                     total = self._screener.last_total_checked
@@ -253,19 +253,22 @@ class DataCollector:
                     pass
 
     async def _external_subscribe_loop(self) -> None:
-        """외부 전략 엔진의 구독 요청 수신 — Redis Pub/Sub 기반"""
+        """외부 전략 엔진의 구독 요청 수신 — Redis Pub/Sub 기반.
+
+        external 구독으로 등록되므로 screener 의 internal 교체에 영향받지 않는다
+        (holdings/daytrading 가 구독한 종목은 빈 screener 결과에도 살아남음).
+        """
         import hashlib
         import json
         from time import time as time_now
 
-        from app.external.kis.constants import MAX_WS_SUBSCRIPTIONS
         from app.worker.trading.core.defaults import SUBSCRIBE_REQUEST_CHANNEL
 
         pubsub = self._redis.pubsub()
         await pubsub.subscribe(SUBSCRIBE_REQUEST_CHANNEL)
 
-        # 개선: 최근 구독 요청 메모리 (중복 방지)
-        recent_requests = {}  # {(source, codes_hash): timestamp}
+        # 최근 구독 요청 메모리 (중복 방지)
+        recent_requests: dict[tuple[str, str], float] = {}
 
         try:
             async for message in pubsub.listen():
@@ -289,38 +292,14 @@ class DataCollector:
                     if not is_force:
                         req_key = (source, codes_hash)
                         if req_key in recent_requests:
-                            last_time = recent_requests[req_key]
-                            if now - last_time < 3:
+                            if now - recent_requests[req_key] < 3:
                                 continue
                         recent_requests[req_key] = now
 
-                    added = []
+                    added: list[str] = []
                     for code in codes:
-                        if code in self._sub_manager.subscribed_codes:
-                            continue
-
-                        # 최대치 도달 시 가장 오래된 종목 해제
-                        if len(self._sub_manager.subscribed_codes) >= MAX_WS_SUBSCRIPTIONS:
-                            oldest = list(self._sub_manager.subscribed_codes)[0]
-                            try:
-                                await self._ws_client.unsubscribe(oldest)
-                                self._sub_manager._subscribed.discard(oldest)
-                                logger.debug(
-                                    "최대 구독 수 도달, 구독 해제",
-                                    stock_code=oldest,
-                                    strategy="collector",
-                                )
-                            except Exception as e:
-                                logger.warning(
-                                    "구독 해제 실패",
-                                    stock_code=oldest,
-                                    error=str(e),
-                                    strategy="collector",
-                                )
-
-                        ok = await self._ws_client.subscribe(code)
+                        ok = await self._sub_manager.add_external(code)
                         if ok:
-                            self._sub_manager._subscribed.add(code)
                             added.append(code)
 
                     if added:
