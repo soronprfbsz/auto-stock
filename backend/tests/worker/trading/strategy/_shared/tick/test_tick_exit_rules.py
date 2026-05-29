@@ -522,3 +522,45 @@ class TestSignalSpecificNoMomentum:
         sig = rules.check_exit("005930", 9970, now + timedelta(seconds=160))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
+
+
+class TestConfigOverridesPerSignalNoMomentum:
+    """DB config(tick_exit)의 글로벌 no_momentum_sec/min_loss_pct가 per-signal
+    모듈 기본값(_SIGNAL_NO_MOMENTUM)을 덮어야 한다.
+
+    버그(2026-05-28~29 scalping_vwap 실거래): config 가 no_momentum_sec=999999
+    (비활성)을 주입해도, register_entry 가 _SIGNAL_NO_MOMENTUM 모듈 상수를 직접
+    참조해 range_bottom_entry 의 240s/-0.4% 가 그대로 적용 → 5분 timeout 전에
+    no_momentum 이 먼저 손실 확정(034220/242040/395160 등). configure 로 명시
+    주입한 글로벌 값이 per-signal 을 덮어야 의도(5분 보유 후 timeout)대로 동작.
+    """
+
+    def test_configured_no_momentum_overrides_per_signal_default(self):
+        rules = TickExitRules()
+        rules.configure(no_momentum_sec=999999, no_momentum_min_loss_pct=-0.02)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "range_bottom_entry", 10000, now)
+        # per-signal 기본이면 250s/-0.5% 에서 no_momentum 발동했을 것.
+        # config override(999999s) 면 비활성 → no_momentum 발동 안 함.
+        sig = rules.check_exit("005930", 9950, now + timedelta(seconds=250))
+        assert sig is None or sig.reason != "tick_no_momentum"
+
+    def test_configured_no_momentum_applies_to_all_signals(self):
+        """config 주입 시 vwap_reversion_entry 등 _SIGNAL_NO_MOMENTUM 에 없는
+        신호도 동일하게 글로벌 값 적용 (기존 fallback 경로와 일관)."""
+        rules = TickExitRules()
+        rules.configure(no_momentum_sec=999999, no_momentum_min_loss_pct=-0.02)
+        now = datetime.now(KST)
+        rules.register_entry("005930", "vwap_reversion_entry", 10000, now)
+        sig = rules.check_exit("005930", 9950, now + timedelta(seconds=300))
+        assert sig is None or sig.reason != "tick_no_momentum"
+
+    def test_per_signal_default_preserved_without_config(self):
+        """config override 가 없으면 기존 per-signal 차등은 그대로 유지(회귀 가드)."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "range_bottom_entry", 10000, now)
+        # range_bottom_entry per-signal: 240s/-0.4% → 250s/-0.5% 에서 발동
+        sig = rules.check_exit("005930", 9950, now + timedelta(seconds=250))
+        assert sig is not None
+        assert sig.reason == "tick_no_momentum"

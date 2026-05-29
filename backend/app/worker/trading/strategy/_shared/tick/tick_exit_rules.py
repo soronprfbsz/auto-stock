@@ -94,6 +94,13 @@ class TickExitRules:
         # 모멘텀 소멸 판정 손실 임계 (예: -0.002 = -0.2% 이하여야 발동).
         # pnl=0 근처에서 즉시 청산해 수익 기회를 놓치는 것을 방지.
         self._no_momentum_min_loss_pct = no_momentum_min_loss_pct
+        # DB config(tick_exit)가 글로벌 no_momentum 을 명시 주입했는지.
+        # True 면 register_entry 가 per-signal 모듈 기본값(_SIGNAL_NO_MOMENTUM)을
+        # 무시하고 글로벌 값을 모든 신호에 적용한다 — scalping_vwap 의 no_momentum
+        # 비활성(=999999s) 의도를 per-signal 기본값(range_bottom_entry 240s 등)이
+        # 가로채던 버그 방지(2026-05-28~29 실거래). False(생성자 기본값만)면 기존
+        # per-signal 차등을 그대로 유지.
+        self._no_momentum_overridden = False
         # 시간 기반 청산(no_momentum / timeout) 최소 보유 시간.
         # 진입 직후 호가 노이즈로 elapsed 계산이 과거 기준이 되거나 (ex. 고아 holding
         # 재등록 race) 신호 측정 잡음으로 즉시 손절되는 케이스 방지.
@@ -133,8 +140,10 @@ class TickExitRules:
             self._signal_params = signal_params
         if no_momentum_sec is not None:
             self._no_momentum_sec = float(no_momentum_sec)
+            self._no_momentum_overridden = True
         if no_momentum_min_loss_pct is not None:
             self._no_momentum_min_loss_pct = float(no_momentum_min_loss_pct)
+            self._no_momentum_overridden = True
         if min_sl_ticks is not None:
             self._min_sl_ticks = max(0, int(min_sl_ticks))
         if be_plus_sec is not None:
@@ -162,11 +171,17 @@ class TickExitRules:
 
     def register_entry(self, stock_code: str, primary_signal: str, buy_price: float, entry_time: datetime) -> None:
         params = self._signal_params.get(primary_signal, _DEFAULT_PARAMS)
-        # 신호별 no_momentum 차등화 — 등록 안 된 신호는 클래스 default 값 사용
-        nm = _SIGNAL_NO_MOMENTUM.get(
-            primary_signal,
-            {"sec": self._no_momentum_sec, "min_loss_pct": self._no_momentum_min_loss_pct},
-        )
+        # no_momentum 임계 결정:
+        # - config 가 글로벌 값을 명시 주입(configure) 했으면 모든 신호에 그 값 적용.
+        #   (scalping_vwap: no_momentum_sec=999999 비활성을 per-signal 기본값이 가로채지 못하게)
+        # - 아니면 기존 per-signal 차등(_SIGNAL_NO_MOMENTUM), 미등록 신호는 클래스 default.
+        if self._no_momentum_overridden:
+            nm = {"sec": self._no_momentum_sec, "min_loss_pct": self._no_momentum_min_loss_pct}
+        else:
+            nm = _SIGNAL_NO_MOMENTUM.get(
+                primary_signal,
+                {"sec": self._no_momentum_sec, "min_loss_pct": self._no_momentum_min_loss_pct},
+            )
         self._entries[stock_code] = _EntryState(
             signal_type=primary_signal,
             buy_price=buy_price,
