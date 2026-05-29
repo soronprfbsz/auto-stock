@@ -564,3 +564,58 @@ class TestConfigOverridesPerSignalNoMomentum:
         sig = rules.check_exit("005930", 9950, now + timedelta(seconds=250))
         assert sig is not None
         assert sig.reason == "tick_no_momentum"
+
+
+class TestOrphanReregisterUsesConfigProfile:
+    """엔진 재시작으로 orphan 된 holding 을 momentum_breakout 으로 재등록할 때,
+    config 가 주입한 청산 프로파일(가장 보수적: 넓은 SL·긴 timeout)을 따라야 한다.
+
+    버그(2026-05-29 scalping_vwap 실거래): 09:31 배포가 ~09:44 컨테이너 재생성 →
+    in-memory _entries 소실 → _ensure_exit_registered 가 보유 종목을
+    "momentum_breakout" 으로 재등록 → register_entry 가 config 에 없는 이 신호에
+    _DEFAULT_PARAMS(SL -0.6%/timeout 180s)를 적용. 결과로 034220 이 config 의도
+    -2% 가 아닌 -0.6% 에서 손절(최저가 15510, -2%=15317 미도달), 395160 이 300s
+    가 아닌 180s 에서 timeout. config 의 가장 보수적 값으로 fallback 해야 한다.
+    """
+
+    def _configured_rules(self) -> TickExitRules:
+        rules = TickExitRules()
+        # scalping_vwap 재현: 전 신호 SL -2%, timeout 300s
+        rules.configure(
+            signal_params={
+                "range_bottom_entry": {"tp_pct": 9.99, "sl_pct": -0.02, "timeout_sec": 300},
+                "vwap_reversion_entry": {"tp_pct": 9.99, "sl_pct": -0.02, "timeout_sec": 300},
+            }
+        )
+        return rules
+
+    def test_orphan_sl_uses_config_widest(self):
+        rules = self._configured_rules()
+        now = datetime.now(KST)
+        rules.register_entry("034220", "momentum_breakout", 15630, now)
+        # -0.77%(15510): config -2% 미달 → SL 발동 안 함 (수정 전엔 _DEFAULT -0.6%로 발동)
+        sig = rules.check_exit("034220", 15510, now + timedelta(seconds=60))
+        assert sig is None or sig.reason != "tick_stop_loss"
+        # -2.1%(15301): config -2% 도달 → SL 발동
+        sig2 = rules.check_exit("034220", 15301, now + timedelta(seconds=60))
+        assert sig2 is not None and sig2.reason == "tick_stop_loss"
+
+    def test_orphan_timeout_uses_config_longest(self):
+        rules = self._configured_rules()
+        now = datetime.now(KST)
+        rules.register_entry("395160", "momentum_breakout", 52015, now)
+        # 200s, pnl~0: _DEFAULT 180s면 timeout 발동했을 것. config 300s면 미발동.
+        sig = rules.check_exit("395160", 52015, now + timedelta(seconds=200))
+        assert sig is None or sig.reason != "tick_time_exit"
+        # 305s: config 300s 도달 → timeout
+        sig2 = rules.check_exit("395160", 52015, now + timedelta(seconds=305))
+        assert sig2 is not None and sig2.reason == "tick_time_exit"
+
+    def test_orphan_default_preserved_without_config(self):
+        """config 미주입이면 기존 _DEFAULT_PARAMS(-0.6%/180s) 유지(회귀 가드)."""
+        rules = TickExitRules()
+        now = datetime.now(KST)
+        rules.register_entry("005930", "momentum_breakout", 10000, now)
+        # -0.7% → _DEFAULT -0.6% 도달 → SL
+        sig = rules.check_exit("005930", 9930, now + timedelta(seconds=30))
+        assert sig is not None and sig.reason == "tick_stop_loss"

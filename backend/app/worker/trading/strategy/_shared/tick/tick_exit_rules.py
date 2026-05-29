@@ -90,6 +90,10 @@ class TickExitRules:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
         self._signal_params = signal_params or _SIGNAL_EXIT_PARAMS
+        # 미등록 신호(orphan 재등록의 momentum_breakout 등) fallback.
+        # config 가 signal_params 를 주입하면 그 중 가장 보수적인 값으로 갱신한다
+        # (configure / 아래 _derive_default_params). config 없으면 모듈 _DEFAULT_PARAMS.
+        self._default_params = self._derive_default_params(signal_params)
         self._no_momentum_sec = no_momentum_sec
         # 모멘텀 소멸 판정 손실 임계 (예: -0.002 = -0.2% 이하여야 발동).
         # pnl=0 근처에서 즉시 청산해 수익 기회를 놓치는 것을 방지.
@@ -123,6 +127,23 @@ class TickExitRules:
         self._trailing_stop_activation_pct = max(0.0, float(trailing_stop_activation_pct))
         self._trailing_stop_drop_pct = max(0.0, float(trailing_stop_drop_pct))
 
+    @staticmethod
+    def _derive_default_params(signal_params: dict[str, dict] | None) -> dict:
+        """미등록 신호(orphan 재등록 등) fallback 파라미터를 config 신호들에서 도출.
+
+        orphan(엔진 재시작으로 원래 신호를 잃은 holding)은 어떤 신호였는지 알 수 없으므로
+        가장 보수적인 값 — 가장 넓은 SL(min sl_pct)·가장 긴 timeout(max timeout_sec)·
+        가장 높은 TP(max tp_pct) — 을 적용해 config 의도보다 타이트하게 손절/타임아웃
+        되지 않게 한다(2026-05-29 034220 -0.6% 손절·395160 180s timeout 버그 방지).
+        config 미주입(None)이면 모듈 _DEFAULT_PARAMS 그대로.
+        """
+        if not signal_params:
+            return dict(_DEFAULT_PARAMS)
+        sls = [p.get("sl_pct", _DEFAULT_PARAMS["sl_pct"]) for p in signal_params.values()]
+        tps = [p.get("tp_pct", _DEFAULT_PARAMS["tp_pct"]) for p in signal_params.values()]
+        tos = [p.get("timeout_sec", _DEFAULT_PARAMS["timeout_sec"]) for p in signal_params.values()]
+        return {"sl_pct": min(sls), "tp_pct": max(tps), "timeout_sec": max(tos)}
+
     def configure(
         self,
         signal_params: dict[str, dict] | None = None,
@@ -138,6 +159,8 @@ class TickExitRules:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
             self._signal_params = signal_params
+            # orphan 재등록 fallback 도 config 의 가장 보수적 값으로 갱신.
+            self._default_params = self._derive_default_params(signal_params)
         if no_momentum_sec is not None:
             self._no_momentum_sec = float(no_momentum_sec)
             self._no_momentum_overridden = True
@@ -170,7 +193,10 @@ class TickExitRules:
         return min(configured_sl_pct, tick_based_sl)
 
     def register_entry(self, stock_code: str, primary_signal: str, buy_price: float, entry_time: datetime) -> None:
-        params = self._signal_params.get(primary_signal, _DEFAULT_PARAMS)
+        # 미등록 신호(orphan 재등록의 momentum_breakout 등)는 self._default_params 사용.
+        # config 주입 시 가장 보수적 값으로 갱신돼 있어, 재시작 orphan 이 config 의도보다
+        # 타이트하게 손절/타임아웃되지 않는다(모듈 _DEFAULT_PARAMS -0.6%/180s 가로채기 방지).
+        params = self._signal_params.get(primary_signal, self._default_params)
         # no_momentum 임계 결정:
         # - config 가 글로벌 값을 명시 주입(configure) 했으면 모든 신호에 그 값 적용.
         #   (scalping_vwap: no_momentum_sec=999999 비활성을 per-signal 기본값이 가로채지 못하게)

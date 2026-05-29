@@ -1274,7 +1274,9 @@ class TickEngine(EngineBase):
             try:
                 # 고아 holding 방어: 반복된 exit 실패로 엔트리가 사라졌거나
                 # 엔진 재시작 직후 등 어떤 이유로든 tick_exit_rules에 엔트리가 없으면
-                # momentum_breakout(_DEFAULT_PARAMS = TP +1.2%/SL -0.6%/timeout 120s)으로 재등록해 exit 복구
+                # momentum_breakout 으로 재등록해 exit 복구. fallback 파라미터는 config
+                # 주입 시 모듈 _DEFAULT_PARAMS(-0.6%/180s)가 아니라 config 의 가장 보수적
+                # 값(scalping_vwap: -2%/300s) — register_entry → self._default_params.
                 if self._ensure_exit_registered(h):
                     logger.info(
                         "고아 holding exit 재등록",
