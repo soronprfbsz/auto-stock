@@ -8,6 +8,7 @@ auto-stock-api 컨테이너 안에서 실행한다 (app 모듈 + DB 접근 필�
     --days N        최근 N일 매수만 (기본: 전체)
     --strategy S    특정 전략만
     --indicators    scan_detail context 지표 상관 분석 포함 (느림, 표본 작으면 생략)
+    --include-mock  mock 거래 포함 (기본: real-only — mock은 유령체결로 튜닝에 부정확)
 
 출력은 strategy-tuning.md 작성용 원자료. 해석/판정은 사람/Claude이 한다.
 """
@@ -29,10 +30,16 @@ def _fmt_pct(x: float) -> str:
     return f"{x * 100:+.2f}%"
 
 
+# 튜닝은 real 거래만 사용한다(mock은 유령체결·정산지연으로 부정확). --include-mock 로 해제.
+_REAL_ONLY = True
+
+
 async def _load_trades(db: AsyncSession, strategy: str | None) -> list[Trade]:
-    """filled 거래 전체 로드. FIFO는 과거 매수 큐가 필요하므로 항상 전체를 넘기고,
+    """filled 거래 로드 (기본 real-only). FIFO는 과거 매수 큐가 필요하므로 항상 전체를 넘기고,
     --days 필터는 매칭 후 매도 created_at 기준으로 analyze()에서 적용한다."""
     q = select(Trade).where(Trade.status == "filled")
+    if _REAL_ONLY:
+        q = q.where(Trade.trading_mode == "real")
     if strategy:
         q = q.where(Trade.strategy_type == strategy)
     return list((await db.execute(q)).scalars().all())
@@ -136,7 +143,9 @@ async def analyze(
         strat_matches[strat].extend(matches)
 
     # ── 2. 전략별 통합 ──
-    print("\n===== [2] 전략별 통합 (mock+real) =====")
+    print(
+        f"\n===== [2] 전략별 통합 ({'real-only' if _REAL_ONLY else 'mock+real'}) ====="
+    )
     for strat, matches in sorted(strat_matches.items()):
         s = _summary(matches)
         if not s["n"]:
@@ -306,6 +315,8 @@ async def _gate_phase_counts(db: AsyncSession, days: int | None) -> None:
     q = select(ScanDetail.strategy_type, ScanDetail.phase, func.count()).group_by(
         ScanDetail.strategy_type, ScanDetail.phase
     )
+    if _REAL_ONLY:
+        q = q.where(ScanDetail.trading_mode == "real")
     if days:
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         q = q.where(ScanDetail.created_at >= cutoff)
@@ -339,6 +350,7 @@ async def _gate_efficacy(db: AsyncSession, days: int | None) -> None:
     if days:
         params["cutoff"] = datetime.now(timezone.utc) - timedelta(days=days)
         cutoff_clause = "AND created_at >= :cutoff"
+    real_clause = "AND trading_mode = 'real'" if _REAL_ONLY else ""
     sql = text(
         f"""
         SELECT strategy_type AS strat, split_part(block_reason, '(', 1) AS gate, count(*) AS n,
@@ -352,6 +364,7 @@ async def _gate_efficacy(db: AsyncSession, days: int | None) -> None:
         WHERE phase = 'entry_rejected' AND price_at_event > 0
           AND COALESCE(price_after_3m, price_after_2m, price_after_1m) IS NOT NULL
           {cutoff_clause}
+          {real_clause}
         GROUP BY 1, 2 HAVING count(*) >= 30
         ORDER BY 1, 4
         """
@@ -392,17 +405,12 @@ async def _indicator_correlation(
     print("\n===== [6] 지표 상관 분석 (candidate context, 승 vs 패 평균) =====")
     print("주의: 표본 작으면 방향성만 참고. 50건↑에서 신뢰.")
 
-    # 종목+전략별 candidate scan_detail 미리 로드
+    # 종목+전략별 candidate scan_detail 미리 로드 (기본 real-only)
+    cand_q = select(ScanDetail).where(ScanDetail.phase == "candidate")
+    if _REAL_ONLY:
+        cand_q = cand_q.where(ScanDetail.trading_mode == "real")
     sds = list(
-        (
-            await db.execute(
-                select(ScanDetail)
-                .where(ScanDetail.phase == "candidate")
-                .order_by(ScanDetail.created_at.asc())
-            )
-        )
-        .scalars()
-        .all()
+        (await db.execute(cand_q.order_by(ScanDetail.created_at.asc()))).scalars().all()
     )
     cand_by_key: dict[tuple[str, str], list] = defaultdict(list)
     for sd in sds:
@@ -487,7 +495,14 @@ async def main() -> None:
     p.add_argument("--days", type=int, default=None)
     p.add_argument("--strategy", type=str, default=None)
     p.add_argument("--indicators", action="store_true")
+    p.add_argument(
+        "--include-mock",
+        action="store_true",
+        help="mock 거래까지 포함(기본 real-only — mock은 유령체결로 튜닝 부정확)",
+    )
     args = p.parse_args()
+    global _REAL_ONLY
+    _REAL_ONLY = not args.include_mock
 
     url = os.getenv("DATABASE_URL")
     if not url:

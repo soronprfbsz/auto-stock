@@ -112,12 +112,23 @@ docker compose down
 
 ## 전략 튜닝 실행 방법
 
-실거래 데이터로 진입 게이트·파라미터를 튜닝하는 권장 절차. (스킬: `strategy-tuning-analysis`)
+실거래(real) 데이터 + 실제 과거 가격으로 전략별 수익을 개선하는 절차. 스킬: `strategy-tuning-analysis`.
+**mock은 유령체결·정산지연으로 부정확 → 튜닝에 쓰지 않는다(모든 도구가 real 기본).**
 
-1. **분석 — "전략 분석" 또는 "strategy-tuning 갱신" 요청** → `strategy-tuning-analysis` 스킬이 운영 컨테이너에서 `analyze_strategy_pnl.py --indicators`를 돌려 손익·청산·재진입·게이트 분포·**[GE] 게이트 효용성**·지표 상관을 뽑고, `docs/strategy-tuning.md`를 최신 스냅샷으로 갱신한다. 문서 상단 **게이트 조치 큐**가 게이트를 ①헛수고-제거 / ②유의미-유지·강화 / ③도입 / ④수정으로 1차 분류해 준다.
+**진단 → 확인 → 튜닝**을 전략군별 카운터팩추얼 도구로 수행한다(전략군별로 분리):
 
-2. **정밀 검증 — 조치 큐의 후보를 `counterfactual_scalping.py`(cf.py)로 확인** → [GE]의 단순 forward 수익률은 1차 스크리닝일 뿐이다. ①헛수고(과차단) 완화 후보나 임계값 튜닝 후보는 **cf.py로 청산룰(TP/SL/be_plus/timeout) 시뮬 P&L까지 재생해 확정**한다(막은 틱/바꾼 임계값이 실제로 +였는지). 예: `second_pullback`은 [GE]에서 +0.13%였고 cf.py 청산룰 시뮬에서도 +0.17%/건·52%승(n=63)으로 확인돼 완화함. 단순 forward와 청산룰 P&L이 갈리는 경우가 있으므로 **매매 파라미터를 바꾸기 전엔 cf.py 검증을 거친다.**
+| 전략군 | 진단(공통) | 정밀 확인(반사실 도구) | 주 튜닝 레버 |
+|---|---|---|---|
+| **스캘핑** `scalping_vwap` | `analyze_strategy_pnl.py` [GE]·[6]·[R] | `counterfactual_scalping_vwap.py` — scan_detail 신호를 `price_history` tick에 재생(SL −2%/트레일링/300s) | `tick_screening.*`(range_position·vwap_day_gap)·`tick_exit.*` |
+| **데이트레이딩** `daytrading` | 〃 [3]·[5]·[GE]·[R] | `counterfactual_daytrading.py` — 실제 라운드트립의 장중 청산정책(트레일링·시간익절) 비교 | `exit_rules.*`(time_profit_lock·trailing)·`entry_filters.*` |
+| **나머지·일봉** `pullback`/`closing_price`/`breakout` | 〃 | `counterfactual_daily.py` — KOSPI 유니버스 일봉 재스캔(라이브 config 로드) | `scanner.*` 임계값·`exit_rules.*`(SL/TP)·사이징 |
 
-3. **개선 적용 — 검증된 조치만 실행** → config 키는 DB에서 즉시(예: `tick_screening.*`, `max_daily_entries_per_stock`), 코드 상수는 배포 필요(예: `IMBALANCE_RATIO_THRESHOLD`). seed값이 있는 경우 seeds.py도 수정. 적용 후 `docs/strategy-tuning.md`의 해당 전략 **변경 이력**에 한 줄 남기고, 다음 분석에서 효과를 확인한다(조치 큐 상태를 `배포됨-검증대기`→`완료`로 전이).
+(신규 전략 후보 발굴은 `shadow_*.py` → `docs/strategy-research.md`. 과거 가격은 daytrading/scalping=`price_history` tick, 일봉=KIS API.)
 
-> 요약: **① 스킬로 분석·문서화 → ② cf.py로 정밀 검증 → ③ 검증된 것만 적용·기록.** "데이터가 말하게 하라" — 표본·방향성이 충분할 때만 바꾼다.
+1. **진단** — "전략 분석" 요청 → 스킬이 `analyze_strategy_pnl.py`(real-only)로 손익·청산사유·시간대·재진입·[GE] 게이트 효용성·지표 상관을 뽑고 `docs/strategy-tuning.md`를 갱신. 상단 **게이트 조치 큐**가 게이트를 ①헛수고-제거 / ②유지·강화 / ③도입 / ④수정으로 1차 분류.
+
+2. **확인** — 조치 후보를 전략군별 `counterfactual_*.py`로 청산룰까지 재생해 확정. [GE]의 단순 forward+는 1차 스크리닝일 뿐 — **실제 청산룰을 통과해 실현되는지** 검증한다(daytrading은 vwap_exit 승률이 낮아 forward+가 실현 안 되는 경우 많음). **매매 파라미터를 바꾸기 전 반드시 거친다.**
+
+3. **튜닝** — 검증된 것만 적용. config 키는 DB에서 즉시(CI/CD가 재시작 자동), 코드 상수는 배포 필요(seed 기본값이 있으면 `seeds.py`도 함께 수정). 적용 후 `docs/strategy-tuning.md` **변경 이력**에 한 줄 + 조치 큐 상태 전이(`배포됨-검증대기`→`완료`). forward 표본(≈50건) 축적 후 효과 재평가.
+
+> **① 진단(스킬+analyze) → ② 확인(cf_전략군) → ③ 튜닝(검증된 것만 적용·기록).** real 데이터만, "데이터가 말하게 하라" — 표본·방향성이 충분할 때만 바꾼다.
