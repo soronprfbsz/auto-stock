@@ -54,6 +54,14 @@ class TrailingStopConfig(BaseModel):
     )
     atr_multiplier: float = Field(default=2.5, description="ATR 배수 (mode=atr)")
     pct: float | None = Field(default=None, description="고점 대비 트레일 비율, 음수 (mode=fixed_pct)")
+    activation_pct: float = Field(
+        default=0.0,
+        description="트레일링 활성화 임계 (진입 후 최고 수익률이 이 값 이상 도달해야 발동, 양수). 0=비활성",
+    )
+    drop_pct: float = Field(
+        default=0.0,
+        description="고점 대비 되밀림 임계 (고점에서 이만큼 되밀리면 청산, 양수). 0=비활성",
+    )
     is_activate_after_partial: bool = Field(default=True, description="분할 익절 후에만 활성화")
     activate_after_partial: bool = Field(
         default=False,

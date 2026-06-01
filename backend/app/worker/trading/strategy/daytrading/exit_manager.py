@@ -32,7 +32,8 @@ logger = structlog.get_logger()
 @dataclass
 class DayExitSignal:
     stock_code: str
-    reason: str  # stop_loss | fast_fail | vwap_exit | partial_tp | full_tp | post_partial_exit | force_exit
+    # stop_loss | fast_fail | vwap_exit | partial_tp | full_tp | trailing_stop | post_partial_exit | force_exit
+    reason: str
     current_price: float
     target_price: float
     sell_ratio: float = 1.0
@@ -52,6 +53,15 @@ class DayTradingExitManager(ExitStateMixin):
         self._tp1_ratio: float = levels[0].sell_ratio if levels else 0.5
         self._tp2_pct: float = ec.take_profit.pct
         self._atr_sl_mult: float = ec.stop_loss.atr_multiplier
+
+        # 트레일링 익절(되밀림 보호) — 진입 후 고점이 activation_pct 이상 도달했고
+        # 그 고점에서 drop_pct 이상 되밀리면 잔량 청산. 큰 승자는 천장까지 추격하되,
+        # 익절선 도달 전 되밀려 손실로 가는 중간 승자를 구제한다(백테스트 2026-06-01).
+        # is_enabled + 두 임계 모두 양수일 때만 활성. _max_pnl_pct(이미 추적)를 고점으로 사용.
+        ts = ec.trailing_stop
+        self._trail_activation_pct: float = ts.activation_pct
+        self._trail_drop_pct: float = ts.drop_pct
+        self._trail_enabled: bool = ts.is_enabled and ts.activation_pct > 0 and ts.drop_pct > 0
 
         # 데이트레이딩 고유 상태
         self._entry_prices: dict[str, float] = {}
@@ -205,6 +215,29 @@ class DayTradingExitManager(ExitStateMixin):
                     current_price=current_price,
                     target_price=compute_take_profit_price(buy_price, self._tp2_pct),
                 )
+
+        # 5-b. 트레일링 익절(되밀림 보호) — 고점(max_pnl_pct)이 activation 이상 도달했고
+        # 그 고점에서 drop 이상 되밀렸으면 잔량 전량 청산. activation(기본 +2.5%)이 분할
+        # 임계와 같아 보통 분할 후 잔량에 작용하며, 익절선(+4.5%) 도달 전 되밀려 손실로
+        # 가는 중간 승자를 구제한다. SL/full_tp 보다 후순위, post_partial(VWAP)보다 선순위.
+        if (
+            self._trail_enabled
+            and max_pnl_pct >= self._trail_activation_pct
+            and (max_pnl_pct - pnl_pct) >= self._trail_drop_pct
+        ):
+            logger.info(
+                "데이트레이딩 트레일링 익절",
+                stock_code=stock_code,
+                pnl=f"{pnl_pct:.2%}",
+                peak=f"{max_pnl_pct:.2%}",
+                strategy="daytrading",
+            )
+            return DayExitSignal(
+                stock_code=stock_code,
+                reason="trailing_stop",
+                current_price=current_price,
+                target_price=current_price,
+            )
 
         # 6. 분할 익절 후 잔량 청산 — VWAP 이탈 또는 3봉 저점 이탈 + 연속 2분봉 확인.
         # 기존엔 즉시 발동 → 일시 dip 에서 잔여를 너무 일찍 cut. main vwap_exit 와 동일한

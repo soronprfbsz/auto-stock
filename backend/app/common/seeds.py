@@ -489,7 +489,11 @@ SEED_CONFIGS = [
                     "is_enabled": True,
                     "levels": [{"pct": 0.025, "sell_ratio": 0.4}],
                 },
-                "trailing_stop": {"is_enabled": False},
+                # 트레일링 익절(되밀림 보호, 2026-06-01 백테스트): 진입 후 고점 +2.5% 도달 후
+                # 1.5% 되밀리면 잔량 청산. 분할(+2.5%/40%) 직후 잔량에 작용해, 익절선(+4.5%)
+                # 도달 전 되밀려 손실로 가던 중간 승자(357230·396300)를 구제. drop 1.0%는 큰
+                # 승자 클리핑(092200)이라 1.5% 채택. activation_pct/drop_pct 만 사용(mode 무관).
+                "trailing_stop": {"is_enabled": True, "activation_pct": 0.025, "drop_pct": 0.015},
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": False, "minutes": 3, "threshold_pct": 0.0},
