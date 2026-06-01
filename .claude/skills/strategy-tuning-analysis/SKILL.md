@@ -37,7 +37,7 @@ description: auto-stock 전략별 실거래 성과·지표 유의성을 분석�
 
 번들 스크립트 `scripts/analyze_strategy_pnl.py`를 운영 컨테이너에서 실행한다. FIFO 매수→매도 매칭으로 건별 순손익(수수료·세금 차감)을 계산하고, 청산사유·진입신호·시간대·지표 상관을 출력한다.
 
-**반사실 도구 (전략별)**: scalping→`counterfactual_scalping.py`(틱 forward), pullback·closing_price·breakout→`counterfactual_daily.py`(일봉 재스캔, 라이브 config 로드). daytrading은 분봉 데이터 부족으로 반사실 불가 — `analyze_strategy_pnl.py`의 [GE]·[6]·[5]·[R] 상관분석까지만(§4는 "관찰됨/instrumentation gap"으로). swing(일봉)은 신규 발굴이면 `shadow_*.py`(→research.md).
+**반사실 도구 (전략별)**: scalping_vwap→`counterfactual_scalping_vwap.py`(틱 경로 리플레이: SL/트레일링/300s), daytrading→`counterfactual_daytrading.py`(틱 경로 리플레이: 장중 청산정책 비교), pullback·closing_price·breakout→`counterfactual_daily.py`(일봉 재스캔, 라이브 config 로드). 인트라데이 둘은 `price_history` tick 경로를 리플레이한다(daytrading은 더 이상 "분봉 부족으로 불가" 아님 — 2026-06-01 도구 추가). swing(일봉)은 신규 발굴이면 `shadow_*.py`(→research.md).
 
 ```bash
 # SSH 키 준비 (CLAUDE.local.md 참고)
@@ -53,7 +53,7 @@ ssh -i /tmp/oracle_key ubuntu@<oracle> \
 - [3] 청산사유별 손익, [4] 진입신호 건수, [5] 시간대별 손익 — 손익 패턴
 - **[R] 재진입 분석** — 같은 종목 반복 진입(round-trip)의 손익 구조. 진입횟수 버킷별 누적손익 + 진입 순번별(1번/2번/…/7번+) 기대값 + 다진입(4회+) 종목 누적. **주의: 재진입의 부호는 전략마다 다르다** — 스캘핑은 intraday 난타(깊을수록 손실), pullback/closing은 multi-day 분할(여러 날 같은 종목 매수가 이익일 수 있음). 순번별 기대값이 단조 하락이면 재진입 캡 후보, 단조 상승이면 캡 금지.
 - **[G] 게이트 phase 분포** — 문서 2번(게이트 평가). candidate(후보) 대비 quality_block·entry_rejected·risk_block(차단) 비율로 게이트가 실제 거르는지 본다. 후보 대비 차단 0이면 미작동 게이트.
-- **[GE] 게이트 효용성** — 문서 2번·조치 큐. entry_rejected 막힌 틱의 forward 수익률을 게이트별 집계(avg_fwd%·상승%·≤-0.6%·판정). 막은 틱 평균 −=②유의미(유지), +=①헛수고/과차단(완화 검토). 단순 forward라 청산룰 P&L 근사(정밀은 `counterfactual_scalping.py`).
+- **[GE] 게이트 효용성** — 문서 2번·조치 큐. entry_rejected 막힌 틱의 forward 수익률을 게이트별 집계(avg_fwd%·상승%·≤-0.6%·판정). 막은 틱 평균 −=②유의미(유지), +=①헛수고/과차단(완화 검토). 단순 forward라 청산룰 P&L 근사(정밀은 전략별 `counterfactual_*.py`). **주의: forward+가 곧 "제거하면 이익"은 아니다** — 그 +가 실제 청산룰(예: daytrading vwap_exit, scalping_vwap 트레일링/300s)을 통과해 실현되는지 따로 확인할 것. daytrading은 vwap_exit 승률이 낮아 forward+가 실현 안 되는 사례 다수(2026-06-01).
 - **[6] 지표 상관**(`--indicators`) — 문서 3번. candidate context를 **재귀 평탄화**해 `score_components.high_change_pct`·`trading_value`·`pullback_pct` 등 중첩 지표까지 추출. 각 지표는 승/패 평균 + tercile(저/중/고) 승률 + **경계값**을 출력한다. 경계값이 있으니 게이트 임계값(예: 0.12)과 비교 가능하고, tercile 승률로 단조 방향성(클수록 좋음/나쁨)을 본다.
 
 스크립트가 주는 건 **원자료**다. 해석·판정은 사람/Claude이 한다. tercile 경계는 표본이 늘면 이동하므로, 문서에 적을 땐 경계값과 분석일을 함께 남긴다.
@@ -75,7 +75,7 @@ WHERE strategy_type='scalping' AND phase='entry_rejected'
 GROUP BY 1 HAVING count(*)>=30 ORDER BY 3;
 ```
 
-해석: `avg_fwd_pct` 음수 + `pct_sl_hit` 높음(스캘핑 SL −0.6%대) = **정당(유지)**. `avg_fwd_pct` +이고 `pct_sl_hit` 낮음 = **과차단/헛수고 후보(완화 검토)**. **한계: 단순 forward 수익률이라 청산룰(TP/SL/timeout) P&L의 근사** — 정밀 검증은 `counterfactual_scalping.py`(아래). 그래도 게이트 간 상대 비교에는 충분하다. (이 쿼리를 매번 손으로 돌리는 게 번거로우면 `analyze_strategy_pnl.py`에 `[GE]` 섹션으로 스크립트화 고려.)
+해석: `avg_fwd_pct` 음수 + `pct_sl_hit` 높음(스캘핑 SL −0.6%대) = **정당(유지)**. `avg_fwd_pct` +이고 `pct_sl_hit` 낮음 = **과차단/헛수고 후보(완화 검토)**. **한계: 단순 forward 수익률이라 청산룰(TP/SL/timeout) P&L의 근사** — 정밀 검증은 전략별 `counterfactual_*.py`(아래). 그래도 게이트 간 상대 비교에는 충분하다. (이 쿼리를 매번 손으로 돌리는 게 번거로우면 `analyze_strategy_pnl.py`에 `[GE]` 섹션으로 스크립트화 고려.)
 
 **execution-cost 게이트 주의 (저가주·유동성·체결강도)**: `low_price`·`volume_low`·`low_tick_rate` 등은 **슬리피지·체결비용을 막는 게이트**인데, [GE]·cf.py P&L은 그 비용을 빼고 계산한다. 따라서 **시뮬이 작은 +(예 +0.04~0.08%)여도 헛수고가 아니다** — 저가주 왕복 슬리피지(예 진입가 ~2000원이면 1틱 0.05%×왕복 ≈0.1%)가 그 엣지를 상쇄. 이런 게이트는 시뮬 +가 **슬리피지보다 확실히 클 때만** 완화 검토. (실제: 2026-05-22 low_price +0.08%/35%승, volume_low +0.04%/44%승 → 슬리피지로 상쇄, 유지 결론.) 반대로 second_pullback·below_vwap_day(+0.14~0.17%, 정상 유동성 종목)는 슬리피지가 작아 완화 적용.
 
@@ -92,25 +92,35 @@ GROUP BY 1,2 HAVING count(*) > 3 ORDER BY 1 DESC, 3 DESC;
 
 초과 행이 나오면 ④수정 게이트(enforcement 버그)로 분류한다.
 
-### 스캘핑 임계값 카운터팩추얼 (`counterfactual_scalping.py`)
+### 스캘핑 카운터팩추얼 (`counterfactual_scalping_vwap.py`)
 
-scalping 진입 임계값(호가 `imbalance_ratio`·구간 `range_position`)을 **"그 값으로 바꿨다면 손익이 어떻게 됐을지"** 청산룰 시뮬 P&L로 정량화하는 전용 스크립트. `analyze_strategy_pnl.py`와 같은 방식으로 운영 컨테이너에서 실행한다.
+**라이브 scalping_vwap 전용**(구 `counterfactual_scalping.py`는 폐기된 레거시 `scalping`을 타겟해 2026-06-01 리네임·재작성). `scan_detail`의 `scalping_vwap` `signal`/`entry`/`signal_shadow` 행에서 진입가·시각·피처(context)를 끌어와, `created_at`~+300s의 `price_history` **tick 경로**에 라이브 청산모델(**SL −2% / 트레일링 +1.5%→−1.0% / timeout 300s**)을 재생해 가상 실현손익률을 라벨링한다. (구버전의 forward 3포인트로는 트레일링·300s를 못 모델링해 tick 경로로 교체.)
 
 ```bash
-scp -i /tmp/oracle_key .../scripts/counterfactual_scalping.py ubuntu@<oracle>:/tmp/cf.py
-ssh -i /tmp/oracle_key ubuntu@<oracle> \
-  "docker cp /tmp/cf.py auto-stock-api:/app/cf.py && \
-   docker exec -w /app auto-stock-api python cf.py"   # --days N / --mode mock|real 옵션
+scp -i ~/.ssh/oracle_key .../scripts/counterfactual_scalping_vwap.py ubuntu@<oracle>:/tmp/cfs.py
+ssh -i ~/.ssh/oracle_key ubuntu@<oracle> \
+  "docker cp /tmp/cfs.py auto-stock-api:/app/cfs.py && \
+   docker exec -w /app auto-stock-api python cfs.py"   # --days N / --mode real(기본) 옵션
 # 끝나면 컨테이너/임시 파일 정리
 ```
 
-`scan_detail`의 scalping `signal`/`entry`/`signal_shadow` 행에서 틱 피처(context) + forward price(`price_after_1m/2m/3m`)를 끌어와, 신호별 청산룰(`tick_exit_rules.py`의 timeout/tp/sl/be_plus)을 재생해 가상 실현손익률을 라벨링한다. 출력: 모집단 N·커버리지, 현행 임계값 베이스라인(`imbalance_ratio≥1.3 AND range_position≤0.4`), 피처별 단변량 스윕표(★=최소 표본 충족 중 pnl_sum 최대), `imbalance × range_position` pairwise 그리드. 이 출력을 문서 **4번(튜닝 조정점 제안)**의 근거로 쓴다(예: "imbalance 1.3→1.5 시 건수 X, 시뮬 pnl_sum +Y").
+출력: 모집단 N·커버리지, 현행 진입 베이스라인(`range_position≤0.25 AND vwap_day_gap≤0.002`)의 승률·pnl합·청산사유 분포, 두 핵심 피처(`range_position`·`vwap_day_gap`) `≤threshold` 스윕표(★=최소 표본 중 pnl_sum 최대), `range_position × vwap_day_gap` pairwise 그리드. 문서 **4번**의 근거로 쓴다.
 
-방향별 데이터 요건 — **둘 다 데이터 축적이 전제**다:
-- **tighten**(임계값 상향): 발사된 `signal`/`entry` 행으로 분석. 단, 피처 계측(scan_detail.context 저장)은 2026-05 도입분이라, 그 이전 행은 `context`가 JSON `null`이다. 라벨(forward price 존재) + 피처 동시 충족 행이 쌓여야 의미가 생긴다(도입 직후엔 0건일 수 있음 — 정상).
-- **loosen**(near-miss 편입): `signal_shadow` 행 필요. 엔진의 near-miss 캡처가 배포된 뒤 수 주 축적돼야 한다.
+한계(출력 풋노트): ①라벨 커버리지 부분적(`created_at`~+300s tick 존재 행만). ②`min_sl_ticks`(3) 미반영 — 저가주 SL 근사(min_price 3000이라 영향 작음). ③gross%(슬리피지·수수료 별도). ④mock은 유령체결로 시세 괴리 → **real 전용**. ⑤동일 데이터 임계값 탐색=과적합, forward 검증 전 운영 금지.
 
-한계(출력 풋노트에도 표기): ①라벨 커버리지 부분적(forward price는 `price_history` 의존, ~20-40%) → 저커버리지 결과는 참고용. ②intrabar 3포인트(60/120/180s) 근사 → 절대 P&L은 근사, **임계값 간 상대 비교가 유효**. ③실제 발화 신호 타입이 미저장이라 `primary_signal`을 context 피처로 역추론(청산 파라미터 선택에만 영향). 표본·커버리지가 얇으면 문서 4번에 "관찰됨, 데이터 더 필요"로만 남긴다.
+### 데이트레이딩 카운터팩추얼 (`counterfactual_daytrading.py`)
+
+daytrading 장중 **청산정책**(트레일링 발동선/되밀림, 시간기반 익절)을 반사실 비교한다(과거엔 "분봉 부족으로 불가"였으나 `price_history`가 tick 단위로 조밀해 2026-06-01 추가). **실제 체결(trade)을 ground-truth 베이스라인**으로 두고, 진입~실제청산 사이 `price_history` tick을 걸으며 대안 청산정책이 "더 일찍 더 좋은 가격에 빠졌을지"를 계산한다(VWAP 재구성 불필요·보수적).
+
+```bash
+scp -i ~/.ssh/oracle_key .../scripts/counterfactual_daytrading.py ubuntu@<oracle>:/tmp/cfd2.py
+ssh -i ~/.ssh/oracle_key ubuntu@<oracle> \
+  "docker cp /tmp/cfd2.py auto-stock-api:/app/cfd2.py && \
+   docker exec -w /app auto-stock-api python cfd2.py"   # --mode real(기본)
+# 끝나면 정리
+```
+
+출력: 라운드트립별 정책 요약표(BASE=실제, trail 변형들, time 13:00/13:30/14:00 익절, giveback)의 net합·승률·Δ베이스 + give-back 케이스별 정책 net%. 문서 **4번** 근거. **한계**: ①단일 lot(분할익절 미반영, peak≥+2.5% 행 ★). ②STOP −2.2% 고정(라이브 ATR-wider보다 타이트=보수). ③vwap_exit/post_partial 미모델 — BASE만 라이브 결과, trail/time은 가상 대안. ④time 정책은 컷오프 이전 진입에만 적용. ⑤real 표본 작음 — forward 검증 전 운영 금지. ⑥**mock은 유령체결로 무효(real 전용)**.
 
 ### 일봉 전략 카운터팩추얼 (`counterfactual_daily.py`)
 
