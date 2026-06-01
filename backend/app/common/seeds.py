@@ -379,7 +379,8 @@ SEED_CONFIGS = [
                 "high_change_min": 0.07,
                 # 14일 분석에서 high_change_pct ≤ 16% 종목이 승률 60%(베이스 47.6%) +
                 # 평균 +1.42%. 30%대 급등 후 눌림은 -10%대 손실 케이스가 많아 상한 추가.
-                "high_change_max": 0.20,
+                # 2026-05-26 추가 분석으로 0.20 → 0.18 강화(고 tercile ≥0.185 승률 33% vs 저·중 67~75%).
+                "high_change_max": 0.18,
                 "pullback_min": 0.05,
                 "pullback_max": 0.10,
                 "min_trading_value": 50000000000,

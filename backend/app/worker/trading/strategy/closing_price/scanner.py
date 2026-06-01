@@ -60,10 +60,13 @@ class ClosingPriceScanner:
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
-        self._volume_ratio_max: float = cfg.get("volume_ratio_max", 0.5)
+        # 기본값 = 운영 튜닝값(seeds.py와 동기화). config 미지정 시 폴백.
+        self._volume_ratio_max: float = cfg.get("volume_ratio_max", 1.0)
         self._high_change_min: float = cfg.get("high_change_min", 0.12)
-        self._ma_period: int = cfg.get("ma_period", 60)
-        self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
+        # ma_period 60→20: KIS 일봉 1회 30개 반환 한계 우회 + 단타 맥락 20일 MA 유의.
+        self._ma_period: int = cfg.get("ma_period", 20)
+        # 거래대금 5억→300억: 14일 분석에서 ≥300억 갭업 승률 80%(베이스 58.8%).
+        self._min_trading_value: int = cfg.get("min_trading_value", 30_000_000_000)
         self._bb_period: int = cfg.get("bb_period", 20)
         self._bb_num_std: float = cfg.get("bb_num_std", 2.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)

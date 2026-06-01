@@ -76,13 +76,15 @@ def _build_candidate_context(
 
 
 _DEFAULTS = {
-    "stop_loss_pct": -0.04,
+    # 기본값 = 운영 튜닝값(seeds.py와 동기화). config 미지정 시 폴백.
+    "stop_loss_pct": -0.045,  # R:R 흡수 위해 -0.04 → -0.045
     "take_profit_pct": 0.05,
     # 분할익절 단계 (pct, sell_ratio). 마지막 단계는 sell_ratio 무시하고 잔여 전량.
     # 화면 표시(exit_rules.partial_take_profit.levels)와 sell_ratio가 일치하도록 통합.
     "partial_exit_levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)],
-    "morning_exit_hour": 10,
-    "morning_exit_minute": 30,
+    # 눌림 반등은 11:00 전후까지 추가 모멘텀 기회 흔함 (10:30 → 11:00).
+    "morning_exit_hour": 11,
+    "morning_exit_minute": 0,
     "max_holdings": 5,
 }
 

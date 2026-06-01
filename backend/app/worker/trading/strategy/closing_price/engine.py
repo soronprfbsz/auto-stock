@@ -29,6 +29,9 @@ from app.worker.trading.strategy.pullback.engine import compute_partial_exit_pla
 logger = structlog.get_logger()
 
 _DEFAULTS = {
+    # 이 _DEFAULTS 는 closing_price·breakout 공유 엔진 폴백이다. 두 전략의 청산 시각은
+    # 서로 다르므로(closing 09:30 / breakout 10:00) 여기선 중립 fallback(10:00)을 둔다 —
+    # 운영 튜닝값은 seeds.py 의 각 전략 exit_rules.force_exit 가 항상 덮어쓴다.
     "stop_loss_pct": -0.05,
     "take_profit_pct": 0.05,
     "morning_exit_hour": 10,

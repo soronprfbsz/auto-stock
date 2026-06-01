@@ -60,17 +60,17 @@ class PullbackScanner:
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
-        self._high_change_min: float = cfg.get("high_change_min", 0.10)
-        # high_change_max: 1.0 = 사실상 상한 없음 (config 미지정 시 backward compat).
-        # 너무 큰 급등 후 눌림은 평균회귀 실패율 높음.
-        self._high_change_max: float = cfg.get("high_change_max", 1.0)
+        # 기본값 = 운영 튜닝값(seeds.py와 동기화). config 미지정 시 폴백.
+        self._high_change_min: float = cfg.get("high_change_min", 0.07)
+        # high_change_max: 너무 큰 급등 후 눌림은 평균회귀 실패율 높음 (14일 분석, 2026-05-26 0.20→0.18).
+        self._high_change_max: float = cfg.get("high_change_max", 0.18)
         self._pullback_min: float = cfg.get("pullback_min", 0.05)
         self._pullback_max: float = cfg.get("pullback_max", 0.10)
-        self._min_trading_value: int = cfg.get("min_trading_value", 100_000_000_000)
+        self._min_trading_value: int = cfg.get("min_trading_value", 50_000_000_000)
         self._ma_short: int = cfg.get("ma_short", 5)
         self._ma_long: int = cfg.get("ma_long", 20)
         self._max_bearish_candles: int = cfg.get("max_bearish_candles", 3)
-        self._min_score: float = cfg.get("min_score", 0.0)
+        self._min_score: float = cfg.get("min_score", 50.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 

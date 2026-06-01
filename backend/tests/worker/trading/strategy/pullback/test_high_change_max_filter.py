@@ -97,7 +97,7 @@ async def test_pullback_passes_when_high_change_within_max():
 
 
 @pytest.mark.asyncio
-async def test_pullback_high_change_max_default_unlimited():
-    """high_change_max 미지정 시 기본 1.0(=100%)으로 사실상 상한 없음 (backward compat)."""
+async def test_pullback_high_change_max_default_tuned():
+    """high_change_max 미지정 시 기본값 = 운영 튜닝값 0.18 (seeds.py와 동기화)."""
     scanner = PullbackScanner({})  # 모든 기본값
-    assert scanner._high_change_max == 1.0
+    assert scanner._high_change_max == 0.18

@@ -63,17 +63,20 @@ class BreakoutScanner:
 
     def __init__(self, config: dict | None = None) -> None:
         cfg = config or {}
+        # 기본값 = 운영 튜닝값(seeds.py와 동기화). config 미지정 시 폴백.
         self._min_change_rate: float = cfg.get("min_change_rate", 0.03)
         self._max_change_rate: float = cfg.get("max_change_rate", 0.25)
         self._volume_ratio_min: float = cfg.get("volume_ratio_min", 1.5)
-        self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.93)
+        # 종가/고가 0.93→0.95: 14일 분석에서 ≥0.95 갭업 승률 80%(베이스 50%).
+        self._close_vs_high_min: float = cfg.get("close_vs_high_min", 0.95)
         self._close_vs_high_exclude: float = cfg.get("close_vs_high_exclude", 0.90)
         self._high_lookback: int = cfg.get("high_lookback", 20)
         # 신고가 강도 가산점 — 더 긴 기간 신고가도 함께 돌파하면 통계적으로 익일 갭상승 확률 상승.
         # 0이면 비활성. 동시 돌파 시 +10점, 둘 다 돌파 시 +20점 (max 100 cap에서 차감 없이 보너스).
-        self._high_lookback_strong: int = int(cfg.get("high_lookback_strong", 0))
-        self._high_lookback_strongest: int = int(cfg.get("high_lookback_strongest", 0))
-        self._min_trading_value: int = cfg.get("min_trading_value", 500_000_000)
+        self._high_lookback_strong: int = int(cfg.get("high_lookback_strong", 60))
+        self._high_lookback_strongest: int = int(cfg.get("high_lookback_strongest", 120))
+        # 거래대금 5억→500억: 14일 분석 winner 평균 6,257억 vs loser 1,072억.
+        self._min_trading_value: int = cfg.get("min_trading_value", 50_000_000_000)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
