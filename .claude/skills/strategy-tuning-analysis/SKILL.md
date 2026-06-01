@@ -37,6 +37,8 @@ description: auto-stock 전략별 실거래 성과·지표 유의성을 분석�
 
 번들 스크립트 `scripts/analyze_strategy_pnl.py`를 운영 컨테이너에서 실행한다. FIFO 매수→매도 매칭으로 건별 순손익(수수료·세금 차감)을 계산하고, 청산사유·진입신호·시간대·지표 상관을 출력한다.
 
+**반사실 도구 (전략별)**: scalping→`counterfactual_scalping.py`(틱 forward), pullback·closing_price·breakout→`counterfactual_daily.py`(일봉 재스캔, 라이브 config 로드). daytrading은 분봉 데이터 부족으로 반사실 불가 — `analyze_strategy_pnl.py`의 [GE]·[6]·[5]·[R] 상관분석까지만(§4는 "관찰됨/instrumentation gap"으로). swing(일봉)은 신규 발굴이면 `shadow_*.py`(→research.md).
+
 ```bash
 # SSH 키 준비 (CLAUDE.local.md 참고)
 scp -i /tmp/oracle_key .../scripts/analyze_strategy_pnl.py ubuntu@<oracle>:/tmp/
@@ -109,6 +111,22 @@ ssh -i /tmp/oracle_key ubuntu@<oracle> \
 - **loosen**(near-miss 편입): `signal_shadow` 행 필요. 엔진의 near-miss 캡처가 배포된 뒤 수 주 축적돼야 한다.
 
 한계(출력 풋노트에도 표기): ①라벨 커버리지 부분적(forward price는 `price_history` 의존, ~20-40%) → 저커버리지 결과는 참고용. ②intrabar 3포인트(60/120/180s) 근사 → 절대 P&L은 근사, **임계값 간 상대 비교가 유효**. ③실제 발화 신호 타입이 미저장이라 `primary_signal`을 context 피처로 역추론(청산 파라미터 선택에만 영향). 표본·커버리지가 얇으면 문서 4번에 "관찰됨, 데이터 더 필요"로만 남긴다.
+
+### 일봉 전략 카운터팩추얼 (`counterfactual_daily.py`)
+
+pullback·closing_price·breakout(오버나이트 일봉 전략)의 진입 임계값·청산룰(SL/TP/timeout)·사이징을 **일봉으로 반사실 시뮬**한다. 스캘핑과 달리 이 셋은 호가/체결강도가 필요 없어 진입 조건이 일봉 OHLCV로 100% 재구성된다. 청산은 "전일 종가 매수 → 익일 단일 바" 모델(갭=정확, 장중 SL우선 보수, 타임아웃=시가 프록시). KOSPI 마스터 상위 N(기본 200)을 2년치 일봉으로 재스캔해 표본을 확보하고, **베이스라인은 라이브 strategy_config(진입=config.scanner, 청산=exit_rules)를 로드**해 현재 운영값 기준으로 평가한다.
+
+```bash
+scp -i ~/.ssh/oracle_key .../scripts/counterfactual_daily.py ubuntu@<oracle>:/tmp/cfd.py
+ssh -i ~/.ssh/oracle_key ubuntu@<oracle> \
+  "docker cp /tmp/cfd.py auto-stock-api:/app/cfd.py && \
+   docker exec -w /app auto-stock-api python cfd.py --universe 200"
+# --strategy pullback|closing_price|breakout / --optimistic(상한밴드) / --start --end / 끝나면 정리
+```
+
+출력: 전략별 베이스라인(N·승률·net·청산사유) + 진입 임계값 스윕(★=최소표본 중 net합 최대) + **SL 스윕**("SL 튜닝 무의미" 가설 직접 검증) + **갭다운 노출 분포**(사이징 근거). 이 출력을 문서 **4번**의 근거로 쓴다. 기본은 보수 하한, `--optimistic`으로 상한을 같이 봐 밴드를 만든다.
+
+한계: ①진입=완성 일봉(종가≈15:20 호가) 재구현 — 스캐너 장중 스냅샷과 미세 차이. ②장중 청산경로 근사(갭 정확, 그 외 보수). ③유니버스=마스터 상위N(과거 rank API 부재) — 게이트가 자기선택. ④동일 데이터 임계값 탐색 → 과적합, forward 확인 전 운영 금지. 표본·방향성 얇으면 §4에 "관찰됨, 데이터 더 필요".
 
 ## 문서 구조
 
