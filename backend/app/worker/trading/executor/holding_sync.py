@@ -86,6 +86,10 @@ class HoldingSync:
         매수 trade가 reconciler에 의해 일시적으로 'rejected'로 강등된 케이스에도
         오늘 매수 시도가 있었던 전략을 정확히 찾을 수 있도록 다음 순서로 본다:
 
+        0) 현재 net-open 포지션(매수[filled/simulated/unconfirmed] − 확정매도[filled/simulated])이
+           양수인 전략 (실제 잔여 보유 = 가장 신뢰)
+           — KIS 잔고가 살아 있는 종목은 누군가 그 포지션을 아직 안 닫은 것이다. 같은 종목을
+             다른 전략이 당일 왕복 청산(net 0)했더라도 그 전략으로 오귀속되지 않게 한다.
         1) 오늘 disclosure 의 is_representative=True 항목 (가장 신뢰)
            — 예약형 전략(closing/breakout/pullback/swing)의 매수 후보로 선정된 종목은
              rcept_no prefix 로 strategy_type 을 정확히 도출할 수 있다.
@@ -98,7 +102,7 @@ class HoldingSync:
         """
         from datetime import datetime, timezone
 
-        from sqlalchemy import select
+        from sqlalchemy import and_, case, func, select
 
         from app.common.market.timezone import KST
         from app.domains.disclosure.models import Disclosure
@@ -109,6 +113,42 @@ class HoldingSync:
         today_kst = datetime.now(KST)
         today_str = today_kst.strftime("%Y%m%d")
         today_start_utc = today_kst.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+        # 0) 실제 net-open 포지션을 가진 전략 우선.
+        #    KIS 잔고가 살아 있는데 holding 레코드가 없어 이 함수가 호출되는 상황(복구/미확정)에서는
+        #    "누가 그 잔여 포지션을 보유 중인가"가 가장 신뢰할 수 있는 귀속 근거다. 매도는 확정
+        #    (filled/simulated)만 카운트한다 — unconfirmed 매도는 KIS 미체결이라 잔고가 그대로
+        #    남아 있으므로 차감하면 안 된다. (2026-06-01 353200: breakout net=8[손절 미체결] vs
+        #    scalping_vwap net=0[당일 왕복] → breakout 귀속. 복수면 최대 보유분 전략.)
+        net_open = func.coalesce(
+            func.sum(
+                case(
+                    (
+                        and_(Trade.side == "buy", Trade.status.in_(["filled", "simulated", "unconfirmed"])),
+                        Trade.quantity,
+                    ),
+                    (and_(Trade.side == "sell", Trade.status.in_(["filled", "simulated"])), -Trade.quantity),
+                    else_=0,
+                )
+            ),
+            0,
+        )
+        net_open_strategy = (
+            await self._db.execute(
+                select(Trade.strategy_type)
+                .where(
+                    Trade.stock_code.in_(code_candidates),
+                    Trade.strategy_type.isnot(None),
+                    Trade.trading_mode == trading_mode,
+                )
+                .group_by(Trade.strategy_type)
+                .having(net_open > 0)
+                .order_by(net_open.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if net_open_strategy:
+            return net_open_strategy
 
         # 1) 오늘 disclosure 의 representative 매핑
         rep = (

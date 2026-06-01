@@ -26,11 +26,12 @@ class _ScalarResult:
 
 
 class _FakeDB:
-    def __init__(self, holdings=None, latest_buy=None, today_sell=None, recent_trade=None):
+    def __init__(self, holdings=None, latest_buy=None, today_sell=None, recent_trade=None, net_open_strategy=None):
         self.holdings = holdings or []
         self.latest_buy = latest_buy
         self.today_sell = today_sell
         self.recent_trade = recent_trade
+        self.net_open_strategy = net_open_strategy
         self.added = []
         self.deleted = []
         self.committed = False
@@ -39,6 +40,10 @@ class _FakeDB:
         text = str(stmt)
         if "FROM holding" in text:
             return _ScalarResult(self.holdings)
+        # net-open 우선 쿼리(전략별 GROUP BY) — 실제 잔여 포지션 보유 전략. coalesce 도 쓰므로
+        # 아래 수량 aggregate 분기보다 먼저 라우팅한다.
+        if "FROM trade" in text and "GROUP BY trade.strategy_type" in text:
+            return _ScalarResult(self.net_open_strategy)
         # aggregate 쿼리 (coalesce/sum) — buy/sell 수량을 숫자로 반환
         if "coalesce" in text.lower() and "FROM trade" in text:
             self._agg_call_count = getattr(self, "_agg_call_count", 0) + 1
@@ -113,7 +118,8 @@ async def test_sync_holdings_restores_position_even_with_recent_sell_history():
         trading_mode="mock",
         created_at=datetime.now(timezone.utc),
     )
-    db = _FakeDB(holdings=[], latest_buy=latest_buy, recent_trade=latest_buy)
+    # scalping 이 매수(filled)했고 KIS 잔고가 살아 있으므로 net-open=126>0 → "scalping" 귀속.
+    db = _FakeDB(holdings=[], latest_buy=latest_buy, recent_trade=latest_buy, net_open_strategy="scalping")
     engine = MultiStrategyEngine(db, redis_client=None)
 
     changed = await engine._sync_holdings_with_kis(_FakeKisStock(), is_mock=True)
