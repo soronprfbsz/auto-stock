@@ -87,6 +87,40 @@ def test_non_tradable_order_error_detection():
     assert engine._is_non_tradable_order_error("잔고 부족") is False
 
 
+def test_reset_intraday_state_preserves_restored_counts_on_first_call():
+    """기동 직후 첫 _reset_intraday_state_if_needed 호출이 복원된 당일 진입 카운트를
+    '새 거래일'로 오인해 wipe하면 안 된다.
+
+    회귀(2026-06-01): max_daily_entries_per_stock 캡이 재시작 복원
+    (_restore_daily_entry_counts) 후 첫 intraday-reset 체크(_state_date="")에서
+    reset_daily 로 초기화돼, 같은 종목 재진입이 1회씩 뚫렸다(034220·005930·090710).
+    """
+    engine = _build_engine()
+    cb = engine._tick_circuit_breaker
+    cb.configure(max_daily_entries_per_stock=1)
+    cb.seed_daily_entries({"034220": 2})  # 재시작 복원 시뮬레이션
+    assert cb.can_enter("034220") is False  # cap(1)으로 차단되어야
+
+    engine._reset_intraday_state_if_needed()  # 기동 후 첫 호출 — 복원분 보존해야
+
+    assert cb.can_enter("034220") is False  # 여전히 차단(복원 유지)
+
+
+def test_reset_intraday_state_clears_on_genuine_new_day():
+    """진짜 거래일 롤오버(전일→당일)에는 카운터를 초기화해야 한다 (fix가 정상 reset를 막지 않음)."""
+    engine = _build_engine()
+    cb = engine._tick_circuit_breaker
+    cb.configure(max_daily_entries_per_stock=1)
+    engine._reset_intraday_state_if_needed()  # 첫 호출 = 오늘 날짜 스탬프 (초기화, reset 생략)
+    cb.seed_daily_entries({"034220": 2})
+    assert cb.can_enter("034220") is False
+
+    engine._state_date = "2020-01-01"  # 과거로 강제해 새 거래일 롤오버 유발
+    engine._reset_intraday_state_if_needed()
+
+    assert cb.can_enter("034220") is True  # 새 날 → 초기화됨
+
+
 def _holding(stock_code: str, qty: int = 100, price: int = 10000, created_at: datetime | None = None):
     """테스트용 최소 holding 객체 (SQLAlchemy 의존 회피)."""
     return SimpleNamespace(

@@ -646,6 +646,14 @@ class TickEngine(EngineBase):
         today = datetime.now(KST).strftime("%Y-%m-%d")
         if today == self._state_date:
             return
+        # 최초 호출(_state_date="")은 새 거래일 롤오버가 아니라 기동 직후 초기화다.
+        # 여기서 reset_daily 를 돌리면 start() 의 _restore_daily_entry_counts 가 DB 에서
+        # 복원한 당일 진입 카운트(max_daily_entries_per_stock 캡)·loss streak 등이 즉시
+        # 초기화돼, 재시작 후 같은 종목 재진입이 1회씩 뚫린다(2026-06-01 034220·005930·090710).
+        # 날짜만 스탬프하고 reset 은 생략 — 진짜 롤오버(전일→당일)에서만 초기화한다.
+        if not self._state_date:
+            self._state_date = today
+            return
         self._state_date = today
         self._reentry_block_until.clear()
         self._entry_blocked_stocks.clear()
