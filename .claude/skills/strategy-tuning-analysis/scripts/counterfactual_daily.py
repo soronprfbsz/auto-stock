@@ -551,9 +551,10 @@ def format_report(
 
 async def run_strategy(strategy, candles_by_code, cost, optimistic):
     entry_cfg, exit_cfg = await load_live_config(strategy)
-    baseline = summarize(
-        run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic)
+    base_trades = run_backtest(
+        strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic
     )
+    baseline = summarize(base_trades)
     sweeps = [
         (
             param,
@@ -580,9 +581,7 @@ async def run_strategy(strategy, candles_by_code, cost, optimistic):
         cost,
         optimistic,
     )
-    gap = gap_distribution(
-        run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic)
-    )
+    gap = gap_distribution(base_trades)
     return format_report(
         strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic
     )
