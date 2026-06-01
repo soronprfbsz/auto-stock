@@ -112,7 +112,7 @@ docker compose down
 
 ## 전략 튜닝 실행 방법
 
-실거래(real) 데이터 + 실제 과거 가격으로 전략별 수익을 개선하는 절차. 스킬: `strategy-tuning-analysis`.
+실거래(real) 데이터 + 실제 과거 가격으로 전략별 수익을 개선하는 절차. 스킬 파이프라인: **①`strategy-tuning-analysis`(진단+cf 확인) → ②사용자가 문서 확인 → ③`strategy-tuning-run`(적용)**.
 **mock은 유령체결·정산지연으로 부정확 → 튜닝에 쓰지 않는다(모든 도구가 real 기본).**
 
 **진단 → 확인 → 튜닝**을 전략군별 카운터팩추얼 도구로 수행한다(전략군별로 분리):
@@ -129,6 +129,6 @@ docker compose down
 
 2. **확인** — 조치 후보를 전략군별 `counterfactual_*.py`로 청산룰까지 재생해 확정. [GE]의 단순 forward+는 1차 스크리닝일 뿐 — **실제 청산룰을 통과해 실현되는지** 검증한다(daytrading은 vwap_exit 승률이 낮아 forward+가 실현 안 되는 경우 많음). **매매 파라미터를 바꾸기 전 반드시 거친다.**
 
-3. **튜닝** — 검증된 것만 적용. config 키는 DB에서 즉시(CI/CD가 재시작 자동), 코드 상수는 배포 필요(seed 기본값이 있으면 `seeds.py`도 함께 수정). 적용 후 `docs/strategy-tuning.md` **변경 이력**에 한 줄 + 조치 큐 상태 전이(`배포됨-검증대기`→`완료`). forward 표본(≈50건) 축적 후 효과 재평가.
+3. **튜닝** — "튜닝 적용해줘"(`/strategy-tuning-run`) 요청 → 스킬이 조치 큐의 **cf 검증된 제안만** 골라 제안→승인→적용(반자동). config 키는 DB UPDATE로 즉시(CI/CD 재시작 자동), 코드 상수는 워크트리 커밋+별도 push 확인(seed 기본값이 있으면 `seeds.py`도 함께). 적용 후 `docs/strategy-tuning.md` **변경 이력**에 한 줄 + 조치 큐 상태 전이(`제안`→`적용됨-검증대기`→(다음 분석)`완료`). forward 표본(≈50건) 축적 후 효과 재평가.
 
-> **① 진단(스킬+analyze) → ② 확인(cf_전략군) → ③ 튜닝(검증된 것만 적용·기록).** real 데이터만, "데이터가 말하게 하라" — 표본·방향성이 충분할 때만 바꾼다.
+> **① 진단(`strategy-tuning-analysis`+analyze+cf) → ② 사용자 문서 확인 → ③ 튜닝(`strategy-tuning-run`, 검증된 것만 적용·기록).** real 데이터만, "데이터가 말하게 하라" — 표본·방향성이 충분할 때만 바꾼다.
