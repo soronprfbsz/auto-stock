@@ -32,7 +32,7 @@ logger = structlog.get_logger()
 @dataclass
 class DayExitSignal:
     stock_code: str
-    # stop_loss | fast_fail | vwap_exit | partial_tp | full_tp | trailing_stop | post_partial_exit | force_exit
+    # stop_loss | fast_fail | vwap_exit | partial_tp | full_tp | trailing_stop | time_profit_lock | post_partial_exit | force_exit
     reason: str
     current_price: float
     target_price: float
@@ -62,6 +62,14 @@ class DayTradingExitManager(ExitStateMixin):
         self._trail_activation_pct: float = ts.activation_pct
         self._trail_drop_pct: float = ts.drop_pct
         self._trail_enabled: bool = ts.is_enabled and ts.activation_pct > 0 and ts.drop_pct > 0
+
+        # 시간 익절 마감(give-back 방어) — 컷오프(KST) 이후 수익 포지션을 전량 청산.
+        # 오전~정오 고점을 오후에 반납하는 패턴 방어(2026-06-01 give-back 분석, cf +3.94%p).
+        tpl = ec.time_profit_lock
+        self._tpl_enabled: bool = tpl.is_enabled
+        self._tpl_hour: int = tpl.hour
+        self._tpl_minute: int = tpl.minute
+        self._tpl_min_pnl_pct: float = tpl.min_pnl_pct
 
         # 데이트레이딩 고유 상태
         self._entry_prices: dict[str, float] = {}
@@ -127,6 +135,26 @@ class DayTradingExitManager(ExitStateMixin):
                 current_price=current_price,
                 target_price=stop_price,
             )
+
+        # 1-b. 시간 익절 마감 — 컷오프(KST) 이후 수익 포지션 전량 청산(give-back 방어).
+        # 손절(위)이 우선이고, 전량익절(+4.5%)은 pnl < tp2 가드로 보존. 그 외엔 vwap_exit·분할·
+        # 트레일링보다 선순위 — 컷오프 후엔 분할 말고 전량을 락해 오후 반납을 막는다.
+        if self._tpl_enabled and self._tpl_min_pnl_pct < pnl_pct < self._tp2_pct:
+            now_kst = (now or datetime.now(timezone.utc)) + timedelta(hours=9)
+            if (now_kst.hour, now_kst.minute) >= (self._tpl_hour, self._tpl_minute):
+                logger.info(
+                    "데이트레이딩 시간 익절 마감",
+                    stock_code=stock_code,
+                    pnl=f"{pnl_pct:.2%}",
+                    cutoff=f"{self._tpl_hour:02d}:{self._tpl_minute:02d}",
+                    strategy="daytrading",
+                )
+                return DayExitSignal(
+                    stock_code=stock_code,
+                    reason="time_profit_lock",
+                    current_price=current_price,
+                    target_price=current_price,
+                )
 
         # fast_fail 미사용: ORB retest는 정상 패턴. 하방은 stop_loss/VWAP으로 통제.
 

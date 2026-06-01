@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.notification.telegram import send_telegram
-from app.common.stock.resolver import ensure_stock_registered, resolve_stock_name
+from app.common.stock.resolver import resolve_stock_name
 from app.domains.disclosure.models import Disclosure
-from app.domains.disclosure.score_utils import clamp_score_100
+from app.domains.disclosure.scan_registration import register_scan_candidate_disclosures
 from app.domains.setting.repositories import SettingRepository
 from app.worker.trading.core.defaults import BUY_SUCCESS_STATUSES, DEFAULT_INITIAL_CAPITAL, SELL_SUCCESS_STATUSES
 from app.worker.trading.core.engine_base import EngineBase
@@ -364,32 +364,17 @@ class ClosingPriceEngine(EngineBase):
         self._ai_results = ai_results
 
         # Disclosure에 후보 저장 (strategy_config_id는 _scan_candidates 시작 시 조회됨)
-
-        today_str = datetime.now(KST).strftime("%Y%m%d")
+        # 장중 반복 스캔으로 같은 종목이 재선정돼도 헬퍼가 unique(rcept_no, trading_mode) 충돌을 skip 처리.
         tag = "[돌파추격]" if self._strategy_type == "breakout" else "[종가베팅]"
         prefix = "breakout" if self._strategy_type == "breakout" else "closing"
-        for c in self._candidates:
-            normalized_score = int(clamp_score_100(c.score) or 0)
-            await ensure_stock_registered(self._db, c.stock_code, c.stock_name)
-            self._db.add(
-                Disclosure(
-                    strategy_config_id=strategy_config_id,
-                    stock_code=c.stock_code,
-                    corp_name=c.stock_name,
-                    corp_cls="Y",
-                    report_nm=f"{tag} {c.detail[:60]}",
-                    rcept_no=f"{prefix}_{c.stock_code}_{today_str}",
-                    rcept_dt=today_str,
-                    ai_score=normalized_score,
-                    ai_sentiment="positive",
-                    ai_reasoning=c.detail[:500],
-                    event_type="other",
-                    entry_score=normalized_score,
-                    scan_price=c.current_price,
-                    is_actionable=True,
-                    trading_mode=self._trading_mode,
-                )
-            )
+        await register_scan_candidate_disclosures(
+            self._db,
+            prefix=prefix,
+            tag=tag,
+            candidates=self._candidates,
+            trading_mode=self._trading_mode,
+            strategy_config_id=strategy_config_id,
+        )
         await self._db.commit()
 
         if not raw_candidates:

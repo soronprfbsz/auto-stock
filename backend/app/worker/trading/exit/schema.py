@@ -116,6 +116,21 @@ class ForceExitConfig(BaseModel):
     minute: int = Field(default=0, description="청산 시각 (분)")
 
 
+class TimeProfitLockConfig(BaseModel):
+    """장중 시간 기반 익절 마감 (데이트레이딩 전용)
+
+    hour:minute(KST) 이후, 수익 중(pnl > min_pnl_pct)인 포지션을 전량 청산한다.
+    오전~정오 고점을 오후에 반납(give-back)하는 패턴을 막아 수익을 확정한다.
+    진입 차단(blackout) 시각과 대칭으로 동작. 손실 포지션은 손대지 않는다
+    (min_pnl_pct >= 0 가드). 손절·전량익절(+4.5%)이 우선순위가 더 높다.
+    """
+
+    is_enabled: bool = False
+    hour: int = Field(default=14, description="익절 마감 시작 시각 (시, KST)")
+    minute: int = Field(default=0, description="익절 마감 시작 시각 (분, KST)")
+    min_pnl_pct: float = Field(default=0.0, description="이 수익률 초과일 때만 청산 (0 = 양수면 청산)")
+
+
 class ExitRulesConfig(BaseModel):
     """전략 공통 매도 규칙 설정
 
@@ -132,4 +147,5 @@ class ExitRulesConfig(BaseModel):
     fast_fail: FastFailConfig = Field(default_factory=FastFailConfig)
     breakeven_exit: BreakevenExitConfig = Field(default_factory=BreakevenExitConfig)
     force_exit: ForceExitConfig = Field(default_factory=ForceExitConfig)
+    time_profit_lock: TimeProfitLockConfig = Field(default_factory=TimeProfitLockConfig)
     custom: dict = Field(default_factory=dict)
