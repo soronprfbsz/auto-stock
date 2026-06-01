@@ -1023,6 +1023,7 @@ class DayTradingEngine(EngineBase):
             prev_close=prev_close,
             pre5m_change_pct=pre5m_change_pct,
             recent_high_is_fresh=recent_high_is_fresh,
+            recent_candle_close=candles[-1].close if candles else None,
         )
         if not ok:
             logger.info("진입 품질 차단", stock_code=stock_code, reason=reason, strategy="daytrading")

@@ -22,6 +22,10 @@ class DayTradingOrderFilter:
         self._max_pullback_pct: float = cfg.get("max_intraday_pullback_pct", 0.04)
         self._min_up_candles: int = cfg.get("min_recent_up_candles", 2)
         self._require_above_vwap: bool = cfg.get("require_above_vwap", True)
+        # VWAP 위 버퍼 — 체결가가 VWAP×(1+버퍼) 초과여야 통과. require_above_vwap 가 라이브
+        # 틱으로 평가돼 "순간 VWAP 위로 튄 틱 하나"로 진입(유한양행 000100, 봉종가는 VWAP 아래)이
+        # 손실에 몰린 패턴 차단(2026-06-01 진입피처 백테스트). 0(기본)=버퍼 없음(기존 동작).
+        self._min_above_vwap_pct: float = cfg.get("min_above_vwap_pct", 0.0)
         self._same_stock_cooldown_min: int = cfg.get("same_stock_loss_cooldown_min", 20)
         self._max_loss_per_stock: int = cfg.get("max_loss_per_stock_per_day", 2)
         # 상한가 근접 차단 — 한국 ±30% 제한 (당일매매는 상한가 부근 진입 시 추가 상승 여력 소멸).
@@ -58,6 +62,7 @@ class DayTradingOrderFilter:
         prev_close: float = 0.0,
         pre5m_change_pct: float | None = None,
         recent_high_is_fresh: bool | None = None,
+        recent_candle_close: float | None = None,
     ) -> tuple[bool, str]:
         """진입 가능 여부를 반환한다. (통과 여부, 사유)
 
@@ -66,6 +71,9 @@ class DayTradingOrderFilter:
         recent_high_is_fresh: 진입 직전 min_recent_high_window_min분 안에 일중 신고가가
             갱신되었는지 여부. None 이면 게이트 평가 skip (데이터 부족).
             min_recent_high_window_min=0 도 비활성.
+        recent_candle_close: 직전 완성 1분봉 종가. VWAP 위 게이트를 이 값으로 평가해
+            "순간 VWAP 위로 튄 틱 하나"로 진입하는 것을 막는다(유한양행 000100 사례).
+            None 이면 current_price(라이브 틱)로 fallback (하위호환).
         """
 
         # 1. 동일 종목 재진입 제한
@@ -83,9 +91,15 @@ class DayTradingOrderFilter:
             change_pct = (current_price - prev_close) / prev_close * 100.0
             return False, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct * 100:.0f}%)"
 
-        # 2. VWAP 위 확인
-        if self._require_above_vwap and intraday_vwap > 0 and current_price <= intraday_vwap:
-            return False, f"VWAP 아래 price={current_price}<=vwap={intraday_vwap:.0f}"
+        # 2. VWAP 위 확인 — 직전 완성봉 종가 기준(틱 뻥튀기 차단), 미제공 시 현재가 fallback.
+        if self._require_above_vwap and intraday_vwap > 0:
+            ref_price = recent_candle_close if recent_candle_close is not None else current_price
+            vwap_threshold = intraday_vwap * (1 + self._min_above_vwap_pct)
+            if ref_price <= vwap_threshold:
+                return False, (
+                    f"VWAP 위 미달 ref={ref_price:.0f}<=vwap×(1+{self._min_above_vwap_pct * 100:.2f}%)"
+                    f"={vwap_threshold:.0f}"
+                )
 
         # 3. 고점 대비 눌림
         if intraday_high > 0:
@@ -97,14 +111,17 @@ class DayTradingOrderFilter:
         if recent_up_candles < self._min_up_candles:
             return False, f"최근 양봉 {recent_up_candles}<min={self._min_up_candles}"
 
-        # 4-b. 직전 5분 추세 — 임계 이상 하락 중이면 진입 차단 (추세 지속 위험)
+        # 4-b. 직전 5분 모멘텀 — 음수 임계는 급락 추세 차단(기존), 양수 임계는 상승 모멘텀
+        # 요구(2026-06-01 백테스트: win +1.04% vs loss +0.35%, 양수 모멘텀이 손익을 가름).
+        # 0=비활성. pre5m_change_pct < 임계면 차단.
         if (
-            self._min_pre5m_change_pct < 0
+            self._min_pre5m_change_pct != 0
             and pre5m_change_pct is not None
             and pre5m_change_pct < self._min_pre5m_change_pct
         ):
+            label = "하락 추세" if self._min_pre5m_change_pct < 0 else "모멘텀 부족"
             return False, (
-                f"직전 5분 하락 추세 {pre5m_change_pct * 100:.2f}%<min={self._min_pre5m_change_pct * 100:.2f}%"
+                f"직전 5분 {label} {pre5m_change_pct * 100:.2f}%<min={self._min_pre5m_change_pct * 100:.2f}%"
             )
 
         # 4-c. 신선한 모멘텀 — 직전 N분 안에 신고가 갱신 없으면 차단 (스테일 종목)
