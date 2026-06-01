@@ -201,3 +201,59 @@ def test_run_backtest_no_entry():
     )
     assert trades == []
     assert cfd.summarize(trades)["n"] == 0
+
+
+def _sweep_series(high, close, vol):
+    # 21 flat(10000) + 진입봉(i=21) + 청산봉(i=22). pullback 진입용.
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
+    s.append(C("e", close - 200, high, close - 300, close, vol))
+    s.append(C("x", close, close + 200, close - 100, close + 100, 9_000_000))
+    return s
+
+
+def test_sweep_entry_high_change_max():
+    # A: hc=0.13(score~54), B: hc=0.16(score~64). 둘 다 다른 게이트는 통과.
+    cbc = {"A": _sweep_series(11300, 10600, 20_000_000), "B": _sweep_series(11600, 10880, 20_000_000)}
+    rows = cfd.sweep_entry(
+        "pullback",
+        cbc,
+        cfd.ENTRY_DEFAULTS["pullback"],
+        cfd.EXIT_DEFAULTS["pullback"],
+        "high_change_max",
+        [0.14, 0.18],
+        cost=0.0033,
+        optimistic=False,
+    )
+    by_val = {r["value"]: r for r in rows}
+    assert by_val[0.14]["n"] == 1  # A만 (B hc=0.16 > 0.14 탈락)
+    assert by_val[0.18]["n"] == 2  # 둘 다
+
+
+def test_sweep_exit_sl():
+    cbc = {"A": _sweep_series(11300, 10600, 20_000_000)}
+    rows = cfd.sweep_exit(
+        "pullback",
+        cbc,
+        cfd.ENTRY_DEFAULTS["pullback"],
+        cfd.EXIT_DEFAULTS["pullback"],
+        "sl_pct",
+        [-0.03, -0.06],
+        cost=0.0033,
+        optimistic=False,
+    )
+    assert len(rows) == 2
+    assert {r["value"] for r in rows} == {-0.03, -0.06}
+    assert all("n" in r and "win_pct" in r for r in rows)
+
+
+def test_gap_distribution():
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
+    s.append(C("e", 10400, 11300, 10300, 10600, 20_000_000))  # 진입 close 10600, hc 0.13
+    s.append(C("x", 10070, 10800, 9900, 10700, 9_000_000))  # gap=(10070-10600)/10600=-5%
+    trades = cfd.run_backtest(
+        "pullback", {"A": s}, cfd.ENTRY_DEFAULTS["pullback"], cfd.EXIT_DEFAULTS["pullback"], 0.0033, False
+    )
+    dist = cfd.gap_distribution(trades)
+    assert dist["n"] == 1
+    assert dist["gap_down_pct"] == 100.0
+    assert dist["buckets"]["<=-5%"] == 1

@@ -334,6 +334,47 @@ def summarize(trades):
     }
 
 
+def sweep_entry(strategy, candles_by_code, base_entry_cfg, exit_cfg, param, values, cost, optimistic):
+    rows = []
+    for v in values:
+        cfg = dict(base_entry_cfg, **{param: v})
+        trades = run_backtest(strategy, candles_by_code, cfg, exit_cfg, cost, optimistic)
+        rows.append({"value": v, **summarize(trades)})
+    return rows
+
+
+def sweep_exit(strategy, candles_by_code, entry_cfg, base_exit_cfg, param, values, cost, optimistic):
+    rows = []
+    for v in values:
+        ecfg = dict(base_exit_cfg, **{param: v})
+        trades = run_backtest(strategy, candles_by_code, entry_cfg, ecfg, cost, optimistic)
+        rows.append({"value": v, **summarize(trades)})
+    return rows
+
+
+def gap_distribution(trades):
+    n = len(trades)
+    if n == 0:
+        return {"n": 0, "gap_down_pct": 0.0, "buckets": {}}
+    buckets = {"<=-5%": 0, "-5~-2%": 0, "-2~0%": 0, "0~2%": 0, ">2%": 0}
+    downs = 0
+    for t in trades:
+        g = t.gap_pct
+        if g < 0:
+            downs += 1
+        if g <= -0.05:
+            buckets["<=-5%"] += 1
+        elif g <= -0.02:
+            buckets["-5~-2%"] += 1
+        elif g < 0:
+            buckets["-2~0%"] += 1
+        elif g < 0.02:
+            buckets["0~2%"] += 1
+        else:
+            buckets[">2%"] += 1
+    return {"n": n, "gap_down_pct": downs / n * 100, "buckets": buckets}
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)
