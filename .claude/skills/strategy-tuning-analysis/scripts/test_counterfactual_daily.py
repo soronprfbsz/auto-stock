@@ -156,3 +156,11 @@ def test_exit_single_level():
     # optimistic: 고가 +8% → 최종 5% 단일 전량
     r, pnl = cfd.simulate_overnight_exit(10000, nb, -0.05, lv, optimistic=True)
     assert r == "take_profit" and round(pnl, 4) == 0.05
+
+
+def test_exit_optimistic_partial_then_sl():
+    # 고가 +4%(1,2단계 인정), 저가가 SL(-4.5%) 정확히 터치 → 잔여 0.34가 SL로 청산, reason=take_profit
+    nb = C("n", 10100, 10400, 9550, 10300, 1000)  # low_pnl=(9550-10000)/10000=-0.045=SL
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB, optimistic=True)
+    assert r == "take_profit"
+    assert round(pnl, 5) == round(0.33 * 0.02 + 0.33 * 0.04 + 0.34 * SL, 5)
