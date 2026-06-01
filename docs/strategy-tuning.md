@@ -9,7 +9,6 @@
 > - **pullback real 급락**: 75% +35K → **69% -42K**. 신규 손실 1건 -77,315 추가(11시 진입). 통합도 +63K → -14K로 반전 — real 75% 환상이 깨짐.
 > - **daytrading real 악화**: 48% -553 → **43% -19K** (신규 2건 0승2패). 14시 진입(14%·-15K) 차단 제안 강도 격상.
 > - **closing_price family real**: -169K → **-183K** (closing 신규 1건 -14,478, breakout 변동 없음). 손실 비대칭 구조 그대로.
-> - **scalping(레거시) 동결**: 214 종결 -193K 변동 없음. strategy_type='scalping' 신규 매수 0건 확인 — 활동 종료 명확.
 
 전략별 실거래 성과와 유의미 지표를 기록하는 살아있는 문서.
 진입 게이트·파라미터를 **어떻게 튜닝할지 판단**하는 근거로 쓴다. `strategy-tuning-analysis` 스킬로 갱신한다.
@@ -66,67 +65,6 @@
 | swing(공시) | `무반응 정리` 청산 정책 | ②관찰 | 단일 1건이 3거래일 -2.9% 무반응 정리로 종결. 청산 룰 자체는 작동 — 진입 게이트의 후행 평가 | 데이터대기(N=1) |
 | swing(RSI) | universe 200·재활성 | ④수정·④도입 | scan_universe_limit=200·alloc=0.1 확인. 후보 출현 0 지속(quality_block 5,700) | 적용됨(05-26) — 6개월 후 재평가 |
 | swing(MA20) | 운영 시작 | ② | 운영 활성, candidate 3·quality_block 213·entry_rejected 1. 표본 0 | 데이터대기 |
-
----
-
-## scalping 마이그레이션 (legacy → scalping_vwap, 2026-05-28 09:12 KST)
-
-### 무엇이 바뀌었나
-이전엔 `scalping_strategy` 라는 단일 config row가 `tick_screening`에 6개의 조건형 키를 가지고 있었다(`max_daily_entries_per_stock`·`max_daily_losses_per_stock`·`post_sell_cooldown_sec`·`loss_streak_hard_limit`·`loss_streak_cooldown_min`·`trend_gate_warmup_min`). 오늘 09:12 KST에 `scalping_vwap_strategy`만 남도록 통폐합되면서, 신규 config의 `tick_screening`엔 24개 키가 있으나 **`max_daily_losses_per_stock`·`post_sell_cooldown_sec`·`trend_gate_warmup_min` 3개가 없다**. 캡(`max_daily_entries_per_stock=3`)과 loss_streak(`_hard_limit=4`·`_cooldown_min=15`)은 유지됐다.
-
-### 결정해야 할 것
-- 누락된 3개 키를 **복원할 것인가, 폐기할 것인가**. 누락은 의도(`scalping_vwap`이 충분히 다른 청산 룰을 쓰므로 시간차 게이트가 불필요)일 수도 있고, 단순 마이그레이션 누락일 수도 있다. **scalping_vwap day-2 누적도 정확히 이 게이트가 필요한 패턴이 재발**([R] 2-3회 진입 7round 14% -14,570). → **복원 권장 유지**.
-- `vwap_drop_block_pct` 0.015→0.008(강화), `max_pullback_attempts_per_wave` 10→5(회귀)도 함께 변경됨. 이 두 변경의 효과는 표본이 쌓이면 재측정.
-
-### 영향
-- 레거시 `scalping_strategy`로 기록된 214 종결은 더 이상 신규 표본을 추가하지 않는다(05-28부터 zero activity 확인).
-- 신규 `scalping_vwap`이 day-2 누적 12 종결로는 의미 있는 결론 도출 어려우나, `strength_low` 게이트는 신뢰선 도달.
-- **레거시 분석은 닫고, scalping_vwap을 새로운 표본으로 본다.**
-
----
-
-## scalping(레거시) — 활동 종료, 누적 손실 -193K로 동결
-
-### 1. 전략 요약
-214건(mock 71 / real 143), 73승 141패 **34%**, -0.28%/건, **-193,232**. real 143건 47승96패 33%·**-162,758**. 직전 스냅샷(05-27 09:47) 대비 real +5건 추가(전부 손실, 승 47 고정). 손실은 `tick_stop_loss` **72건 -311,393**(건당 -4,325)에 집중, `tick_time_exit` 75건 23% -58,826, `tick_no_momentum` 10건 -15,480. 수익은 `tick_take_profit` 16건 94% +88,070·`tick_be_plus_exit` 38건 +93,553·`tick_trailing_stop` 3건 +10,844. **2026-05-28 활동 없음** — `scalping_vwap`으로 이관.
-
-### 2. 진입 게이트 평가 (분석 기간 누적)
-candidate 36,706 대비 entry_rejected 79,630이 주 필터. signal 326 → entry 215. `signal_shadow` **1,546건**.
-
-**[GE] 게이트 효용성** (전체 기간): 정당 — not_market_leader(-0.349)·no_range_bottom(-0.153)·signal_cooldown(-0.126)·strength_low(-0.103)·blacklisted(-0.075)·no_confirm_signal(-0.071)·day_downtrend(-0.069)·5min_downtrend(-0.032)·change_low(-0.019)·volume_low(-0.009)·low_tick_rate(-0.009). 과차단 신호 — second_pullback(+0.210, n=59)·low_price(+0.182, n=83)·below_vwap_day(+0.140, n=497)·falling_knife(+0.110, n=153). lunch_pause +0.006(n=2001, ≈0).
-
-**캡 검증**: 05-27 종목 018880에서 4건 위반(09:11·09:35·09:54·10:04, 전부 real filled, 4개 distinct entry로 fragmentation 아님). reload 이전 위반(05-22 036540 7건 등 다수)에 더해 마이그레이션 직전 1건. **마이그레이션 이후 strategy_type='scalping' 신규 활동 없음** — 잔여 회귀이며 추가 조치 없음.
-
-### 3. 지표 ↔ 손익 상관 (N=214)
-- **재진입 분석([R])**: 1회 9round 22% -14,462 / 2-3회 17round 29% -17,120 / **4-6회 44round 34% -53,922** / **7회+ 144round 35% -107,728**. **다진입(4회+) 22종목 누적 -161,650**. 최대 재진입 18회. 순번별 기대값 1~7번+ 전부 음수(-116~-1,420avg) → 재진입 자체가 손실원이었음을 확정 — `scalping_vwap`에서도 캡=3 유지가 정답.
-- **카운터팩추얼(`cf.py`) — 라벨 388건/2,087(18.6%), real only**. 베이스라인(imbalance≥1.3 AND range≤0.4): n=33, 36.4%, pnl_sum **-0.0598**. 단변량 스윕 ★: `imbalance_ratio≥2.847` -0.069, `range_position≥0.545` -0.051, **`range_width_pct≥1.673` n=39 43.6% +0.0357 (단변량 유일한 양전환)**, `exec_strength≥140` -0.057, `change_pct≥17.65` -0.158, `recent_60s≥0.192` -0.101. 페어와이즈에서 `1.3-2.0×≤0.2` n=5 80% +0.030 (n 작음). **range_width_pct가 처음으로 양전환** — 표본 39라 신뢰선 미만, scalping_vwap에서 재추적 권장.
-- candidate 스캔 지표(change_rate 저26/중44/고32·volume_change_rate 저30/중34/고38) 약한 비단조 — 신뢰 안 됨.
-- **시간대([5])**: 9시 81건 35% -79,909, 10시 81건 43% -28,060, 11시 31% -30,465, **12~14시 전부 0%·-54,798**(14시 9건 -31,693 최악). lunch_pause는 정당하나 점심 해제 직후 14시 청산 전패 — scalping_vwap에서도 14시 진입 차단 후보.
-
-### 4. 튜닝 조정점 제안
-1. **scalping_vwap에 누락된 3 키 복원 제안(③/④)**: `max_daily_losses_per_stock=2`·`post_sell_cooldown_sec=300`·`trend_gate_warmup_min=30`. 레거시에서 도입됐던 게 마이그레이션에서 빠졌다. **day-1 데이터가 정확히 이 게이트가 필요한 패턴**(034220 2연패·09:29 손절 후 09:31 재매수). 단, 의도적 제거였을 가능성도 배제 못함 — 코드 또는 설계 메모 확인 필요.
-2. **range_width_pct 후속 추적(③/관찰)**: cf.py 단변량 유일한 양전환(≥1.673 n=39 +0.0357). 표본 39라 단정 어려우나, 신규 진입 게이트 후보로 scalping_vwap signal_shadow에 데이터 추적.
-3. **레거시 cap 위반은 닫음**: strategy_type='scalping' 신규 활동 없음. scalping_vwap에서 캡=3 정상 동작 중(최대 2/종목/일).
-
-### 5. 전략 자체 평가
-누적 -193K로 운영 종료. 표본은 신규 추가되지 않으며 `scalping_vwap`이 후속. **분석 시 향후 scalping 가족 손익 = scalping(레거시) + scalping_vwap 합산**으로 본다.
-
-**변경 이력**
-- 2026-05-15 14일 분석으로 헛수고 게이트 7개 완화(가장 무용: `max_pullback_attempts_per_wave`).
-- 2026-05-18 `max_daily_entries_per_stock=3` config 설정.
-- 점심 진입정지(11:15~13:30) 게이트 추가(007c9fa).
-- 2026-05-21 사이징 progressive·호가/구간 피처 저장 시작(2c67678).
-- 2026-05-22 `signal_shadow` + cf.py 배포(8689ac0); `[GE]` 섹션 추가(1a152d1); below_ma5 stale 라벨 수정.
-- 2026-05-22 cf.py 정밀검증: `max_pullback_attempts_per_wave` 5→10; `vwap_drop_block_pct` 0.008→0.015; 시초가 09:00-09:30 추세 4게이트 skip 도입(fe2af45, `trend_gate_warmup_min` 0→30).
-- 2026-05-22 재진입 캡 미작동(인메모리 리셋) → DB 시드 enforcement 수정 배포(878fe7a).
-- 2026-05-22 `classify_exit_reason`(28f8181); `post_sell_cooldown_sec`(0→300) + `max_daily_losses_per_stock`(0→2) 도입(24c5b6d).
-- 2026-05-26 enforcement 미작동(6게이트 차단 0건) 원인 = 시작 race로 config `None` 주입 → 12:32 KST 수동 reload + `multi_engine` 시작 backstop publish 추가.
-- 2026-05-27 `tick_screening` 6키 전부 DB 영속 재확인, cf.py 256→330건, 단변량/페어와이즈 양전환 없음.
-- 2026-05-27 종목 018880 4건 매수(09:11/09:35/09:54/10:04, 캡=3 회귀). 마이그레이션 직전 잔여 케이스.
-- **2026-05-28 09:12 KST 마이그레이션**: `scalping_strategy` row 삭제, `scalping_vwap_strategy`로 단일화. `max_daily_losses_per_stock`·`post_sell_cooldown_sec`·`trend_gate_warmup_min` 3개 키 dropped(복원 결정 보류). `vwap_drop_block_pct` 0.015→0.008(강화), `max_pullback_attempts_per_wave` 10→5(회귀).
-- **2026-05-28 strategy_type='scalping' 신규 활동 없음** — 레거시 운영 종료.
-- 2026-05-29 strategy_type='scalping' 신규 매수 0건 재확인 (2026-05-28 이후 zero). 누적 214 종결·-193K 동결.
-- 승률 추이: 2026-05-18 ~49% → 05-21 39% → 05-22 36% → 05-26 36% → 05-27 35% → 05-28 34%(real 33%, 정체·완만 악화 끝).
 
 ---
 

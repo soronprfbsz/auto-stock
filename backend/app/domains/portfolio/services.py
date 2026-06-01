@@ -77,29 +77,57 @@ class PortfolioService:
         except Exception:
             account_asset = None
 
-        # Holding 테이블에서 현재 모드의 holding 조회
-        db_holdings: dict[str, Holding] = {}
+        # Holding 테이블에서 현재 모드의 holding 조회.
+        # 한 종목을 여러 전략으로 보유할 수 있으므로 stock_code → [전략별 holding] 으로 모은다.
+        db_holdings: dict[str, list[Holding]] = {}
         if db:
             holdings_result = await db.execute(select(Holding).where(Holding.trading_mode == mode))
             for h in holdings_result.scalars().all():
-                db_holdings[h.stock_code] = h
+                db_holdings.setdefault(h.stock_code, []).append(h)
 
-        # KIS 잔고 기반 아이템
+        # KIS 잔고 기반 아이템.
+        # KIS는 종목당 1개의 합산 포지션만 주므로, DB에 전략별 holding이 있으면 그 종목을
+        # 전략 수만큼 전개한다 (각 전략의 실제 매수 수량·평단 사용, 현재가는 KIS 공통).
         kis_codes = {item.stock_code for item in balance.items}
-        items = [
-            BalanceItemResponse(
-                stock_code=item.stock_code,
-                stock_name=item.stock_name,
-                strategy_type=db_holdings[item.stock_code].strategy_type if item.stock_code in db_holdings else None,
-                quantity=item.quantity,
-                average_price=item.average_price,
-                current_price=item.current_price,
-                eval_amount=item.eval_amount,
-                profit_loss=item.profit_loss,
-                profit_rate=item.profit_rate,
-            )
-            for item in balance.items
-        ]
+        items: list[BalanceItemResponse] = []
+        for item in balance.items:
+            strategy_holdings = db_holdings.get(item.stock_code)
+            if strategy_holdings:
+                for h in strategy_holdings:
+                    qty = h.quantity
+                    avg = int(h.average_buy_price)
+                    cost = avg * qty
+                    eval_amount = item.current_price * qty
+                    profit_loss = eval_amount - cost
+                    profit_rate = round(profit_loss / cost * 100, 2) if cost > 0 else 0.0
+                    items.append(
+                        BalanceItemResponse(
+                            stock_code=item.stock_code,
+                            stock_name=h.stock_name or item.stock_name,
+                            strategy_type=h.strategy_type,
+                            quantity=qty,
+                            average_price=avg,
+                            current_price=item.current_price,
+                            eval_amount=eval_amount,
+                            profit_loss=profit_loss,
+                            profit_rate=profit_rate,
+                        )
+                    )
+            else:
+                # DB에 전략 정보 없음 → KIS 합산값 그대로 (전략 미상)
+                items.append(
+                    BalanceItemResponse(
+                        stock_code=item.stock_code,
+                        stock_name=item.stock_name,
+                        strategy_type=None,
+                        quantity=item.quantity,
+                        average_price=item.average_price,
+                        current_price=item.current_price,
+                        eval_amount=item.eval_amount,
+                        profit_loss=item.profit_loss,
+                        profit_rate=item.profit_rate,
+                    )
+                )
 
         # 모의투자 장중: KIS에 없지만 DB holding에 있는 종목 추가 (KIS 미반영 보완)
         # 장외 시간에는 KIS 잔고를 신뢰하고 DB-only 종목을 추가하지 않음
@@ -111,24 +139,25 @@ class PortfolioService:
         extra_purchase = 0
         extra_eval = 0
         if mode == "mock" and is_during_market:
-            for code, h in db_holdings.items():
+            for code, strategy_holdings in db_holdings.items():
                 if code not in kis_codes:
-                    cost = int(h.average_buy_price) * h.quantity
-                    items.append(
-                        BalanceItemResponse(
-                            stock_code=h.stock_code,
-                            stock_name=h.stock_name,
-                            strategy_type=h.strategy_type,
-                            quantity=h.quantity,
-                            average_price=int(h.average_buy_price),
-                            current_price=int(h.average_buy_price),
-                            eval_amount=cost,
-                            profit_loss=0,
-                            profit_rate=0.0,
+                    for h in strategy_holdings:
+                        cost = int(h.average_buy_price) * h.quantity
+                        items.append(
+                            BalanceItemResponse(
+                                stock_code=h.stock_code,
+                                stock_name=h.stock_name,
+                                strategy_type=h.strategy_type,
+                                quantity=h.quantity,
+                                average_price=int(h.average_buy_price),
+                                current_price=int(h.average_buy_price),
+                                eval_amount=cost,
+                                profit_loss=0,
+                                profit_rate=0.0,
+                            )
                         )
-                    )
-                    extra_purchase += cost
-                    extra_eval += cost
+                        extra_purchase += cost
+                        extra_eval += cost
 
         # 총자산·평가손익은 inquire-account-balance(HTS 일치) 우선, 없으면 보유종목 합산.
         # inquire-balance의 tot_evlu_amt는 미정산 매도대금까지 합산되어 부풀려진다.

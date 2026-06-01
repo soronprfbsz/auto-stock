@@ -118,6 +118,6 @@ docker compose down
 
 2. **정밀 검증 — 조치 큐의 후보를 `counterfactual_scalping.py`(cf.py)로 확인** → [GE]의 단순 forward 수익률은 1차 스크리닝일 뿐이다. ①헛수고(과차단) 완화 후보나 임계값 튜닝 후보는 **cf.py로 청산룰(TP/SL/be_plus/timeout) 시뮬 P&L까지 재생해 확정**한다(막은 틱/바꾼 임계값이 실제로 +였는지). 예: `second_pullback`은 [GE]에서 +0.13%였고 cf.py 청산룰 시뮬에서도 +0.17%/건·52%승(n=63)으로 확인돼 완화함. 단순 forward와 청산룰 P&L이 갈리는 경우가 있으므로 **매매 파라미터를 바꾸기 전엔 cf.py 검증을 거친다.**
 
-3. **개선 적용 — 검증된 조치만 실행** → config 키는 DB에서 즉시(예: `tick_screening.*`, `max_daily_entries_per_stock`), 코드 상수는 배포 필요(예: `IMBALANCE_RATIO_THRESHOLD`). 적용 후 `docs/strategy-tuning.md`의 해당 전략 **변경 이력**에 한 줄 남기고, 다음 분석에서 효과를 확인한다(조치 큐 상태를 `배포됨-검증대기`→`완료`로 전이).
+3. **개선 적용 — 검증된 조치만 실행** → config 키는 DB에서 즉시(예: `tick_screening.*`, `max_daily_entries_per_stock`), 코드 상수는 배포 필요(예: `IMBALANCE_RATIO_THRESHOLD`). seed값이 있는 경우 seeds.py도 수정. 적용 후 `docs/strategy-tuning.md`의 해당 전략 **변경 이력**에 한 줄 남기고, 다음 분석에서 효과를 확인한다(조치 큐 상태를 `배포됨-검증대기`→`완료`로 전이).
 
 > 요약: **① 스킬로 분석·문서화 → ② cf.py로 정밀 검증 → ③ 검증된 것만 적용·기록.** "데이터가 말하게 하라" — 표본·방향성이 충분할 때만 바꾼다.

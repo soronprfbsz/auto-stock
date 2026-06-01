@@ -5,6 +5,7 @@
 ## 참조 문서
 - 백엔드 컨벤션: [.claude/rules/convention-backend.md](.claude/rules/convention-backend.md) (backend/ 작업 시 자동 주입)
 - 프론트엔드 컨벤션: [.claude/rules/convention-frontend.md](.claude/rules/convention-frontend.md) (frontend/ 작업 시 자동 주입)
+- 전략 튜닝 노트: [docs/strategy-tuning.md](docs/strategy-tuning.md) — 전략별 실거래 승률·수익률·유의미 지표 기록. 전략 게이트/파라미터 수정 시 이 문서를 근거로 판단하고, 거래 데이터가 쌓이면 갱신한다.
 
 ## 개발 커맨드
 

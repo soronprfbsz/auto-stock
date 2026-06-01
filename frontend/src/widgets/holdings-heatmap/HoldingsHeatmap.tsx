@@ -48,7 +48,7 @@ export function HoldingsHeatmap() {
             const { evalAmount, profitLoss, profitRate } = h;
             return (
               <button
-                key={h.stockCode}
+                key={`${h.stockCode}::${h.strategyType ?? "none"}`}
                 onClick={() => navigate(`/stocks/${h.stockCode}`)}
                 className="flex flex-col text-left border border-line rounded-2xl p-3.5 transition-[filter] hover:[filter:brightness(1.05)]"
                 style={{
