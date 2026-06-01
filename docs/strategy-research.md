@@ -126,6 +126,8 @@ VPVR 계산: 60일 lookback·50 bin·일봉 volume을 high~low 사이 균등 분
 | 데이트레이딩 | 분봉 (ORB+VWAP) | 분봉 OHLCV 수개월~수년 | KIS minute_chart 당일만, `price_history` 50일치 | **데이터 부족으로 부실** |
 | 3~7일 스윙 | 일봉 | 2~3년 일봉 | KIS `get_daily_price_range` 2년치 | **즉시 가능** |
 
+> **갱신 2026-06-01**: pullback·closing_price·breakout(오버나이트 일봉 전략)은 진입이 일봉 OHLCV로 100% 재구성돼 `counterfactual_daily.py`로 반사실 백테스트 가능(2년 재스캔, 라이브 config 로드). 청산은 익일 단일바 갭인식 근사. daytrading만 분봉 데이터 부족으로 여전히 불가(분봉 수집 누적 대기).
+
 데이트레이딩 백테스트는 분봉 자체 수집을 6~12개월 더 누적하면 가능. 스캘핑은 **KIS historical 호가창은 여전히 부재**하지만, 엔진의 `signal_shadow` near-miss 캡처가 틱 피처(imbalance·range_position·체결강도 등)를 라이브로 적재하고 `price_backfill` 잡이 forward price를 채우면서 **자체 호가/체결 데이터셋**이 형성됐다 — 아래 "오전 눌림목" 후보가 이 데이터로 처음 백테스트된 스캘핑 신호다.
 
 ---
