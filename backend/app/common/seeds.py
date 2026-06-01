@@ -495,6 +495,11 @@ SEED_CONFIGS = [
                 # 도달 전 되밀려 손실로 가던 중간 승자(357230·396300)를 구제. drop 1.0%는 큰
                 # 승자 클리핑(092200)이라 1.5% 채택. activation_pct/drop_pct 만 사용(mode 무관).
                 "trailing_stop": {"is_enabled": True, "activation_pct": 0.025, "drop_pct": 0.015},
+                # 시간 익절 마감(give-back 방어, 2026-06-01 분석): 14:00(KST) 이후 수익 포지션을
+                # 전량 청산. 오전~정오 고점을 오후에 반납하던 패턴 차단(real cf time14:00 +3.94%p,
+                # 승자 무손상). 진입 차단(blackout 14:00)과 대칭. 손절·전량익절(+4.5%) 우선.
+                # n=23 근거라 forward 50건 축적 후 재평가.
+                "time_profit_lock": {"is_enabled": True, "hour": 14, "minute": 0, "min_pnl_pct": 0.0},
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": False, "minutes": 3, "threshold_pct": 0.0},
