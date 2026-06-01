@@ -102,7 +102,9 @@ def _mean(xs) -> float:
     return sum(xs) / len(xs)
 
 
-def compute_indicators(candles, i, *, ma_windows=(5, 20), bb_period=20, high_lookback=20):
+def compute_indicators(
+    candles, i, *, ma_windows=(5, 20), bb_period=20, high_lookback=20
+):
     """candles[i] 진입일 기준 지표. lookback 부족 시 None.
     candles 는 날짜 오름차순. MA/고가/BB 는 직전 N봉(당일 제외) = candles[i-N:i].
     """
@@ -117,7 +119,9 @@ def compute_indicators(candles, i, *, ma_windows=(5, 20), bb_period=20, high_loo
         "high_change_pct": (today.high - prev_close) / prev_close,
         "pullback_pct": (today.high - today.close) / today.high,
         "change_rate": (today.close - prev_close) / prev_close,
-        "volume_ratio": (today.volume / candles[i - 1].volume) if candles[i - 1].volume > 0 else 0.0,
+        "volume_ratio": (today.volume / candles[i - 1].volume)
+        if candles[i - 1].volume > 0
+        else 0.0,
         "close_vs_high": today.close / today.high,
         "trading_value": today.close * today.volume,
         "bearish5": sum(1 for p in candles[i - 5 : i] if p.close < p.open),
@@ -175,7 +179,9 @@ def entry_pullback(candles, i, cfg):
 
 def entry_closing(candles, i, cfg):
     mp = cfg["ma_period"]
-    ind = compute_indicators(candles, i, ma_windows=(mp,), bb_period=20, high_lookback=20)
+    ind = compute_indicators(
+        candles, i, ma_windows=(mp,), bb_period=20, high_lookback=20
+    )
     if ind is None:
         return False, {}
     close = candles[i].close
@@ -271,7 +277,9 @@ def simulate_overnight_exit(entry, nb, sl_pct, levels, optimistic=False):
             realized += remaining * sl_pct
         else:
             realized += remaining * open_pnl
-    reason = "take_profit" if credited else ("stop_loss" if low_pnl <= sl_pct else "timeout")
+    reason = (
+        "take_profit" if credited else ("stop_loss" if low_pnl <= sl_pct else "timeout")
+    )
     return reason, realized
 
 
@@ -299,7 +307,9 @@ def run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimisti
             nb = candles[i + 1]
             if entry <= 0:
                 continue
-            reason, gross = simulate_overnight_exit(entry, nb, sl_pct, levels, optimistic)
+            reason, gross = simulate_overnight_exit(
+                entry, nb, sl_pct, levels, optimistic
+            )
             gap = (nb.open - entry) / entry
             trades.append(
                 Trade(
@@ -334,20 +344,28 @@ def summarize(trades):
     }
 
 
-def sweep_entry(strategy, candles_by_code, base_entry_cfg, exit_cfg, param, values, cost, optimistic):
+def sweep_entry(
+    strategy, candles_by_code, base_entry_cfg, exit_cfg, param, values, cost, optimistic
+):
     rows = []
     for v in values:
         cfg = dict(base_entry_cfg, **{param: v})
-        trades = run_backtest(strategy, candles_by_code, cfg, exit_cfg, cost, optimistic)
+        trades = run_backtest(
+            strategy, candles_by_code, cfg, exit_cfg, cost, optimistic
+        )
         rows.append({"value": v, **summarize(trades)})
     return rows
 
 
-def sweep_exit(strategy, candles_by_code, entry_cfg, base_exit_cfg, param, values, cost, optimistic):
+def sweep_exit(
+    strategy, candles_by_code, entry_cfg, base_exit_cfg, param, values, cost, optimistic
+):
     rows = []
     for v in values:
         ecfg = dict(base_exit_cfg, **{param: v})
-        trades = run_backtest(strategy, candles_by_code, entry_cfg, ecfg, cost, optimistic)
+        trades = run_backtest(
+            strategy, candles_by_code, entry_cfg, ecfg, cost, optimistic
+        )
         rows.append({"value": v, **summarize(trades)})
     return rows
 
@@ -388,8 +406,14 @@ def _parse_args(argv=None) -> argparse.Namespace:
 
 
 SWEEP_PARAMS = {
-    "pullback": [("high_change_max", [0.14, 0.16, 0.18, 0.25, 1.0]), ("high_change_min", [0.05, 0.07, 0.10, 0.12])],
-    "closing_price": [("high_change_min", [0.12, 0.15, 0.18, 0.20]), ("volume_ratio_max", [0.3, 0.5, 0.7, 1.0])],
+    "pullback": [
+        ("high_change_max", [0.14, 0.16, 0.18, 0.25, 1.0]),
+        ("high_change_min", [0.05, 0.07, 0.10, 0.12]),
+    ],
+    "closing_price": [
+        ("high_change_min", [0.12, 0.15, 0.18, 0.20]),
+        ("volume_ratio_max", [0.3, 0.5, 0.7, 1.0]),
+    ],
     "breakout": [
         ("max_change_rate", [0.15, 0.20, 0.25]),
         ("volume_ratio_min", [1.5, 2.0, 3.0]),
@@ -418,7 +442,11 @@ async def load_live_config(strategy):
 
         async with async_session_factory() as db:
             row = (
-                await db.execute(select(StrategyConfig).where(StrategyConfig.name == _CONFIG_NAME[strategy]))
+                await db.execute(
+                    select(StrategyConfig).where(
+                        StrategyConfig.name == _CONFIG_NAME[strategy]
+                    )
+                )
             ).scalar_one_or_none()
         if row and isinstance(row.config, dict):
             scanner = row.config.get("scanner", {})
@@ -443,15 +471,24 @@ async def load_universe(limit):
     from app.domains.stock.master_loader import load_stock_master
 
     master = await load_stock_master()
-    kospi = sorted([s for s in master if s["market"] == "kospi"], key=lambda x: x["code"])
+    kospi = sorted(
+        [s for s in master if s["market"] == "kospi"], key=lambda x: x["code"]
+    )
     return kospi[:limit]
 
 
 async def fetch_candles(kis, code, start, end):
-    daily = await kis.get_daily_price_range(code, start_date=start, end_date=end, period="D")
+    daily = await kis.get_daily_price_range(
+        code, start_date=start, end_date=end, period="D"
+    )
     rows = [
         DailyCandle(
-            date=d.date, open=d.open_price, high=d.high_price, low=d.low_price, close=d.close_price, volume=d.volume
+            date=d.date,
+            open=d.open_price,
+            high=d.high_price,
+            low=d.low_price,
+            close=d.close_price,
+            volume=d.volume,
         )
         for d in daily
         if d.close_price > 0
@@ -472,7 +509,9 @@ async def fetch_all_candles(kis, universe, start, end):
     return out
 
 
-def format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic):
+def format_report(
+    strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic
+):
     L = []
     mode = "OPTIMISTIC(상한)" if optimistic else "CONSERVATIVE(하한)"
     L.append(f"\n===== {strategy} [{mode}] =====")
@@ -487,7 +526,11 @@ def format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, g
     )
     for param, rows in sweeps:
         L.append(f"\n[진입 스윕] {param}")
-        best = max((r for r in rows if r["n"] >= 20), key=lambda r: r["sum_net_krw"], default=None)
+        best = max(
+            (r for r in rows if r["n"] >= 20),
+            key=lambda r: r["sum_net_krw"],
+            default=None,
+        )
         for r in rows:
             star = " ★" if best and r["value"] == best["value"] else ""
             L.append(
@@ -500,24 +543,63 @@ def format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, g
             f"  sl={r['value']}: N={r['n']} 승={r['win_pct']:.1f}% "
             f"net평균={r['avg_net'] * 100:+.3f}% 합={r['sum_net_krw']:,}"
         )
-    L.append(f"\n[갭다운 노출] N={gap['n']} 갭다운={gap['gap_down_pct']:.1f}% 버킷={gap['buckets']}")
+    L.append(
+        f"\n[갭다운 노출] N={gap['n']} 갭다운={gap['gap_down_pct']:.1f}% 버킷={gap['buckets']}"
+    )
     return "\n".join(L)
 
 
 async def run_strategy(strategy, candles_by_code, cost, optimistic):
     entry_cfg, exit_cfg = await load_live_config(strategy)
-    baseline = summarize(run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic))
+    baseline = summarize(
+        run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic)
+    )
     sweeps = [
-        (param, sweep_entry(strategy, candles_by_code, entry_cfg, exit_cfg, param, vals, cost, optimistic))
+        (
+            param,
+            sweep_entry(
+                strategy,
+                candles_by_code,
+                entry_cfg,
+                exit_cfg,
+                param,
+                vals,
+                cost,
+                optimistic,
+            ),
+        )
         for param, vals in SWEEP_PARAMS[strategy]
     ]
-    exit_sweep = sweep_exit(strategy, candles_by_code, entry_cfg, exit_cfg, "sl_pct", SL_SWEEP, cost, optimistic)
-    gap = gap_distribution(run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic))
-    return format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic)
+    exit_sweep = sweep_exit(
+        strategy,
+        candles_by_code,
+        entry_cfg,
+        exit_cfg,
+        "sl_pct",
+        SL_SWEEP,
+        cost,
+        optimistic,
+    )
+    gap = gap_distribution(
+        run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic)
+    )
+    return format_report(
+        strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic
+    )
 
 
 async def main():
+    import logging
+
     import app.bootstrap  # noqa: F401
+    import structlog
+
+    # app.bootstrap 의 structlog 은 레벨 필터가 없어 KIS DEBUG 로그가 stdout(리포트)에 섞인다.
+    # 리포트만 깨끗이 출력하도록 WARNING 미만을 드롭(기존 processors/logger_factory 유지).
+    structlog.configure(
+        wrapper_class=structlog.make_filtering_bound_logger(logging.WARNING)
+    )
+
     from redis.asyncio import from_url
 
     from app.external.kis.auth import KisAuth
@@ -526,14 +608,22 @@ async def main():
 
     args = _parse_args()
     end = args.end or datetime.now().strftime("%Y%m%d")
-    start = args.start or (datetime.strptime(end, "%Y%m%d") - timedelta(days=730)).strftime("%Y%m%d")
+    start = args.start or (
+        datetime.strptime(end, "%Y%m%d") - timedelta(days=730)
+    ).strftime("%Y%m%d")
     strategies = STRATEGIES if args.strategy == "all" else (args.strategy,)
 
-    redis_client = from_url(os.getenv("REDIS_URL", "redis://auto-stock-redis:6379/0"), decode_responses=True)
-    kis = KisDomesticStock(KisRestClient(KisAuth(redis_client=redis_client, mode=args.mode)))
+    redis_client = from_url(
+        os.getenv("REDIS_URL", "redis://auto-stock-redis:6379/0"), decode_responses=True
+    )
+    kis = KisDomesticStock(
+        KisRestClient(KisAuth(redis_client=redis_client, mode=args.mode))
+    )
 
     universe = await load_universe(args.universe)
-    print(f"# 유니버스={len(universe)} 기간={start}~{end} 비용={args.cost} optimistic={args.optimistic}")
+    print(
+        f"# 유니버스={len(universe)} 기간={start}~{end} 비용={args.cost} optimistic={args.optimistic}"
+    )
     candles_by_code = await fetch_all_candles(kis, universe, start, end)
     print(f"# 캔들 확보 종목={len(candles_by_code)}")
 
