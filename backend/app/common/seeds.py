@@ -556,7 +556,9 @@ SEED_CONFIGS = [
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,
             "min_data_length": 5,
-            "max_daily_entries_per_stock": 3,
+            # 2026-06-01: 3→1. 같은 종목 하루 1회 진입(재진입 차단). 실거래 재진입
+            # 4건 승률 0%·평균 -1.0%(첫 진입 47%·+0.27%) — VWAP 바운스 엣지 소진.
+            "max_daily_entries_per_stock": 1,
             "stop_loss_reentry_cooldown_minutes": 15,
             "fast_fail_reentry_cooldown_minutes": 3,
             "max_open_drop_pct": -0.01,
@@ -652,8 +654,11 @@ SEED_CONFIGS = [
                 "no_momentum_min_loss_pct": -0.02,
                 "be_plus_sec": 999999,  # be_plus 비활성
                 "be_plus_pct": 9.99,
-                "trailing_stop_activation_pct": 0.0,  # trailing 비활성
-                "trailing_stop_drop_pct": 0.0,
+                # 트레일링 익절 보호(2026-06-01): 고점 +1.5% 도달 후 1.0% 되밀리면 청산.
+                # 고정 TP 없이 5분 태우는 구조라 +2% 고점이 -2% SL까지 반락하던 휩쏘 차단.
+                # activation +1.5% 미만에서 반락하는 포지션은 보호 없이 SL/timeout 으로 감.
+                "trailing_stop_activation_pct": 0.015,
+                "trailing_stop_drop_pct": 0.01,
                 "min_sl_ticks": 3,
             },
             "risk": {
@@ -670,7 +675,10 @@ SEED_CONFIGS = [
                     "KST 11:00 이전 + 전일比 ≤12% + 60초 레인지 하단 25% 이내 AND 현재가 ≤ 당일 VWAP×1.002. "
                     "배분액 = 전략자본 × 1/최대보유수 (slot-balanced)"
                 ),
-                "holdTiming": "고정 300초(5분) 보유 + 재난 손절 −2%. 조기 익절 없음(5분 바운스 수취).",
+                "holdTiming": (
+                    "고정 300초(5분) 보유 + 재난 손절 −2%. 고정 익절 없음(5분 바운스 수취), "
+                    "단 고점 +1.5% 도달 후 1.0% 되밀리면 트레일링 청산."
+                ),
             },
         },
     },

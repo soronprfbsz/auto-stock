@@ -42,10 +42,12 @@ class TestSeedContract:
             assert tx[sig]["timeout"] == 300  # 5분 보유
             assert tx[sig]["sl"] == -0.02  # 재난 SL −2%
             assert tx[sig]["tp"] >= 9.0  # 조기 TP 사실상 미발동
-        # 시간기반/추격 청산 비활성 — timeout(300) 또는 −2% 만 발동
+        # no_momentum/be_plus 비활성. 트레일링은 익절 보호용으로 활성(2026-06-01):
+        # 고점 +1.5% 도달 후 1.0% 되밀리면 청산해 +2%→-2% 반락 휩쏘 차단.
         assert tx["no_momentum_sec"] > 300
         assert tx["be_plus_sec"] > 300
-        assert tx["trailing_stop_activation_pct"] == 0.0
+        assert tx["trailing_stop_activation_pct"] == 0.015
+        assert tx["trailing_stop_drop_pct"] == 0.01
 
 
 class TestSeedDrivesEntry:
