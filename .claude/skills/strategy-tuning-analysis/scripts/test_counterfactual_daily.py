@@ -100,3 +100,59 @@ def test_entry_breakout_change_rate_and_breakout_boundary():
     # weak close: close/high 0.90 <0.93 → reject (change_rate 0.05 충족)
     s[20] = C("d20", 10100, 11667, 10050, 10500, 20_000_000)  # 10500/11667≈0.90
     assert cfd.entry_breakout(s, 20, cfg)[0] is False
+
+
+SL = -0.045
+PB = [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)]
+
+
+def test_exit_gap_stop():
+    nb = C("n", 9500, 9600, 9400, 9550, 1000)  # 시가 -5% ≤ -4.5%
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB)
+    assert r == "gap_stop"
+    assert round(pnl, 4) == -0.05
+
+
+def test_exit_gap_tp():
+    nb = C("n", 10600, 10700, 10550, 10650, 1000)  # 시가 +6% ≥ 최종 TP 5%
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB)
+    assert r == "gap_tp"
+    assert round(pnl, 4) == 0.06
+
+
+def test_exit_conservative_intraday_sl():
+    nb = C("n", 10050, 10200, 9500, 10100, 1000)  # 시가 +0.5%(밴드), 저가 -5% ≤ SL
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB)
+    assert r == "stop_loss"
+    assert round(pnl, 4) == -0.045  # 보수: 고가(+2%) 무시, SL 우선, pnl=sl_pct
+
+
+def test_exit_conservative_timeout():
+    nb = C("n", 10100, 10800, 9900, 10500, 1000)  # 시가 +1%(밴드), 저가 -1%(SL미달)
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB)
+    assert r == "timeout"
+    assert round(pnl, 4) == 0.01  # 보수: 고가 +8% 무시, 시가 프록시
+
+
+def test_exit_optimistic_partial_then_timeout():
+    # 고가 +4%(2%,4% 단계 도달, 5% 미달), 저가 -1%(SL미달), 시가 +1%
+    nb = C("n", 10100, 10400, 9900, 10300, 1000)
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB, optimistic=True)
+    assert round(pnl, 5) == round(0.33 * 0.02 + 0.33 * 0.04 + 0.34 * 0.01, 5)
+    assert r == "take_profit"
+
+
+def test_exit_optimistic_full_tp():
+    nb = C("n", 10100, 10600, 9900, 10550, 1000)  # 고가 +6% → 최종 5% 도달
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB, optimistic=True)
+    assert round(pnl, 5) == round(0.33 * 0.02 + 0.33 * 0.04 + 0.34 * 0.05, 5)
+    assert r == "take_profit"
+
+
+def test_exit_single_level():
+    lv = [(0.05, 1.0)]
+    nb = C("n", 10100, 10800, 9900, 10500, 1000)  # 보수: 고가 무시 → timeout 시가 +1%
+    assert cfd.simulate_overnight_exit(10000, nb, -0.05, lv)[0] == "timeout"
+    # optimistic: 고가 +8% → 최종 5% 단일 전량
+    r, pnl = cfd.simulate_overnight_exit(10000, nb, -0.05, lv, optimistic=True)
+    assert r == "take_profit" and round(pnl, 4) == 0.05

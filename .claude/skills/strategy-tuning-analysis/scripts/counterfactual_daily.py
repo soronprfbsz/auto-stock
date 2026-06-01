@@ -235,6 +235,46 @@ ENTRY_FUNCS = {
 }
 
 
+def simulate_overnight_exit(entry, nb, sl_pct, levels, optimistic=False):
+    """익일 단일 바 청산. 반환 (exit_reason, gross_pct)."""
+    open_pnl = (nb.open - entry) / entry
+    low_pnl = (nb.low - entry) / entry
+    high_pnl = (nb.high - entry) / entry
+    final_tp = levels[-1][0]
+
+    if open_pnl <= sl_pct:
+        return "gap_stop", open_pnl
+    if open_pnl >= final_tp:
+        return "gap_tp", open_pnl
+
+    if not optimistic:
+        if low_pnl <= sl_pct:
+            return "stop_loss", sl_pct
+        return "timeout", open_pnl
+
+    # optimistic: 고가로 분할 TP 인정 (원수량 ratio 가중)
+    realized = 0.0
+    remaining = 1.0
+    credited = False
+    for idx, (pct, ratio) in enumerate(levels):
+        if high_pnl < pct:
+            break
+        credited = True
+        if idx == len(levels) - 1:  # 최종 단계: 잔여 전량
+            realized += remaining * pct
+            remaining = 0.0
+            break
+        realized += ratio * pct
+        remaining -= ratio
+    if remaining > 0:
+        if low_pnl <= sl_pct:
+            realized += remaining * sl_pct
+        else:
+            realized += remaining * open_pnl
+    reason = "take_profit" if credited else ("stop_loss" if low_pnl <= sl_pct else "timeout")
+    return reason, realized
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)
