@@ -275,6 +275,65 @@ def simulate_overnight_exit(entry, nb, sl_pct, levels, optimistic=False):
     return reason, realized
 
 
+def _min_history(strategy, entry_cfg):
+    if strategy == "pullback":
+        return max(entry_cfg["ma_long"], 20)
+    if strategy == "closing_price":
+        return max(entry_cfg["ma_period"], 20)
+    return max(entry_cfg["high_lookback"], 20)
+
+
+def run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic):
+    entry_fn = ENTRY_FUNCS[strategy]
+    sl_pct, levels = exit_cfg["sl_pct"], exit_cfg["levels"]
+    need = _min_history(strategy, entry_cfg)
+    trades = []
+    for code, candles in candles_by_code.items():
+        if len(candles) < need + 2:
+            continue
+        for i in range(need, len(candles) - 1):
+            ok, _snap = entry_fn(candles, i, entry_cfg)
+            if not ok:
+                continue
+            entry = candles[i].close
+            nb = candles[i + 1]
+            if entry <= 0:
+                continue
+            reason, gross = simulate_overnight_exit(entry, nb, sl_pct, levels, optimistic)
+            gap = (nb.open - entry) / entry
+            trades.append(
+                Trade(
+                    strategy=strategy,
+                    stock_code=code,
+                    entry_date=candles[i].date,
+                    entry_price=entry,
+                    exit_date=nb.date,
+                    exit_reason=reason,
+                    gross_pct=gross,
+                    net_pct=gross - cost,
+                    gap_pct=gap,
+                )
+            )
+    return trades
+
+
+def summarize(trades):
+    n = len(trades)
+    if n == 0:
+        return {"n": 0, "win_pct": 0.0, "avg_net": 0.0, "sum_net_krw": 0, "reasons": {}}
+    wins = sum(1 for t in trades if t.net_pct > 0)
+    reasons = {}
+    for t in trades:
+        reasons[t.exit_reason] = reasons.get(t.exit_reason, 0) + 1
+    return {
+        "n": n,
+        "win_pct": wins / n * 100,
+        "avg_net": sum(t.net_pct for t in trades) / n,
+        "sum_net_krw": int(sum(t.net_pct * CAPITAL_PER_TRADE for t in trades)),
+        "reasons": reasons,
+    }
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)

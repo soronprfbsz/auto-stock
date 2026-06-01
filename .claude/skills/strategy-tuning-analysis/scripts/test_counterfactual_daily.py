@@ -164,3 +164,40 @@ def test_exit_optimistic_partial_then_sl():
     r, pnl = cfd.simulate_overnight_exit(10000, nb, SL, PB, optimistic=True)
     assert r == "take_profit"
     assert round(pnl, 5) == round(0.33 * 0.02 + 0.33 * 0.04 + 0.34 * SL, 5)
+
+
+def test_run_backtest_and_summarize():
+    # pullback 진입 1건: 21 flat 봉 + 진입봉(i=21) + 익일 청산봉(i=22)
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
+    s.append(C("entryd", 10300, 11500, 10200, 10500, 15_000_000))  # i=21 진입(score≥50)
+    s.append(C("exitd", 10500, 10800, 10450, 10700, 9_000_000))  # i=22 익일 청산봉
+    trades = cfd.run_backtest(
+        "pullback",
+        {"005930": s},
+        cfd.ENTRY_DEFAULTS["pullback"],
+        cfd.EXIT_DEFAULTS["pullback"],
+        cost=0.0033,
+        optimistic=False,
+    )
+    assert len(trades) == 1
+    t = trades[0]
+    assert t.entry_price == 10500 and t.exit_reason == "timeout"
+    assert round(t.gross_pct, 4) == 0.0  # 보수 timeout = 시가 프록시 (10500→10500)
+    assert round(t.net_pct, 4) == round(-0.0033, 4)
+    summ = cfd.summarize(trades)
+    assert summ["n"] == 1
+    assert "timeout" in summ["reasons"]
+
+
+def test_run_backtest_no_entry():
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(23)]
+    trades = cfd.run_backtest(
+        "pullback",
+        {"x": s},
+        cfd.ENTRY_DEFAULTS["pullback"],
+        cfd.EXIT_DEFAULTS["pullback"],
+        cost=0.0033,
+        optimistic=False,
+    )
+    assert trades == []
+    assert cfd.summarize(trades)["n"] == 0
