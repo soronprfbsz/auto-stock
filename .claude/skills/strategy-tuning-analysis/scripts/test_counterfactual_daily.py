@@ -38,6 +38,10 @@ def test_indicators_basic():
     assert round(ind["volume_ratio"], 2) == 2.0  # 2000/1000
     assert ind["ma20"] == 10000  # 직전 20봉 종가 평균
     assert ind["trading_value"] == 10500 * 2000
+    assert ind["bearish5"] == 0
+    assert round(ind["close_vs_high"], 6) == round(10500 / 11000, 6)
+    assert ind["bb_lower"] == 10000.0  # flat 시리즈 → std=0 → bb_lower=mid
+    assert ind["high_lookback_max"] == 10000
 
 
 def test_indicators_insufficient_history_returns_none():

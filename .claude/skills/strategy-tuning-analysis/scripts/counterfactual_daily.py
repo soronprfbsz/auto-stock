@@ -106,7 +106,7 @@ def compute_indicators(
     """candles[i] 진입일 기준 지표. lookback 부족 시 None.
     candles 는 날짜 오름차순. MA/고가/BB 는 직전 N봉(당일 제외) = candles[i-N:i].
     """
-    need = max(*ma_windows, bb_period, high_lookback, 1)
+    need = max(max(ma_windows, default=1), bb_period, high_lookback, 5)
     if i < need or i < 1:
         return None
     today = candles[i]
