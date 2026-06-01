@@ -1,0 +1,108 @@
+"""pullback/closing_price/breakout 일봉 반사실(counterfactual) 백테스트.
+
+오버나이트 전략(전일 종가 매수 → 익일 10:00/10:30 강제청산)의 진입 임계값·청산룰·사이징을
+일봉 OHLCV로 재구성해 "그 값으로 바꿨다면 손익이 어떻게 됐을지"를 시뮬한다.
+strategy-tuning.md §4 정량 근거 산출용. counterfactual_scalping.py 의 일봉 전략 대응물.
+
+auto-stock-api 컨테이너에서 실행 (app 모듈 + KIS + DB 접근):
+    docker cp counterfactual_daily.py auto-stock-api:/app/cfd.py
+    docker exec -w /app auto-stock-api python cfd.py --universe 200
+
+옵션: --universe N / --start YYYYMMDD / --end YYYYMMDD /
+      --strategy pullback|closing_price|breakout|all / --cost 0.0033 /
+      --mode mock|real / --optimistic
+
+모델: 청산은 익일 단일 바. 갭(시가)은 정확, 장중은 SL우선 보수, 타임아웃=시가 프록시.
+절대 P&L은 보수적 하한 — 용도는 임계값 간 상대 비교. --optimistic 으로 상한(밴드) 확인.
+
+한계: ①진입=완성 일봉(종가≈15:20 호가) 재구현, 스캐너 장중 스냅샷과 미세 차이.
+②오전 청산경로 근사. ③유니버스=KOSPI 마스터 상위N(과거 rank API 부재) — 게이트가 자기선택.
+④현 마스터 기준 생존편향. ⑤동일 데이터로 임계값 탐색 → 과적합, forward 확인 전 운영 금지.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import math
+import os
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+if "/app" not in sys.path:
+    sys.path.insert(0, "/app")
+
+CAPITAL_PER_TRADE = 2_000_000
+ROUND_TRIP_COST_PCT = 0.0033
+
+# 진입 게이트 기본값 (스캐너 소스 미러)
+ENTRY_DEFAULTS = {
+    "pullback": {
+        "high_change_min": 0.10,
+        "high_change_max": 1.0,
+        "pullback_min": 0.05,
+        "pullback_max": 0.10,
+        "min_trading_value": 100_000_000_000,
+        "ma_short": 5,
+        "ma_long": 20,
+        "max_bearish_candles": 3,
+    },
+    "closing_price": {
+        "volume_ratio_max": 0.5,
+        "high_change_min": 0.12,
+        "ma_period": 120,
+        "min_trading_value": 500_000_000,
+        "excessive_spike": 0.25,
+    },
+    "breakout": {
+        "min_change_rate": 0.03,
+        "max_change_rate": 0.25,
+        "volume_ratio_min": 1.5,
+        "close_vs_high_min": 0.93,
+        "high_lookback": 20,
+        "min_trading_value": 500_000_000,
+    },
+}
+# 청산 기본값 (engine 소스 미러). levels: [(pnl_pct, sell_ratio)], 마지막은 잔여 전량.
+EXIT_DEFAULTS = {
+    "pullback": {"sl_pct": -0.04, "levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)]},
+    "closing_price": {"sl_pct": -0.05, "levels": [(0.05, 1.0)]},
+    "breakout": {"sl_pct": -0.05, "levels": [(0.05, 1.0)]},
+}
+STRATEGIES = ("pullback", "closing_price", "breakout")
+
+
+@dataclass
+class DailyCandle:
+    date: str
+    open: int
+    high: int
+    low: int
+    close: int
+    volume: int
+
+
+@dataclass
+class Trade:
+    strategy: str
+    stock_code: str
+    entry_date: str
+    entry_price: int
+    exit_date: str
+    exit_reason: str
+    gross_pct: float
+    net_pct: float
+    gap_pct: float
+
+
+def _parse_args(argv=None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
+    p.add_argument("--universe", type=int, default=200)
+    p.add_argument("--start", type=str, default=None)
+    p.add_argument("--end", type=str, default=None)
+    p.add_argument("--strategy", choices=(*STRATEGIES, "all"), default="all")
+    p.add_argument("--cost", type=float, default=ROUND_TRIP_COST_PCT)
+    p.add_argument("--mode", choices=("mock", "real"), default="real")
+    p.add_argument("--optimistic", action="store_true")
+    return p.parse_args(argv)
