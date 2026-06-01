@@ -385,3 +385,167 @@ def _parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--mode", choices=("mock", "real"), default="real")
     p.add_argument("--optimistic", action="store_true")
     return p.parse_args(argv)
+
+
+SWEEP_PARAMS = {
+    "pullback": [("high_change_max", [0.14, 0.16, 0.18, 0.25, 1.0]), ("high_change_min", [0.05, 0.07, 0.10, 0.12])],
+    "closing_price": [("high_change_min", [0.12, 0.15, 0.18, 0.20]), ("volume_ratio_max", [0.3, 0.5, 0.7, 1.0])],
+    "breakout": [
+        ("max_change_rate", [0.15, 0.20, 0.25]),
+        ("volume_ratio_min", [1.5, 2.0, 3.0]),
+        ("close_vs_high_min", [0.90, 0.93, 0.95]),
+    ],
+}
+SL_SWEEP = [-0.03, -0.04, -0.045, -0.05, -0.06, -0.08]
+_CONFIG_NAME = {
+    "pullback": "pullback_strategy",
+    "closing_price": "closing_price_strategy",
+    "breakout": "breakout_strategy",
+}
+
+
+async def load_live_config(strategy):
+    """라이브 strategy_config 에서 진입(config.scanner)/청산(exit_rules) 값을 로드.
+    실패·부재 시 ENTRY_DEFAULTS/EXIT_DEFAULTS(라이브 미러) 사용."""
+    entry = dict(ENTRY_DEFAULTS[strategy])
+    exit_cfg = dict(EXIT_DEFAULTS[strategy])
+    try:
+        from sqlalchemy import select
+
+        from app.common.database import async_session_factory
+        from app.domains.setting.models import StrategyConfig
+        from app.worker.trading.exit.parser import resolve_exit_config
+
+        async with async_session_factory() as db:
+            row = (
+                await db.execute(select(StrategyConfig).where(StrategyConfig.name == _CONFIG_NAME[strategy]))
+            ).scalar_one_or_none()
+        if row and isinstance(row.config, dict):
+            scanner = row.config.get("scanner", {})
+            for k in list(entry.keys()):
+                if k in scanner:
+                    entry[k] = scanner[k]
+            er = resolve_exit_config(row.config, strategy_type=strategy)
+            exit_cfg["sl_pct"] = er.stop_loss.pct
+            lv = [(p.pct, p.sell_ratio) for p in er.partial_take_profit.levels]
+            if lv:
+                if lv[-1][1] != 1.0:
+                    lv[-1] = (lv[-1][0], 1.0)
+                exit_cfg["levels"] = lv
+            else:
+                exit_cfg["levels"] = [(er.take_profit.pct, 1.0)]
+    except Exception as e:
+        print(f"# live config 로드 실패({strategy}), 기본값 사용: {e}", file=sys.stderr)
+    return entry, exit_cfg
+
+
+async def load_universe(limit):
+    from app.domains.stock.master_loader import load_stock_master
+
+    master = await load_stock_master()
+    kospi = sorted([s for s in master if s["market"] == "kospi"], key=lambda x: x["code"])
+    return kospi[:limit]
+
+
+async def fetch_candles(kis, code, start, end):
+    daily = await kis.get_daily_price_range(code, start_date=start, end_date=end, period="D")
+    rows = [
+        DailyCandle(
+            date=d.date, open=d.open_price, high=d.high_price, low=d.low_price, close=d.close_price, volume=d.volume
+        )
+        for d in daily
+        if d.close_price > 0
+    ]
+    rows.sort(key=lambda c: c.date)  # 오름차순(과거→최신)
+    return rows
+
+
+async def fetch_all_candles(kis, universe, start, end):
+    out = {}
+    for item in universe:
+        try:
+            rows = await fetch_candles(kis, item["code"], start, end)
+            if rows:
+                out[item["code"]] = rows
+        except Exception as e:
+            print(f"# fetch 실패 {item['code']}: {e}", file=sys.stderr)
+    return out
+
+
+def format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic):
+    L = []
+    mode = "OPTIMISTIC(상한)" if optimistic else "CONSERVATIVE(하한)"
+    L.append(f"\n===== {strategy} [{mode}] =====")
+    L.append(
+        f"[config] SL={exit_cfg['sl_pct']} levels={exit_cfg['levels']} "
+        f"entry={ {k: entry_cfg[k] for k in sorted(entry_cfg)} }"
+    )
+    b = baseline
+    L.append(
+        f"[베이스라인] N={b['n']} 승률={b['win_pct']:.1f}% "
+        f"평균net={b['avg_net'] * 100:+.3f}% 순손익={b['sum_net_krw']:,}원 청산={b['reasons']}"
+    )
+    for param, rows in sweeps:
+        L.append(f"\n[진입 스윕] {param}")
+        best = max((r for r in rows if r["n"] >= 20), key=lambda r: r["sum_net_krw"], default=None)
+        for r in rows:
+            star = " ★" if best and r["value"] == best["value"] else ""
+            L.append(
+                f"  {param}={r['value']}: N={r['n']} 승={r['win_pct']:.1f}% "
+                f"net평균={r['avg_net'] * 100:+.3f}% 합={r['sum_net_krw']:,}{star}"
+            )
+    L.append("\n[청산 SL 스윕] (SL 튜닝 효용 검증)")
+    for r in exit_sweep:
+        L.append(
+            f"  sl={r['value']}: N={r['n']} 승={r['win_pct']:.1f}% "
+            f"net평균={r['avg_net'] * 100:+.3f}% 합={r['sum_net_krw']:,}"
+        )
+    L.append(f"\n[갭다운 노출] N={gap['n']} 갭다운={gap['gap_down_pct']:.1f}% 버킷={gap['buckets']}")
+    return "\n".join(L)
+
+
+async def run_strategy(strategy, candles_by_code, cost, optimistic):
+    entry_cfg, exit_cfg = await load_live_config(strategy)
+    baseline = summarize(run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic))
+    sweeps = [
+        (param, sweep_entry(strategy, candles_by_code, entry_cfg, exit_cfg, param, vals, cost, optimistic))
+        for param, vals in SWEEP_PARAMS[strategy]
+    ]
+    exit_sweep = sweep_exit(strategy, candles_by_code, entry_cfg, exit_cfg, "sl_pct", SL_SWEEP, cost, optimistic)
+    gap = gap_distribution(run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic))
+    return format_report(strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic)
+
+
+async def main():
+    import app.bootstrap  # noqa: F401
+    from redis.asyncio import from_url
+
+    from app.external.kis.auth import KisAuth
+    from app.external.kis.domestic_stock import KisDomesticStock
+    from app.external.kis.rest_client import KisRestClient
+
+    args = _parse_args()
+    end = args.end or datetime.now().strftime("%Y%m%d")
+    start = args.start or (datetime.strptime(end, "%Y%m%d") - timedelta(days=730)).strftime("%Y%m%d")
+    strategies = STRATEGIES if args.strategy == "all" else (args.strategy,)
+
+    redis_client = from_url(os.getenv("REDIS_URL", "redis://auto-stock-redis:6379/0"), decode_responses=True)
+    kis = KisDomesticStock(KisRestClient(KisAuth(redis_client=redis_client, mode=args.mode)))
+
+    universe = await load_universe(args.universe)
+    print(f"# 유니버스={len(universe)} 기간={start}~{end} 비용={args.cost} optimistic={args.optimistic}")
+    candles_by_code = await fetch_all_candles(kis, universe, start, end)
+    print(f"# 캔들 확보 종목={len(candles_by_code)}")
+
+    for st in strategies:
+        print(await run_strategy(st, candles_by_code, args.cost, args.optimistic))
+
+    print(
+        "\n# 한계: 청산=익일 단일바 근사(갭 정확/장중 SL우선 보수/타임아웃=시가). "
+        "절대 P&L 하한, 상대 비교 유효. 유니버스=마스터 상위N(과거 rank 부재). "
+        "동일 데이터 임계값 탐색 → 과적합, forward 확인 전 운영 금지."
+    )
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
