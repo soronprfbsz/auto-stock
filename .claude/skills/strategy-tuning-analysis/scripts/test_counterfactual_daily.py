@@ -2,9 +2,7 @@ import importlib.util
 import pathlib
 import sys
 
-spec = importlib.util.spec_from_file_location(
-    "cfd", pathlib.Path(__file__).with_name("counterfactual_daily.py")
-)
+spec = importlib.util.spec_from_file_location("cfd", pathlib.Path(__file__).with_name("counterfactual_daily.py"))
 cfd = importlib.util.module_from_spec(spec)
 sys.modules["cfd"] = cfd
 spec.loader.exec_module(cfd)
@@ -16,7 +14,7 @@ def C(date, o, h, low, c, v):  # DailyCandle 헬퍼
 
 def test_module_loads_and_constants():
     assert cfd.STRATEGIES == ("pullback", "closing_price", "breakout")
-    assert cfd.EXIT_DEFAULTS["pullback"]["sl_pct"] == -0.04
+    assert cfd.EXIT_DEFAULTS["pullback"]["sl_pct"] == -0.045
     assert cfd._parse_args(["--strategy", "pullback"]).strategy == "pullback"
 
 
@@ -29,9 +27,7 @@ def test_indicators_basic():
     s = _mk_series(25)
     # 오늘(i=24): 고가 11000, 종가 10500, 거래량 2000, 전일종가 10000
     s[24] = C("20260125", 10200, 11000, 10100, 10500, 2000)
-    ind = cfd.compute_indicators(
-        s, 24, ma_windows=(5, 20), bb_period=20, high_lookback=20
-    )
+    ind = cfd.compute_indicators(s, 24, ma_windows=(5, 20), bb_period=20, high_lookback=20)
     assert round(ind["high_change_pct"], 4) == 0.1  # (11000-10000)/10000
     assert round(ind["pullback_pct"], 6) == round((11000 - 10500) / 11000, 6)
     assert round(ind["change_rate"], 4) == 0.05  # (10500-10000)/10000
@@ -46,10 +42,7 @@ def test_indicators_basic():
 
 def test_indicators_insufficient_history_returns_none():
     s = _mk_series(10)
-    assert (
-        cfd.compute_indicators(s, 5, ma_windows=(120,), bb_period=20, high_lookback=20)
-        is None
-    )
+    assert cfd.compute_indicators(s, 5, ma_windows=(120,), bb_period=20, high_lookback=20) is None
 
 
 def _entry_series():
@@ -62,13 +55,11 @@ def test_entry_pullback_pass_and_boundary():
     s = _entry_series()
     cfg = cfd.ENTRY_DEFAULTS["pullback"]
     # 고가 11500(+15%), 종가 10500(눌림 (11500-10500)/11500=8.7% in[5,10]), close>MA5,MA20
-    s[20] = C("d20", 10300, 11500, 10200, 10500, 10_000_000)
+    s[20] = C("d20", 10300, 11500, 10200, 10500, 15_000_000)
     ok, snap = cfd.entry_pullback(s, 20, cfg)
     assert ok is True
     # 눌림 과다(고가 대비 -12%) → reject
-    s[20] = C(
-        "d20", 10300, 12000, 10000, 10560, 10_000_000
-    )  # pullback=(12000-10560)/12000=12%
+    s[20] = C("d20", 10300, 12000, 10000, 10560, 10_000_000)  # pullback=(12000-10560)/12000=12%
     ok2, _ = cfd.entry_pullback(s, 20, cfg)
     assert ok2 is False
 
@@ -85,6 +76,16 @@ def test_entry_closing_high_change_boundary():
     # excessive_spike: high_change 0.26 → reject
     s[20] = C("d20", 10100, int(10000 * 1.26), 10050, 10500, 4_000_000)
     assert cfd.entry_closing(s, 20, cfg)[0] is False
+
+
+def test_entry_pullback_score_gate():
+    # 모든 하드게이트 통과하나 score≈27 < 50 → score 게이트로 차단
+    s = _entry_series()
+    s[20] = C("d20", 10100, 11060, 10050, 10500, 5_700_000)
+    assert cfd.entry_pullback(s, 20, cfd.ENTRY_DEFAULTS["pullback"])[0] is False
+    # min_score=0 으로 낮추면 통과 → 차단 사유가 score 게이트임을 입증
+    low = dict(cfd.ENTRY_DEFAULTS["pullback"], min_score=0.0)
+    assert cfd.entry_pullback(s, 20, low)[0] is True
 
 
 def test_entry_breakout_change_rate_and_breakout_boundary():

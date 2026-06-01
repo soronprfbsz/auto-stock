@@ -36,39 +36,41 @@ if "/app" not in sys.path:
 CAPITAL_PER_TRADE = 2_000_000
 ROUND_TRIP_COST_PCT = 0.0033
 
-# 진입 게이트 기본값 (스캐너 소스 미러)
+# 진입 게이트 기본값 = 라이브 strategy_config 운영값 미러 (2026-06-01 조회).
+# 진입은 config.scanner.*, 청산은 config.exit_rules.* 에 중첩 저장됨. 코드 하드 기본값과 다름.
 ENTRY_DEFAULTS = {
     "pullback": {
-        "high_change_min": 0.10,
-        "high_change_max": 1.0,
+        "high_change_min": 0.07,
+        "high_change_max": 0.18,
         "pullback_min": 0.05,
         "pullback_max": 0.10,
-        "min_trading_value": 100_000_000_000,
+        "min_trading_value": 50_000_000_000,
         "ma_short": 5,
         "ma_long": 20,
         "max_bearish_candles": 3,
+        "min_score": 50.0,
     },
     "closing_price": {
-        "volume_ratio_max": 0.5,
+        "volume_ratio_max": 1.0,
         "high_change_min": 0.12,
-        "ma_period": 120,
-        "min_trading_value": 500_000_000,
+        "ma_period": 20,
+        "min_trading_value": 30_000_000_000,
         "excessive_spike": 0.25,
     },
     "breakout": {
         "min_change_rate": 0.03,
         "max_change_rate": 0.25,
         "volume_ratio_min": 1.5,
-        "close_vs_high_min": 0.93,
+        "close_vs_high_min": 0.95,
         "high_lookback": 20,
-        "min_trading_value": 500_000_000,
+        "min_trading_value": 50_000_000_000,
     },
 }
-# 청산 기본값 (engine 소스 미러). levels: [(pnl_pct, sell_ratio)], 마지막은 잔여 전량.
+# 청산 기본값 = 라이브 exit_rules 미러. levels: [(pnl_pct, sell_ratio)], 마지막은 잔여 전량.
 EXIT_DEFAULTS = {
-    "pullback": {"sl_pct": -0.04, "levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)]},
+    "pullback": {"sl_pct": -0.045, "levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)]},
     "closing_price": {"sl_pct": -0.05, "levels": [(0.05, 1.0)]},
-    "breakout": {"sl_pct": -0.05, "levels": [(0.05, 1.0)]},
+    "breakout": {"sl_pct": -0.03, "levels": [(0.05, 0.5), (0.10, 1.0)]},
 }
 STRATEGIES = ("pullback", "closing_price", "breakout")
 
@@ -100,9 +102,7 @@ def _mean(xs) -> float:
     return sum(xs) / len(xs)
 
 
-def compute_indicators(
-    candles, i, *, ma_windows=(5, 20), bb_period=20, high_lookback=20
-):
+def compute_indicators(candles, i, *, ma_windows=(5, 20), bb_period=20, high_lookback=20):
     """candles[i] 진입일 기준 지표. lookback 부족 시 None.
     candles 는 날짜 오름차순. MA/고가/BB 는 직전 N봉(당일 제외) = candles[i-N:i].
     """
@@ -117,9 +117,7 @@ def compute_indicators(
         "high_change_pct": (today.high - prev_close) / prev_close,
         "pullback_pct": (today.high - today.close) / today.high,
         "change_rate": (today.close - prev_close) / prev_close,
-        "volume_ratio": (today.volume / candles[i - 1].volume)
-        if candles[i - 1].volume > 0
-        else 0.0,
+        "volume_ratio": (today.volume / candles[i - 1].volume) if candles[i - 1].volume > 0 else 0.0,
         "close_vs_high": today.close / today.high,
         "trading_value": today.close * today.volume,
         "bearish5": sum(1 for p in candles[i - 5 : i] if p.close < p.open),
@@ -132,6 +130,16 @@ def compute_indicators(
     ind["bb_lower"] = bb_mid - 2.0 * bb_std
     ind["high_lookback_max"] = max(p.high for p in candles[i - high_lookback : i])
     return ind
+
+
+def _pullback_score(hc, pb, tv, cfg):
+    """라이브 pullback 스캐너 점수 (scanner.py 305-313 미러)."""
+    high_score = min(30, (hc - cfg["high_change_min"]) / 0.10 * 30)
+    optimal = (cfg["pullback_min"] + cfg["pullback_max"]) / 2
+    dev = abs(pb - optimal)
+    pullback_score = max(0, 30 - dev / optimal * 30)
+    value_score = min(40, (tv / 1e11 - 1) / 4 * 40)
+    return high_score + pullback_score + value_score
 
 
 def entry_pullback(candles, i, cfg):
@@ -156,6 +164,8 @@ def entry_pullback(candles, i, cfg):
         return False, {}
     if ind["bearish5"] > cfg["max_bearish_candles"]:
         return False, {}
+    if _pullback_score(hc, pb, ind["trading_value"], cfg) < cfg.get("min_score", 0.0):
+        return False, {}
     return True, {
         "high_change_pct": hc,
         "pullback_pct": pb,
@@ -165,9 +175,7 @@ def entry_pullback(candles, i, cfg):
 
 def entry_closing(candles, i, cfg):
     mp = cfg["ma_period"]
-    ind = compute_indicators(
-        candles, i, ma_windows=(mp,), bb_period=20, high_lookback=20
-    )
+    ind = compute_indicators(candles, i, ma_windows=(mp,), bb_period=20, high_lookback=20)
     if ind is None:
         return False, {}
     close = candles[i].close
