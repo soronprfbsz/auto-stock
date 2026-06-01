@@ -96,6 +96,44 @@ class Trade:
     gap_pct: float
 
 
+def _mean(xs) -> float:
+    return sum(xs) / len(xs)
+
+
+def compute_indicators(
+    candles, i, *, ma_windows=(5, 20), bb_period=20, high_lookback=20
+):
+    """candles[i] 진입일 기준 지표. lookback 부족 시 None.
+    candles 는 날짜 오름차순. MA/고가/BB 는 직전 N봉(당일 제외) = candles[i-N:i].
+    """
+    need = max(*ma_windows, bb_period, high_lookback, 1)
+    if i < need or i < 1:
+        return None
+    today = candles[i]
+    prev_close = candles[i - 1].close
+    if prev_close <= 0 or today.high <= 0 or today.close <= 0:
+        return None
+    ind = {
+        "high_change_pct": (today.high - prev_close) / prev_close,
+        "pullback_pct": (today.high - today.close) / today.high,
+        "change_rate": (today.close - prev_close) / prev_close,
+        "volume_ratio": (today.volume / candles[i - 1].volume)
+        if candles[i - 1].volume > 0
+        else 0.0,
+        "close_vs_high": today.close / today.high,
+        "trading_value": today.close * today.volume,
+        "bearish5": sum(1 for p in candles[i - 5 : i] if p.close < p.open),
+    }
+    for w in ma_windows:
+        ind[f"ma{w}"] = _mean([p.close for p in candles[i - w : i]])
+    bb_closes = [p.close for p in candles[i - bb_period : i]]
+    bb_mid = _mean(bb_closes)
+    bb_std = math.sqrt(_mean([(c - bb_mid) ** 2 for c in bb_closes]))
+    ind["bb_lower"] = bb_mid - 2.0 * bb_std
+    ind["high_lookback_max"] = max(p.high for p in candles[i - high_lookback : i])
+    return ind
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)
