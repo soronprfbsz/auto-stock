@@ -134,6 +134,99 @@ def compute_indicators(
     return ind
 
 
+def entry_pullback(candles, i, cfg):
+    ind = compute_indicators(
+        candles,
+        i,
+        ma_windows=(cfg["ma_short"], cfg["ma_long"]),
+        bb_period=20,
+        high_lookback=20,
+    )
+    if ind is None:
+        return False, {}
+    close = candles[i].close
+    hc, pb = ind["high_change_pct"], ind["pullback_pct"]
+    if ind["trading_value"] < cfg["min_trading_value"]:
+        return False, {}
+    if not (cfg["high_change_min"] <= hc <= cfg["high_change_max"]):
+        return False, {}
+    if not (cfg["pullback_min"] <= pb <= cfg["pullback_max"]):
+        return False, {}
+    if close <= ind[f"ma{cfg['ma_long']}"] or close <= ind[f"ma{cfg['ma_short']}"]:
+        return False, {}
+    if ind["bearish5"] > cfg["max_bearish_candles"]:
+        return False, {}
+    return True, {
+        "high_change_pct": hc,
+        "pullback_pct": pb,
+        "trading_value": ind["trading_value"],
+    }
+
+
+def entry_closing(candles, i, cfg):
+    mp = cfg["ma_period"]
+    ind = compute_indicators(
+        candles, i, ma_windows=(mp,), bb_period=20, high_lookback=20
+    )
+    if ind is None:
+        return False, {}
+    close = candles[i].close
+    hc, vr = ind["high_change_pct"], ind["volume_ratio"]
+    if ind["trading_value"] < cfg["min_trading_value"]:
+        return False, {}
+    if vr > cfg["volume_ratio_max"]:
+        return False, {}
+    if hc < cfg["high_change_min"]:
+        return False, {}
+    if close <= ind[f"ma{mp}"]:
+        return False, {}
+    if hc >= cfg["excessive_spike"]:
+        return False, {}
+    return True, {
+        "high_change_pct": hc,
+        "volume_ratio": vr,
+        "trading_value": ind["trading_value"],
+    }
+
+
+def entry_breakout(candles, i, cfg):
+    ind = compute_indicators(
+        candles,
+        i,
+        ma_windows=(20,),
+        bb_period=20,
+        high_lookback=cfg["high_lookback"],
+    )
+    if ind is None:
+        return False, {}
+    today = candles[i]
+    cr, vr = ind["change_rate"], ind["volume_ratio"]
+    cvh = ind["close_vs_high"]
+    if ind["trading_value"] < cfg["min_trading_value"]:
+        return False, {}
+    if cr < cfg["min_change_rate"] or cr >= cfg["max_change_rate"]:
+        return False, {}
+    if vr < cfg["volume_ratio_min"]:
+        return False, {}
+    if today.high < ind["high_lookback_max"]:
+        return False, {}
+    if cvh < cfg["close_vs_high_min"]:
+        return False, {}
+    return True, {
+        "change_rate": cr,
+        "volume_ratio": vr,
+        "close_vs_high": cvh,
+        "trading_value": ind["trading_value"],
+    }
+
+
+ENTRY_FUNCS = {
+    "pullback": entry_pullback,
+    "closing_price": entry_closing,
+    "breakout": entry_breakout,
+}
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)

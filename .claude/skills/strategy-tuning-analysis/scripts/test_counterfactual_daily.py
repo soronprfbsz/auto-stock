@@ -50,3 +50,52 @@ def test_indicators_insufficient_history_returns_none():
         cfd.compute_indicators(s, 5, ma_windows=(120,), bb_period=20, high_lookback=20)
         is None
     )
+
+
+def _entry_series():
+    # 직전 20봉 종가 10000(평탄), 거래량 1e7 → 오늘만 조작
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
+    return s
+
+
+def test_entry_pullback_pass_and_boundary():
+    s = _entry_series()
+    cfg = cfd.ENTRY_DEFAULTS["pullback"]
+    # 고가 11500(+15%), 종가 10500(눌림 (11500-10500)/11500=8.7% in[5,10]), close>MA5,MA20
+    s[20] = C("d20", 10300, 11500, 10200, 10500, 10_000_000)
+    ok, snap = cfd.entry_pullback(s, 20, cfg)
+    assert ok is True
+    # 눌림 과다(고가 대비 -12%) → reject
+    s[20] = C(
+        "d20", 10300, 12000, 10000, 10560, 10_000_000
+    )  # pullback=(12000-10560)/12000=12%
+    ok2, _ = cfd.entry_pullback(s, 20, cfg)
+    assert ok2 is False
+
+
+def test_entry_closing_high_change_boundary():
+    s = _entry_series()
+    cfg = dict(cfd.ENTRY_DEFAULTS["closing_price"], ma_period=20)  # 테스트는 20봉만
+    # vol_ratio ≤0.5: 오늘 거래량 = 전일*0.4. high_change 0.119 < 0.12 → reject
+    s[20] = C("d20", 10100, int(10000 * 1.119), 10050, 10500, 4_000_000)
+    assert cfd.entry_closing(s, 20, cfg)[0] is False
+    # high_change 0.13 ≥0.12, close>MA20, vol_ratio 0.4, hc<0.25 → pass
+    s[20] = C("d20", 10100, int(10000 * 1.13), 10050, 10500, 4_000_000)
+    assert cfd.entry_closing(s, 20, cfg)[0] is True
+    # excessive_spike: high_change 0.26 → reject
+    s[20] = C("d20", 10100, int(10000 * 1.26), 10050, 10500, 4_000_000)
+    assert cfd.entry_closing(s, 20, cfg)[0] is False
+
+
+def test_entry_breakout_change_rate_and_breakout_boundary():
+    s = _entry_series()
+    cfg = dict(cfd.ENTRY_DEFAULTS["breakout"], high_lookback=20)
+    # change_rate 0.05, vol_ratio 2.0, today_high 10600≥직전20최고 10000, close/high=10500/10600=0.991≥0.93
+    s[20] = C("d20", 10100, 10600, 10050, 10500, 20_000_000)
+    assert cfd.entry_breakout(s, 20, cfg)[0] is True
+    # change_rate 0.26 ≥0.25 → reject
+    s[20] = C("d20", 10100, 13000, 10050, 12600, 20_000_000)
+    assert cfd.entry_breakout(s, 20, cfg)[0] is False
+    # weak close: close/high 0.90 <0.93 → reject (change_rate 0.05 충족)
+    s[20] = C("d20", 10100, 11667, 10050, 10500, 20_000_000)  # 10500/11667≈0.90
+    assert cfd.entry_breakout(s, 20, cfg)[0] is False
