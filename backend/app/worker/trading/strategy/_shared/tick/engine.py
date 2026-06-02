@@ -481,7 +481,16 @@ class TickEngine(EngineBase):
             self._tick_circuit_breaker.record_sell(stock_code)
 
     async def _dump_blacklist_snapshot(self) -> None:
-        """블랙리스트 상태를 Redis에 기록 (API가 UI에 노출)."""
+        """블랙리스트 상태를 Redis에 기록 (API가 UI에 노출).
+
+        이 메서드는 tick 루프에서 60초마다 호출되는 사실상 유일한 주기적 heartbeat다.
+        거래일 롤오버 reset(_reset_intraday_state_if_needed)이 진입평가/청산 이벤트
+        경로에서만 호출되던 탓에, 신규일에 후보가 전부 사전게이트에서 차단되면
+        (진입평가 미도달) 전일 loss-streak·blocked 상태가 초기화되지 않은 채 fresh
+        timestamp로 계속 publish됐다(2026-06-02 발견). 주기 heartbeat에서 롤오버를
+        먼저 체크해 신규일 첫 tick에 전일 상태가 비워지도록 한다(가드 있어 기동 직후엔 보존).
+        """
+        self._reset_intraday_state_if_needed()
         if not self._redis:
             return
         import json

@@ -1,7 +1,7 @@
 import time
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from app.common.market.timezone import KST
 from app.worker.trading.strategy._shared.tick.engine import TickEngine
@@ -119,6 +119,27 @@ def test_reset_intraday_state_clears_on_genuine_new_day():
     engine._reset_intraday_state_if_needed()
 
     assert cb.can_enter("034220") is True  # 새 날 → 초기화됨
+
+
+async def test_dump_blacklist_snapshot_resets_stale_state_on_new_day():
+    """per-cycle heartbeat(블랙리스트 publish)가 거래일 롤오버를 감지해 전일 상태를 초기화한다.
+
+    회귀(2026-06-02): 롤오버 reset이 진입평가/청산 이벤트 경로에서만 호출돼, 신규일에
+    후보가 전부 사전게이트에서 차단되면(진입평가 미도달) 전일 loss-streak가 초기화되지
+    않은 채 fresh timestamp로 계속 publish됐다. 60초마다 도는 유일한 주기 경로인
+    _dump_blacklist_snapshot 가 롤오버를 먼저 체크해야 한다.
+    """
+    engine = _build_engine()
+    engine._redis = AsyncMock()
+    cb = engine._tick_circuit_breaker
+    engine._reset_intraday_state_if_needed()  # 첫 호출 = 오늘 날짜 스탬프
+    cb.record_loss("034220")  # 전일 손절 1회 (streak=1, cooldown 없음)
+    assert cb.loss_streak_snapshot() == [{"stock_code": "034220", "loss_count": 1}]
+
+    engine._state_date = "2020-01-01"  # 전일로 강제 → 새 거래일 롤오버
+    await engine._dump_blacklist_snapshot()  # 주기 heartbeat가 롤오버 감지·초기화해야
+
+    assert cb.loss_streak_snapshot() == []
 
 
 def _holding(stock_code: str, qty: int = 100, price: int = 10000, created_at: datetime | None = None):
