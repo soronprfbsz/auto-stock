@@ -1,5 +1,6 @@
 import pytest
 
+from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.domains.screener.filters.price_momentum import PriceMomentumFilter
 from app.domains.screener.filters.volume_spike import VolumeSpikeFilter
 from app.domains.screener.services import StockScreener
@@ -51,6 +52,43 @@ def test_momentum_filter_rejects_too_low_change():
     assert f.passes(_make_rank_item(change_rate=1.0)) is False
 
 
+def test_derivative_filter_keeps_plain_stock():
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="005930", stock_name="삼성전자")) is True
+
+
+def test_derivative_filter_keeps_plain_index_etf():
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="069500", stock_name="KODEX 200")) is True
+
+
+def test_derivative_filter_rejects_non_numeric_code():
+    # ELW/ETN/신주인수권 등 — 0197X0 은 오늘 "파생ETF 거래 불가"로 주문 거부된 코드
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="0197X0", stock_name="어떤 ETN")) is False
+
+
+def test_derivative_filter_rejects_q_prefixed_code():
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="Q530107", stock_name="뭔가")) is False
+
+
+def test_derivative_filter_rejects_leverage_name():
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="122630", stock_name="KODEX 레버리지")) is False
+
+
+def test_derivative_filter_rejects_inverse_futures_name():
+    # 252670 — 순수 숫자 코드지만 파생ETF (선물/인버스/2X)
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="252670", stock_name="KODEX 200선물인버스2X")) is False
+
+
+def test_derivative_filter_rejects_etn_name():
+    f = DerivativeEtfFilter()
+    assert f.passes(_make_rank_item(stock_code="530031", stock_name="삼성 레버리지 원유선물 ETN")) is False
+
+
 class FakeKis:
     def __init__(self, trading_value=500_000_000, ask=1005, bid=1000, change_rate=2.5, volume_change_rate=200.0):
         self._trading_value = trading_value
@@ -62,7 +100,14 @@ class FakeKis:
         self.asking_calls = 0
 
     async def get_volume_rank(self):
-        return [_make_rank_item(stock_code="005930", current_price=1000, change_rate=self._change_rate, volume_change_rate=self._volume_change_rate)]
+        return [
+            _make_rank_item(
+                stock_code="005930",
+                current_price=1000,
+                change_rate=self._change_rate,
+                volume_change_rate=self._volume_change_rate,
+            )
+        ]
 
     async def get_change_rank(self):
         return []
@@ -96,7 +141,10 @@ async def test_screener_filters_wide_spread():
 
 @pytest.mark.asyncio
 async def test_screener_keeps_liquid_tight_spread_candidate():
-    screener = StockScreener(FakeKis(trading_value=500_000_000, ask=1010, bid=1000), {"min_trading_value": 300_000_000, "max_spread_pct": 0.015})
+    screener = StockScreener(
+        FakeKis(trading_value=500_000_000, ask=1010, bid=1000),
+        {"min_trading_value": 300_000_000, "max_spread_pct": 0.015},
+    )
 
     items = await screener.screen_once()
 
@@ -185,6 +233,20 @@ async def test_screener_preserves_previous_candidates_on_temporary_quality_failu
 
     assert len(initial) == 1
     assert preserved == initial
+
+
+class DerivativeRankKis(FakeKis):
+    async def get_volume_rank(self):
+        return [_make_rank_item(stock_code="0197X0", stock_name="어떤 ETN", current_price=1000)]
+
+
+@pytest.mark.asyncio
+async def test_screener_excludes_derivative_etf_before_quality_check():
+    screener = StockScreener(DerivativeRankKis(trading_value=500_000_000, ask=1010, bid=1000))
+
+    items = await screener.screen_once()
+
+    assert items == []
 
 
 @pytest.mark.asyncio

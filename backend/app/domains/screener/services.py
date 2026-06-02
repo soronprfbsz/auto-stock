@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import structlog
 
 from app.domains.screener.filters.base import ScreenerFilterBase
+from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.domains.screener.filters.price_momentum import PriceMomentumFilter
 from app.domains.screener.filters.volume_spike import VolumeSpikeFilter
 from app.external.kis.domestic_stock import KisDomesticStock
@@ -33,6 +34,7 @@ class StockScreener:
         self._quality_cache_ttl_sec: int = cfg.get("quality_cache_ttl_sec", 180)
         self._candidate_retention_sec: int = cfg.get("candidate_retention_sec", 300)
         self._filters: list[ScreenerFilterBase] = [
+            DerivativeEtfFilter(),
             VolumeSpikeFilter(min_volume_change_rate=cfg.get("min_volume_change_rate", 100.0)),
             PriceMomentumFilter(
                 min_change_rate=cfg.get("min_change_rate", 2.0),
