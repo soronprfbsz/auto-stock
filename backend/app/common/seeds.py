@@ -649,7 +649,7 @@ SEED_CONFIGS = [
                 "max_entry_hhmm": 1100,  # KST 11:00 이후 진입 차단 (백테스트 hour≤10 = 09:00~10:59)
                 "range_bottom_threshold": 0.25,  # 레인지 하단 25% 이내
                 "entry_mode": "range_and_vwap",  # 레인지하단 AND 당일 VWAP 근처 (둘 다 필수, 확인신호 불요)
-                "vwap_max_gap_pct": 0.002,  # 현재가 ≤ 당일 VWAP×1.002 (백테스트 vwap_day_gap ≤ +0.2%)
+                "vwap_max_gap_pct": -0.005,  # 현재가 ≤ 당일 VWAP×0.995 (VWAP 0.5%↓ 진입만 — cf N=1323 단조반전 -0.47→+0.84/335건, 2026-06-04)
             },
             # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
             # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.
