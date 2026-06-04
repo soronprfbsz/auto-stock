@@ -48,10 +48,10 @@ from app.domains.stock.master_loader import load_stock_master  # noqa: E402
 from app.external.kis.auth import KisAuth  # noqa: E402
 from app.external.kis.domestic_stock import KisDomesticStock  # noqa: E402
 from app.external.kis.rest_client import KisRestClient  # noqa: E402
-from app.worker.trading.strategy.scalping.indicators.bollinger import (
+from app.worker.trading.strategy._shared.indicators.bollinger import (
     BollingerBandIndicator,
 )  # noqa: E402
-from app.worker.trading.strategy.scalping.indicators.rsi import RsiIndicator  # noqa: E402
+from app.worker.trading.strategy._shared.indicators.rsi import RsiIndicator  # noqa: E402
 
 logger = structlog.get_logger(__name__)
 
