@@ -23,6 +23,7 @@ from app.worker.trading.strategy._shared.tick.tick_evaluator import (
     RANGE_BOTTOM_BID_WALL_RATIO_MIN,
     RANGE_BOTTOM_BUY_RATIO_MIN,
     RANGE_BOTTOM_OB_TREND_MIN,
+    RANGE_BOTTOM_RECENT_FALL_60S_PCT,
     RANGE_BOTTOM_RECENT_FALL_PCT,
     RANGE_BOTTOM_STRENGTH_FADE_RATIO,
     TickEventEvaluator,
@@ -202,6 +203,44 @@ def test_stabilized_passes():
     block = e._check_range_bottom_macro_gates("005930", 999)
     # price_change_rate(15s) = (999-1000)/1000 = -0.1% ≥ -0.3% → 통과
     assert block is None or "still_falling" not in block
+
+
+# ── C2. 60초 추가 하락 게이트 (완만한 falling-knife) ──
+
+
+def test_still_falling_60s_blocks():
+    """60s -1.3% 급락(완만한 칼날)이나 최근 15s는 안정 → 60s 게이트가 차단.
+
+    한켐(2026-06-08): vwap_gap 통과했으나 60s에 걸쳐 -1.33% 하락 중 진입 → 즉시 손절.
+    15s 게이트(-0.7%)는 매 구간 ~-0.33%라 못 잡고, 60s 게이트만 잡는다.
+    """
+    e = TickEventEvaluator()
+    # baseline 앞부분(~60~50s 전) 1000, 이후 987 → 60s 변화 -1.3%, 15s 변화 0%.
+    # 앞 10틱을 1000으로 둬 60s 경계 틱이 now 미세 진행으로 잘려도 window[0]=1000 유지.
+    w = _seed_window(
+        prices_15s=[987] * 15,
+        prices_baseline=[1000] * 10 + [987] * 35,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 987)
+    assert block is not None
+    assert "still_falling_60s" in block
+
+
+def test_still_falling_60s_mild_passes():
+    """60s -0.5% 완만 하락 → 60s 게이트 통과(임계 -1.0% 미달)."""
+    e = TickEventEvaluator()
+    w = _seed_window(
+        prices_15s=[987] * 15,
+        prices_baseline=[992] * 10 + [987] * 35,
+        strength_15s=[100.0] * 15,
+        strength_baseline=[100.0] * 45,
+    )
+    e._tick_windows["005930"] = w
+    block = e._check_range_bottom_macro_gates("005930", 987)
+    assert block is None or "still_falling_60s" not in block
 
 
 # ── D. 매수/매도 체결량 분리 (trade_sign) ──
@@ -418,6 +457,7 @@ def test_constants_match_intended_values():
     assert RANGE_BOTTOM_BEARISH_CANDLES == 2
     assert RANGE_BOTTOM_STRENGTH_FADE_RATIO == 0.7
     assert RANGE_BOTTOM_RECENT_FALL_PCT == 0.7  # percent. 2026-05-15 분석: 임계값 근처 노이즈 차단 다수 → 0.5 → 0.7
+    assert RANGE_BOTTOM_RECENT_FALL_60S_PCT == 1.0  # percent. 2026-06-08 한켐 falling-knife (cf N=169 보수값)
     assert RANGE_BOTTOM_BUY_RATIO_MIN == 0.30  # 2026-05-15 분석: 0.30~0.35 노이즈 차단 다수 → 0.35 → 0.30
     assert RANGE_BOTTOM_OB_TREND_MIN == 0.7
     assert RANGE_BOTTOM_BID_WALL_RATIO_MIN == 0.5

@@ -123,6 +123,9 @@ RANGE_BOTTOM_BEARISH_CANDLES = 2  # 직전 5분봉 N개 연속 음봉이면 신�
 RANGE_BOTTOM_STRENGTH_FADE_RATIO = 0.7  # 최근 15s 체결강도 < 60s 평균 × 이 비율 → 차단 (매수세 회복 안 함)
 RANGE_BOTTOM_RECENT_FALL_PCT = 0.7  # 최근 15s 가격 변화 < -이 % → 차단 (바닥 안정화 안 함, 추가 하락 중)
 # 0.3 → 0.5 → 0.7 완화 (2026-05-15: -0.54/-0.55/-0.56/-0.61% 등 임계값 살짝 넘는 노이즈 차단 다수)
+RANGE_BOTTOM_RECENT_FALL_60S_PCT = 1.0  # 최근 60s 가격 변화 < -이 % → 차단 (완만한 falling-knife)
+# 15s 게이트는 매 구간 ~-0.33%인 완만한 칼날(60s에 -1%+)을 놓침. 2026-06-08 한켐(457370):
+# vwap_gap=-0.55% 통과했으나 60s -1.33% 급락 중 진입 → 즉시 -2% 손절. cf(N=169) 보수값 -1.0%.
 
 # A — trade_sign 기반 매수/매도 체결량 분리 (마하세븐 "매수세 우위 확인")
 # 1차 눌림이면 바닥 부근에서 매수 체결 비율이 회복 (≥ 35%). distribution 이면 매도가 우위.
@@ -528,6 +531,12 @@ class TickEventEvaluator:
         recent_change_pct = window.price_change_rate(15.0)
         if recent_change_pct < -RANGE_BOTTOM_RECENT_FALL_PCT:
             return f"still_falling(15s_change={recent_change_pct:.2f}%<-{RANGE_BOTTOM_RECENT_FALL_PCT:.1f}%)"
+
+        # C2. 60초 추가 하락 체크 — 15s 윈도우는 완만한 칼날(60s에 걸친 -1%+ 하락, 매 15s는 ~-0.3%)을
+        # 놓친다. 60s 누적 하락이 크면 1차 눌림이 아니라 추세 하락 중 → 차단.
+        recent_change_60s = window.price_change_rate(60.0)
+        if recent_change_60s < -RANGE_BOTTOM_RECENT_FALL_60S_PCT:
+            return f"still_falling_60s(60s_change={recent_change_60s:.2f}%<-{RANGE_BOTTOM_RECENT_FALL_60S_PCT:.1f}%)"
 
         # D. 매수/매도 체결량 분리 — 매수세 회복 직접 측정 (마하세븐 "매수세 우위")
         # 1차 눌림이면 바닥 부근에서 매수 체결 비율 회복 (≥ 35%).
