@@ -45,7 +45,8 @@
 |---|---|---|---|---|
 | scalping_vwap | **누락 3키 복원** (`max_daily_losses_per_stock`·`post_sell_cooldown_sec`·`trend_gate_warmup_min`) | ④수정 | config 재확인 결과 **3키 전부 존재**(=2/300/30). 05-29 "누락" 상태 해소됨 | **완료** |
 | scalping_vwap | **종목당 일일캡** `max_daily_entries_per_stock` 3→1 | ④수정 | config=1 확인. [R] 순번 단조 하락과 정합. enforcement는 forward 계속 관찰 | **배포됨-검증대기** |
-| scalping_vwap | **`tick_screening.vwap_max_gap_pct` 0.002 → -0.005**(VWAP 0.5%↓ 요구) | ②유의미 — **적용** | cf(N=1323) 단조 반전: baseline -0.47 → `≤-0.005` **+0.84(335건 52%)** → `≤-0.012` +0.61(134건 60%). 손절 출혈(stop_loss 10건)의 진입측 뿌리. 매핑 `tick_evaluator.py:1012`. **2026-06-04 적용**: DB UPDATE + seeds.py dd467fc | **적용됨-검증대기** |
+| scalping_vwap | **`tick_screening.vwap_max_gap_pct` 0.002 → -0.005**(VWAP 0.5%↓ 요구) | ②유의미 — **적용** | cf(N=1323) 단조 반전: baseline -0.47 → `≤-0.005` **+0.84(335건 52%)** → `≤-0.012` +0.61(134건 60%). 손절 출혈(stop_loss 10건)의 진입측 뿌리. 매핑 `tick_evaluator.py:1012`. **2026-06-04 적용**: DB UPDATE + seeds.py dd467fc. **2026-06-08 재확인: 실제 enforce는 06-05부터**(06-01~04 진입 대부분 vwap_gap>-0.005, 06-05부터 max_vg≤-0.005·초과 0 — 재시작 지연). 06-05~ 현체제 baseline 16건 win 52%·pnl≈본전 → 효과 정합, forward 계속 | **적용됨-검증대기(06-05 enforce 확인)** |
+| scalping_vwap | **falling-knife 60s 가드** — macro 게이트에 `recent_60s_pct < -1.0%` 차단(현 `still_falling`은 15s/-0.7%만 봄) | ③도입/②유의미 — **구현** | **2026-06-08 한켐(457370) 케이스 발단**: vwap_gap=-0.55%(통과)인데 recent_60s_pct=-1.33%(급락 중) 진입→즉시 -2% 손절, 직후 반등(+3.4%). cf(N=169): 급락 진입은 전 임계값 net 음수, 차단 시 kept_pnl 단조 개선(-0.70→-0.31). 현체제(N=16)도 방향 동일(-0.074→+0.02). **보수값 -1.0% 구현**(`RANGE_BOTTOM_RECENT_FALL_60S_PCT`, `tick_evaluator.py` C2 게이트 + 테스트 2건). 코드 상수=push 필요. **바운스확인 진입(반등후 매수)은 cf 기각**(비단조 과적합·진입가 개선 0) | **구현됨-배포대기(push)** |
 | scalping_vwap | `min_exec_strength`(strength_low) 80→완화 | ①헛수고? — **반증** | [GE] +0.330%는 막힌-틱 재마이닝(과적합), 현행 80 컷 자체가 미검증. forward+≠실현. `tick_screening.min_exec_strength=80` | **보류** — 80 컷부터 검증 |
 | daytrading | **`time_profit_lock` 14:00 익절 마감** | ③도입(배포 완료) | 라이브 활성 확인(config `{hour:14,is_enabled:true,min_pnl_pct:0}`, updated 06-01 16:41 KST). cf +3.94%p 재현되나 **효과가 23건 중 4건(2건 당일 in-sample·2건 방법론 무효)에 집중**, n=23 본전. '최선' 확정 말 것 | **배포됨-검증대기** |
 | daytrading | 트레일링 발동선 낮추기 | ②유지(변경금지) | cf trail 1.5/1.0 = Δ**-3.87%p**(큰 승자 클리핑), 비단조. 현행 act 2.5%/drop 1.5% 유지 | 변경 금지 |
@@ -113,6 +114,7 @@ candidate 719 · `signal_shadow` 1,175 · signal 132 · entry 31. entry_rejected
 - 2026-05-29 12 종결 33%·-12,114. strength_low "과차단 1순위" 판정(이후 반증). 3키 누락 상태.
 - 2026-06-01 26 종결 35%·-14,031. 3키 전부 복원 확인(완료). `max_daily_entries_per_stock` 3→1 배포(11:02 KST). strength_low 완화 반증·vwap_gap 조이기 보류(당시 비용에 묻힘).
 - 2026-06-04 33 종결 36%·**-66,265**(손절 10건 -99,135로 급증). **cf 표본 확대(N=1323)로 `vwap_max_gap_pct` 음수 조이기가 baseline -0.47→+0.84(335건)로 단조 반전 → 0.002→-0.005 적용**(DB UPDATE 즉시 + seeds.py 동기화 dd467fc push). 적용됨-검증대기, forward 50건 재평가. strength_low는 반증 유지.
+- 2026-06-08 한켐(457370) 단일 케이스 조사 → **falling-knife가 vwap_gap 이후 잔여 손실원으로 규명**. ①vwap_max_gap_pct -0.005는 **06-05부터 실제 enforce**(06-04 적용했으나 재시작 지연, 06-01~04 진입 대부분 vwap_gap>-0.005). 현체제 baseline win 52%·≈본전로 효과 정합. ②cf에 `recent_60s_pct` 차단 차원 + 바운스확인 진입 모델 추가(`counterfactual_scalping_vwap.py` §4·§5·§6). 급락 중 진입(recent_60s_pct<-0.5~-1.0%)은 net 음수, 차단 시 kept_pnl 단조 개선. **바운스확인(반등후 매수)은 기각**(비단조=과적합, 진입가 개선 0% — 효과 정체는 표본선택뿐). falling-knife 60s 가드를 조치큐에 ③도입/데이터대기로 등재. ③cf 스크립트 stale 상수 BASE_VWAPGAP_MAX 0.002→-0.005 정정.
 
 ---
 
