@@ -92,6 +92,46 @@ async def test_sell_capped_to_strategy_holding_quantity(gateway, mock_kis_stock)
 
 
 @pytest.mark.asyncio
+async def test_sell_decrements_holding_quantity(gateway, mock_kis_stock):
+    """매도 체결 시 holding 수량을 즉시 차감한다(부분 매도)."""
+    holding = SimpleNamespace(quantity=10, average_buy_price=70000, stock_name="삼성전자")
+    gateway._db.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=holding))
+
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
+        await gateway.execute_sell("daytrading", "005930", 4, 0, estimated_price=70000)
+
+    assert holding.quantity == 6
+    gateway._db.delete.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_sell_full_quantity_deletes_holding(gateway, mock_kis_stock):
+    """전량 매도 시 holding을 삭제한다 — 재매도 루프 방지."""
+    holding = SimpleNamespace(quantity=10, average_buy_price=70000, stock_name="삼성전자")
+    gateway._db.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=holding))
+
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
+        await gateway.execute_sell("daytrading", "005930", 10, 0, estimated_price=70000)
+
+    assert holding.quantity <= 0
+    gateway._db.delete.assert_awaited_once_with(holding)
+
+
+@pytest.mark.asyncio
+async def test_rejected_sell_does_not_decrement_holding(gateway, mock_kis_stock):
+    """매도 거부 시 holding을 차감하지 않는다."""
+    holding = SimpleNamespace(quantity=10, average_buy_price=70000, stock_name="삼성전자")
+    gateway._db.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=holding))
+    mock_kis_stock.sell_order = AsyncMock(return_value=MagicMock(is_success=False, order_no="", message="거부"))
+
+    with patch("app.worker.trading.executor.base_executor.IS_DEV", False):
+        await gateway.execute_sell("daytrading", "005930", 10, 0, estimated_price=70000)
+
+    assert holding.quantity == 10
+    gateway._db.delete.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_different_stocks_parallel(gateway, mock_kis_stock):
     """다른 종목 주문은 병렬 실행"""
     call_times = {}

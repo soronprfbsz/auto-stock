@@ -123,6 +123,16 @@ class SharedOrderGateway:
             )
 
             if trade.status in SELL_SUCCESS_STATUSES:
+                # 매도 체결 → holding 즉시 차감. KIS sync에만 의존하면, 복수 전략이 같은
+                # 종목을 보유할 때 sync가 "전략별 holding 보존"으로 차감을 거부해(holding_sync
+                # 단일/복수 분기 모두 KIS 총잔고를 특정 전략에 덮어쓰지 않음) holding이 줄지
+                # 않고, 청산 신호가 매 cycle 재발동하여 holding 수량만큼 무한 재매도된다.
+                # (2026-06-08 000080: daytrading holding 10주가 차감되지 않아 10주×7회 과매도,
+                #  swing 보유분까지 잠식.) execute_order가 capped 후 실제 체결 수량을 반영한다.
+                holding.quantity -= trade.quantity
+                if holding.quantity <= 0:
+                    await self._db.delete(holding)
+                await self._db.commit()
                 await notify_trade_complete(
                     stock_name,
                     stock_code,
