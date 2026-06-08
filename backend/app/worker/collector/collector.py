@@ -124,7 +124,10 @@ class DataCollector:
                 continue
 
             try:
-                await self._ws_client.connect(self._handler.handle)
+                # should_continue: 장 마감/비영업일이 되면 connect() 내부 무한 재접속
+                # 루프를 종료시켜, 위 _is_market_hours 게이트가 다음 장까지 sleep 하도록
+                # 위임한다(주말·야간 24/7 KIS 접촉 차단 — IP 차단 재발 방지).
+                await self._ws_client.connect(self._handler.handle, should_continue=self._is_market_hours)
             except asyncio.CancelledError:
                 break
             except Exception as e:

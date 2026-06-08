@@ -1,5 +1,7 @@
 """국내주식 API 래퍼 (시세 조회, 주문, 잔고)"""
 
+import asyncio
+
 import structlog
 
 from app.external.kis.constants import API_PATHS
@@ -186,7 +188,11 @@ class KisDomesticStock:
         all_items: dict[str, MinutePrice] = {}  # 시간 키로 중복 제거
         max_iterations = 15  # 안전장치 (30분 × 15 = 7.5시간)
 
-        for _ in range(max_iterations):
+        for i in range(max_iterations):
+            # 연속 배치를 딜레이 없이 버스트하면(차트 1회 = 최대 15콜) KIS abnormal-traffic
+            # 차단 위험 → 첫 호출 외엔 호출 간 짧게 분산.
+            if i > 0:
+                await asyncio.sleep(0.15)
             batch = await self.get_minute_chart(stock_code, start_time=end_time)
             if not batch:
                 break

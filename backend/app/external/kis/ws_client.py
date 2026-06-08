@@ -25,15 +25,30 @@ class KisWebSocketClient:
         self._is_connected = False
         self._on_message_callback: Callable[[dict], Coroutine[Any, Any, None]] | None = None
         self._reconnect_delay = 1.0
-        self._max_reconnect_delay = 60.0
+        # 지속 실패(KIS 장애·IP 차단) 시 60초 간격 재시도가 수십 시간 누적되면
+        # KIS abnormal-traffic 차단을 유발한다 → 상한을 300초로 높여 무의미 재시도 절감.
+        self._max_reconnect_delay = 300.0
 
-    async def connect(self, on_message: Callable[[dict], Coroutine[Any, Any, None]]) -> None:
-        """WebSocket 연결 및 메시지 수신 루프"""
+    async def connect(
+        self,
+        on_message: Callable[[dict], Coroutine[Any, Any, None]],
+        should_continue: Callable[[], bool] | None = None,
+    ) -> None:
+        """WebSocket 연결 및 메시지 수신 루프.
+
+        should_continue: 매 (재)연결 시도 전에 호출. False 면 루프를 종료하고 return 한다.
+            장외·비영업일에 connect() 내부 무한 재접속 루프가 24/7 KIS 에 접촉하는 것을
+            막고, 재개는 상위 루프(_ws_receive_loop)의 장시간 게이팅에 위임한다.
+            None(기본)이면 기존처럼 무한 재접속.
+        """
         self._on_message_callback = on_message
 
         while True:
+            if should_continue is not None and not should_continue():
+                logger.info("WebSocket 연결 루프 종료 (장외/비활성) — 상위 루프가 재개 관리")
+                return
             try:
-                # 매 재연결마다 approval key를 새로 발급받아 만료 키 사용 방지
+                # approval key 는 get_approval_key() 가 Redis 24h 캐시·실패 백오프로 보호
                 approval_key = await self._auth.get_approval_key()
 
                 async with websockets.connect(self._ws_url, ping_interval=30) as ws:
