@@ -511,13 +511,15 @@ class PortfolioService:
     async def _calc_realized_profit_from_db(db: AsyncSession, trading_mode: str = "mock") -> tuple[int, float]:
         """DB에서 오늘 매도 건의 실현손익/수익률 계산 (KIS rlzt_pfls 미제공 시 폴백)
 
-        시계열 WAC(가중평균 이동) 방식으로 매수→매도→재진입 패턴에서도 정확한
-        cost basis를 계산합니다. 전체 이력을 순회하며 running average를 유지하고,
-        완전 청산(qty=0) 시 리셋하여 과거 이력이 현재 진입에 영향을 주지 않습니다.
+        trade 도메인의 LIFO 매칭(_lifo_match)을 재사용하여 "오늘 종목별 손익"
+        위젯과 같은 기준으로 계산한다. 이전 WAC(이동평균) 방식은 미체결/고아
+        매수가 남아 있으면 평단에 섞여 손익이 부풀려졌다(2026-06-11 테스:
+        고아 10주@139,200이 평단을 148,971로 깎아 +28,684가 +126,413으로 표시
+        → 오늘 손익 카드 +34,767 vs 종목별 합계 -62,962 불일치).
         """
         from app.common.market.timezone import KST as _KST
         from app.domains.trade.models import Trade
-        from app.worker.trading.executor.risk_manager import calculate_net_profit
+        from app.domains.trade.services import TradeService
 
         today_start = datetime.now(_KST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
         today_sells = (
@@ -539,44 +541,27 @@ class PortfolioService:
             return 0, 0.0
 
         today_sell_ids = {t.id for t in today_sells}
-        # (stock_code, strategy_type) 단위로 분리하여 전략별 독립 계산
-        sell_pairs = {(t.stock_code, t.strategy_type) for t in today_sells}
-
-        profit = 0
-        total_cost_basis = 0.0
-
-        for stock_code, strategy_type in sell_pairs:
-            all_trades = (
-                (
-                    await db.execute(
-                        select(Trade)
-                        .where(
-                            Trade.stock_code == stock_code,
-                            Trade.strategy_type == strategy_type,
-                            Trade.status.in_(_EXEC_STATUSES),
-                            Trade.trading_mode == trading_mode,
-                        )
-                        .order_by(Trade.created_at.asc())
+        stock_codes = {t.stock_code for t in today_sells}
+        all_trades = (
+            (
+                await db.execute(
+                    select(Trade)
+                    .where(
+                        Trade.stock_code.in_(stock_codes),
+                        Trade.status.in_(_EXEC_STATUSES),
+                        Trade.trading_mode == trading_mode,
                     )
+                    .order_by(Trade.created_at.asc())
                 )
-                .scalars()
-                .all()
             )
+            .scalars()
+            .all()
+        )
 
-            running_qty = 0
-            running_avg = 0.0
-            for t in all_trades:
-                if t.side == "buy":
-                    total_cost = running_avg * running_qty + float(t.price) * t.quantity
-                    running_qty += t.quantity
-                    running_avg = total_cost / running_qty
-                elif t.side == "sell":
-                    if t.id in today_sell_ids:
-                        profit += calculate_net_profit(running_avg, float(t.price), t.quantity)
-                        total_cost_basis += running_avg * t.quantity
-                    running_qty = max(0, running_qty - t.quantity)
-                    if running_qty == 0:
-                        running_avg = 0.0
+        matches = TradeService._lifo_match(list(all_trades))
+        today_matches = [m for m in matches if m.get("sell_trade_id") in today_sell_ids]
+        profit = sum(m["profit"] for m in today_matches)
+        total_cost_basis = sum(m["buy_price"] * m["quantity"] for m in today_matches)
 
         profit_rate = round(profit / total_cost_basis * 100, 2) if total_cost_basis > 0 else 0.0
         return int(profit), profit_rate

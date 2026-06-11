@@ -75,12 +75,20 @@ async def test_get_balance_expands_one_item_per_strategy(monkeypatch):
 
     holdings = [
         SimpleNamespace(
-            stock_code="005930", stock_name="삼성전자", strategy_type="swing",
-            quantity=6, average_buy_price=200_000, trading_mode="mock",
+            stock_code="005930",
+            stock_name="삼성전자",
+            strategy_type="swing",
+            quantity=6,
+            average_buy_price=200_000,
+            trading_mode="mock",
         ),
         SimpleNamespace(
-            stock_code="005930", stock_name="삼성전자", strategy_type="scalping",
-            quantity=4, average_buy_price=199_000, trading_mode="mock",
+            stock_code="005930",
+            stock_name="삼성전자",
+            strategy_type="scalping",
+            quantity=4,
+            average_buy_price=199_000,
+            trading_mode="mock",
         ),
     ]
 
@@ -103,3 +111,59 @@ async def test_get_balance_expands_one_item_per_strategy(monkeypatch):
     assert by_strategy["swing"].eval_amount == 200_300 * 6
     assert by_strategy["swing"].profit_loss == (200_300 - 200_000) * 6
     assert by_strategy["scalping"].profit_loss == (200_300 - 199_000) * 4
+
+
+class _FakeDBTradeSeq:
+    """execute 호출 순서대로 trade 목록을 반환하는 페이크 DB (오늘 매도 → 전체 이력)."""
+
+    def __init__(self, batches):
+        self._batches = list(batches)
+
+    async def execute(self, _stmt):
+        batch = self._batches.pop(0) if self._batches else []
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: batch))
+
+
+def _t(tid, side, price, qty, created_at, code="095610", strategy="pullback"):
+    return SimpleNamespace(
+        id=tid,
+        stock_code=code,
+        stock_name="테스",
+        side=side,
+        price=price,
+        quantity=qty,
+        created_at=created_at,
+        executed_at=created_at,
+        status="filled",
+        strategy_type=strategy,
+        trading_mode="real",
+        kis_order_no=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_today_realized_profit_matches_lifo_not_wac():
+    """오늘 실현손익은 종목별 손익(LIFO)과 같은 기준이어야 한다.
+
+    테스(095610) 회귀: 고아 매수 10주@139,200이 남은 상태에서 최근 lot
+    4주@173,400을 분할익절. WAC(이동평균)는 평단을 148,971로 섞어 +126k로
+    부풀리지만 LIFO는 최근 lot에 매칭해 +28,684(+4.14%)가 맞다.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    history = [
+        _t("b_orphan", "buy", 139200, 10, now - timedelta(days=6)),
+        _t("b_recent", "buy", 173400, 4, now - timedelta(days=1)),
+        _t("s1", "sell", 177800, 1, now),
+        _t("s2", "sell", 181000, 1, now + timedelta(seconds=1)),
+        _t("s3", "sell", 182500, 2, now + timedelta(seconds=2)),
+    ]
+    today_sells = [t for t in history if t.side == "sell"]
+    db = _FakeDBTradeSeq([today_sells, history])
+
+    profit, rate = await PortfolioService._calc_realized_profit_from_db(db, "real")
+
+    # LIFO: 28,684원/+4.14% — WAC였다면 +126,4xx/+21%대
+    assert 25_000 < profit < 32_000
+    assert 3.5 < rate < 5.0
