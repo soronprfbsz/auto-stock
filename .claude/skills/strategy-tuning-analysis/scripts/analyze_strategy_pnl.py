@@ -35,7 +35,7 @@ _REAL_ONLY = True
 
 
 async def _load_trades(db: AsyncSession, strategy: str | None) -> list[Trade]:
-    """filled 거래 로드 (기본 real-only). FIFO는 과거 매수 큐가 필요하므로 항상 전체를 넘기고,
+    """filled 거래 로드 (기본 real-only). LIFO는 과거 매수 스택이 필요하므로 항상 전체를 넘기고,
     --days 필터는 매칭 후 매도 created_at 기준으로 analyze()에서 적용한다."""
     q = select(Trade).where(Trade.status == "filled")
     if _REAL_ONLY:
@@ -118,13 +118,13 @@ async def analyze(
         by_key[(t.strategy_type or "?", t.trading_mode or "?")].append(t)
 
     # ── 1. 전략×모드별 종결손익 ──
-    print("\n===== [1] 전략×모드별 종결손익 (FIFO) =====")
+    print("\n===== [1] 전략×모드별 종결손익 (LIFO) =====")
     print(
         f"{'전략':<14}{'모드':<6}{'종결':>5}{'승':>4}{'패':>4}{'승률':>7}{'평균률':>9}{'합계P&L':>12}"
     )
     strat_matches: dict[str, list[dict]] = defaultdict(list)
     for (strat, mode), trades in sorted(by_key.items()):
-        matches = TradeService._fifo_match(trades)
+        matches = TradeService._lifo_match(trades)
         if days:
             cutoff = datetime.now(timezone.utc) - timedelta(days=days)
             matches = [

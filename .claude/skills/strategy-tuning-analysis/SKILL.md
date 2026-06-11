@@ -35,7 +35,7 @@ description: auto-stock 전략별 실거래 성과·지표 유의성을 분석�
 
 ## 데이터 수집
 
-번들 스크립트 `scripts/analyze_strategy_pnl.py`를 운영 컨테이너에서 실행한다. FIFO 매수→매도 매칭으로 건별 순손익(수수료·세금 차감)을 계산하고, 청산사유·진입신호·시간대·지표 상관을 출력한다.
+번들 스크립트 `scripts/analyze_strategy_pnl.py`를 운영 컨테이너에서 실행한다. LIFO(후입선출) 매수→매도 매칭으로 건별 순손익(수수료·세금 차감)을 계산하고, 청산사유·진입신호·시간대·지표 상관을 출력한다.
 
 **반사실 도구 (전략별)**: scalping_vwap→`counterfactual_scalping_vwap.py`(틱 경로 리플레이: SL/트레일링/300s), daytrading→`counterfactual_daytrading.py`(틱 경로 리플레이: 장중 청산정책 비교), pullback·closing_price·breakout→`counterfactual_daily.py`(일봉 재스캔, 라이브 config 로드). 인트라데이 둘은 `price_history` tick 경로를 리플레이한다(daytrading은 더 이상 "분봉 부족으로 불가" 아님 — 2026-06-01 도구 추가). swing(일봉)은 신규 발굴이면 `shadow_*.py`(→research.md).
 
