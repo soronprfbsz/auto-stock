@@ -249,3 +249,52 @@ async def test_get_stats_by_stock_filters_today_sell_matches():
     assert len(stats) == 1
     assert stats[0]["stock_code"] == "000660"
     assert stats[0]["total_trades"] == 1
+
+
+def _trade(tid, code, side, price, qty, created_at, strategy_type="pullback"):
+    return SimpleNamespace(
+        id=tid,
+        stock_code=code,
+        stock_name="테스",
+        side=side,
+        price=price,
+        quantity=qty,
+        created_at=created_at,
+        executed_at=created_at,
+        status="filled",
+        strategy_type=strategy_type,
+        kis_order_no=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_partial_sell_matches_recent_lot_lifo():
+    """복수 lot 부분 매도 시 가장 최근 매수 lot에 매칭한다(LIFO).
+
+    테스(095610) 회귀: 옛 10주@139,200(고아 buy) + 최근 4주@173,400 보유 상태에서
+    오늘 4주를 분할익절. 선입선출(FIFO)은 싼 옛 lot(139,200)에 매칭해 +30%로 부풀렸으나,
+    실제로 판 것은 최근 lot(173,400)이므로 후입선출(LIFO)로 +4%대가 맞다.
+    """
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(days=6)
+    recent = now - timedelta(days=1)
+    trades = [
+        _trade("b_old", "095610", "buy", 139200, 10, old),
+        _trade("b_recent", "095610", "buy", 173400, 4, recent),
+        _trade("s1", "095610", "sell", 177800, 1, now),
+        _trade("s2", "095610", "sell", 181000, 1, now + timedelta(seconds=1)),
+        _trade("s3", "095610", "sell", 182500, 2, now + timedelta(seconds=2)),
+    ]
+    service = TradeService(db=None)
+    service._repo = StubTradeRepository(trades)
+    service._load_stock_name_map = AsyncMock(return_value={})
+
+    stats = await service.get_stats_by_stock(strategy_type="pullback", period="today")
+
+    assert len(stats) == 1
+    row = stats[0]
+    # LIFO: 오늘 매도 4주는 최근 lot(173,400)에 매칭 — 옛 139,200 아님
+    assert row["avg_buy_price"] == 173400
+    assert row["total_trades"] == 3
+    # +4%대 (FIFO였다면 ~+30%)
+    assert 0 < row["profit_rate"] < 10

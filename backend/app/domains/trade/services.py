@@ -66,16 +66,16 @@ class TradeService:
         from_dt: datetime | None = None,
         to_dt: datetime | None = None,
     ) -> dict:
-        """매매 통계 (FIFO 매칭 기반 승률/수익 계산). from/to 우선, 없으면 period 폴백."""
+        """매매 통계 (LIFO 매칭 기반 승률/수익 계산). from/to 우선, 없으면 period 폴백."""
         if from_dt or to_dt:
             period_filter = TradeRepository.build_date_filter(from_dt, to_dt)
         else:
             period_filter = TradeRepository.build_period_filter(period)
         total_orders = await self._repo.get_filled_count_by_period(period_filter, strategy_type)
 
-        # 전체 거래를 FIFO 매칭
+        # 전체 거래를 LIFO 매칭
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
-        matches = self._fifo_match(all_trades)
+        matches = self._lifo_match(all_trades)
 
         # period 필터 적용 (매칭 결과에서)
         if period_filter is not None:
@@ -98,7 +98,7 @@ class TradeService:
         today_orders = await self._repo.get_today_filled_count(strategy_type)
         today_matches = [
             m
-            for m in self._fifo_match(all_trades)
+            for m in self._lifo_match(all_trades)
             if m.get("created_at") and m["created_at"].date() == datetime.now(KST).date()
         ]
         today_profit = sum(m["profit"] for m in today_matches)
@@ -121,9 +121,9 @@ class TradeService:
         }
 
     async def get_daily_pnl(self, days: int = 30, strategy_type: str | None = None) -> list[dict]:
-        """최근 N일간 일별 손익 (FIFO 매칭 기반)"""
+        """최근 N일간 일별 손익 (LIFO 매칭 기반)"""
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
-        matches = self._fifo_match(all_trades)
+        matches = self._lifo_match(all_trades)
         period_trades = await self._repo.get_daily_trades(days, strategy_type)
 
         # 날짜별 그룹핑 (KST 기준)
@@ -147,7 +147,7 @@ class TradeService:
             elif t.side == "sell":
                 daily[date_str]["sell_count"] += 1
 
-        # FIFO 매칭 결과를 날짜별로 합산
+        # LIFO 매칭 결과를 날짜별로 합산
         for m in matches:
             kst_dt = m["created_at"].astimezone(KST) if m.get("created_at") else None
             if not kst_dt:
@@ -166,13 +166,13 @@ class TradeService:
         from_dt: datetime | None = None,
         to_dt: datetime | None = None,
     ) -> list[dict]:
-        """종목+전략별 거래 통계 (FIFO 매칭 기반). from/to 우선, 없으면 period 폴백."""
+        """종목+전략별 거래 통계 (LIFO 매칭 기반). from/to 우선, 없으면 period 폴백."""
         if from_dt or to_dt:
             period_filter = TradeRepository.build_date_filter(from_dt, to_dt)
         else:
             period_filter = TradeRepository.build_period_filter(period)
         all_trades = await self._repo.get_filled_trades_by_period(strategy_type=strategy_type)
-        matches = self._fifo_match(all_trades)
+        matches = self._lifo_match(all_trades)
         name_map = await self._load_stock_name_map()
 
         if period_filter is not None:
@@ -201,7 +201,7 @@ class TradeService:
             elif t.side == "sell":
                 order_counts[key]["sell_count"] += 1
 
-        # FIFO 매칭 결과를 (종목, 전략)별로 집계
+        # LIFO 매칭 결과를 (종목, 전략)별로 집계
         grouped: dict[tuple[str, str], list[dict]] = {}
         for m in matches:
             key = (m["stock_code"], m.get("strategy_type") or "")
@@ -253,15 +253,19 @@ class TradeService:
         return result_list
 
     @staticmethod
-    def _fifo_match(all_trades: list[Trade]) -> list[dict]:
-        """FIFO 매수→매도 쌍 매칭으로 개별 거래 수익 계산.
+    def _lifo_match(all_trades: list[Trade]) -> list[dict]:
+        """LIFO(후입선출) 매수→매도 쌍 매칭으로 개별 거래 수익 계산.
 
-        종목+전략별 독립 큐로 매칭하여 전략 간 매수/매도가 섞이지 않음.
+        부분 매도 시 가장 최근 매수 lot부터 청산한다. 전략이 추가 진입(scale-in) 후
+        분할익절할 때 실제로 판 것은 최근 lot이므로, 옛 저가 lot에 매칭해 손익이
+        부풀려지는 것을 막는다. 미체결/고아 매수(체결 ack만 남고 실잔고 없는 옛 buy)가
+        남아 있어도 최근 실제 lot에 매칭되어 표시 손익이 왜곡되지 않는다.
+        종목+전략별 독립 스택으로 매칭하여 전략 간 매수/매도가 섞이지 않음.
         반환: [{"stock_code", "strategy_type", "buy_price", "sell_price", "quantity", "profit", "rate"}, ...]
         """
         from collections import deque
 
-        # (종목, 전략)별 매수 큐 (FIFO)
+        # (종목, 전략)별 매수 스택 (LIFO)
         buy_queues: dict[tuple[str, str], deque] = {}
         results: list[dict] = []
 
@@ -278,13 +282,13 @@ class TradeService:
                 total_buy_cost_basis = 0.0
 
                 while sell_remaining > 0 and q:
-                    buy_lot = q[0]
+                    buy_lot = q[-1]  # LIFO: 가장 최근 매수 lot부터 청산
                     matched = min(sell_remaining, buy_lot["remaining"])
                     total_buy_cost_basis += buy_lot["price"] * matched
                     buy_lot["remaining"] -= matched
                     sell_remaining -= matched
                     if buy_lot["remaining"] <= 0:
-                        q.popleft()
+                        q.pop()
 
                 actual_qty = t.quantity - sell_remaining
                 if actual_qty <= 0:
@@ -315,7 +319,7 @@ class TradeService:
         return results
 
     async def compute_sell_pnl(self, stock_codes: set[str]) -> tuple[dict[str, dict], dict[str, dict]]:
-        """매도 거래별 실현손익 맵 — 종목 집합 전체 이력을 FIFO 매칭하여 산출.
+        """매도 거래별 실현손익 맵 — 종목 집합 전체 이력을 LIFO 매칭하여 산출.
 
         반환: (by_trade_id, by_kis_order_no). 각 값은 {"profit": int, "rate": float}.
         rate는 비율(소수). 전략별 독립 매칭이므로 같은 종목 다른 전략의 매수가 섞이지 않는다.
@@ -323,7 +327,7 @@ class TradeService:
         if not stock_codes:
             return {}, {}
         trades = await self._repo.get_filled_trades_by_stock_codes(stock_codes)
-        matches = self._fifo_match(trades)
+        matches = self._lifo_match(trades)
         by_trade_id: dict[str, dict] = {}
         by_kis_order_no: dict[str, dict] = {}
         for m in matches:
@@ -336,7 +340,7 @@ class TradeService:
 
     @staticmethod
     def _calc_profit_stats_from_matches(matches: list[dict]) -> tuple[int, int, int, list[float]]:
-        """FIFO 매칭 결과에서 승/패/수익/수익률 집계"""
+        """LIFO 매칭 결과에서 승/패/수익/수익률 집계"""
         win = sum(1 for m in matches if m["profit"] > 0)
         loss = sum(1 for m in matches if m["profit"] <= 0)
         total_profit = sum(m["profit"] for m in matches)
