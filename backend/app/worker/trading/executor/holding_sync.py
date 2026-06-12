@@ -48,7 +48,7 @@ class HoldingSync:
         self._db = db
         self._redis = redis_client
 
-    def _sync_single_holding_metadata(self, holding: Holding, item: Any) -> int:
+    def _sync_single_holding_metadata(self, holding: Holding, item: Any, *, skip_avg_sync: bool = False) -> int:
         """단일 전략 보유 종목의 메타데이터를 KIS 잔고와 동기화. 변경 건수 반환.
 
         전략별 평단은 내부 거래 이력이 source of truth(단일 창구 가정)다. 다른 전략이
@@ -58,6 +58,10 @@ class HoldingSync:
         규칙:
         - 수량이 KIS와 일치 → 다른 전략 추가분 없음(혼합/race 아님) → 실 체결가(KIS 평단)
           보정 허용(unconfirmed→filled 슬리피지 보정).
+        - 단, ``skip_avg_sync``(최근 둘 이상 전략이 매수한 종목)이면 KIS 계좌 평단이 이미
+          혼합돼 있어 수량이 일치해도 전략별 평단으로 부정확하다 — 평단 보존. (2026-06-12
+          CR홀딩스: daytrading 194주 당일 청산 후 swing 51주만 남아 수량은 일치하나 KIS
+          평단 4771이 swing 실매수가 4745를 오염시킨 사례.)
         - 수량 불일치 → 다른 전략 holding 미반영 가능 → 내부 평단·수량 보존, 로깅만.
         - 종목명은 항상 동기화.
         """
@@ -67,7 +71,15 @@ class HoldingSync:
             holding.stock_name = new_name
             changed += 1
         if holding.quantity == item.quantity:
-            if holding.average_buy_price != item.average_price:
+            if skip_avg_sync:
+                logger.info(
+                    "KIS 동기화: 멀티 전략 종목 — KIS 혼합 평단 덮어쓰기 스킵(전략별 평단 보존)",
+                    stock_code=holding.stock_code,
+                    strategy_type=holding.strategy_type,
+                    internal_avg=holding.average_buy_price,
+                    kis_avg=item.average_price,
+                )
+            elif holding.average_buy_price != item.average_price:
                 holding.average_buy_price = item.average_price
                 changed += 1
         else:
@@ -79,6 +91,39 @@ class HoldingSync:
                 kis_quantity=item.quantity,
             )
         return changed
+
+    async def _multi_strategy_buy_codes(self, trading_mode: str, days: int = 30) -> set[str]:
+        """최근 ``days`` 일 내 둘 이상 전략이 매수한 종목코드 집합.
+
+        이 종목들은 KIS 계좌 이동평균 평단이 여러 전략 매수로 혼합돼 있어(한 전략이
+        전량 매도해도 안 풀림) 전략별 평단으로 쓸 수 없다 → KIS 평단 동기화 대상에서
+        제외한다. 과보호(이미 단일 전략으로 회귀한 종목 포함)는 내부 평단 보존이라 안전.
+        """
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import func, select
+
+        from app.domains.trade.models import Trade
+
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        rows = (
+            (
+                await self._db.execute(
+                    select(Trade.stock_code)
+                    .where(
+                        Trade.side == "buy",
+                        Trade.trading_mode == trading_mode,
+                        Trade.strategy_type.isnot(None),
+                        Trade.created_at >= since,
+                    )
+                    .group_by(Trade.stock_code)
+                    .having(func.count(func.distinct(Trade.strategy_type)) > 1)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return {normalize_stock_code(c) for c in rows}
 
     async def _find_recent_strategy_type(self, stock_code: str, trading_mode: str) -> str | None:
         """전략 타입을 추정 — 우선순위 기반 매핑.
@@ -231,6 +276,8 @@ class HoldingSync:
         for holding in all_holdings:
             db_map.setdefault(normalize_stock_code(holding.stock_code), []).append(holding)
         changed = 0
+        # 평단 오염 방지: 둘 이상 전략이 매수한 종목은 KIS 혼합 평단 덮어쓰기를 스킵한다.
+        multi_strategy_codes = await self._multi_strategy_buy_codes(trading_mode)
 
         # DB에만 있고 KIS에 없음 → 삭제
         # 장중에는 모의/실전 모두 "당일 매수" 보호 (KIS 잔고 반영 지연 방지).
@@ -368,7 +415,7 @@ class HoldingSync:
                     # 이를 덮으면 전략별 평단이 오염된다(2026-05-27 396500). 수량이 일치할
                     # 때만(= 혼합/race 아님) 실 체결가 보정을 허용한다.
                     h = holdings[0]
-                    changed += self._sync_single_holding_metadata(h, item)
+                    changed += self._sync_single_holding_metadata(h, item, skip_avg_sync=code in multi_strategy_codes)
                     # 전략이 미확정인 경우에만 최근 체결 이력으로 보정한다.
                     recent_strategy = await self._find_recent_strategy_type(code, trading_mode)
                     if recent_strategy and h.strategy_type == "unknown":

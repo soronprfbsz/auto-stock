@@ -210,6 +210,32 @@ class PortfolioService:
         kis_map = {normalize_stock_code(item.stock_code): item for item in balance.items}
         all_holdings = (await db.execute(select(Holding).where(Holding.trading_mode == mode))).scalars().all()
 
+        # 평단 오염 방지: 최근 둘 이상 전략이 매수한 종목은 KIS 계좌 평단이 혼합돼 있어
+        # 전략별 평단으로 부정확 → KIS 평단 덮어쓰기 스킵(전략별 체결 기반 평단 보존).
+        from sqlalchemy import func as _func
+
+        from app.domains.trade.models import Trade as _Trade
+
+        _since = datetime.now(timezone.utc) - timedelta(days=30)
+        multi_strategy_codes = {
+            normalize_stock_code(c)
+            for c in (
+                await db.execute(
+                    select(_Trade.stock_code)
+                    .where(
+                        _Trade.side == "buy",
+                        _Trade.trading_mode == mode,
+                        _Trade.strategy_type.isnot(None),
+                        _Trade.created_at >= _since,
+                    )
+                    .group_by(_Trade.stock_code)
+                    .having(_func.count(_func.distinct(_Trade.strategy_type)) > 1)
+                )
+            )
+            .scalars()
+            .all()
+        }
+
         deleted = []
         updated = []
         added = []
@@ -233,10 +259,12 @@ class PortfolioService:
                     h = holdings[0]
                     if h.quantity != item.quantity or h.average_buy_price != item.average_price:
                         h.quantity = item.quantity
-                        h.average_buy_price = item.average_price
+                        # 멀티 전략 종목은 KIS 혼합 평단으로 덮지 않고 전략별 평단 보존.
+                        if code not in multi_strategy_codes:
+                            h.average_buy_price = item.average_price
                         h.stock_name = item.stock_name or h.stock_name
                         updated.append({"stock_code": code, "stock_name": item.stock_name})
-                        logger.info("잔고 동기화: 수정", stock_code=code)
+                        logger.info("잔고 동기화: 수정", stock_code=code, avg_preserved=code in multi_strategy_codes)
                 else:
                     holdings_to_keep = holdings
                     total_db_quantity = sum(h.quantity for h in holdings)
