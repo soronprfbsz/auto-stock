@@ -499,7 +499,10 @@ SEED_CONFIGS = [
                 # 전량 청산. 오전~정오 고점을 오후에 반납하던 패턴 차단(real cf time14:00 +3.94%p,
                 # 승자 무손상). 진입 차단(blackout 14:00)과 대칭. 손절·전량익절(+4.5%) 우선.
                 # n=23 근거라 forward 50건 축적 후 재평가.
-                "time_profit_lock": {"is_enabled": True, "hour": 14, "minute": 0, "min_pnl_pct": 0.0},
+                # 2026-06-12 min_pnl_pct 0.0→0.003: 트리거가 gross 기준(exit_manager.py:142)이라
+                # gross (0, 0.229%] 포지션을 잠그면 왕복비용 차감 후 net 손실 확정(C5, deep-research).
+                # 0.003(=0.3%)은 손익분기 +0.229% 위 — net 양수 마진 확보.
+                "time_profit_lock": {"is_enabled": True, "hour": 14, "minute": 0, "min_pnl_pct": 0.003},
                 "max_hold": {"is_enabled": False},
                 "no_reaction": {"is_enabled": False},
                 "fast_fail": {"is_enabled": False, "minutes": 3, "threshold_pct": 0.0},

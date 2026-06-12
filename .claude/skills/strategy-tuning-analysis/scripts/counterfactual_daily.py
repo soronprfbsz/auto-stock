@@ -45,6 +45,7 @@ ENTRY_DEFAULTS = {
         "pullback_min": 0.05,
         "pullback_max": 0.10,
         "min_trading_value": 50_000_000_000,
+        "max_trading_value": None,  # 확장: 상한 게이트 (None=무제한=현행)
         "ma_short": 5,
         "ma_long": 20,
         "max_bearish_candles": 3,
@@ -55,6 +56,7 @@ ENTRY_DEFAULTS = {
         "high_change_min": 0.12,
         "ma_period": 20,
         "min_trading_value": 30_000_000_000,
+        "max_trading_value": None,
         "excessive_spike": 0.25,
     },
     "breakout": {
@@ -64,8 +66,17 @@ ENTRY_DEFAULTS = {
         "close_vs_high_min": 0.95,
         "high_lookback": 20,
         "min_trading_value": 50_000_000_000,
+        "max_trading_value": None,
     },
 }
+
+
+def _tv_under_cap(trading_value, cfg) -> bool:
+    """trading_value 상한 게이트. max_trading_value 가 None(무제한)이면 통과."""
+    cap = cfg.get("max_trading_value")
+    return cap is None or trading_value <= cap
+
+
 # 청산 기본값 = 라이브 exit_rules 미러. levels: [(pnl_pct, sell_ratio)], 마지막은 잔여 전량.
 EXIT_DEFAULTS = {
     "pullback": {"sl_pct": -0.045, "levels": [(0.02, 0.33), (0.04, 0.33), (0.05, 1.0)]},
@@ -160,6 +171,8 @@ def entry_pullback(candles, i, cfg):
     hc, pb = ind["high_change_pct"], ind["pullback_pct"]
     if ind["trading_value"] < cfg["min_trading_value"]:
         return False, {}
+    if not _tv_under_cap(ind["trading_value"], cfg):
+        return False, {}
     if not (cfg["high_change_min"] <= hc <= cfg["high_change_max"]):
         return False, {}
     if not (cfg["pullback_min"] <= pb <= cfg["pullback_max"]):
@@ -187,6 +200,8 @@ def entry_closing(candles, i, cfg):
     close = candles[i].close
     hc, vr = ind["high_change_pct"], ind["volume_ratio"]
     if ind["trading_value"] < cfg["min_trading_value"]:
+        return False, {}
+    if not _tv_under_cap(ind["trading_value"], cfg):
         return False, {}
     if vr > cfg["volume_ratio_max"]:
         return False, {}
@@ -217,6 +232,8 @@ def entry_breakout(candles, i, cfg):
     cr, vr = ind["change_rate"], ind["volume_ratio"]
     cvh = ind["close_vs_high"]
     if ind["trading_value"] < cfg["min_trading_value"]:
+        return False, {}
+    if not _tv_under_cap(ind["trading_value"], cfg):
         return False, {}
     if cr < cfg["min_change_rate"] or cr >= cfg["max_change_rate"]:
         return False, {}
@@ -413,13 +430,57 @@ SWEEP_PARAMS = {
     "closing_price": [
         ("high_change_min", [0.12, 0.15, 0.18, 0.20]),
         ("volume_ratio_max", [0.3, 0.5, 0.7, 1.0]),
+        (
+            "max_trading_value",
+            [100_000_000_000, 200_000_000_000, 400_000_000_000, None],
+        ),
     ],
     "breakout": [
         ("max_change_rate", [0.15, 0.20, 0.25]),
         ("volume_ratio_min", [1.5, 2.0, 3.0]),
         ("close_vs_high_min", [0.90, 0.93, 0.95]),
+        (
+            "max_trading_value",
+            [100_000_000_000, 200_000_000_000, 400_000_000_000, None],
+        ),
     ],
 }
+
+# ETF 브랜드 prefix (대문자 비교). 종목명이 "<브랜드> ..." 형태면 ETF 로 간주.
+ETF_BRAND_PREFIXES = (
+    "TIGER",
+    "KODEX",
+    "SOL",
+    "ACE",
+    "KBSTAR",
+    "RISE",
+    "PLUS",
+    "HANARO",
+    "ARIRANG",
+    "KOSEF",
+    "KIWOOM",
+    "TIMEFOLIO",
+    "WON",
+    "FOCUS",
+    "1Q",
+    "BNK",
+    "KOACT",
+    "UNICORN",
+    "TREX",
+    "마이다스",
+    "마이티",
+    "파워",
+    "히어로즈",
+)
+
+
+def is_etf_name(name: str) -> bool:
+    """종목명 브랜드 prefix 로 ETF 판별 ("KODEX 200" 류). 일반주 오탐 방지 위해
+    '브랜드+공백' 또는 브랜드 단독명만 매치."""
+    up = (name or "").strip().upper()
+    return any(up == b or up.startswith(b + " ") for b in ETF_BRAND_PREFIXES)
+
+
 SL_SWEEP = [-0.03, -0.04, -0.045, -0.05, -0.06, -0.08]
 _CONFIG_NAME = {
     "pullback": "pullback_strategy",
@@ -510,7 +571,16 @@ async def fetch_all_candles(kis, universe, start, end):
 
 
 def format_report(
-    strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic
+    strategy,
+    entry_cfg,
+    exit_cfg,
+    baseline,
+    sweeps,
+    exit_sweep,
+    gap,
+    optimistic,
+    etf_baseline=None,
+    etf_trades_excluded=None,
 ):
     L = []
     mode = "OPTIMISTIC(상한)" if optimistic else "CONSERVATIVE(하한)"
@@ -524,6 +594,14 @@ def format_report(
         f"[베이스라인] N={b['n']} 승률={b['win_pct']:.1f}% "
         f"평균net={b['avg_net'] * 100:+.3f}% 순손익={b['sum_net_krw']:,}원 청산={b['reasons']}"
     )
+    if etf_baseline is not None:
+        e = etf_baseline
+        L.append(
+            f"[ETF제외 베이스라인] N={e['n']} 승률={e['win_pct']:.1f}% "
+            f"평균net={e['avg_net'] * 100:+.3f}% 순손익={e['sum_net_krw']:,}원 "
+            f"(제외된 ETF 트레이드={etf_trades_excluded}건, "
+            f"Δ순손익={e['sum_net_krw'] - b['sum_net_krw']:+,}원)"
+        )
     for param, rows in sweeps:
         L.append(f"\n[진입 스윕] {param}")
         best = max(
@@ -533,8 +611,9 @@ def format_report(
         )
         for r in rows:
             star = " ★" if best and r["value"] == best["value"] else ""
+            vdisp = "무제한(현행)" if r["value"] is None else r["value"]
             L.append(
-                f"  {param}={r['value']}: N={r['n']} 승={r['win_pct']:.1f}% "
+                f"  {param}={vdisp}: N={r['n']} 승={r['win_pct']:.1f}% "
                 f"net평균={r['avg_net'] * 100:+.3f}% 합={r['sum_net_krw']:,}{star}"
             )
     L.append("\n[청산 SL 스윕] (SL 튜닝 효용 검증)")
@@ -549,7 +628,7 @@ def format_report(
     return "\n".join(L)
 
 
-async def run_strategy(strategy, candles_by_code, cost, optimistic):
+async def run_strategy(strategy, candles_by_code, cost, optimistic, etf_codes=None):
     entry_cfg, exit_cfg = await load_live_config(strategy)
     base_trades = run_backtest(
         strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic
@@ -582,8 +661,24 @@ async def run_strategy(strategy, candles_by_code, cost, optimistic):
         optimistic,
     )
     gap = gap_distribution(base_trades)
+    etf_baseline = None
+    etf_excluded = None
+    if etf_codes is not None:
+        etf_baseline = summarize(
+            [t for t in base_trades if t.stock_code not in etf_codes]
+        )
+        etf_excluded = baseline["n"] - etf_baseline["n"]
     return format_report(
-        strategy, entry_cfg, exit_cfg, baseline, sweeps, exit_sweep, gap, optimistic
+        strategy,
+        entry_cfg,
+        exit_cfg,
+        baseline,
+        sweeps,
+        exit_sweep,
+        gap,
+        optimistic,
+        etf_baseline=etf_baseline,
+        etf_trades_excluded=etf_excluded,
     )
 
 
@@ -623,11 +718,29 @@ async def main():
     print(
         f"# 유니버스={len(universe)} 기간={start}~{end} 비용={args.cost} optimistic={args.optimistic}"
     )
+
+    # ETF 차원 진단: 마스터 전체 vs 선정 universe 의 ETF 브랜드 매치 현황.
+    from app.domains.stock.master_loader import load_stock_master
+
+    master = await load_stock_master()
+    master_etfs = [s for s in master if is_etf_name(s["name"])]
+    uni_etfs = [s for s in universe if is_etf_name(s["name"])]
+    etf_codes = {s["code"] for s in uni_etfs}
+    print(
+        f"# ETF 브랜드 매치: 마스터 전체={len(master_etfs)}개 / "
+        f"universe 상위{len(universe)}(코드순)={len(uni_etfs)}개 "
+        f"{[(s['code'], s['name']) for s in uni_etfs][:10]}"
+    )
+
     candles_by_code = await fetch_all_candles(kis, universe, start, end)
     print(f"# 캔들 확보 종목={len(candles_by_code)}")
 
     for st in strategies:
-        print(await run_strategy(st, candles_by_code, args.cost, args.optimistic))
+        print(
+            await run_strategy(
+                st, candles_by_code, args.cost, args.optimistic, etf_codes=etf_codes
+            )
+        )
 
     print(
         "\n# 한계: 청산=익일 단일바 근사(갭 정확/장중 SL우선 보수/타임아웃=시가). "
