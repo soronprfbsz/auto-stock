@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import redis.asyncio as aioredis
 import structlog
@@ -24,6 +25,10 @@ from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_
 from app.worker.trading.exit import resolve_exit_config
 from app.worker.trading.strategy.swing.analyzer import SwingAnalyzer
 from app.worker.trading.strategy.swing.collector import SwingDisclosureCollector
+from app.worker.trading.strategy.swing.partial_exit import (
+    compute_partial_sell,
+    partial_levels_done_from_sold,
+)
 
 logger = structlog.get_logger()
 
@@ -145,8 +150,12 @@ class SwingEngine(EngineBase):
         self._entry_attempted_today: str = ""
         self._entry_expired_today: str = ""
         self._non_business_day_logged: str = ""
-        self._partial_done: set[str] = set()  # 분할 익절 완료 종목
-        self._cfg = dict(_DEFAULTS)
+        # 완료한 분할익절 레벨 수 {종목: n}. 다단계 분할(예: +1/+2/+3% 각 25%)용.
+        self._partial_levels_done: dict[str, int] = {}
+        self._exit_checked_hour: str = ""  # 매시 정각 청산 체크 dedup 마커 "YYYY-MM-DD:HH"
+        self._cfg: dict[str, Any] = dict(_DEFAULTS)
+        # 분할익절 레벨 [(임계pnl, 원수량대비비율)]. _load_config에서 exit_rules로 덮어씀.
+        self._cfg["partial_levels"] = [(_DEFAULTS["partial_take_profit_pct"], _DEFAULTS["partial_take_profit_ratio"])]
         self._rsi_exit_threshold: float = 70
         self._bollinger_upper_exit: bool = True
 
@@ -171,9 +180,11 @@ class SwingEngine(EngineBase):
             ec = resolve_exit_config(config, strategy_type=self._strategy_type)
             self._cfg["stop_loss_pct"] = ec.stop_loss.pct
             self._cfg["take_profit_pct"] = ec.take_profit.pct
+            # 다단계 분할익절: 모든 레벨을 (임계pnl, 원수량대비비율)로 저장.
+            # swing_ma20_pullback=[+1/+2/+3% 각 0.25], 형제 swing=[+6% 0.5] 단일.
             levels = ec.partial_take_profit.levels
-            self._cfg["partial_take_profit_pct"] = levels[0].pct if levels else 0.0
-            self._cfg["partial_take_profit_ratio"] = levels[0].sell_ratio if levels else 0.5
+            if levels:
+                self._cfg["partial_levels"] = [(lv.pct, lv.sell_ratio) for lv in levels]
             if ec.max_hold.is_enabled and ec.max_hold.mode == "days":
                 self._cfg["max_hold_days"] = ec.max_hold.value
             if ec.no_reaction.is_enabled:
@@ -252,17 +263,20 @@ class SwingEngine(EngineBase):
                 )
             ).scalar() or 0
 
-            # 0 < 매도합계 < 매수수량 → 부분 청산 완료 (전량 청산이면 제외)
+            # 0 < 매도합계 < 매수수량 → 부분 청산 완료. 매도비율로 완료 레벨 수 역산.
             if 0 < total_sold < latest_buy.quantity:
-                self._partial_done.add(h.stock_code)
-                logger.info(
-                    "분할익절 상태 복구",
-                    strategy=self._strategy_type,
-                    stock_code=h.stock_code,
-                    buy_qty=latest_buy.quantity,
-                    sold_qty=total_sold,
-                    buy_at=buy_time,
-                )
+                done = partial_levels_done_from_sold(total_sold, latest_buy.quantity, self._cfg["partial_levels"])
+                if done > 0:
+                    self._partial_levels_done[h.stock_code] = done
+                    logger.info(
+                        "분할익절 상태 복구",
+                        strategy=self._strategy_type,
+                        stock_code=h.stock_code,
+                        buy_qty=latest_buy.quantity,
+                        sold_qty=total_sold,
+                        levels_done=done,
+                        buy_at=buy_time,
+                    )
 
     async def start(self) -> None:
         self._is_running = True
@@ -350,10 +364,17 @@ class SwingEngine(EngineBase):
                     if _SWING_ENTRY_START_MIN <= now_min < _SWING_ENTRY_END_MIN:
                         await self._ma20_pullback_entry()
                         self._entry_attempted_today = today
-                    # 14:00~14:10 기본 청산(_check_exits, exit_rules 기반 TP/SL/max_hold)
-                    elif hour == 14 and minute < 10:
+                    # 매시 정각 청산 체크(09:00~15:00 KST, 시간당 1회). 2026-06-12: 14:00
+                    # 단일 평가 → 매시 정각. 장중 분할익절(원수량 25%×3)·손절을 더 자주
+                    # 평가해 작은 이득이 손실로 반전하는 노출을 줄인다(_check_exits가
+                    # 현재가 기준 TP/SL/분할/무반응/만기 평가).
+                    if 9 <= hour <= 15 and self._exit_checked_hour != f"{today}:{hour}":
                         await self._check_exits()
-                        await asyncio.sleep(300)
+                        self._exit_checked_hour = f"{today}:{hour}"
+                    # 장중(09:00~15:30)엔 60초 폴링으로 다음 정각을 보장하고, 공통 sleep
+                    # 블록(10:00→14:00 직행)을 우회한다. 다른 변형(rsi/공시)엔 영향 없음.
+                    if 9 * 60 <= now_min < 15 * 60 + 30:
+                        await asyncio.sleep(60)
                         continue
                 else:
                     # 09:45~10:30 — 긴급 손절 체크 + 진입 (윈도우 내 매분 재시도)
@@ -1471,8 +1492,7 @@ class SwingEngine(EngineBase):
 
         stop_loss = self._cfg["stop_loss_pct"]
         take_profit = self._cfg["take_profit_pct"]
-        partial_tp = self._cfg["partial_take_profit_pct"]
-        partial_ratio = self._cfg["partial_take_profit_ratio"]
+        partial_levels = self._cfg["partial_levels"]
         no_reaction_days = self._cfg["no_reaction_days"]
         max_hold_days = self._cfg["max_hold_days"]  # 하드 리미트 (disclosure 없어도 적용)
 
@@ -1523,6 +1543,8 @@ class SwingEngine(EngineBase):
                 pnl_pct = (current_price - h.average_buy_price) / h.average_buy_price
                 sell_reason = None
                 sell_ratio = 1.0
+                sell_qty_override: int | None = None  # 분할익절 시 원수량 기준 명시 수량
+                new_partial_done: int | None = None  # 매도 성공 후 갱신할 완료 레벨 수
 
                 # 1. 손절
                 if pnl_pct <= stop_loss:
@@ -1537,19 +1559,16 @@ class SwingEngine(EngineBase):
                     if not sell_reason and days_held >= no_reaction_days and pnl_pct < 0.01:
                         sell_reason = f"무반응 정리 ({days_held}거래일, {pnl_pct:.1%})"
 
-                    # 3. 분할 익절 (+6%에서 50%)
-                    # 단, 한 번에 전량 익절(take_profit) 임계까지 도달했으면 분할 건너뛰고
-                    # 전량 익절 직행. 시초가 갭 등으로 큰 폭 상승 시 다음 호출(다음 날 14:00)
-                    # 까지 잔여 보유하는 시간 노출을 막는다.
-                    if (
-                        not sell_reason
-                        and partial_tp > 0
-                        and partial_tp <= pnl_pct < take_profit
-                        and h.stock_code not in self._partial_done
-                    ):
-                        sell_reason = f"1차 익절 ({pnl_pct:.1%})"
-                        sell_ratio = partial_ratio
-                        self._partial_done.add(h.stock_code)
+                    # 3. 다단계 분할 익절 (원수량 기준 — 예: +1/+2/+3% 각 25%).
+                    # take_profit(+5%) 이상은 분할 건너뛰고 아래 전량익절 직행(큰 갭 시 잔여
+                    # 시간 노출 방지). 한 체크에서 여러 레벨 동시 충족 시 누적분 한 번에 매도.
+                    if not sell_reason:
+                        orig_qty = buy_trade.quantity if buy_trade else h.quantity
+                        done = self._partial_levels_done.get(h.stock_code, 0)
+                        partial = compute_partial_sell(pnl_pct, partial_levels, done, orig_qty, h.quantity, take_profit)
+                        if partial:
+                            sell_qty_override, new_partial_done = partial
+                            sell_reason = f"{new_partial_done}차 분할익절 ({pnl_pct:.1%})"
 
                     # 4. 전량 익절
                     if not sell_reason and pnl_pct >= take_profit:
@@ -1569,7 +1588,10 @@ class SwingEngine(EngineBase):
                         sell_reason = f"최대 보유일 초과 ({days_held}거래일)"
 
                 if sell_reason:
-                    sell_qty = max(1, int(h.quantity * sell_ratio))
+                    if sell_qty_override is not None:
+                        sell_qty = sell_qty_override  # 분할익절: 원수량 기준 매도량
+                    else:
+                        sell_qty = max(1, int(h.quantity * sell_ratio))
                     trade = await self._execute_sell(
                         h.stock_code,
                         sell_qty,
@@ -1590,8 +1612,12 @@ class SwingEngine(EngineBase):
                             )
                             total_asset = await self._portfolio.get_total_asset()
                             self._risk_manager.record_trade(h.stock_code, trade.total_amount, profit, total_asset)
-                        if sell_ratio >= 1.0:
-                            self._partial_done.discard(h.stock_code)
+                        if new_partial_done is not None:
+                            # 분할익절 성공 → 완료 레벨 수 갱신
+                            self._partial_levels_done[h.stock_code] = new_partial_done
+                        elif sell_ratio >= 1.0:
+                            # 전량 청산 → 분할 상태 제거
+                            self._partial_levels_done.pop(h.stock_code, None)
                         logger.info(
                             "스윙 청산",
                             strategy=self._strategy_type,

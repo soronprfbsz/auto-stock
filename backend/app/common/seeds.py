@@ -139,7 +139,7 @@ SEED_CONFIGS = [
             "engine_type": "swing",
             "capital_allocation_pct": 0.10,
             "max_hold_days": 10,
-            "take_profit_pct": 0.10,
+            "take_profit_pct": 0.05,  # exit_rules.take_profit가 실제 사용(이 flat은 fallback)
             "stop_loss_pct": -0.05,
             "max_holdings": 7,
             "min_ma20_pullback_score": 30,
@@ -151,8 +151,18 @@ SEED_CONFIGS = [
             "scan_universe_limit": 100,
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.05},
-                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.10},
-                "partial_take_profit": {"is_enabled": False, "levels": []},
+                # 2026-06-12: 목표 +10%→+5% 하향 + 다단계 분할익절(+1/+2/+3% 각 원수량 25%,
+                # 잔여 25%는 +5% 전량익절). 높은 목표가 미달 시 작은 이득이 손실로 반전하던
+                # 노출을 줄인다(사용자 지시, 미검증 — forward 관찰 필요).
+                "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.05},
+                "partial_take_profit": {
+                    "is_enabled": True,
+                    "levels": [
+                        {"pct": 0.01, "sell_ratio": 0.25},
+                        {"pct": 0.02, "sell_ratio": 0.25},
+                        {"pct": 0.03, "sell_ratio": 0.25},
+                    ],
+                },
                 "trailing_stop": {"is_enabled": False},
                 "max_hold": {"is_enabled": True, "mode": "days", "value": 10},
                 "no_reaction": {"is_enabled": False},
@@ -181,8 +191,11 @@ SEED_CONFIGS = [
                     "|close - MA20|/MA20 ≤ 2% AND close > 전일 종가 AND 일중 거래량 ≥ 20일평균×1.3 "
                     "AND 260일 저점 +3% 이내가 아닐 것. 다음 날 09:45 진입(갭 흡수 후 표준 진입 시각)."
                 ),
-                "holdTiming": ("매일 14:00에 기본 청산 조건(익절/손절/기간만료)을 점검. 평균 보유 ≈ 7거래일."),
-                "sellTiming": "익절 +10% / 손절 -5% / 최대 10거래일 (손익비 1:2)",
+                "holdTiming": (
+                    "장중 매시 정각(09:00~15:00)에 청산 조건(분할익절/손절/무반응/기간만료)을 점검. "
+                    "평균 보유 ≈ 7거래일."
+                ),
+                "sellTiming": ("분할익절 +1%/+2%/+3%에서 각 25%씩 + 잔여 25% 전량익절 +5% / 손절 -5% / 최대 10거래일"),
             },
         },
     },
