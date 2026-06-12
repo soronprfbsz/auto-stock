@@ -60,11 +60,21 @@ async def verify_today_trades(
     # KIS 주문번호 기준으로 비교
     kis_order_nos = {e.order_no for e in kis_executions if e.order_no}
     db_order_nos = {t.kis_order_no for t in db_trades if t.kis_order_no and t.kis_order_no != "DRY_RUN"}
+    # db_only(KIS에 없는 DB 거래) 판정에서 unconfirmed 는 제외한다. 동시호가 주문
+    # (15:20~15:30 접수 → 15:30 단일가 체결)·체결확인 폴링 타임아웃으로 아직 KIS
+    # 체결내역에 없는 게 정상이며, reconciler 가 filled 승격/rejected 강등으로 처리한다.
+    # 확정된 filled/simulated 가 KIS 에 없을 때만 진짜 불일치다(유령 체결).
+    # (kis_only 방향은 unconfirmed 도 db_order_nos 에 포함해 매칭 누락 오탐을 막는다.)
+    db_confirmed_order_nos = {
+        t.kis_order_no
+        for t in db_trades
+        if t.kis_order_no and t.kis_order_no != "DRY_RUN" and t.status in ("filled", "simulated")
+    }
 
     # KIS에만 있는 체결 (DB에 기록 안 된 거래)
     kis_only = kis_order_nos - db_order_nos
-    # DB에만 있는 체결 (KIS에서 확인 안 되는 거래)
-    db_only = db_order_nos - kis_order_nos
+    # DB에만 있는 체결 (KIS에서 확인 안 되는 확정 거래 — unconfirmed 제외)
+    db_only = db_confirmed_order_nos - kis_order_nos
 
     if not kis_only and not db_only:
         logger.info("체결내역 검증 통과", kis_count=len(kis_executions), db_count=len(db_trades))

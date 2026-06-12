@@ -33,6 +33,7 @@ class _FakeTrade:
     side: str = "buy"
     quantity: int = 1
     price: int = 1000
+    status: str = "filled"
 
 
 def _make_db(trades):
@@ -152,3 +153,39 @@ async def test_no_redis_client_works_legacy(captured_telegram):
     """redis_client=None(미주입) 환경에서도 종전처럼 알림."""
     await verify_today_trades(_make_db([]), _make_kis([_FakeExec("100")]), "real", redis_client=None)
     assert len(captured_telegram) == 1
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_db_only_not_flagged(captured_telegram):
+    """unconfirmed 매수(동시호가 미체결 등)는 KIS 체결내역에 없어도 db_only 오탐 금지.
+
+    회귀: 2026-06-12 동시호가 주문 3건이 15:30 체결 전 verifier(15:24 재시작 트리거)에
+    'DB에만 3건'으로 오탐. unconfirmed 는 reconciler가 처리하므로 경고 대상 아님.
+    """
+    redis = _FakeRedis()
+    # KIS 체결내역엔 다른 주문(200)만 있고, DB엔 unconfirmed 주문(999)만 있음
+    await verify_today_trades(
+        _make_db([_FakeTrade("999", status="unconfirmed")]),
+        _make_kis([_FakeExec("200")]),
+        "real",
+        redis_client=redis,
+    )
+    # 999는 unconfirmed라 db_only 제외. 200은 kis_only → kis_only 경고는 발생(정상).
+    # (헤더 "KIS에만 N건 / DB에만 0건"엔 'DB에만'이 항상 있으므로 상세 라인으로 검사)
+    assert len(captured_telegram) == 1
+    assert "DB에만 존재" not in captured_telegram[0]
+    assert "KIS에만 존재" in captured_telegram[0]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_db_only_still_flagged(captured_telegram):
+    """확정(filled) 거래가 KIS 체결내역에 없으면 여전히 db_only 경고(진짜 유령)."""
+    redis = _FakeRedis()
+    await verify_today_trades(
+        _make_db([_FakeTrade("999", status="filled")]),
+        _make_kis([_FakeExec("200")]),
+        "real",
+        redis_client=redis,
+    )
+    assert len(captured_telegram) == 1
+    assert "DB에만" in captured_telegram[0]
