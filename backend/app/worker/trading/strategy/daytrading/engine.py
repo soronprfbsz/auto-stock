@@ -227,6 +227,19 @@ class DayTradingEngine(EngineBase):
         """
         return any(self._in_window(now_min, s, e) for s, e in self._entry_blackouts)
 
+    def _in_scan_window(self, now_min: int) -> bool:
+        """후보 스캔(KIS REST 폴링·콜렉터 구독) 허용 구간.
+
+        09:00(OR 관찰)부터 진입창 끝(pullback_end)까지. 그 이후엔 진입이 불가하므로
+        스캔도 멈춘다 — 안 그러면 "진입 윈도우 외" 후보만 기록하는 순수 낭비가 된다.
+        상한을 리터럴로 두지 말고 pullback_end에 묶어 config 변경에 자동 정렬한다.
+        entry_blackout 구간도 진입을 안 하므로 동일하게 제외. 보유 청산은 스캔과 무관.
+        """
+        return (
+            self._to_minutes(9, 0) <= now_min < self._to_minutes(*self._pb_end)
+            and not self._is_entry_blackout(now_min)
+        )
+
     async def _force_close_carryover_holdings(self, now: datetime) -> None:
         """엔진 시작 시 어제 이전 매수 잔여분(intraday 규칙 위반) 강제 시장가 청산.
 
@@ -369,14 +382,8 @@ class DayTradingEngine(EngineBase):
                     _last_holding_check = now_mono
                     await self._check_held_positions(now)
 
-                # 종목 스캔 (5분 간격, 09:00~14:30): OR 관찰 구간부터 시작해 구독 확보.
-                # entry_blackout 동안엔 신규 진입을 안 하므로 KIS REST 폴링·콜렉터 구독요청까지
-                # 모두 skip (불필요 API 콜 차단).
-                if (
-                    now_mono - self._last_scan >= self._scan_interval_sec
-                    and self._to_minutes(9, 0) <= now_min < self._to_minutes(14, 30)
-                    and not self._is_entry_blackout(now_min)
-                ):
+                # 종목 스캔 (5분 간격). 허용 구간은 _in_scan_window 참조.
+                if now_mono - self._last_scan >= self._scan_interval_sec and self._in_scan_window(now_min):
                     self._last_scan = now_mono
                     await self._run_scan()
 
