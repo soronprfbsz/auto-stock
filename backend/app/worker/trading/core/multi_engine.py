@@ -58,11 +58,19 @@ class MultiStrategyEngine:
     # 유실되는 race를 막기 위한 일회성 backstop publish 지연(초).
     STARTUP_RELOAD_BACKSTOP_DELAY_SEC = 5
 
+    # CapitalManager 초기화(KIS 예수금 조회) 실패 시 사이클 재시도 전 백오프(초).
+    # 재시작 직후 inquire-balance 초당한도(EGW00215)가 흔한 원인이라, 즉시 재시도하면
+    # 한도에 다시 부딪힌다. 한도 윈도우가 지나도록 대기 후 재시도한다.
+    CAPITAL_INIT_RETRY_SEC = 15
+
     def __init__(self, db: AsyncSession, redis_client: aioredis.Redis) -> None:
         self._db = db
         self._redis = redis_client
         self._tasks: list[asyncio.Task] = []
         self._reload_requested = False
+        # 일시적 실패(CapitalManager 초기화 등)로 사이클을 재실행해야 함을 표시.
+        # reload 와 구분 — reload 는 설정 변경 재로드, retry 는 동일 설정 재시도.
+        self._retry_requested = False
         self._backstop_fired = False
         self._engine_sessions: list[AsyncSession] = []
         # 컴포넌트 (기본 DB를 사용하는 것은 여기에 바인딩)
@@ -90,10 +98,15 @@ class MultiStrategyEngine:
     async def start(self) -> None:
         while True:
             self._reload_requested = False
+            self._retry_requested = False
             await self._run_cycle()
-            if not self._reload_requested:
+            # reload(설정 변경) 또는 retry(일시적 실패 백오프) 둘 다 아니면 종료.
+            # retry 를 break 조건에서 빼야 CapitalManager 초기화 실패가 프로세스 종료→
+            # docker 재시작 storm 으로 번지지 않고 사이클이 재실행된다.
+            if not self._reload_requested and not self._retry_requested:
                 break
-            logger.info("전략 설정 변경 감지 — 엔진 재로드 시작")
+            if self._reload_requested:
+                logger.info("전략 설정 변경 감지 — 엔진 재로드 시작")
 
     async def _run_cycle(self) -> None:
         """활성 전략을 로드하고 실행. reload 신호 시 전부 중지 후 반환."""
@@ -148,7 +161,13 @@ class MultiStrategyEngine:
         try:
             await capital_manager.initialize()
         except Exception:
-            logger.exception("CapitalManager 초기화 실패 — 이번 사이클 스킵")
+            # 주로 재시작 직후 inquire-balance 초당한도(EGW00215). 과거: 그냥 return →
+            # start() 가 break → 프로세스 종료 → docker 재시작 → 같은 한도 재충돌(storm).
+            # 이미 연 세션을 닫고 백오프 후 사이클을 재시도해 프로세스를 살린다.
+            logger.exception("CapitalManager 초기화 실패 — 백오프 후 재시도")
+            await self._close_engine_sessions()
+            await asyncio.sleep(self.CAPITAL_INIT_RETRY_SEC)
+            self._retry_requested = True
             return
 
         # 6. 전략별 엔진 인스턴스 생성 + asyncio task 실행
@@ -258,6 +277,10 @@ class MultiStrategyEngine:
                 await t
 
         # 엔진별 독립 세션 정리
+        await self._close_engine_sessions()
+
+    async def _close_engine_sessions(self) -> None:
+        """엔진별 독립 DB 세션을 모두 닫고 목록을 비운다. 사이클 정상 종료·재시도 공용."""
         for session in self._engine_sessions:
             try:
                 await session.close()

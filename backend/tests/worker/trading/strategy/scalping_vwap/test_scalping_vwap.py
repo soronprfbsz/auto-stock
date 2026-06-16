@@ -32,7 +32,8 @@ class TestSeedContract:
         ts = _seed()["config"]["tick_screening"]
         assert ts["entry_mode"] == "range_and_vwap"
         assert ts["range_bottom_threshold"] == 0.25
-        assert ts["vwap_max_gap_pct"] == 0.002
+        # 2026-06-04 cf N=1323 단조반전(-0.47→+0.84/335건): VWAP 0.5%↓ 진입만(현재가 ≤ VWAP×0.995)
+        assert ts["vwap_max_gap_pct"] == -0.005
         assert ts["max_entry_hhmm"] == 1100  # hour<=10 → 11:00 진입 차단
         assert ts["max_change_pct"] == 12.0
 
@@ -63,6 +64,6 @@ class TestSeedDrivesEntry:
             max_entry_hhmm=ts["max_entry_hhmm"],
         )
         assert ev._entry_mode == "range_and_vwap"
-        assert ev._vwap_max_gap_pct == 0.002
+        assert ev._vwap_max_gap_pct == -0.005
         assert ev._range_bottom_threshold == 0.25
         assert ev._max_entry_hhmm == 1100
