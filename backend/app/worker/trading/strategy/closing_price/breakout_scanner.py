@@ -10,6 +10,27 @@ from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
 
+# 실현변동성 산정 윈도우(일간 close-to-close 수익률 표본 수).
+# counterfactual_daily.realized_vol 과 동일 정의(직전 20수익률 모표준편차).
+_REALIZED_VOL_LOOKBACK = 20
+
+
+def compute_realized_vol(closes_asc: list[float]) -> float:
+    """과거→최신 종가 리스트의 직전 일간수익률(close-to-close) 모표준편차.
+
+    counterfactual_daily.realized_vol 과 동일 정의(검증된 cf 기준과 일치).
+    수익률 표본 2개 미만이면 0.0(게이트 무력 = 안전 폴백).
+    """
+    rets = [
+        (closes_asc[k] - closes_asc[k - 1]) / closes_asc[k - 1]
+        for k in range(1, len(closes_asc))
+        if closes_asc[k - 1] > 0
+    ]
+    if len(rets) < 2:
+        return 0.0
+    mean = sum(rets) / len(rets)
+    return (sum((r - mean) ** 2 for r in rets) / len(rets)) ** 0.5
+
 
 @dataclass
 class BreakoutCandidate:
@@ -77,6 +98,10 @@ class BreakoutScanner:
         self._high_lookback_strongest: int = int(cfg.get("high_lookback_strongest", 120))
         # 거래대금 5억→500억: 14일 분석 winner 평균 6,257억 vs loser 1,072억.
         self._min_trading_value: int = cfg.get("min_trading_value", 50_000_000_000)
+        # 진입 직전 실현변동성(직전 20일 close-to-close 수익률 stdev) 상한. None=비활성(현행).
+        # cf+라이브 교차검증(2026-06-16): 고변동 돌파는 익일 갭다운 경향(corr -0.313),
+        # cf vol≤0.05 에서 net -0.417→-0.171%·승 34→38%. forward 검증용.
+        self._max_realized_vol: float | None = cfg.get("max_realized_vol", None)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
 
@@ -303,6 +328,21 @@ class BreakoutScanner:
                 detail=f"close_vs_high={close_vs_high:.4f} < {self._close_vs_high_exclude:.4f}",
                 current_price=current_price,
             )
+
+        # 6. 진입 직전 실현변동성 상한 (고변동 돌파 = 익일 갭다운 경향)
+        # 당일 종가=current_price + 직전 20일 종가로 cf 와 동일하게 산정.
+        if self._max_realized_vol is not None:
+            prior_closes = [p.close_price for p in daily_prices[1 : _REALIZED_VOL_LOOKBACK + 1]]
+            closes_asc = list(reversed(prior_closes)) + [current_price]
+            realized_vol = compute_realized_vol(closes_asc)
+            if realized_vol > self._max_realized_vol:
+                return None, BreakoutRejected(
+                    stock_code=stock_code,
+                    stock_name=stock_name,
+                    reason="realized_vol_too_high",
+                    detail=f"realized_vol={realized_vol:.4f} > {self._max_realized_vol:.4f}",
+                    current_price=current_price,
+                )
 
         # === 점수 ===
         # 등락률 기여 (3%→0, 15%→40)

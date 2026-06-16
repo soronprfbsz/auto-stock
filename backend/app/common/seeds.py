@@ -324,6 +324,10 @@ SEED_CONFIGS = [
                 # loser 1,072억. 거래대금 충분 + close_vs_high 결합 시 승률 80%
                 # (제외된 3건은 모두 손실).
                 "min_trading_value": 50000000000,
+                # 진입 직전 실현변동성(직전 20일 close-to-close 수익률 stdev) 상한.
+                # cf+라이브 교차검증(2026-06-16): 고변동 돌파는 익일 갭다운(corr -0.313),
+                # cf vol≤0.05 = net -0.417→-0.171%·승 34→38%·N 77%유지. forward 검증 중.
+                "max_realized_vol": 0.05,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
