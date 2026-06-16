@@ -2,7 +2,9 @@ import importlib.util
 import pathlib
 import sys
 
-spec = importlib.util.spec_from_file_location("cfd", pathlib.Path(__file__).with_name("counterfactual_daily.py"))
+spec = importlib.util.spec_from_file_location(
+    "cfd", pathlib.Path(__file__).with_name("counterfactual_daily.py")
+)
 cfd = importlib.util.module_from_spec(spec)
 sys.modules["cfd"] = cfd
 spec.loader.exec_module(cfd)
@@ -27,7 +29,9 @@ def test_indicators_basic():
     s = _mk_series(25)
     # 오늘(i=24): 고가 11000, 종가 10500, 거래량 2000, 전일종가 10000
     s[24] = C("20260125", 10200, 11000, 10100, 10500, 2000)
-    ind = cfd.compute_indicators(s, 24, ma_windows=(5, 20), bb_period=20, high_lookback=20)
+    ind = cfd.compute_indicators(
+        s, 24, ma_windows=(5, 20), bb_period=20, high_lookback=20
+    )
     assert round(ind["high_change_pct"], 4) == 0.1  # (11000-10000)/10000
     assert round(ind["pullback_pct"], 6) == round((11000 - 10500) / 11000, 6)
     assert round(ind["change_rate"], 4) == 0.05  # (10500-10000)/10000
@@ -42,7 +46,10 @@ def test_indicators_basic():
 
 def test_indicators_insufficient_history_returns_none():
     s = _mk_series(10)
-    assert cfd.compute_indicators(s, 5, ma_windows=(120,), bb_period=20, high_lookback=20) is None
+    assert (
+        cfd.compute_indicators(s, 5, ma_windows=(120,), bb_period=20, high_lookback=20)
+        is None
+    )
 
 
 def _entry_series():
@@ -59,7 +66,9 @@ def test_entry_pullback_pass_and_boundary():
     ok, snap = cfd.entry_pullback(s, 20, cfg)
     assert ok is True
     # 눌림 과다(고가 대비 -12%) → reject
-    s[20] = C("d20", 10300, 12000, 10000, 10560, 10_000_000)  # pullback=(12000-10560)/12000=12%
+    s[20] = C(
+        "d20", 10300, 12000, 10000, 10560, 10_000_000
+    )  # pullback=(12000-10560)/12000=12%
     ok2, _ = cfd.entry_pullback(s, 20, cfg)
     assert ok2 is False
 
@@ -213,7 +222,10 @@ def _sweep_series(high, close, vol):
 
 def test_sweep_entry_high_change_max():
     # A: hc=0.13(score~54), B: hc=0.16(score~64). 둘 다 다른 게이트는 통과.
-    cbc = {"A": _sweep_series(11300, 10600, 20_000_000), "B": _sweep_series(11600, 10880, 20_000_000)}
+    cbc = {
+        "A": _sweep_series(11300, 10600, 20_000_000),
+        "B": _sweep_series(11600, 10880, 20_000_000),
+    }
     rows = cfd.sweep_entry(
         "pullback",
         cbc,
@@ -248,12 +260,93 @@ def test_sweep_exit_sl():
 
 def test_gap_distribution():
     s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
-    s.append(C("e", 10400, 11300, 10300, 10600, 20_000_000))  # 진입 close 10600, hc 0.13
-    s.append(C("x", 10070, 10800, 9900, 10700, 9_000_000))  # gap=(10070-10600)/10600=-5%
+    s.append(
+        C("e", 10400, 11300, 10300, 10600, 20_000_000)
+    )  # 진입 close 10600, hc 0.13
+    s.append(
+        C("x", 10070, 10800, 9900, 10700, 9_000_000)
+    )  # gap=(10070-10600)/10600=-5%
     trades = cfd.run_backtest(
-        "pullback", {"A": s}, cfd.ENTRY_DEFAULTS["pullback"], cfd.EXIT_DEFAULTS["pullback"], 0.0033, False
+        "pullback",
+        {"A": s},
+        cfd.ENTRY_DEFAULTS["pullback"],
+        cfd.EXIT_DEFAULTS["pullback"],
+        0.0033,
+        False,
     )
     dist = cfd.gap_distribution(trades)
     assert dist["n"] == 1
     assert dist["gap_down_pct"] == 100.0
     assert dist["buckets"]["<=-5%"] == 1
+
+
+# ===== 사이징 레이어 (2026-06-16 추가) =====
+
+
+def test_realized_vol_flat_zero_and_known():
+    flat = _mk_series(25)  # 평탄 → 수익률 0 → vol 0
+    assert cfd.realized_vol(flat, 24, lookback=20) == 0.0
+    assert cfd.realized_vol(flat, 5, lookback=20) == 0.0  # 표본 부족 → 0
+    # 종가 +1%/-1% 교대 → 알려진 stdev. closes: 10000, 10100, 9999, ...
+    s = list(flat)
+    closes = [10000]
+    for k in range(1, 25):
+        closes.append(int(closes[-1] * (1.01 if k % 2 else 0.99)))
+    s = [C(f"v{i:03d}", c, c, c, c, 1000) for i, c in enumerate(closes)]
+    v = cfd.realized_vol(s, 24, lookback=20)
+    assert 0.005 < v < 0.02  # 약 1% 진폭 수익률의 stdev
+
+
+def _vt(vol, net, gap):
+    return cfd.Trade(
+        strategy="x",
+        stock_code="c",
+        entry_date="d",
+        entry_price=1000,
+        exit_date="d2",
+        exit_reason="timeout",
+        gross_pct=net,
+        net_pct=net,
+        gap_pct=gap,
+        vol=vol,
+    )
+
+
+def test_risk_conditioned_table_separates_tail():
+    # 저변동 6건 = 작은 손익, 고변동 6건 = 큰 음의 tail
+    lows = [_vt(0.01, 0.005, 0.001) for _ in range(6)]
+    highs = [_vt(0.08, -0.05, -0.04) for _ in range(6)]
+    mids = [_vt(0.04, 0.0, 0.0) for _ in range(6)]
+    tbl = cfd.risk_conditioned_table(lows + highs + mids, n_buckets=3)
+    assert tbl["n"] == 18
+    lo, mid, hi = tbl["buckets"]
+    assert lo["label"] == "저변동" and hi["label"] == "고변동"
+    assert hi["worst_net"] < lo["worst_net"]  # 고변동 tail 더 깊음
+    assert hi["gap_down_pct"] > lo["gap_down_pct"]
+
+
+def test_risk_conditioned_table_too_few():
+    assert (
+        cfd.risk_conditioned_table([_vt(0.01, 0.0, 0.0)], n_buckets=3)["buckets"] == []
+    )
+
+
+def test_notionals_equal_and_inverse_vol_same_total():
+    trades = [_vt(0.02, 0.0, 0.0), _vt(0.08, 0.0, 0.0), _vt(0.04, 0.0, 0.0)]
+    eq = cfd._notionals(trades, "equal")
+    inv = cfd._notionals(trades, "inverse_vol")
+    assert all(x == cfd.CAPITAL_PER_TRADE for x in eq)
+    # 총노출(평균명목) 동일 — 분배만 다름
+    assert round(sum(eq)) == round(sum(inv))
+    # 저변동(0.02)이 고변동(0.08)보다 큰 명목 배정
+    assert inv[0] > inv[1]
+
+
+def test_sizing_schemes_inverse_vol_cuts_tail():
+    # 고변동 종목이 큰 손실 → inverse_vol 이 그 명목을 줄여 worst tail 완화
+    trades = [_vt(0.01, 0.01, 0.0) for _ in range(8)] + [_vt(0.10, -0.08, -0.07)]
+    rows = cfd.sizing_schemes(trades)
+    by = {r["scheme"]: r for r in rows}
+    assert (
+        by["inverse_vol"]["worst_krw"] > by["equal"]["worst_krw"]
+    )  # 덜 음수=tail 완화

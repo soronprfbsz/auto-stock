@@ -107,10 +107,33 @@ class Trade:
     gross_pct: float
     net_pct: float
     gap_pct: float
+    vol: float = 0.0  # 진입 직전 실현변동성(직전 N봉 종가수익률 stdev). 사이징 입력.
 
 
 def _mean(xs) -> float:
     return sum(xs) / len(xs)
+
+
+def _std(xs) -> float:
+    if len(xs) < 2:
+        return 0.0
+    m = _mean(xs)
+    return math.sqrt(sum((x - m) ** 2 for x in xs) / len(xs))
+
+
+def realized_vol(candles, i, lookback=20) -> float:
+    """진입일(candles[i]) 직전 lookback봉의 종가-종가 일간수익률 stdev.
+    당일 제외(candles[i-lookback:i+1]의 수익률 = 직전 종가들 기반, 룩어헤드 없음).
+    표본 부족 시 0.0(=사이징에서 중립 처리)."""
+    if i < lookback or i < 1:
+        return 0.0
+    closes = [candles[j].close for j in range(i - lookback, i + 1)]
+    rets = [
+        (closes[k] - closes[k - 1]) / closes[k - 1]
+        for k in range(1, len(closes))
+        if closes[k - 1] > 0
+    ]
+    return _std(rets)
 
 
 def compute_indicators(
@@ -339,6 +362,7 @@ def run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimisti
                     gross_pct=gross,
                     net_pct=gross - cost,
                     gap_pct=gap,
+                    vol=realized_vol(candles, i),
                 )
             )
     return trades
@@ -410,6 +434,92 @@ def gap_distribution(trades):
     return {"n": n, "gap_down_pct": downs / n * 100, "buckets": buckets}
 
 
+def _percentile(sorted_xs, q):
+    if not sorted_xs:
+        return 0.0
+    idx = min(len(sorted_xs) - 1, int(q * len(sorted_xs)))
+    return sorted_xs[idx]
+
+
+def risk_conditioned_table(trades, n_buckets=3):
+    """진입 실현변동성(vol) 분위로 거래를 나눠 분위별 손익·tail을 본다.
+    고변동 분위가 더 나쁘고(worst↓·std↑) gap_down↑이면 = 변동성-역가중(사이징 다운) 정당.
+    조건부 분석이라 절대 P&L·유니버스 선택과 무관 — 사이징 레버의 '근거' 섹션."""
+    ts = [t for t in trades if t.vol > 0]
+    if len(ts) < n_buckets * 2:
+        return {"n": len(ts), "buckets": []}
+    ts.sort(key=lambda t: t.vol)
+    size = len(ts) // n_buckets
+    labels = (
+        ["저변동", "중변동", "고변동"]
+        if n_buckets == 3
+        else [f"q{k}" for k in range(n_buckets)]
+    )
+    rows = []
+    for b in range(n_buckets):
+        lo = b * size
+        hi = len(ts) if b == n_buckets - 1 else (b + 1) * size
+        seg = ts[lo:hi]
+        nets = [t.net_pct for t in seg]
+        downs = sum(1 for t in seg if t.gap_pct < 0)
+        rows.append(
+            {
+                "label": labels[b],
+                "n": len(seg),
+                "vol_lo": seg[0].vol,
+                "vol_hi": seg[-1].vol,
+                "win_pct": sum(1 for x in nets if x > 0) / len(seg) * 100,
+                "avg_net": _mean(nets),
+                "worst_net": min(nets),
+                "std_net": _std(nets),
+                "gap_down_pct": downs / len(seg) * 100,
+            }
+        )
+    return {"n": len(ts), "buckets": rows}
+
+
+def _notionals(trades, scheme, cap=2.0, floor=0.5):
+    """스킴별 거래당 명목금액(원). 평균=CAPITAL_PER_TRADE 로 정규화해 총 노출(gross)을
+    equal 과 동일하게 고정하고 '어디에 더/덜 거나'(분배)만 비교한다 — base_ratio 축소 같은
+    전체 스케일 변경과 분리. inverse_vol: 변동성 역가중(cap/floor 클리핑 후 재정규화)."""
+    n = len(trades)
+    if n == 0:
+        return []
+    if scheme == "equal":
+        return [float(CAPITAL_PER_TRADE)] * n
+    if scheme == "inverse_vol":
+        vols = [t.vol for t in trades]
+        pos = sorted(v for v in vols if v > 0)
+        med = pos[len(pos) // 2] if pos else 1.0
+        raw = [1.0 / (v if v > 0 else med) for v in vols]
+        mr = _mean(raw)
+        w = [min(cap, max(floor, r / mr)) for r in raw]
+        mw = _mean(w)  # 클리핑 후 재정규화 → 평균명목 고정(총노출 동일)
+        return [(x / mw) * CAPITAL_PER_TRADE for x in w]
+    raise ValueError(f"unknown scheme: {scheme}")
+
+
+def sizing_schemes(trades, schemes=("equal", "inverse_vol")):
+    """스킴별 포트폴리오 KRW 손익 + tail 지표(worst/p5/std). 동일 총노출에서 분배만 변경.
+    음수엣지에서 사이징은 알파가 아닌 risk 재분배 — sum 개선은 '변동성이 손익을 가를 때'만."""
+    out = []
+    for sc in schemes:
+        notion = _notionals(trades, sc)
+        krw = [t.net_pct * notion[k] for k, t in enumerate(trades)]
+        srt = sorted(krw)
+        out.append(
+            {
+                "scheme": sc,
+                "n": len(trades),
+                "sum_krw": int(sum(krw)),
+                "worst_krw": int(min(krw)) if krw else 0,
+                "p5_krw": int(_percentile(srt, 0.05)),
+                "std_krw": int(_std(krw)),
+            }
+        )
+    return out
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)
@@ -419,6 +529,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--cost", type=float, default=ROUND_TRIP_COST_PCT)
     p.add_argument("--mode", choices=("mock", "real"), default="real")
     p.add_argument("--optimistic", action="store_true")
+    p.add_argument(
+        "--sizing",
+        action="store_true",
+        help="변동성 조건부 tail 진단[V] + 사이징 스킴 비교[S] 출력(사이징 분석용)",
+    )
     return p.parse_args(argv)
 
 
@@ -581,6 +696,8 @@ def format_report(
     optimistic,
     etf_baseline=None,
     etf_trades_excluded=None,
+    vol_table=None,
+    sizing=None,
 ):
     L = []
     mode = "OPTIMISTIC(상한)" if optimistic else "CONSERVATIVE(하한)"
@@ -625,10 +742,41 @@ def format_report(
     L.append(
         f"\n[갭다운 노출] N={gap['n']} 갭다운={gap['gap_down_pct']:.1f}% 버킷={gap['buckets']}"
     )
+    if vol_table is not None and vol_table["buckets"]:
+        L.append(
+            "\n[V] 변동성 조건부 분포 (진입 실현변동성 tercile) — 사이징 다운 정당성 검증"
+        )
+        L.append("  고변동 분위가 worst↓·std↑·갭다운↑이면 = 변동성 역가중 정당")
+        for r in vol_table["buckets"]:
+            L.append(
+                f"  {r['label']} N={r['n']} vol[{r['vol_lo'] * 100:.2f}~{r['vol_hi'] * 100:.2f}%] "
+                f"승={r['win_pct']:.1f}% net평균={r['avg_net'] * 100:+.3f}% "
+                f"worst={r['worst_net'] * 100:+.2f}% std={r['std_net'] * 100:.2f}% "
+                f"갭다운={r['gap_down_pct']:.1f}%"
+            )
+    if sizing:
+        L.append(
+            "\n[S] 사이징 스킴 비교 (동일 총노출, 평균명목 200만 고정 — 분배만 변경)"
+        )
+        eq = next((s for s in sizing if s["scheme"] == "equal"), None)
+        for s in sizing:
+            d = ""
+            if eq and s["scheme"] != "equal":
+                d = (
+                    f"  Δsum={s['sum_krw'] - eq['sum_krw']:+,} "
+                    f"Δworst={s['worst_krw'] - eq['worst_krw']:+,}(tail) "
+                    f"Δstd={s['std_krw'] - eq['std_krw']:+,}"
+                )
+            L.append(
+                f"  {s['scheme']:<12} sum={s['sum_krw']:,}원 worst={s['worst_krw']:,}원 "
+                f"p5={s['p5_krw']:,}원 std={s['std_krw']:,}원{d}"
+            )
     return "\n".join(L)
 
 
-async def run_strategy(strategy, candles_by_code, cost, optimistic, etf_codes=None):
+async def run_strategy(
+    strategy, candles_by_code, cost, optimistic, etf_codes=None, sizing=False
+):
     entry_cfg, exit_cfg = await load_live_config(strategy)
     base_trades = run_backtest(
         strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimistic
@@ -668,6 +816,8 @@ async def run_strategy(strategy, candles_by_code, cost, optimistic, etf_codes=No
             [t for t in base_trades if t.stock_code not in etf_codes]
         )
         etf_excluded = baseline["n"] - etf_baseline["n"]
+    vol_table = risk_conditioned_table(base_trades) if sizing else None
+    sizing_rows = sizing_schemes(base_trades) if sizing else None
     return format_report(
         strategy,
         entry_cfg,
@@ -679,6 +829,8 @@ async def run_strategy(strategy, candles_by_code, cost, optimistic, etf_codes=No
         optimistic,
         etf_baseline=etf_baseline,
         etf_trades_excluded=etf_excluded,
+        vol_table=vol_table,
+        sizing=sizing_rows,
     )
 
 
@@ -738,7 +890,12 @@ async def main():
     for st in strategies:
         print(
             await run_strategy(
-                st, candles_by_code, args.cost, args.optimistic, etf_codes=etf_codes
+                st,
+                candles_by_code,
+                args.cost,
+                args.optimistic,
+                etf_codes=etf_codes,
+                sizing=args.sizing,
             )
         )
 
