@@ -350,3 +350,21 @@ def test_sizing_schemes_inverse_vol_cuts_tail():
     assert (
         by["inverse_vol"]["worst_krw"] > by["equal"]["worst_krw"]
     )  # 덜 음수=tail 완화
+
+
+def test_max_realized_vol_gate_filters_high_vol():
+    # 직전 20봉 평탄(10000) + 진입봉 종가 10500 → 진입 직전 실현변동성 ≈1.1%(막판 +5% 1회).
+    s = [C(f"x{i:03d}", 10000, 10000, 10000, 10000, 10_000_000) for i in range(21)]
+    s.append(C("entryd", 10300, 11500, 10200, 10500, 15_000_000))  # i=21 진입
+    s.append(C("exitd", 10500, 10800, 10450, 10700, 9_000_000))  # 익일 청산
+    base = cfd.ENTRY_DEFAULTS["pullback"]
+    ex = cfd.EXIT_DEFAULTS["pullback"]
+    assert abs(cfd.realized_vol(s, 21) - 0.011) < 0.003  # vol ≈1.1%
+    # 게이트 off → 진입 1건
+    assert len(cfd.run_backtest("pullback", {"A": s}, base, ex, 0.0033, False)) == 1
+    # 상한 0.005 < 1.1% → 차단
+    gated = dict(base, max_realized_vol=0.005)
+    assert len(cfd.run_backtest("pullback", {"A": s}, gated, ex, 0.0033, False)) == 0
+    # 상한 0.05 > 1.1% → 통과
+    loose = dict(base, max_realized_vol=0.05)
+    assert len(cfd.run_backtest("pullback", {"A": s}, loose, ex, 0.0033, False)) == 1

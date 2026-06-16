@@ -50,6 +50,7 @@ ENTRY_DEFAULTS = {
         "ma_long": 20,
         "max_bearish_candles": 3,
         "min_score": 50.0,
+        "max_realized_vol": None,  # 확장: 진입 직전 실현변동성 상한 (None=off=현행)
     },
     "closing_price": {
         "volume_ratio_max": 1.0,
@@ -58,6 +59,7 @@ ENTRY_DEFAULTS = {
         "min_trading_value": 30_000_000_000,
         "max_trading_value": None,
         "excessive_spike": 0.25,
+        "max_realized_vol": None,
     },
     "breakout": {
         "min_change_rate": 0.03,
@@ -67,6 +69,7 @@ ENTRY_DEFAULTS = {
         "high_lookback": 20,
         "min_trading_value": 50_000_000_000,
         "max_trading_value": None,
+        "max_realized_vol": None,
     },
 }
 
@@ -343,6 +346,9 @@ def run_backtest(strategy, candles_by_code, entry_cfg, exit_cfg, cost, optimisti
             ok, _snap = entry_fn(candles, i, entry_cfg)
             if not ok:
                 continue
+            mrv = entry_cfg.get("max_realized_vol")
+            if mrv is not None and realized_vol(candles, i) > mrv:
+                continue  # 진입 직전 실현변동성 상한 게이트(고변동 갭다운 회피)
             entry = candles[i].close
             nb = candles[i + 1]
             if entry <= 0:
@@ -537,10 +543,12 @@ def _parse_args(argv=None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+_MRV_SWEEP = [0.03, 0.04, 0.05, 0.06, 0.08, None]  # 실현변동성 상한 후보(None=현행)
 SWEEP_PARAMS = {
     "pullback": [
         ("high_change_max", [0.14, 0.16, 0.18, 0.25, 1.0]),
         ("high_change_min", [0.05, 0.07, 0.10, 0.12]),
+        ("max_realized_vol", _MRV_SWEEP),
     ],
     "closing_price": [
         ("high_change_min", [0.12, 0.15, 0.18, 0.20]),
@@ -549,6 +557,7 @@ SWEEP_PARAMS = {
             "max_trading_value",
             [100_000_000_000, 200_000_000_000, 400_000_000_000, None],
         ),
+        ("max_realized_vol", _MRV_SWEEP),
     ],
     "breakout": [
         ("max_change_rate", [0.15, 0.20, 0.25]),
@@ -558,6 +567,7 @@ SWEEP_PARAMS = {
             "max_trading_value",
             [100_000_000_000, 200_000_000_000, 400_000_000_000, None],
         ),
+        ("max_realized_vol", _MRV_SWEEP),
     ],
 }
 
