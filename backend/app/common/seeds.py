@@ -1,7 +1,6 @@
 """기본 전략 설정 시드 데이터"""
 
 from sqlalchemy import select
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.setting.models import StrategyConfig
@@ -685,6 +684,10 @@ SEED_CONFIGS = [
                 # activation +1.5% 미만에서 반락하는 포지션은 보호 없이 SL/timeout 으로 감.
                 "trailing_stop_activation_pct": 0.015,
                 "trailing_stop_drop_pct": 0.01,
+                # 손익분기 하한(2026-06-16 004310): 되밀린 현재가 pnl 이 +0.4% 미만이면
+                # trailing 청산 건너뜀 → 1틱 오버슈트로 수수료 손해를 확정하지 않고
+                # 재난 SL 에 위임. 왕복비용 ~0.21%+슬리피지 위. 0 이면 가드 비활성.
+                "trailing_stop_min_floor_pct": 0.004,
                 "min_sl_ticks": 3,
             },
             "risk": {

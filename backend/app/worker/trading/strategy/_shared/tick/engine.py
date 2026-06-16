@@ -316,6 +316,7 @@ class TickEngine(EngineBase):
                 be_plus_pct=tick_exit_cfg.get("be_plus_pct"),
                 trailing_stop_activation_pct=tick_exit_cfg.get("trailing_stop_activation_pct"),
                 trailing_stop_drop_pct=tick_exit_cfg.get("trailing_stop_drop_pct"),
+                trailing_stop_min_floor_pct=tick_exit_cfg.get("trailing_stop_min_floor_pct"),
             )
             if signal_params:
                 logger.info(

@@ -86,6 +86,7 @@ class TickExitRules:
         min_hold_floor_sec: float = 30.0,
         trailing_stop_activation_pct: float = 0.0,
         trailing_stop_drop_pct: float = 0.0,
+        trailing_stop_min_floor_pct: float = 0.0,
     ) -> None:
         self._entries: dict[str, _EntryState] = {}
         # DB 설정으로 override 가능. 없으면 모듈 상수 사용.
@@ -126,6 +127,12 @@ class TickExitRules:
         # activation_pct=0 이면 비활성 (기본).
         self._trailing_stop_activation_pct = max(0.0, float(trailing_stop_activation_pct))
         self._trailing_stop_drop_pct = max(0.0, float(trailing_stop_drop_pct))
+        # trailing 손익분기 하한: 되밀린 현재가의 pnl 이 이 값 미만이면 trailing 청산을
+        # 건너뛴다(재난 SL/timeout 에 위임). 노이즈 1틱 급락(오버슈트)으로 수수료
+        # 손해를 확정하는 것을 방지(2026-06-16 004310: peak +1.71% → 1틱 7620(+0.13%)
+        # 청산, 다음 틱 7670 반등). 0.0 이면 비활성(가드 없음 — 기존 동작). 왕복비용
+        # ~0.21%(수수료 0.03%+거래세 0.18%)+슬리피지 위로 두면 trailing 이 손실 미확정.
+        self._trailing_stop_min_floor_pct = max(0.0, float(trailing_stop_min_floor_pct))
 
     @staticmethod
     def _derive_default_params(signal_params: dict[str, dict] | None) -> dict:
@@ -155,6 +162,7 @@ class TickExitRules:
         min_hold_floor_sec: float | None = None,
         trailing_stop_activation_pct: float | None = None,
         trailing_stop_drop_pct: float | None = None,
+        trailing_stop_min_floor_pct: float | None = None,
     ) -> None:
         """DB 설정 런타임 주입. 부분 업데이트 지원."""
         if signal_params:
@@ -179,6 +187,8 @@ class TickExitRules:
             self._trailing_stop_activation_pct = max(0.0, float(trailing_stop_activation_pct))
         if trailing_stop_drop_pct is not None:
             self._trailing_stop_drop_pct = max(0.0, float(trailing_stop_drop_pct))
+        if trailing_stop_min_floor_pct is not None:
+            self._trailing_stop_min_floor_pct = max(0.0, float(trailing_stop_min_floor_pct))
 
     def _effective_sl_pct(self, buy_price: float, configured_sl_pct: float) -> float:
         """설정 SL과 호가단위 최소 여유 중 더 느슨한 쪽(더 음수) 반환.
@@ -274,12 +284,17 @@ class TickExitRules:
         # Trailing stop — peak 수익률이 activation_pct 이상 도달했으면, 그 peak 에서
         # drop_pct 이상 되돌릴 때 청산. BE+ 보다 더 큰 수익 영역에서 발동해 추세
         # 추격(let winners run) 후 반전 지점에서 확정한다. min_hold_floor 적용.
+        # min_floor: 되밀린 현재가의 pnl 이 손익분기 하한 미만이면 trailing 청산을
+        # 건너뛴다(0.0 이면 가드 비활성 = 기존 동작). 1틱 오버슈트로 수수료 손해를
+        # 확정하지 않고 재난 SL/timeout 에 위임 — trailing 은 "이익 보호"용이므로
+        # 보호할 이익이 사라졌으면 손실을 확정하지 않는다.
         if (
             self._trailing_stop_activation_pct > 0
             and self._trailing_stop_drop_pct > 0
             and elapsed >= self._min_hold_floor_sec
             and state.peak_pnl_pct >= self._trailing_stop_activation_pct
             and (state.peak_pnl_pct - pnl_pct) >= self._trailing_stop_drop_pct
+            and (self._trailing_stop_min_floor_pct <= 0.0 or pnl_pct >= self._trailing_stop_min_floor_pct)
         ):
             return TickExitSignal(
                 stock_code=stock_code,

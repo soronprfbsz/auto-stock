@@ -2,7 +2,6 @@ from datetime import datetime, timedelta, timezone
 
 from app.worker.trading.strategy._shared.tick.tick_exit_rules import TickExitRules
 
-
 KST = timezone(timedelta(hours=9))
 
 
@@ -619,3 +618,62 @@ class TestOrphanReregisterUsesConfigProfile:
         # -0.7% → _DEFAULT -0.6% 도달 → SL
         sig = rules.check_exit("005930", 9930, now + timedelta(seconds=30))
         assert sig is not None and sig.reason == "tick_stop_loss"
+
+
+class TestTrailingStopMinFloor:
+    """trailing stop 손익분기 하한 가드 — 되밀린 현재가가 floor 미만이면 trailing 미발동.
+
+    노이즈 down-tick 오버슈트로 수수료 손해를 확정하는 것을 방지(2026-06-16 004310:
+    peak +1.71% → 1틱 급락 7620(+0.13%)에서 trailing 발동, 다음 틱 7670 반등).
+    floor 미만이면 trailing 대신 재난 SL/timeout 에 위임한다. floor=0(기본)이면 비활성.
+    """
+
+    def _rules(self, floor: float) -> TickExitRules:
+        return TickExitRules(
+            trailing_stop_activation_pct=0.015,
+            trailing_stop_drop_pct=0.01,
+            trailing_stop_min_floor_pct=floor,
+            min_hold_floor_sec=0.0,
+        )
+
+    def test_trailing_blocked_below_min_floor(self):
+        rules = self._rules(floor=0.004)
+        now = datetime.now(KST)
+        rules.register_entry("004310", "range_bottom_entry", 7610, now)
+        rules.check_exit("004310", 7740, now + timedelta(seconds=60))  # peak +1.71%
+        # 1틱 급락 7620 = +0.13% < floor 0.4% → trailing 미발동 (SL/timeout 으로 위임)
+        signal = rules.check_exit("004310", 7620, now + timedelta(seconds=64))
+        assert signal is None or signal.reason != "tick_trailing_stop"
+
+    def test_trailing_fires_at_or_above_min_floor(self):
+        rules = self._rules(floor=0.004)
+        now = datetime.now(KST)
+        rules.register_entry("004310", "range_bottom_entry", 7610, now)
+        rules.check_exit("004310", 7740, now + timedelta(seconds=60))  # peak +1.71%
+        # 7650 = +0.53% >= floor 0.4% 이고 peak 에서 1.18% 되돌림 → 발동
+        signal = rules.check_exit("004310", 7650, now + timedelta(seconds=66))
+        assert signal is not None
+        assert signal.reason == "tick_trailing_stop"
+
+    def test_min_floor_zero_does_not_block(self):
+        # floor 0.0(기본) = 비활성 → 기존 동작(floor 미만 가드 없음) 유지(회귀 가드)
+        rules = self._rules(floor=0.0)
+        now = datetime.now(KST)
+        rules.register_entry("004310", "range_bottom_entry", 7610, now)
+        rules.check_exit("004310", 7740, now + timedelta(seconds=60))
+        signal = rules.check_exit("004310", 7620, now + timedelta(seconds=64))
+        assert signal is not None
+        assert signal.reason == "tick_trailing_stop"
+
+    def test_configure_sets_min_floor(self):
+        rules = TickExitRules(
+            trailing_stop_activation_pct=0.015,
+            trailing_stop_drop_pct=0.01,
+            min_hold_floor_sec=0.0,
+        )
+        rules.configure(trailing_stop_min_floor_pct=0.004)
+        now = datetime.now(KST)
+        rules.register_entry("004310", "range_bottom_entry", 7610, now)
+        rules.check_exit("004310", 7740, now + timedelta(seconds=60))
+        signal = rules.check_exit("004310", 7620, now + timedelta(seconds=64))
+        assert signal is None or signal.reason != "tick_trailing_stop"
