@@ -453,7 +453,10 @@ SEED_CONFIGS = [
                 "orb_entry_start": "09:30",
                 "orb_end": "10:30",
                 "pullback_start": "10:30",  # ORB 종료 직후부터 VWAP 진입 가능 (기존 14:00 → 스캔 dead zone 제거)
-                "pullback_end": "14:30",
+                # 2026-06-16: 14:30→13:00 단축. 진입유형×시각 매칭에서 VWAP눌림 13시 진입 12건 17%승
+                # -0.628%(최악), 12시는 +0.513%로 양호 → 오후(13시+) 눌림 진입 차단(오후 반납 구조 정합).
+                # cf_daytrading은 청산 전용이라 진입창 변경 미검증·소표본·forward 관찰 전제(strategy-tuning.md).
+                "pullback_end": "13:00",
                 "force_exit_start": "15:00",
                 "force_exit_end": "15:05",
                 # 시간대별 진입 차단 — strategy-tuning.md §210 데이터(14시 14건 14% -14,933 손실 심화,
@@ -669,9 +672,11 @@ SEED_CONFIGS = [
                 "blacklist_ttl_min": {"low_tick_rate": 0},
                 # ── 진입 모드 (scalping_vwap C1) ──
                 "max_entry_hhmm": 1100,  # KST 11:00 이후 진입 차단 (백테스트 hour≤10 = 09:00~10:59)
-                "range_bottom_threshold": 0.4,  # 레인지 하단 40% 이내 (vwap 조이기로 잃는 진입량 보전 — cf [8] vwap 규율 하 range 완화는 중립~양, 2026-06-16)
+                # range 0.25→0.4: vwap 조이기로 잃는 진입량 보전(cf [8] vwap 규율 하 range 완화 중립~양, 2026-06-16)
+                "range_bottom_threshold": 0.4,  # 레인지 하단 40% 이내
                 "entry_mode": "range_and_vwap",  # 레인지하단 AND 당일 VWAP 근처 (둘 다 필수, 확인신호 불요)
-                "vwap_max_gap_pct": -0.008,  # 현재가 ≤ 당일 VWAP×0.992 (VWAP 0.8%↓ 진입만 — cf 운영점 단조개선 실트리거 51%→63%·shadow 53%→58%, 2026-06-16)
+                # vwap_gap -0.005→-0.008: cf 운영점 단조개선(실트리거 51%→63%·shadow 53%→58%, 2026-06-16)
+                "vwap_max_gap_pct": -0.008,  # 현재가 ≤ 당일 VWAP×0.992 (VWAP 0.8%↓ 진입만)
             },
             # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
             # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.

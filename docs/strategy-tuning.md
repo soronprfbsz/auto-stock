@@ -68,8 +68,8 @@
 | daytrading | **`time_profit_lock.min_pnl_pct` 0 → 0.003** | ④수정(적용) | 트리거가 **gross 기준**(exit_manager.py:142)이라 gross (0, 0.229%] 포지션을 14:00에 잠그면 왕복비용 차감 후 net 손실 확정. 2026-06-12 deep-research 적대검증 supported(비용 산술 항등식·라이브 000080 음수체결 실증). 0.003=0.3%>손익분기 0.229%. **DB UPDATE+seeds 적용**(cf 매그니튜드는 사후선택이라 인용 안 함) | **적용됨-검증대기**(DB UPDATE 06-12·재시작/push 시 라이브) |
 | daytrading | `time_profit_lock` 14:00 익절 마감 | ③도입(배포 완료) | 첫 forward 5건 20%승 +11,686 — **중립·판단불가**(합이 단일 승자 1건 의존, "14시 전환" 논거는 순환이라 폐기). 13:30 변경은 cf 격차 0.74%p가 26RT 잡음 수준 — 보류. 발동 30~50건 후 재평가 | **배포됨-검증대기**(5/50건) |
 | daytrading | 트레일링 발동선 낮추기 | ②유지(변경금지) | cf 재실행: trail 1.5/1.0 = Δ**-4.40%p**(큰 승자 클리핑) 재확인. 현행 act 2.5%/drop 1.5% 유지 | 변경 금지 |
-| daytrading | **VWAP눌림 오후 진입 차단** `trading_windows.pullback_end` 14:30→13:00 | ②유의미(진입) | **(06-16 진입선별)** 진입유형×시각 매칭: VWAP눌림 13시 12건 17%승 **-0.628**(최악)·12시 +0.513. 오후 반납 구조 정합. **단 cf_daytrading은 청산 전용이라 진입창 변경 cf 재생 불가**(도구 갭)·n12~14·in-sample | **제안(데이터기반·cf 미검증·forward 필요)** |
-| daytrading | **진입 피처 scan_detail 로깅** (pre5m_change·or_width·rsi·vwap_gap) | instrumentation gap | **(06-16)** 실제 진입 판단 피처가 미저장이라 scalping_vwap의 vwap_day_gap 같은 깔끔한 피처 스윕 불가. signal context엔 high/vwap/volume/entry_type/up_candles만. 로깅 추가 시 "확실히 수익 내는 진입조건" 데이터 특정 가능(코드, 배포) | **제안(구조조치·선행)** |
+| daytrading | **VWAP눌림 오후 진입 차단** `trading_windows.pullback_end` 14:30→13:00 | ②유의미(진입) | **(06-16 진입선별·적용)** 진입유형×시각 매칭: VWAP눌림 13시 12건 17%승 **-0.628**(최악)·12시 +0.513. 오후 반납 구조 정합. cf_daytrading은 청산 전용이라 진입창 변경 cf 미검증·n12~14·in-sample — **사용자 판단 적용**(forward 전제) | **적용됨-검증대기**(06-16 DB UPDATE+재시작, seeds 동기화) |
+| daytrading | **진입 피처 scan_detail 로깅** (pre5m_change·vwap_gap·intraday_pullback·or_width) | instrumentation gap | **(06-16 구현)** signal context에 진입 피처 추가 — `entry_features.compute_entry_features`(순수함수+유닛테스트 7건). rsi는 daytrading 미사용이라 제외. 다음 분석서 이 피처로 "수익 내는 진입조건" 스윕 가능 | **구현됨-배포대기**(코드, push 시 CI 배포) |
 | breakout | **`scanner.volume_ratio_min` 1.5→2.0 상향** | **기각(검증 패널)** | cf는 손실 46%↓(-1.67M→-0.90M)이나 **라이브 [6]과 정반대**: volume_ratio 승자 평균 1.798 vs 패자 2.423, 저 tercile 80%승(단조 "낮을수록 좋음") — 2.0 컷은 라이브 승자를 차단. cf 승률 평탄(선택성 개선 없음)+동일데이터 스윕. **라이브 50건 tercile이 cf와 정합할 때만 재론** | **기각 — 관찰** |
 | breakout | `scanner.max_change_rate` 0.25→0.20 | ②유의미(적용) | cf 재실행 0.20 = -1.67M(0.25 대비 44%↓) 재확인 + 라이브 change_rate tercile(클수록 나쁨)과 정합. 적용 후 forward 1건뿐 | 적용됨-검증대기 |
 | breakout | SL `exit_rules.stop_loss.pct` 확대 | ②유지(변경금지) — 반증 | cf SL 단조증가(-0.08 +2.06M)는 timeout=익일시가 프록시의 회복낙관 아티팩트. 라이브 실현손절 전부 -3.8~7.5% 갭 관통 — SL 넓혀도 갭손실 동일 | 보류(반증 유지) |
@@ -187,21 +187,22 @@ real 47종결 36% **-47,204**(LIFO). 손실: **`vwap_exit` 22건 5%승 -70,798**
 - **[6] candidate 지표(n=26 참고용)**: change_rate 저56/중70/고14·volume_ratio 저44/중67/고38 — **둘 다 비단조(가운데 튐)**, 스크리너 타이트닝 근거 없음.
 
 ### 4. 튜닝 조정점 제안 (진입선별 + cf_daytrading 35RT)
-1. **【제안·②유의미 / 데이터기반·cf 미검증】VWAP눌림재개 오후 진입 차단 — `trading_windows.pullback_end` 14:30 → 13:00** (또는 `entry_blackout_windows`에 13:00–14:00 추가, config 키 DB): 진입유형×시각 매칭에서 13시 VWAP눌림 12건 17%승 -0.628(최악)·12시는 +0.513. 오후 반납 구조와 정합. **단 cf_daytrading은 청산 전용이라 진입창 변경을 cf로 재생 못함**(도구 갭) — 직접 trade 데이터(n=12~14, in-sample) + forward 필요. 기대: 13시 VWAP눌림 손실 버킷 회피, 12시까지 정상 진입 유지.
-2. **【instrumentation gap·#1 구조조치】진입 판단 피처를 scan_detail context에 로깅**: 현재 signal context는 high/vwap/volume/entry_type/up_candles만 — 실제 진입 판단에 쓰는 `pre5m_change`·`or_width`·`rsi`·`vwap_gap`·`intraday_pullback`이 **미저장**이라 scalping_vwap의 vwap_day_gap 같은 깔끔한 피처 스윕 불가. 이 피처들을 진입 시점에 context로 남기면 다음 분석서 "확실히 수익 내는 진입조건"을 데이터로 특정 가능. (코드: order_filter/signal 생성부 — 배포 필요.)
+1. **【적용됨·②유의미 / 데이터기반·cf 미검증】VWAP눌림재개 오후 진입 차단 — `trading_windows.pullback_end` 14:30 → 13:00** (config 키 DB): 진입유형×시각 매칭에서 13시 VWAP눌림 12건 17%승 -0.628(최악)·12시는 +0.513. 오후 반납 구조와 정합. **cf_daytrading은 청산 전용이라 진입창 변경을 cf로 재생 못함**(도구 갭) — 직접 trade 데이터(n=12~14, in-sample) + forward 필요. **2026-06-16 사용자 판단 적용**(DB UPDATE+재시작+seeds). 기대: 13시 VWAP눌림 손실 버킷 회피, 12시까지 정상 진입 유지.
+2. **【구현됨·instrumentation】진입 판단 피처를 scan_detail context에 로깅**: signal context에 `pre5m_change_pct`·`vwap_gap_pct`·`intraday_pullback_pct`·`or_width_pct` 추가(`daytrading/entry_features.py`, 순수함수+유닛테스트 7건, engine.py:906 ctx.update). `rsi`는 daytrading 게이트에 미사용이라 제외. 다음 분석에서 이 피처로 scalping_vwap식 win/loss 스윕 → "확실히 수익 내는 진입조건" 특정 가능. **push 시 CI 배포**(축적은 배포 후부터).
 3. **【적용됨-검증대기】`time_profit_lock.min_pnl_pct` 0→0.003**(C5, 06-12): forward가 5건20%→8건50%·+35,153으로 개선 신호 — 계속 관찰. TPL 자체 13:30 변경은 cf 격차가 잡음 수준이라 보류.
 4. 트레일링 발동선: cf 재실행 trail 1.5/1.0 = Δ**-4.02%p** 재확인 — 변경 금지. (trail 2.0/1.0 +2.08%p는 TPL과 타겟 중복 — 관찰만.)
 5. 게이트 완화 부적절(§2) 불변.
 
 ### 5. 전략 자체 평가
-real 36%·-47K. **scalping_vwap 같은 단일·검증가능한 진입 선별 레버는 없다** — (a) 진입 피처 계측 부재로 깔끔한 스윕 불가, (b) cf 도구가 청산 전용이라 진입창 변경 검증 불가, (c) candidate 지표 비단조. 데이터가 주는 가장 명확한 신호는 **"오후 VWAP눌림 진입을 줄이고 오전 ORB·정오 눌림에 집중"** — 진입창 단축(13:00)이 후보지만 cf 미검증·소표본이라 forward 전제 판단. 진짜 해결은 진입 피처 로깅 후 재분석. 비중(0.2) 유지.
+real 36%·-47K. **scalping_vwap 같은 단일·검증가능한 진입 선별 레버는 없다** — (a) 진입 피처 계측 부재로 깔끔한 스윕 불가, (b) cf 도구가 청산 전용이라 진입창 변경 검증 불가, (c) candidate 지표 비단조. 데이터가 주는 가장 명확한 신호는 **"오후 VWAP눌림 진입을 줄이고 오전 ORB·정오 눌림에 집중"** — 진입창 단축(13:00)을 forward 전제로 적용(cf 미검증·소표본). **진짜 해결은 이번에 깐 진입 피처 로깅이 50건쯤 쌓인 뒤 scalping_vwap식 win/loss 스윕으로 진입조건을 특정하는 것**(다음 분석 과제). 비중(0.2) 유지.
 
 **변경 이력**
 - 2026-05-15 RVOL-TOD(718efe5). 2026-05-26 14시 blackout. 2026-06-01 트레일링(6a4e4aa)+게이트 강화(3d1dc84)+**TPL 14:00 배포**.
 - 2026-06-04 29종결 38%·-55,206(FIFO). cf time 14:00 +3.94%p(검증대기), below_vwap 강화 정당 확인.
 - 2026-06-11 **LIFO 전환** 37종결 32%·-46,752. **TPL 첫 forward 5건 — 중립·판단불가 판정**(검증 패널: 단일 승자 의존, 14시 전환 논거 순환으로 폐기). **신규 발견: min_pnl_pct=0이 gross 기준이라 저수익 포지션 잠그면 net 손실 확정**(5건 중 4건) → min_pnl_pct 상향 점검 큐 등재. cf 재실행 26RT: time 13:30 +4.81%p이나 보류(잡음 수준).
 - 2026-06-12 **C5 적용: `time_profit_lock.min_pnl_pct` 0.0→0.003**(deep-research 적대검증 supported). DB UPDATE(`UPDATE strategy_config … jsonb_set(…{exit_rules,time_profit_lock,min_pnl_pct},'0.003')` WHERE name='daytrading_strategy', 06-12 04:55 UTC 반영 확인) + seeds.py 동기화. gross→net 보험(gross 0~0.229% 잠금=net 손실 확정 결함 차단), 0.003>손익분기 0.229%. **라이브 엔진 반영은 재시작/재배포 시**(핫리로드 워처 publish 미반응 관찰 — 상단 운영관찰 ①). 코드 대안(exit_manager.py:142를 has_net_profit 헬퍼로 net화)은 백로그. forward 30~50건 후 재평가.
-- 2026-06-16 **진입 선별 재분석**(47종결 36%·-47,204 LIFO). 사용자 요청(scalping_vwap식 진입 선별 강화 가능성). 결론: **단일·cf검증가능 레버 부재.** ①진입유형×시각 직접매칭: ORB 09시 56%승 +0.717(코어) vs VWAP눌림 13시 17%승 -0.628(최악)·12시만 +0.513 → **오후 VWAP눌림 진입창 차단(pullback_end 14:30→13:00) 제안**(cf 미검증·도구 갭·n12~14·forward 필요). ②**진입 피처 계측 부재**(pre5m_change·or_width·rsi·vwap_gap 미저장)로 깔끔한 피처 스윕 불가 → 진입 피처 로깅 구조조치 등재. ③candidate 지표 비단조. ④C5(min_pnl_pct 0.003) forward 5건20%→8건50%·+35,153 개선신호. 라이브 무변경(분석만).
+- 2026-06-16 **진입 선별 재분석**(47종결 36%·-47,204 LIFO). 사용자 요청(scalping_vwap식 진입 선별 강화 가능성). 결론: **단일·cf검증가능 레버 부재.** ①진입유형×시각 직접매칭: ORB 09시 56%승 +0.717(코어) vs VWAP눌림 13시 17%승 -0.628(최악)·12시만 +0.513. ②**진입 피처 계측 부재**(pre5m_change·or_width·vwap_gap 미저장)로 깔끔한 피처 스윕 불가. ③candidate 지표 비단조. ④C5(min_pnl_pct 0.003) forward 5건20%→8건50%·+35,153 개선신호.
+- 2026-06-16 **적용 2건**(사용자 승인): ①**`trading_windows.pullback_end` 14:30→13:00**(오후 VWAP눌림 진입 차단, DB UPDATE+재시작+seeds 동기화). cf 미검증·소표본이라 forward 전제 판단. ②**진입 피처 로깅 구현**(`daytrading/entry_features.py` 신규 순수함수+유닛테스트 7건, engine.py:906 signal context에 pre5m_change_pct·vwap_gap_pct·intraday_pullback_pct·or_width_pct 추가). rsi는 미사용이라 제외. push 시 CI 배포, 다음 분석서 이 피처로 진입조건 스윕. 같은 커밋에서 06-12 scalping_vwap seeds 주석 E501 2건도 정리.
 
 ---
 

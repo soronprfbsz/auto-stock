@@ -35,6 +35,7 @@ from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy._shared.candle import Candle, CandleAggregator
 from app.worker.trading.strategy._shared.indicators.atr import AtrIndicator
+from app.worker.trading.strategy.daytrading.entry_features import compute_entry_features
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
@@ -904,6 +905,17 @@ class DayTradingEngine(EngineBase):
         # scan_detail: 신호 감지 — entry_type으로 ORB/VWAP/fallback 구분
         entry_type = "orb_breakout" if orb_signal else ("vwap_fallback" if is_vwap_fallback else "vwap_pullback")
         ctx = {"vwap": vwap, "high": intraday_high, "volume": volume, "up_candles": recent_up, "entry_type": entry_type}
+        # 진입 피처 계측 — 다음 전략튜닝 분석이 "수익 내는 진입조건"을 특정하도록 남긴다(게이트 무관).
+        ctx.update(
+            compute_entry_features(
+                current_price=current_price,
+                vwap=vwap,
+                intraday_high=intraday_high,
+                candles=candles,
+                or_high=orb_signal.or_high if orb_signal else None,
+                or_low=orb_signal.or_low if orb_signal else None,
+            )
+        )
         if orb_signal:
             ctx["or_high"] = orb_signal.or_high
             ctx["or_low"] = orb_signal.or_low
