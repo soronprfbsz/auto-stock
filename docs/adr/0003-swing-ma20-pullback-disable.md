@@ -77,3 +77,35 @@ swing_ma20_pullback_strategy (2026-06-16 비활성화 전):
 - (−) 죽은 코드(swing_ma20 관련 19파일 참조) 잔존 — 후속 청소 과제로 남김(swing 계열 일괄 정리 시).
 - 보유 5종목은 **시스템이 다음 장중 엔진 init 시 자동 시장가 청산**(또는 그 전 수동 청산). 청산 전까지 노출 유지.
 - swing_rsi·swing(공시)는 영향 없음(별개 strategy_type, 공유 엔진은 비활성 분기만 안 탐).
+
+---
+
+# 부록 — scalping_vwap·daytrading 진입 선별 강화 (2026-06-16)
+
+> ADR 파일을 늘리지 않기로 해, 같은 날 내린 인트라데이 2전략 진입 선별 튜닝 결정을 이 문서에 함께 박제한다.
+> 본 ADR(swing_ma20 비활성화)과는 별개 결정이며, 상세 근거·수치는 [strategy-tuning.md](../strategy-tuning.md) §scalping_vwap·§daytrading.
+
+- 상태: **Accepted** — 라이브 DB UPDATE+재시작 발효, seeds·코드 push 배포 완료(main 305b876·9ebb3a4·72f32c1).
+- 공통 명제: 두 전략 모두 청산룰은 이미 작동(트레일링·TPL)하나 **손절 출혈이 견인분을 상쇄**한다. 청산이 아니라 **진입 품질**이 유일 레버 → "손실 확률 높은 종목을 덜 사도록" 진입 조건을 좁힌다.
+
+## scalping_vwap — VWAP 깊은 할인 진입으로 선별
+
+- **Context**: real 66종결 42%·-123,459. 손절(tick_stop_loss) 18건 -217K가 견인(트레일링 12건 +82K)을 전부 상쇄. cf(`counterfactual_scalping_vwap.py`) 운영점(range≤0.25)에서 **VWAP 대비 진입 할인폭이 깊을수록 승률 단조 상승** — 실트리거 51%→63%, shadow 53%→58%.
+- **Decision**: 두 config 키 동시 조정(세트).
+  - `tick_screening.vwap_max_gap_pct` **-0.005 → -0.008** (VWAP -0.8% 아래에서만 진입 = SL 출혈 차단).
+  - `tick_screening.range_bottom_threshold` **0.25 → 0.4** (vwap 조이기로 잃는 진입량 보전, cf 중립~양).
+- **한계**: cf는 gross%라 단독 흑자 전환 보장 못 함(실행비용이 얇은 엣지 잠식). 진입량 -42~63% → forward에서 "굶주림" 점검 필요.
+
+## daytrading — 오후 VWAP눌림 진입 차단 + 진입 피처 계측
+
+- **Context**: real 47종결 36%·-47,204. 진입유형×시각 직접매칭 — ORB 오전 09시 56%승 +0.717(수익 코어) vs VWAP눌림 13시 17%승 -0.628(최악)·12시만 +0.513. **단, scalping_vwap식 cf 검증 불가**: `counterfactual_daytrading.py`는 청산 전용(진입창 변경 못 재생) + 진입 판단 피처가 scan_detail 미저장(계측 공백).
+- **Decision**:
+  1. `trading_windows.pullback_end` **14:30 → 13:00** (오후 VWAP눌림 진입 차단). cf 미검증·소표본이라 **forward 전제 판단 적용**(데이터 직접근거 + "오전고점→오후반납" 기존 구조와 정합).
+  2. **진입 피처 계측 신설**(`daytrading/entry_features.py`): signal context에 `pre5m_change_pct·vwap_gap_pct·intraday_pullback_pct·or_width_pct` 로깅. rsi는 daytrading 게이트 미사용이라 제외. → 다음 분석이 이 피처로 scalping_vwap식 진입조건 스윕 가능(정공법).
+  3. **스캔 구동시간 정렬 버그 수정**: 후보 스캔 상한이 리터럴 14:30 하드코딩이라 pullback_end와 드리프트 → `_in_scan_window` 헬퍼로 `pullback_end`에 묶음. 13:00 이후 불필요 KIS 폴링·구독 차단. 보유 청산은 스캔 무관(틱 청산+30초 REST)이라 안전.
+
+## 롤백
+
+- scalping_vwap: `vwap_max_gap_pct` -0.005 / `range_bottom_threshold` 0.25로 DB UPDATE + seeds 복귀 + 재시작.
+- daytrading: `pullback_end` 14:30으로 DB UPDATE + seeds 복귀. 진입 피처 로깅·스캔 정렬은 부작용 없는 계측/정합 수정이라 롤백 불요(원하면 커밋 revert).
+- 공통: 모두 config 키(즉시 가역) 또는 부작용 없는 코드. forward ~50건 후 다음 `/strategy-tuning-analysis`가 효과 재평가.
