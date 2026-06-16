@@ -131,10 +131,12 @@ scp -i ~/.ssh/oracle_key .../scripts/counterfactual_daily.py ubuntu@<oracle>:/tm
 ssh -i ~/.ssh/oracle_key ubuntu@<oracle> \
   "docker cp /tmp/cfd.py auto-stock-api:/app/cfd.py && \
    docker exec -w /app auto-stock-api python cfd.py --universe 200"
-# --strategy pullback|closing_price|breakout / --optimistic(상한밴드) / --start --end / 끝나면 정리
+# --strategy pullback|closing_price|breakout / --optimistic(상한밴드) / --sizing / --start --end / 끝나면 정리
 ```
 
 출력: 전략별 베이스라인(N·승률·net·청산사유) + 진입 임계값 스윕(★=최소표본 중 net합 최대) + **SL 스윕**("SL 튜닝 무의미" 가설 직접 검증) + **갭다운 노출 분포**(사이징 근거). 이 출력을 문서 **4번**의 근거로 쓴다. 기본은 보수 하한, `--optimistic`으로 상한을 같이 봐 밴드를 만든다.
+
+**`--sizing`(2026-06-16 추가) — 사이징 분석 전용.** 베이스라인 `sum_net_krw`는 flat 명목금액(`CAPITAL_PER_TRADE` 2M)이라 **사이징 정보가 0**(평균수익률의 선형 재척도일 뿐) — 사이징을 보려면 이 플래그가 필수다. 두 섹션 추가: **[V] 변동성 tercile 조건부**(진입 직전 실현변동성 분위별 net·worst·std·갭다운% → "고변동이 더 나쁘면 사이징-다운 정당"의 근거), **[S] 사이징 스킴 비교**(equal vs inverse_vol을 **동일 총노출**=평균명목 고정에서 분배만 바꿔 sum/worst/p5/std 비교). 주의: **음수엣지에서 사이징은 알파가 아니라 risk 재분배** — sum 개선은 변동성이 손익을 가를 때만 나오고, 전략을 흑자로 못 만든다. inverse_vol cap[0.5,2.0]·in-sample이라 forward 검증 전 운영 금지. (2026-06-16 실행: closing/breakout는 고변동 tercile이 손실동인이라 inverse_vol이 sum +16%·std↓, pullback은 무효.)
 
 한계: ①진입=완성 일봉(종가≈15:20 호가) 재구현 — 스캐너 장중 스냅샷과 미세 차이. ②장중 청산경로 근사(갭 정확, 그 외 보수). ③유니버스=마스터 상위N(과거 rank API 부재) — 게이트가 자기선택. ④동일 데이터 임계값 탐색 → 과적합, forward 확인 전 운영 금지. 표본·방향성 얇으면 §4에 "관찰됨, 데이터 더 필요".
 
