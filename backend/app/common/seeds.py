@@ -132,7 +132,10 @@ SEED_CONFIGS = [
         # 행의 sort_order는 seeds가 덮지 않으므로 신규 행만 99에 배치한다.
         "sort_order": 8,
         "scan_tag": "[MA20눌림목",
-        "is_active": True,
+        # 2026-06-16 비활성화: 손익비 구조 역전(승+2.4% vs 패-6.0% → 손익분기 승률 72% 필요,
+        # 라이브 36%)·멀티데이 갭으로 손절선 관통·도입 백테스트(+4.44M) 라이브 미재현.
+        # ADR 0003 / strategy-tuning.md 참조. 재활성화는 is_active=True 복귀.
+        "is_active": False,
         "config": {
             "strategy_type": "swing_ma20_pullback",
             "engine_type": "swing",
