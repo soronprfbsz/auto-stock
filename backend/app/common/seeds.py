@@ -669,9 +669,9 @@ SEED_CONFIGS = [
                 "blacklist_ttl_min": {"low_tick_rate": 0},
                 # ── 진입 모드 (scalping_vwap C1) ──
                 "max_entry_hhmm": 1100,  # KST 11:00 이후 진입 차단 (백테스트 hour≤10 = 09:00~10:59)
-                "range_bottom_threshold": 0.25,  # 레인지 하단 25% 이내
+                "range_bottom_threshold": 0.4,  # 레인지 하단 40% 이내 (vwap 조이기로 잃는 진입량 보전 — cf [8] vwap 규율 하 range 완화는 중립~양, 2026-06-16)
                 "entry_mode": "range_and_vwap",  # 레인지하단 AND 당일 VWAP 근처 (둘 다 필수, 확인신호 불요)
-                "vwap_max_gap_pct": -0.005,  # 현재가 ≤ 당일 VWAP×0.995 (VWAP 0.5%↓ 진입만 — cf N=1323 단조반전 -0.47→+0.84/335건, 2026-06-04)
+                "vwap_max_gap_pct": -0.008,  # 현재가 ≤ 당일 VWAP×0.992 (VWAP 0.8%↓ 진입만 — cf 운영점 단조개선 실트리거 51%→63%·shadow 53%→58%, 2026-06-16)
             },
             # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
             # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.
