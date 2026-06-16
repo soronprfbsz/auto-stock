@@ -26,12 +26,23 @@ class _ScalarResult:
 
 
 class _FakeDB:
-    def __init__(self, holdings=None, latest_buy=None, today_sell=None, recent_trade=None, net_open_strategy=None):
+    def __init__(
+        self,
+        holdings=None,
+        latest_buy=None,
+        today_sell=None,
+        recent_trade=None,
+        net_open_strategy=None,
+        multi_strategy_codes=None,
+    ):
         self.holdings = holdings or []
         self.latest_buy = latest_buy
         self.today_sell = today_sell
         self.recent_trade = recent_trade
         self.net_open_strategy = net_open_strategy
+        # _multi_strategy_buy_codes 쿼리(GROUP BY stock_code + HAVING distinct strategy>1)가
+        # 반환할 stock_code 목록. 기본 빈 목록 = 멀티 전략 종목 없음(skip_avg_sync 미발동).
+        self.multi_strategy_codes = multi_strategy_codes or []
         self.added = []
         self.deleted = []
         self.committed = False
@@ -44,6 +55,11 @@ class _FakeDB:
         # 아래 수량 aggregate 분기보다 먼저 라우팅한다.
         if "FROM trade" in text and "GROUP BY trade.strategy_type" in text:
             return _ScalarResult(self.net_open_strategy)
+        # 멀티 전략 매수 종목 집합 쿼리 — GROUP BY stock_code + HAVING distinct strategy>1.
+        # .scalars().all() 이 stock_code 리스트를 반환해야 한다(이전엔 라우팅 누락으로
+        # latest_buy(Trade) 분기로 빠져 set 컴프리헨션에서 TypeError).
+        if "FROM trade" in text and "GROUP BY trade.stock_code" in text:
+            return _ScalarResult(self.multi_strategy_codes)
         # aggregate 쿼리 (coalesce/sum) — buy/sell 수량을 숫자로 반환
         if "coalesce" in text.lower() and "FROM trade" in text:
             self._agg_call_count = getattr(self, "_agg_call_count", 0) + 1
