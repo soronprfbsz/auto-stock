@@ -31,11 +31,14 @@ class TestSeedContract:
     def test_entry_is_range_and_vwap(self):
         ts = _seed()["config"]["tick_screening"]
         assert ts["entry_mode"] == "range_and_vwap"
-        assert ts["range_bottom_threshold"] == 0.25
-        # 2026-06-04 cf N=1323 단조반전(-0.47→+0.84/335건): VWAP 0.5%↓ 진입만(현재가 ≤ VWAP×0.995)
-        assert ts["vwap_max_gap_pct"] == -0.005
+        assert ts["range_bottom_threshold"] == 0.4  # 2026-06-16 0.25→0.4 (vwap 조이기로 잃는 진입량 보전)
+        # 2026-06-16 vwap_gap -0.005→-0.008: cf 운영점 단조개선(실트리거 51%→63%·shadow 53%→58%)
+        assert ts["vwap_max_gap_pct"] == -0.008
         assert ts["max_entry_hhmm"] == 1100  # hour<=10 → 11:00 진입 차단
         assert ts["max_change_pct"] == 12.0
+        # 2026-06-17 bounce-confirmation: 신호 즉시진입 대신 저점+0.5% 회복 확인 후 진입(칼날 회피)
+        assert ts["bounce_confirm_pct"] == 0.005
+        assert ts["bounce_confirm_window_sec"] == 120
 
     def test_exit_is_5min_hold_disaster_sl(self):
         tx = _seed()["config"]["tick_exit"]
@@ -64,6 +67,6 @@ class TestSeedDrivesEntry:
             max_entry_hhmm=ts["max_entry_hhmm"],
         )
         assert ev._entry_mode == "range_and_vwap"
-        assert ev._vwap_max_gap_pct == -0.005
-        assert ev._range_bottom_threshold == 0.25
+        assert ev._vwap_max_gap_pct == -0.008
+        assert ev._range_bottom_threshold == 0.4
         assert ev._max_entry_hhmm == 1100

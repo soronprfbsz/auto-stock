@@ -177,6 +177,10 @@ DEFAULT_MAX_ENTRY_HHMM = 0
 DEFAULT_ENTRY_MODE = "multi_signal"
 # range_and_vwap 모드의 VWAP 이격 상한. price ≤ vwap*(1+gap). 0.002 = VWAP +0.2%까지 허용.
 DEFAULT_VWAP_MAX_GAP_PCT = 0.0
+# bounce-confirmation: 신호 즉시 진입 대신 저점(running_min) 대비 +pct 회복을 확인한 tick 에서
+# 진입(window 내 미회복이면 skip = 떨어지는 칼날 회피). 0.0 = 비활성(현행 즉시 진입).
+DEFAULT_BOUNCE_CONFIRM_PCT = 0.0
+DEFAULT_BOUNCE_CONFIRM_WINDOW_SEC = 120
 
 # ── Shadow capture 임계값 (Task 2 에서 signal_shadow 필터에 사용) ────────────
 SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
@@ -295,6 +299,8 @@ class TickEventEvaluator:
         max_entry_hhmm: int = DEFAULT_MAX_ENTRY_HHMM,
         entry_mode: str = DEFAULT_ENTRY_MODE,
         vwap_max_gap_pct: float = DEFAULT_VWAP_MAX_GAP_PCT,
+        bounce_confirm_pct: float = DEFAULT_BOUNCE_CONFIRM_PCT,
+        bounce_confirm_window_sec: int = DEFAULT_BOUNCE_CONFIRM_WINDOW_SEC,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -322,6 +328,8 @@ class TickEventEvaluator:
         self._max_entry_hhmm = max(0, int(max_entry_hhmm))
         self._entry_mode = entry_mode or DEFAULT_ENTRY_MODE
         self._vwap_max_gap_pct = float(vwap_max_gap_pct)
+        self._bounce_confirm_pct = max(0.0, float(bounce_confirm_pct))
+        self._bounce_confirm_window_sec = max(0, int(bounce_confirm_window_sec))
         self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
@@ -345,6 +353,9 @@ class TickEventEvaluator:
         # 5분봉 추세 게이트용 — engine의 1분봉 (최신 먼저) 리스트 참조
         self._minute_candles: dict[str, list] = {}
         self._last_signal_ts: dict[str, datetime] = {}
+        # bounce-confirmation 대기 상태: stock_code → {anchor_min, start_ts, signals, details}.
+        # 신호 확정 시 즉시 진입 대신 여기 등록 → 후속 tick 에서 저점+pct 회복 시 진입/만료 시 skip.
+        self._bounce_pending: dict[str, dict] = {}
         # 가망 없는 종목 블랙리스트: stock_code → (해제 시각, 사유 태그)
         # 게이트에서 큰 차이로 탈락(하락 종목, 체결강도 매우 낮음)하면 5분간 평가 스킵
         self._blacklist: dict[str, datetime] = {}
@@ -381,6 +392,8 @@ class TickEventEvaluator:
         max_entry_hhmm: int | None = None,
         entry_mode: str | None = None,
         vwap_max_gap_pct: float | None = None,
+        bounce_confirm_pct: float | None = None,
+        bounce_confirm_window_sec: int | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -432,6 +445,10 @@ class TickEventEvaluator:
             self._entry_mode = entry_mode
         if vwap_max_gap_pct is not None:
             self._vwap_max_gap_pct = float(vwap_max_gap_pct)
+        if bounce_confirm_pct is not None:
+            self._bounce_confirm_pct = max(0.0, float(bounce_confirm_pct))
+        if bounce_confirm_window_sec is not None:
+            self._bounce_confirm_window_sec = max(0, int(bounce_confirm_window_sec))
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -780,6 +797,45 @@ class TickEventEvaluator:
         if current_price <= 0:
             return None, "invalid_price", None
 
+        # ── bounce-confirmation 대기 진행 ──────────────────────
+        # 신호 확정 후 등록된 대기건을 매 tick 진행한다: 저점(anchor) 추적 →
+        # +bounce_confirm_pct 회복 시 진입(여기서 emit) / window 만료 시 skip.
+        # 진입 조건 재평가보다 먼저 처리한다(회복이 range_bottom 조건을 깨므로
+        # 조건 게이트 뒤에 두면 영원히 확인 안 됨). bounce 비활성이면 dict 비어 무동작.
+        pend = self._bounce_pending.get(stock_code)
+        if pend is not None:
+            if current_price < pend["anchor_min"]:
+                pend["anchor_min"] = current_price
+            anchor = pend["anchor_min"]
+            if current_price >= anchor * (1 + self._bounce_confirm_pct):
+                del self._bounce_pending[stock_code]
+                self._last_signal_ts[stock_code] = now
+                det = pend["details"]
+                det["bounce_anchor"] = int(anchor)
+                det["bounce_recover_pct"] = round((current_price - anchor) / anchor, 4)
+                sigs = pend["signals"]
+                return (
+                    SignalEvent(
+                        ts=now,
+                        stock_code=stock_code,
+                        signals=sigs,
+                        score=len(sigs) / 4.0,
+                        price=current_price,
+                        details=det,
+                    ),
+                    "approved",
+                    det,
+                )
+            if (now - pend["start_ts"]).total_seconds() >= self._bounce_confirm_window_sec:
+                del self._bounce_pending[stock_code]
+                return (
+                    None,
+                    f"bounce_expired(no+{self._bounce_confirm_pct * 100:.1f}% in {self._bounce_confirm_window_sec}s)",
+                    pend["details"],
+                )
+            need = int(anchor * (1 + self._bounce_confirm_pct))
+            return None, f"bounce_waiting(anchor={int(anchor)} need={need})", pend["details"]
+
         # 0-a. 저가주 차단 (호가단위 비율 큰 종목 — 슬리피지 누적으로 net 기댓값 음수)
         # 매수가 저가주를 5분간 평가에서 배제 → 가격 회복 시 자동 재평가.
         if self._min_price > 0 and current_price < self._min_price:
@@ -1052,6 +1108,16 @@ class TickEventEvaluator:
                 details,
             )
         self._pullback_attempts_since_high[stock_code] = pullback_count + 1
+
+        # bounce-confirmation 활성 시: 즉시 진입 대신 대기 등록(저점+pct 회복 시 위 블록에서 진입).
+        if self._bounce_confirm_pct > 0:
+            self._bounce_pending[stock_code] = {
+                "anchor_min": current_price,
+                "start_ts": now,
+                "signals": list(matched),
+                "details": details,
+            }
+            return None, f"bounce_pending(anchor={int(current_price)})", details
 
         self._last_signal_ts[stock_code] = now
         return (

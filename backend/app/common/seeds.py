@@ -677,6 +677,10 @@ SEED_CONFIGS = [
                 "entry_mode": "range_and_vwap",  # 레인지하단 AND 당일 VWAP 근처 (둘 다 필수, 확인신호 불요)
                 # vwap_gap -0.005→-0.008: cf 운영점 단조개선(실트리거 51%→63%·shadow 53%→58%, 2026-06-16)
                 "vwap_max_gap_pct": -0.008,  # 현재가 ≤ 당일 VWAP×0.992 (VWAP 0.8%↓ 진입만)
+                # bounce-confirmation(2026-06-17): 신호 즉시진입(칼날) 대신 저점+0.5% 회복 확인 후 진입.
+                # cf [5] net +0.018→+0.329, 케이뱅크 279570 손실진입 skip. 0=비활성. forward 검증 전제.
+                "bounce_confirm_pct": 0.005,
+                "bounce_confirm_window_sec": 120,
             },
             # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
             # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.
