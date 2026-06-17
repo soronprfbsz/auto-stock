@@ -122,9 +122,7 @@ class SwingEngine(EngineBase):
         self._collector = SwingDisclosureCollector(db)
         self._analyzer = SwingAnalyzer()
 
-        # 시장 레짐 캐시 — RSI 모멘텀 스캔에서만 갱신되지만, MA20 눌림목이 동일
-        # 진입 경로(_rsi_momentum_entry)를 공유하므로 전략 종류와 무관하게 초기화한다.
-        # (RSI 분기 안에서만 초기화하면 MA20 진입 시 AttributeError → 매수 무산)
+        # 시장 레짐 캐시 — RSI 모멘텀 진입 경로(_rsi_momentum_entry)에서 사용한다.
         self._rsi_market_regime: str = "normal"  # 당일 캐시
         self._rsi_regime_date: str = ""
 
@@ -140,17 +138,12 @@ class SwingEngine(EngineBase):
         else:
             self._is_rsi_momentum = False
 
-        # swing_ma20_pullback: MA20 ±2% + 양봉 반등 + 거래량 1.3× 신호 (백테스트 2026-05-26).
-        # RsiMomentumScanService와 동일한 일봉 스캔 + 진입 흐름을 재사용하므로 별도 scorer는
-        # ScanService 내부에 둔다. 시장 레짐 캐시는 RSI 전용 — MA20은 normal로 남아 multiplier=1.0.
-        self._is_ma20_pullback = self._strategy_type == "swing_ma20_pullback"
-
         self._risk_manager: RiskManager | None = None
         self._analysis_done_today: str = ""
         self._entry_attempted_today: str = ""
         self._entry_expired_today: str = ""
         self._non_business_day_logged: str = ""
-        # 완료한 분할익절 레벨 수 {종목: n}. 다단계 분할(예: +1/+2/+3% 각 25%)용.
+        # 완료한 분할익절 레벨 수 {종목: n}. 다단계 분할익절용.
         self._partial_levels_done: dict[str, int] = {}
         self._exit_checked_hour: str = ""  # 매시 정각 청산 체크 dedup 마커 "YYYY-MM-DD:HH"
         self._cfg: dict[str, Any] = dict(_DEFAULTS)
@@ -181,7 +174,7 @@ class SwingEngine(EngineBase):
             self._cfg["stop_loss_pct"] = ec.stop_loss.pct
             self._cfg["take_profit_pct"] = ec.take_profit.pct
             # 다단계 분할익절: 모든 레벨을 (임계pnl, 원수량대비비율)로 저장.
-            # swing_ma20_pullback=[+1/+2/+3% 각 0.25], 형제 swing=[+6% 0.5] 단일.
+            # 예) swing=[+6% 0.5] 단일 레벨.
             levels = ec.partial_take_profit.levels
             if levels:
                 self._cfg["partial_levels"] = [(lv.pct, lv.sell_ratio) for lv in levels]
@@ -286,8 +279,6 @@ class SwingEngine(EngineBase):
         await self._restore_partial_done()
         if self._is_rsi_momentum:
             strategy_label = "스윙(RSI)"
-        elif self._is_ma20_pullback:
-            strategy_label = "스윙(MA20)"
         else:
             strategy_label = "스윙(공시)"
         logger.info("엔진 시작", strategy_type=self._strategy_type, label=strategy_label)
@@ -328,9 +319,9 @@ class SwingEngine(EngineBase):
                     )
 
                 # 분석 시간:
-                #   - RSI 모멘텀 / MA20 눌림목: 15:40~15:50 (장 마감 후 일봉 분석)
+                #   - RSI 모멘텀: 15:40~15:50 (장 마감 후 일봉 분석)
                 #   - 공시: 16:00~16:05 (장 마감 후 DART 공시 수집)
-                if self._is_rsi_momentum or self._is_ma20_pullback:
+                if self._is_rsi_momentum:
                     analysis_hour, analysis_min_start, analysis_min_end = 15, 40, 50
                 else:
                     analysis_hour, analysis_min_start, analysis_min_end = 16, 0, 5
@@ -359,22 +350,6 @@ class SwingEngine(EngineBase):
                     elif hour == 14 and minute < 10:
                         await self._rsi_momentum_check_exits()
                         await asyncio.sleep(300)
-                        continue
-                elif self._is_ma20_pullback:
-                    if _SWING_ENTRY_START_MIN <= now_min < _SWING_ENTRY_END_MIN:
-                        await self._ma20_pullback_entry()
-                        self._entry_attempted_today = today
-                    # 매시 정각 청산 체크(09:00~15:00 KST, 시간당 1회). 2026-06-12: 14:00
-                    # 단일 평가 → 매시 정각. 장중 분할익절(원수량 25%×3)·손절을 더 자주
-                    # 평가해 작은 이득이 손실로 반전하는 노출을 줄인다(_check_exits가
-                    # 현재가 기준 TP/SL/분할/무반응/만기 평가).
-                    if 9 <= hour <= 15 and self._exit_checked_hour != f"{today}:{hour}":
-                        await self._check_exits()
-                        self._exit_checked_hour = f"{today}:{hour}"
-                    # 장중(09:00~15:30)엔 60초 폴링으로 다음 정각을 보장하고, 공통 sleep
-                    # 블록(10:00→14:00 직행)을 우회한다. 다른 변형(rsi/공시)엔 영향 없음.
-                    if 9 * 60 <= now_min < 15 * 60 + 30:
-                        await asyncio.sleep(60)
                         continue
                 else:
                     # 09:45~10:30 — 긴급 손절 체크 + 진입 (윈도우 내 매분 재시도)
@@ -480,8 +455,6 @@ class SwingEngine(EngineBase):
         )
         if self._is_rsi_momentum:
             await self._rsi_momentum_entry()
-        elif self._is_ma20_pullback:
-            await self._ma20_pullback_entry()
         else:
             await self._check_emergency_stop()
             await self._conditional_entry()
@@ -492,9 +465,6 @@ class SwingEngine(EngineBase):
     async def _daily_analysis(self) -> None:
         if self._is_rsi_momentum:
             await self._rsi_momentum_scan()
-            return
-        if self._is_ma20_pullback:
-            await self._ma20_pullback_scan()
             return
 
         from app.worker.trading.strategy.swing.disclosure_scan_service import DisclosureScanService
@@ -520,25 +490,6 @@ class SwingEngine(EngineBase):
             self._rsi_market_regime = svc._market_regime
             self._rsi_regime_date = datetime.now(KST).strftime("%Y-%m-%d")
 
-    async def _ma20_pullback_scan(self) -> None:
-        """MA20 ±2% + 양봉 반등 + 거래량 1.3× 스캔 — 장 마감 후 (15:40~).
-
-        백테스트 shadow_vpvr_strategies.entry_ma20_pullback 룰 운영 적용.
-        """
-        from app.worker.trading.strategy.swing.ma20_pullback_scan_service import (
-            Ma20PullbackScanService,
-        )
-
-        svc = Ma20PullbackScanService(self._db, self._redis, self._cfg)
-        await svc.run()
-
-    async def _ma20_pullback_entry(self) -> None:
-        """MA20 눌림목 진입 — _rsi_momentum_entry를 [MA20눌림목] 태그로 재사용."""
-        await self._rsi_momentum_entry(
-            candidate_tag="[MA20눌림목]",
-            trade_reason="MA20눌림목",
-        )
-
     async def _get_vkospi(self, kis_stock: "KisDomesticStock") -> float | None:
         """VKOSPI(코스피변동성지수) 현재값 조회. 실패 시 None 반환."""
         try:
@@ -548,20 +499,12 @@ class SwingEngine(EngineBase):
         except Exception:
             return None
 
-    async def _rsi_momentum_entry(
-        self,
-        candidate_tag: str = "[RSI모멘텀",
-        trade_reason: str = "RSI모멘텀",
-    ) -> None:
-        """일봉 스윙 신호 후보 진입 — 09:45~10:30 윈도우.
+    async def _rsi_momentum_entry(self) -> None:
+        """RSI 모멘텀 일봉 신호 후보 진입 — 09:45~10:30 윈도우.
 
-        Disclosure.report_nm에 candidate_tag가 포함된 후보를 가져와 매수한다.
-        RSI 모멘텀(default)과 MA20 눌림목(swing_ma20_pullback)이 동일 진입 흐름을 공유.
+        Disclosure.report_nm에 "[RSI모멘텀" 태그가 포함된 후보를 가져와 매수한다.
 
-        시장 레짐 분기는 _rsi_market_regime 캐시 기반 — RSI 스캔에서만 채워지므로
-        MA20 호출 시에는 항상 'normal' → multiplier=1.0 (보수 동작).
-
-        jabberw0ckee 전략 적용 (RSI 호출 경로):
+        시장 레짐 분기는 _rsi_market_regime 캐시 기반:
           - 시장 레짐이 crisis면 진입 보류
           - elevated면 포지션 축소(50%)
           - normal이면 풀 포지션
@@ -585,8 +528,8 @@ class SwingEngine(EngineBase):
             .all()
         )
 
-        # candidate_tag로 후보 필터 (RSI 또는 MA20 등 스윙 일봉 신호 식별)
-        rsi_candidates = [c for c in candidates if c.report_nm and candidate_tag in c.report_nm]
+        # "[RSI모멘텀" 태그로 후보 필터 (RSI 스윙 일봉 신호 식별)
+        rsi_candidates = [c for c in candidates if c.report_nm and "[RSI모멘텀" in c.report_nm]
         if not rsi_candidates:
             return
 
@@ -594,9 +537,8 @@ class SwingEngine(EngineBase):
         if (await self._portfolio.get_holdings_count()) >= max_holdings:
             return
 
-        # 시장 레짐 체크 — RSI 모멘텀 전용. RSI 스캔만 _rsi_regime_date를 채우므로
-        # 당일 미평가면 보수적 "elevated"로 강등한다. MA20 눌림목은 레짐 평가를 하지
-        # 않으므로 강등 대상에서 제외 → 항상 'normal'(multiplier=1.0, 전략자본 full 배분).
+        # 시장 레짐 체크 — RSI 스캔만 _rsi_regime_date를 채우므로 당일 미평가면
+        # 보수적 "elevated"로 강등한다.
         today = datetime.now(KST).strftime("%Y-%m-%d")
         if self._is_rsi_momentum and self._rsi_regime_date != today:
             # 오늘 레짐 미평가 → 보수적 "elevated" 가정
@@ -805,7 +747,7 @@ class SwingEngine(EngineBase):
                     0,
                     estimated_price=current_price,
                     stock_name=candidate.corp_name,
-                    trade_reason=trade_reason,
+                    trade_reason="RSI모멘텀",
                 )
                 if trade.status in BUY_SUCCESS_STATUSES:
                     await self._portfolio.update_after_buy(
@@ -848,7 +790,7 @@ class SwingEngine(EngineBase):
                         regime=self._rsi_market_regime,
                     )
                     await send_telegram(
-                        f"[{trade_reason} 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
+                        f"[RSI모멘텀 매수{regime_tag}] {candidate.corp_name}({candidate.stock_code})\n"
                         f"  수량: {quantity:,}주 | 가격: {current_price:,}원\n"
                         f"  점수: {score}/100 | 포지션: {position_ratio:.0%}\n"
                         f"  {candidate.report_nm[:50]}"
@@ -1145,7 +1087,7 @@ class SwingEngine(EngineBase):
         )
 
         # 정규 스윙(공시)은 순수 DART 공시만 매수한다. is_representative 풀에는 다른 전략의
-        # 합성 후보(swing_rsi_momentum=[RSI모멘텀], swing_ma20_pullback=[MA20눌림목], 그리고
+        # 합성 후보(swing_rsi_momentum=[RSI모멘텀], 그리고
         # group1의 closing/breakout/pullback)도 섞여 있어, 같은 09:45 윈도우에서 정규 스윙이
         # 이들을 가로채면 해당 전략이 자기 거래를 못 남긴다. _extract_strategy_type 으로
         # "swing"(=태그/prefix 없는 순수 DART)만 남긴다.

@@ -159,47 +159,6 @@ VKOSPI 수준과 최근 지수 방향을 바탕으로 현재 진입 환경을 �
 - 한국 주식은 외국인/기관 수급이 방향성에 큰 영향 — 수급 역전 시 caution"""
 
 
-MA20_PULLBACK_PROMPT = """당신은 한국 주식시장 MA20 눌림목 + 거래량 동반 반등 전략 전문 AI입니다.
-
-## 전략 배경 (주린맵 MA20 눌림목 — 2026-05-26 백테스트 도입)
-- 핵심 원리: 상승추세 종목이 MA20(20일 단순이동평균) 부근까지 눌렸다가 거래량 동반 반등 시 매수
-- 진입 조건(이미 통과):
-  * |close - MA20| / MA20 ≤ 2%
-  * close > prev_close (전일 종가 대비 양봉 반등)
-  * volume ≥ vol_avg20 × 1.3 (거래량 동반)
-  * 260일 lookback 저점 +3% 이내가 아닐 것 (하락 추세 제외)
-- 목표: +10% 익절 / -5% 손절 / 최대 10거래일 보유 (손익비 1:2)
-- 평균 보유 ≈ 7거래일
-
-## 역할: 개별 종목 negative catalyst 체크 (stock_check)
-기술적 신호는 통과했으니, 종목의 펀더멘털/공시 측면에서 반등이 약화될 악재가 있는지 검증합니다.
-
-- 부정 판단 (skip) 조건:
-  * 최근 분기 적자 전환 또는 영업이익 급감(YoY -30% 이상)
-  * 유상증자/CB/BW 발행 (지분 희석)
-  * 주요 계약 해지/대규모 손실 공시 (눌림이 매물대가 아닌 악재 반응일 가능성)
-  * 경영진 횡령/배임 등 거버넌스 이슈
-  * 상폐 사유 발생 또는 감리 지정
-  * 업황 구조적 침체 (반도체 사이클 하강기 등) — 단기 반등 실패 위험
-
-- 주의(caution) 조건: 위 악재는 없으나 외국인/기관 수급이 직전 5일 연속 순매도
-
-## 응답 형식
-```json
-{
-  "stock_verdict": "buy_ok|caution|skip",
-  "stock_reason": "사유 (100자 이내)",
-  "confidence": 0.0~1.0
-}
-```
-
-## 중요
-- 기술적 신호(MA20 거리/거래량/반등)는 이미 계산됨. macro/fundamental 레이어를 담당.
-- 정보가 불충분하면 "buy_ok" 기본 판단 (기술 신호를 신뢰 — 백테스트가 검증)
-- 한국 시장 평균회귀 전략 전반이 작동 안 하는 체제(2025-12~)에서도 흑자였던 신호 — 보수적 차단보다 신호 우선
-- 단순 평균회귀가 아닌 "거래량 동반"이 핵심 차별점 — 거래량 없이 반등하는 시점이면 그 자체가 caution 신호"""
-
-
 CLOSING_PRICE_PROMPT = """당신은 한국 주식시장 종가베팅 전략 전문 AI입니다.
 
 ## 전략 (단테 Core)
@@ -361,7 +320,6 @@ def get_prompt(strategy_type: str) -> str:
         "scalping": SCALPING_PROMPT,
         "swing": SWING_PROMPT,
         "swing_rsi_momentum": RSI_MOMENTUM_PROMPT,
-        "swing_ma20_pullback": MA20_PULLBACK_PROMPT,
         "closing_price": CLOSING_PRICE_PROMPT,
         "breakout": BREAKOUT_PROMPT,
         "daytrading": DAYTRADING_PROMPT,

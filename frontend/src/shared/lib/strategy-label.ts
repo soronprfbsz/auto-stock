@@ -5,7 +5,6 @@
 const DEFAULT_LABELS: Record<string, string> = {
   swing: "스윙(공시)",
   swing_rsi_momentum: "스윙(RSI)",
-  swing_ma20_pullback: "스윙(MA20)",
   closing_price: "Dante",
   breakout: "종가돌파추격",
   scalping_vwap: "스캘핑(VWAP)",
@@ -19,7 +18,6 @@ const _labels: Record<string, string> = { ...DEFAULT_LABELS };
 const DEFAULT_COLORS: Record<string, string> = {
   swing: "blue",
   swing_rsi_momentum: "purple",
-  swing_ma20_pullback: "teal",
   closing_price: "orange",
   breakout: "emerald",
   scalping_vwap: "pink",
