@@ -72,6 +72,7 @@
 | daytrading | 트레일링 발동선 낮추기 | ②유지(변경금지) | cf 재실행: trail 1.5/1.0 = Δ**-4.40%p**(큰 승자 클리핑) 재확인. 현행 act 2.5%/drop 1.5% 유지 | 변경 금지 |
 | daytrading | **VWAP눌림 오후 진입 차단** `trading_windows.pullback_end` 14:30→13:00 | ②유의미(진입) | **(06-16 진입선별·적용)** 진입유형×시각 매칭: VWAP눌림 13시 12건 17%승 **-0.628**(최악)·12시 +0.513. 오후 반납 구조 정합. cf_daytrading은 청산 전용이라 진입창 변경 cf 미검증·n12~14·in-sample — **사용자 판단 적용**(forward 전제) | **적용됨-검증대기**(06-16 DB UPDATE+재시작, seeds 동기화) |
 | daytrading | **진입 피처 scan_detail 로깅** (pre5m_change·vwap_gap·intraday_pullback·or_width) | instrumentation gap | **(06-16 구현)** signal context에 진입 피처 추가 — `entry_features.compute_entry_features`(순수함수+유닛테스트 7건). rsi는 daytrading 미사용이라 제외. 다음 분석서 이 피처로 "수익 내는 진입조건" 스윕 가능 | **구현됨-배포대기**(코드, push 시 CI 배포) |
+| daytrading | **파생ETF universe 제외** (`DerivativeEtfFilter`를 daytrading 스캐너에 적용) | ③도입 | **(06-17)** daytrading은 KIS 순위 API 직접 호출(`scanner.py:99,105`)이라 스크리너 미경유 → 파생ETF/인버스/레버리지 미필터. 최근 7일 후보 52종목 중 **13종목(25%)이 파생ETF**(252670 KODEX 인버스2X·KODEX 코스닥레버리지 등). 매수까진 안 가나 후보 오염·주문거부 API 낭비. scalping_vwap과 동일 `DerivativeEtfFilter` 재사용, `scanner.scan()` 루프 universe 단계 제외 + `rejection_counts['derivative_etf']` 계측. **구현 완료**(통합테스트 1건, 기존 102건 통과) | **구현됨-배포대기**(push 시 CI 배포) |
 | breakout | **`scanner.volume_ratio_min` 1.5→2.0 상향** | **기각(검증 패널)** | cf는 손실 46%↓(-1.67M→-0.90M)이나 **라이브 [6]과 정반대**: volume_ratio 승자 평균 1.798 vs 패자 2.423, 저 tercile 80%승(단조 "낮을수록 좋음") — 2.0 컷은 라이브 승자를 차단. cf 승률 평탄(선택성 개선 없음)+동일데이터 스윕. **라이브 50건 tercile이 cf와 정합할 때만 재론** | **기각 — 관찰** |
 | breakout | `scanner.max_change_rate` 0.25→0.20 | ②유의미(적용) | cf 재실행 0.20 = -1.67M(0.25 대비 44%↓) 재확인 + 라이브 change_rate tercile(클수록 나쁨)과 정합. 적용 후 forward 1건뿐 | 적용됨-검증대기 |
 | breakout | SL `exit_rules.stop_loss.pct` 확대 | ②유지(변경금지) — 반증 | cf SL 단조증가(-0.08 +2.06M)는 timeout=익일시가 프록시의 회복낙관 아티팩트. 라이브 실현손절 전부 -3.8~7.5% 갭 관통 — SL 넓혀도 갭손실 동일 | 보류(반증 유지) |
@@ -198,6 +199,7 @@ real 47종결 36% **-47,204**(LIFO). 손실: **`vwap_exit` 22건 5%승 -70,798**
 3. **【적용됨-검증대기】`time_profit_lock.min_pnl_pct` 0→0.003**(C5, 06-12): forward가 5건20%→8건50%·+35,153으로 개선 신호 — 계속 관찰. TPL 자체 13:30 변경은 cf 격차가 잡음 수준이라 보류.
 4. 트레일링 발동선: cf 재실행 trail 1.5/1.0 = Δ**-4.02%p** 재확인 — 변경 금지. (trail 2.0/1.0 +2.08%p는 TPL과 타겟 중복 — 관찰만.)
 5. 게이트 완화 부적절(§2) 불변.
+6. **【구현됨·③도입】파생ETF universe 제외**(코드: `daytrading/scanner.py` scan() 루프): daytrading은 KIS 순위 API 직접 호출이라 스크리너의 `DerivativeEtfFilter` 미경유 → 파생ETF/인버스/레버리지가 후보로 유입(최근 7일 52종목 중 13=25%). 동일 필터 재사용해 universe 단계 제외. **매수 P&L엔 직접 영향 없음**(이들은 어차피 미매수)이나 후보 카운트 오염·주문거부 API 낭비 제거. push 시 CI 배포.
 
 ### 5. 전략 자체 평가
 real 36%·-47K. **scalping_vwap 같은 단일·검증가능한 진입 선별 레버는 없다** — (a) 진입 피처 계측 부재로 깔끔한 스윕 불가, (b) cf 도구가 청산 전용이라 진입창 변경 검증 불가, (c) candidate 지표 비단조. 데이터가 주는 가장 명확한 신호는 **"오후 VWAP눌림 진입을 줄이고 오전 ORB·정오 눌림에 집중"** — 진입창 단축(13:00)을 forward 전제로 적용(cf 미검증·소표본). **진짜 해결은 이번에 깐 진입 피처 로깅이 50건쯤 쌓인 뒤 scalping_vwap식 win/loss 스윕으로 진입조건을 특정하는 것**(다음 분석 과제). 비중(0.2) 유지.
@@ -210,6 +212,7 @@ real 36%·-47K. **scalping_vwap 같은 단일·검증가능한 진입 선별 레
 - 2026-06-16 **진입 선별 재분석**(47종결 36%·-47,204 LIFO). 사용자 요청(scalping_vwap식 진입 선별 강화 가능성). 결론: **단일·cf검증가능 레버 부재.** ①진입유형×시각 직접매칭: ORB 09시 56%승 +0.717(코어) vs VWAP눌림 13시 17%승 -0.628(최악)·12시만 +0.513. ②**진입 피처 계측 부재**(pre5m_change·or_width·vwap_gap 미저장)로 깔끔한 피처 스윕 불가. ③candidate 지표 비단조. ④C5(min_pnl_pct 0.003) forward 5건20%→8건50%·+35,153 개선신호.
 - 2026-06-16 **적용 2건**(사용자 승인): ①**`trading_windows.pullback_end` 14:30→13:00**(오후 VWAP눌림 진입 차단, DB UPDATE+재시작+seeds 동기화). cf 미검증·소표본이라 forward 전제 판단. ②**진입 피처 로깅 구현**(`daytrading/entry_features.py` 신규 순수함수+유닛테스트 7건, engine.py:906 signal context에 pre5m_change_pct·vwap_gap_pct·intraday_pullback_pct·or_width_pct 추가). rsi는 미사용이라 제외. push 시 CI 배포, 다음 분석서 이 피처로 진입조건 스윕. 같은 커밋에서 06-12 scalping_vwap seeds 주석 E501 2건도 정리.
 - 2026-06-16 **스캔 구동시간 정렬 버그 수정**(engine.py): 후보 스캔 상한이 **리터럴 `14:30` 하드코딩**이라 pullback_end(DB 13:00)와 드리프트 — 13:00~14:00에 진입 불가인데 KIS REST 폴링·콜렉터 구독·"진입 윈도우 외" 후보기록만 낭비. `_in_scan_window` 헬퍼 추출해 상한을 `self._pb_end`(pullback_end)에 묶음(회귀테스트 5건). 보유 청산은 _process_tick 틱청산+_check_held_positions(30초 REST)라 스캔 무관 — 안전. 진입 피처 계측도 진입창 안에서만 작동해 영향 없음. push 시 CI 배포.
+- 2026-06-17 **"후보 77 전건 미매수" 조사**(사용자 요청). 결론: **0매수는 올바른 결과**. ①당일 distinct 후보 10종목 중 5개가 매매불가 파생ETF, 실매매 가능 5종목의 price_history 당일경로 리플레이 → 휴스틸·성문전자는 고가(+6.8/+6.4%)가 **09시 탐지 이전** 형성 후 하락(추격=손실, below_or_high 정당), 한화생명·케이뱅크 종일 횡보(±0.4% 무이익), 포스코스틸리온만 탐지후 +3% 단발(후보1틱). **샀어도 5중 4종목 손실/무이익.** ②[GE] 누적(N수천): below_vwap -0.073·volume_low -0.040·no_swing_formed -0.021·pullback_vol_high -0.016 — 막힌 틱 평균 하락 = 게이트 정당. **진입차단 완화 근거 없음.** ③유일 signal(한화생명 10:54)은 recent_candle_close 기준 안티-휩쏘 게이트(설계대로)에 차단 — 6200→5670 휩쏘종목이라 방어 정당. **적용: 파생ETF 필터 daytrading 도입**(코드, 위 §4-6). not_enough_up_candles(+0.145, n=173)는 50건 후 재평가 관찰 유지.
 
 ---
 
