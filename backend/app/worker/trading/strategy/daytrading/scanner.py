@@ -10,6 +10,7 @@ from datetime import datetime
 import structlog
 
 from app.common.market.timezone import now_kst
+from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.external.kis.domestic_stock import KisDomesticStock
 
 logger = structlog.get_logger()
@@ -65,6 +66,9 @@ class DayTradingScanner:
         self._max_change_rate: float = cfg.get("max_change_rate", 0.10)
         self._max_spread_pct: float = cfg.get("max_spread_pct", 0.01)
         self._scan_pool_size: int = cfg.get("scan_pool_size", 100)
+        # 순위분석 API는 파생ETF·인버스·레버리지·ETN을 걸러주지 않으므로
+        # universe 단계에서 제외한다(스크리너 경유하는 scalping_vwap 과 동일 기준).
+        self._derivative_filter = DerivativeEtfFilter()
 
     async def scan(
         self,
@@ -86,6 +90,7 @@ class DayTradingScanner:
         ref = now or now_kst()
         now_min = ref.hour * 60 + ref.minute
         rejection_counts: dict[str, int] = {
+            "derivative_etf": 0,
             "change_rate": 0,
             "volume_ratio": 0,
             "trading_value": 0,
@@ -124,6 +129,11 @@ class DayTradingScanner:
         for item in rank_items[: self._scan_pool_size]:
             stock_code = item.stock_code
             if stock_code in held or stock_code in blocked:
+                continue
+
+            # 파생ETF·인버스·레버리지·ETN 제외 (매매 불가/universe 부적합)
+            if not self._derivative_filter.passes(item):
+                rejection_counts["derivative_etf"] += 1
                 continue
 
             change_rate = float(item.change_rate or 0) / 100
