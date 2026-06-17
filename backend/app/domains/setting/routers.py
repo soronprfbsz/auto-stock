@@ -269,42 +269,6 @@ async def _run_rsi_scan(
     )
 
 
-async def _run_ma20_pullback_scan(
-    db: AsyncSession,
-    redis: aioredis.Redis,
-    cfg: dict,
-) -> ScanResponse:
-    """MA20 눌림목 + 거래량 동반 반등 수동 스캔."""
-    from app.worker.trading.strategy.swing.ma20_pullback_scan_service import (
-        Ma20PullbackScanService,
-    )
-
-    svc = Ma20PullbackScanService(db, redis, cfg)
-    candidates = await svc.run()
-    actionable = [c for c in candidates if c.ai_verdict != "already_registered"]
-
-    return ScanResponse(
-        strategy_type="swing_ma20_pullback",
-        count=len(actionable),
-        candidates=[
-            ScanCandidateResponse(
-                stock_code=c.stock_code,
-                corp_name=c.corp_name,
-                score=int(c.momentum_score),
-                headline=(f"MA20 {c.ma20_diff_pct:+.2%} · vol {c.volume_ratio:.2f}× · 반등 +{c.rebound_pct:.2%}"),
-                detail=c.detail,
-                tags=[
-                    f"점수 {c.momentum_score:.0f}",
-                    f"거래량 {c.volume_ratio:.2f}×",
-                    *(["기등록"] if c.ai_verdict == "already_registered" else []),
-                ],
-                is_actionable=c.ai_verdict != "already_registered",
-            )
-            for c in candidates
-        ],
-    )
-
-
 async def _run_closing_scan(
     db: AsyncSession,
     redis: aioredis.Redis,

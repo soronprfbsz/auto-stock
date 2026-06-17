@@ -45,7 +45,7 @@ export const STRATEGY_GROUPS: {
     key: "swing",
     title: "스윙/익일",
     description: "당일 스캔 결과를 기준으로 익일 이후 보유를 전제로 운영되는 전략 그룹입니다.",
-    strategyTypes: ["swing", "swing_rsi_momentum", "swing_ma20_pullback"],
+    strategyTypes: ["swing", "swing_rsi_momentum"],
   },
 ];
 
@@ -378,18 +378,6 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
       scanTime: "15:40 ~ 15:50 (장 마감 후)",
       entryWindow: "익일 09:45 매수 (1회)",
       exitTime: "매일 14:00~14:10 손익절·RSI/BB 청산 평가 (최대 10거래일 보유)",
-      mode: "scheduled",
-    };
-  }
-  if (st === "swing_ma20_pullback") {
-    // 실제 코드 흐름 (swing/engine.py + ma20_pullback_scan_service.py):
-    // - 15:40~15:50  KOSPI 일봉 MA20·거래량 평균·반등 평가 → 매수 후보 (장 마감 후)
-    // - 익일 09:45  단일 매수 (시장 레짐 분기는 RSI 전용 — 항상 풀 포지션)
-    // - 매일 14:00~14:10  손절/익절/만료 기본 평가 (최대 10거래일)
-    return {
-      scanTime: "15:40 ~ 15:50 (장 마감 후)",
-      entryWindow: "익일 09:45 매수 (1회)",
-      exitTime: "매일 14:00~14:10 손익절·만료 평가 (최대 10거래일 보유)",
       mode: "scheduled",
     };
   }

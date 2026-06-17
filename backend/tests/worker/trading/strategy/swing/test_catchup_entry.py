@@ -21,20 +21,16 @@ from app.worker.trading.strategy.swing.engine import (
 )
 
 
-def _make_engine(*, is_rsi_momentum: bool = False, is_ma20_pullback: bool = False) -> SwingEngine:
+def _make_engine(*, is_rsi_momentum: bool = False) -> SwingEngine:
     eng = SwingEngine.__new__(SwingEngine)
     eng._is_rsi_momentum = is_rsi_momentum
-    eng._is_ma20_pullback = is_ma20_pullback
     if is_rsi_momentum:
         eng._strategy_type = "swing_rsi_momentum"
-    elif is_ma20_pullback:
-        eng._strategy_type = "swing_ma20_pullback"
     else:
         eng._strategy_type = "swing"
     eng._entry_attempted_today = ""
     eng._conditional_entry = AsyncMock()
     eng._rsi_momentum_entry = AsyncMock()
-    eng._ma20_pullback_entry = AsyncMock()
     eng._check_emergency_stop = AsyncMock()
     return eng
 
@@ -74,22 +70,6 @@ async def test_catchup_fires_inside_entry_window(monkeypatch):
 
     eng._check_emergency_stop.assert_awaited_once()
     eng._conditional_entry.assert_awaited_once()
-    assert eng._entry_attempted_today == "2026-04-30"
-
-
-@pytest.mark.asyncio
-async def test_catchup_fires_ma20_pullback_entry(monkeypatch):
-    """ma20_pullback 엔진의 catchup은 _ma20_pullback_entry를 호출한다 (rsi/공시 분기와 독립)."""
-    eng = _make_engine(is_ma20_pullback=True)
-    fake_now = datetime(2026, 4, 30, 9, 50, tzinfo=KST)
-    monkeypatch.setattr("app.worker.trading.strategy.swing.engine.datetime", _DateMock(fake_now))
-    monkeypatch.setattr("app.worker.trading.strategy.swing.engine.is_kr_business_day", lambda _now: True)
-
-    await eng._catchup_entry_on_start()
-
-    eng._ma20_pullback_entry.assert_awaited_once()
-    eng._rsi_momentum_entry.assert_not_called()
-    eng._conditional_entry.assert_not_called()
     assert eng._entry_attempted_today == "2026-04-30"
 
 

@@ -17,13 +17,10 @@ logger = structlog.get_logger()
 
 
 GROUP_1 = frozenset({"pullback", "closing_price", "breakout"})
-GROUP_2 = frozenset({"swing", "swing_rsi_momentum", "swing_ma20_pullback"})
+GROUP_2 = frozenset({"swing", "swing_rsi_momentum"})
 
 
 _PREFIX_TO_STRATEGY = {
-    # ma20_pullback 은 rcept_no="ma20_pullback_..." 로 시작 — "pullback_" 와 충돌하지 않지만
-    # 의도를 명확히 하기 위해 별도 항목으로 둔다.
-    "ma20_pullback": "swing_ma20_pullback",
     "pullback": "pullback",
     "closing": "closing_price",
     "breakout": "breakout",

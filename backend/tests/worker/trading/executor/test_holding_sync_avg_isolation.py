@@ -13,7 +13,7 @@ def _sync():
     return HoldingSync(db=None, redis_client=None)
 
 
-def _holding(qty=51, avg=4745, name="CR홀딩스", strategy="swing_ma20_pullback"):
+def _holding(qty=51, avg=4745, name="CR홀딩스", strategy="swing_rsi_momentum"):
     return SimpleNamespace(
         quantity=qty, average_buy_price=avg, stock_name=name, strategy_type=strategy, stock_code="000480"
     )

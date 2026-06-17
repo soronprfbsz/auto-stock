@@ -69,12 +69,11 @@ export function Component() {
   const strategyOrder: Record<string, number> = {
     swing: 0,
     swing_rsi_momentum: 1,
-    swing_ma20_pullback: 2,
-    closing_price: 3,
-    breakout: 4,
-    pullback: 5,
-    daytrading: 6,
-    scalping_vwap: 7,
+    closing_price: 2,
+    breakout: 3,
+    pullback: 4,
+    daytrading: 5,
+    scalping_vwap: 6,
     default: 99,
   };
 

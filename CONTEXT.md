@@ -7,7 +7,7 @@
 
 - **스캘핑 (scalping)** — 실시간 틱·호가로 구동, **5분 이하** 보유. 당일 청산. (예: `scalping_vwap`)
 - **데이트레이딩 (daytrading)** — 분봉 기반(ORB·VWAP), **수십 분~수 시간** 보유, 당일 청산. (예: `daytrading`)
-- **스윙 (swing)** — 일봉 기반, **수 일** 보유, 오버나잇. (예: `swing`, `swing_rsi_momentum`, `swing_ma20_pullback`)
+- **스윙 (swing)** — 일봉 기반, **수 일** 보유, 오버나잇. (예: `swing`, `swing_rsi_momentum`)
 
 분류 경계는 **보유기간**이 1차 기준이다. 5분 보유는 스캘핑(긴 쪽)이지 데이트레이딩이 아니다.
 

@@ -113,7 +113,7 @@ export function StrategyCard({
   const guide = getStrategyGuide(config);
   const schedule = getStrategySchedule(config);
   const risk = cfg.risk || {};
-  const hasScan = ["swing", "swing_rsi_momentum", "swing_ma20_pullback", "closing_price", "breakout", "pullback"].includes(strategyType);
+  const hasScan = ["swing", "swing_rsi_momentum", "closing_price", "breakout", "pullback"].includes(strategyType);
   const scanMut = useMutation({
     mutationFn: () => strategyApi.runScan(config.id),
     onSuccess: (data) => onScanDone(data),
