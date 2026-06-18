@@ -603,6 +603,10 @@ SEED_CONFIGS = [
                 # cf [5] net +0.018→+0.329, 케이뱅크 279570 손실진입 skip. 0=비활성. forward 검증 전제.
                 "bounce_confirm_pct": 0.005,
                 "bounce_confirm_window_sec": 120,
+                # 모멘텀 가드(2026-06-18): 저점+0.5% 회복 tick 에서 최근 60초 추세(%)가 음수면
+                # 진입 보류(데드캣 반등 회피). 0.0=flat-or-up 요구. None/미설정=비활성.
+                # 우리기술/대한전선 손실진입(진입틱 recent_60s -0.80/-0.24) 대응. forward 검증 전제.
+                "bounce_min_recent_60s_pct": 0.0,
             },
             # 매도전략: 고정 300초(5분) 보유 + 재난 SL −2%. 조기 익절 전부 비활성.
             # tp 미발동값(9.99) + no_momentum/be_plus/trailing 비활성 → timeout(300) 또는 −2% 만 발동.
