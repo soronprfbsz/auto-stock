@@ -946,7 +946,7 @@ class ClosingPriceEngine(EngineBase):
 
                 # 손절 — 전량 청산
                 if pnl_pct <= self._cfg["stop_loss_pct"]:
-                    await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}")
+                    await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}", market=True)
                     continue
 
                 # 분할 익절 (levels 활성화 시) — 누적 매도 패턴 (pullback 과 동일)
@@ -1008,18 +1008,21 @@ class ClosingPriceEngine(EngineBase):
                             current_price,
                             kis_stock,
                             f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}",
+                            market=True,  # 강제청산이므로 시장가
                         )
                     continue
 
                 # levels 비활성 — 기존 단일 take_profit 또는 시간만료 (전량)
                 reason = None
+                market = False
                 if pnl_pct >= self._cfg["take_profit_pct"]:
-                    reason = f"익절 {pnl_pct:.1%}"
+                    reason = f"익절 {pnl_pct:.1%}"  # 익절은 원하는 가격 — limit 유지
                 elif force_exit:
                     reason = f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}"
+                    market = True  # 강제청산이므로 시장가
 
                 if reason:
-                    await self._sell_all(h, current_price, kis_stock, reason)
+                    await self._sell_all(h, current_price, kis_stock, reason, market=market)
             except Exception as e:
                 logger.error(
                     "종가베팅 매도 실패",
@@ -1028,8 +1031,13 @@ class ClosingPriceEngine(EngineBase):
                     strategy=self._strategy_type,
                 )
 
-    async def _sell_all(self, holding, current_price: int, kis_stock, reason: str) -> None:
-        """전량 매도 헬퍼 — 손절/시간만료/단일 익절 시 사용."""
+    async def _sell_all(self, holding, current_price: int, kis_stock, reason: str, *, market: bool = False) -> None:
+        """전량 매도 헬퍼 — 손절/시간만료/단일 익절 시 사용.
+
+        market=True(손절·시간만료 등 강제청산)는 시장가(price=0 → KIS ORD_DVSN=01)로 내
+        체결을 보장한다. 익절은 원하는 가격에 파는 것이라 limit(현재가) 유지. limit 강제청산이
+        가격 하락 시 미체결로 포지션 이월되던 문제 대응(2026-06-18 한화생명, pullback 동형).
+        """
         stock_name = await resolve_stock_name(self._db, holding.stock_code, kis_stock)
         logger.info(
             "종가베팅 매도",
@@ -1040,7 +1048,8 @@ class ClosingPriceEngine(EngineBase):
         trade = await self._execute_sell(
             holding.stock_code,
             holding.quantity,
-            current_price,
+            0 if market else current_price,
+            estimated_price=current_price,
             stock_name=stock_name,
             trade_reason=reason[:64],
         )

@@ -922,9 +922,9 @@ class PullbackEngine(EngineBase):
                 buy_price = float(h.average_buy_price)
                 pnl_pct = (current_price - buy_price) / buy_price
 
-                # 손절 체크 (전량)
+                # 손절 체크 (전량) — 강제청산이므로 시장가
                 if pnl_pct <= self._cfg["stop_loss_pct"]:
-                    await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}")
+                    await self._sell_all(h, current_price, kis_stock, f"손절 {pnl_pct:.1%}", market=True)
                     continue
 
                 # 분할 익절 체크 — 옵션 B 누적 매도:
@@ -979,13 +979,14 @@ class PullbackEngine(EngineBase):
                         self._partial_exit_done[h.stock_code] = next_done
                     continue
 
-                # 시간 만료: 잔여 전량 청산
+                # 시간 만료: 잔여 전량 청산 — 강제청산이므로 시장가
                 if force_exit:
                     await self._sell_all(
                         h,
                         current_price,
                         kis_stock,
                         f"시간만료 {exit_hour}:{exit_min:02d} pnl={pnl_pct:.1%}",
+                        market=True,
                     )
             except Exception as e:
                 logger.error(
@@ -995,14 +996,20 @@ class PullbackEngine(EngineBase):
                     strategy=self._strategy_type,
                 )
 
-    async def _sell_all(self, holding, current_price: int, kis_stock, reason: str) -> None:
-        """전량 매도 헬퍼"""
+    async def _sell_all(self, holding, current_price: int, kis_stock, reason: str, *, market: bool = False) -> None:
+        """전량 매도 헬퍼.
+
+        market=True(손절·시간만료 등 강제청산)는 시장가(price=0 → KIS ORD_DVSN=01)로 내
+        체결을 보장한다. limit(현재가)은 가격이 그 아래로 빠지면 미체결로 포지션이 이월되는
+        문제가 있었다(2026-06-18 한화생명). 추정가(estimated_price)는 기록·P&L용 현재가.
+        """
         stock_name = await resolve_stock_name(self._db, holding.stock_code, kis_stock)
         logger.info("눌림목 매도", stock_code=holding.stock_code, reason=reason, strategy=self._strategy_type)
         trade = await self._execute_sell(
             holding.stock_code,
             holding.quantity,
-            current_price,
+            0 if market else current_price,
+            estimated_price=current_price,
             stock_name=stock_name,
             trade_reason=reason[:64],
         )
