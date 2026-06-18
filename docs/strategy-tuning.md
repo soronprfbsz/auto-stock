@@ -43,6 +43,13 @@
 > - **사이징·SL·재진입캡 전부 막다른 길**: [V] 변동성 비단조(中 최선)·inverse_vol tail악화 → 변동성 사이징 무효(closing/breakout과 반대). SL은 손절 전부 갭관통(무효). [R] 단조는 분할익절 생존편향(진짜 재진입 1건).
 > - **음의 EV 의심 미해소**: 보수 baseline·전 스윕셀 음수, 라이브 손실 6건 100% 익일 갭다운(진입 비가시). pullback도 사이징축소 vs 전략유지가 진짜 결정 — 단 변동성 사이징 무효라 **균등 비중축소뿐**.
 
+> **🎯 2026-06-18 breakout(Dante 종가돌파추격) 집중 재분석** (`analyze_strategy_pnl.py --indicators` + `counterfactual_daily.py --strategy breakout` 보수/낙관/`--sizing` + 라이브 진입별 직전20일 realized_vol 직접계산 + 5-finding 적대검증 워크플로). 사용자 질문(pullback과 동일): "손실 진입 축소 OR 승자 진입 확대로 수익 개선 가능?". 다른 전략 본문은 06-11/12/16 스냅샷 유지.
+> - **답: pullback·closing보다 낫다 — breakout엔 진짜 진입 레버가 있다.** 손익을 **진입직전 realized_vol(오버나이트 갭위험) 단일 신호가 지배** — ETF·재진입·분할은 전부 이 신호의 프록시.
+> - **PRIMARY = `max_realized_vol` 게이트 활성화**(이미 구현·비활성, config만): **5개 검증선 일치**(closing_price corr+0.140 충돌 기각과 정반대). cf보수 vol≤0.05 -1.74M→**-0.55M**(68%↓·승34→38%·77%유지)·cf낙관 +0.82M→+1.36M·[V]고변동손실동인(승27%·worst-6.50%·갭45%)·**라이브 corr(vol,승)-0.548**(저88%/고25%)·라이브게이트시뮬 @0.05 +110K(현행-18.6K 대비**+128K**).
+> - **단 "흑자전환"이 아니라 "고변동 갭다운 손실 트리밍"**: 게이트 후에도 음 EV(cf -0.55M), 임계 cf0.05↔라이브0.07 흩어짐, 0.05는 최대승자 382800(rv6.98%) 절단. **사용자 활성화 판단**(0.05 tail차단 vs 0.06~0.07 승자보존 vs forward 후).
+> - **신규 확정: ETF가 breakout에선 승자(closing_price와 정반대)** — closed ETF/레터코드 net **+81,911**(개별주 -259,200). ETF=저변동 분산바스켓이라 갭 작음→10시 생존. **DerivativeEtfFilter blanket 적용 금지**(저변동 승자 절단), 레버리지/인버스 한정만. (적대검증: 진입단위 5승1패·n≤6 통계불가, 저변동과 교락 → 진짜 레버는 vol게이트.)
+> - **막다른 길**: SL 확대(손절 전부 -3.1~7.5% 갭관통·"-3.0%정확" 0건)·volume_ratio_min↑/max_trading_value캡(라이브 [6] 충돌·승자절단)·inverse_vol 사이징(worst/p5 악화·EV불변) 전부 기각. 재진입캡 금지(2-3회=ETF 100% 교락).
+
 전략별 실거래 성과와 유의미 지표를 기록하는 살아있는 문서.
 진입 게이트·파라미터를 **어떻게 튜닝할지 판단**하는 근거로 쓴다. `strategy-tuning-analysis` 스킬로 갱신한다.
 
@@ -59,7 +66,7 @@
 |---|---|---|---|---|---|
 | pullback | 19 | 68% | +1.26% | -58,213 | (06-18 재분석) 손절5+시간만료1=6건 -244K 전부 익일갭다운 vs 분할익절13건 +186K. cf 밴드 `pullback_max`0.08만 3중정합 forward-gate, 나머지 기각·음EV |
 | daytrading | 47 | 36% | +0.09% | -47,204 | (06-16 진입선별 재분석) ORB오전 코어·VWAP눌림 오후 손실. 진입피처 계측부재 |
-| breakout | 13 | 54% | -0.31% | **-291,041** | 대덕전자 -156K(귀속버그, 기수정) 포함. vrm 상향 기각 |
+| breakout | 14 | 57% | -0.11% | **-271,780** | (06-18 재분석) 손절5건 전부 익일갭다운. **유일 검증레버=max_realized_vol 게이트**(cf+라이브 5선정합, 저변동승88%/고변동25%). 승자·재진입·ETF 전부 저변동 프록시. 음EV 잔존 |
 | closing_price | 28 | 39% | +0.17% | **-29,769** | (06-18 재분석) 손절13건 전부 갭다운·진입지표 변별력0(AUC0.487). +EV는 화신정공+31% 단일의존(제거시 -0.73%) |
 | scalping(레거시) | 143 | 33% | -0.30% | -162,758 | zero activity 지속(튜닝 대상 아님) |
 | **scalping_vwap** | **66** | **42%** | **-0.31%** | **-123,459** | (06-16 재분석) stop_loss 18건 -217K 출혈 vs trailing 12건 +82K. vwap -0.008 조이기 cf 지지·제안 |
@@ -67,7 +74,7 @@
 | swing_ma20 | 11 | 36% | -3.25% | **-92,379** | **2026-06-16 비활성화**(손익분기 승률 72%>>36%, ADR 0003) |
 | swing(RSI) | 0 | - | - | - | 후보 출현 0 지속(정상) |
 
-> **closing_price 엔진 family(closing_price+breakout): closing_price -29,769(06-18 재분석)+breakout -291,041(06-16 스냅샷)**. 사이징 결론 불변 — §closing_price/§breakout 참조. ⚠ closing_price 적자는 화신정공 단일 승자에 가려진 음 EV(아래 §closing_price).
+> **closing_price 엔진 family(closing_price+breakout): closing_price -29,769 + breakout -271,780(둘 다 06-18 재분석)**. ⚠ 같은 엔진이나 **진입 변동성 신호는 정반대**: breakout은 corr(vol,승)-0.548로 max_realized_vol 게이트 검증(저변동 ETF가 승자), closing_price는 corr+0.140 충돌로 동일 게이트 기각. ETF도 breakout=승자(저변동)/closing_price=패자 — family라고 같은 처방 쓰면 안 됨. §closing_price/§breakout 참조.
 
 ## 게이트 조치 큐 (지금 무엇을 할지)
 
@@ -93,8 +100,9 @@
 | breakout | **`scanner.volume_ratio_min` 1.5→2.0 상향** | **기각(검증 패널)** | cf는 손실 46%↓(-1.67M→-0.90M)이나 **라이브 [6]과 정반대**: volume_ratio 승자 평균 1.798 vs 패자 2.423, 저 tercile 80%승(단조 "낮을수록 좋음") — 2.0 컷은 라이브 승자를 차단. cf 승률 평탄(선택성 개선 없음)+동일데이터 스윕. **라이브 50건 tercile이 cf와 정합할 때만 재론** | **기각 — 관찰** |
 | breakout | `scanner.max_change_rate` 0.25→0.20 | ②유의미(적용) | cf 재실행 0.20 = -1.67M(0.25 대비 44%↓) 재확인 + 라이브 change_rate tercile(클수록 나쁨)과 정합. 적용 후 forward 1건뿐 | 적용됨-검증대기 |
 | breakout | SL `exit_rules.stop_loss.pct` 확대 | ②유지(변경금지) — 반증 | cf SL 단조증가(-0.08 +2.06M)는 timeout=익일시가 프록시의 회복낙관 아티팩트. 라이브 실현손절 전부 -3.8~7.5% 갭 관통 — SL 넓혀도 갭손실 동일 | 보류(반증 유지) |
-| breakout | **변동성 역가중 사이징** (코드: `breakout(=closing_price 별칭)/engine.py` weights에 vol-discount) | ②유의미 — **신규 정량화** | 2026-06-16 cf `--sizing`: [V] 고변동 tercile이 손실동인(net 고**-0.80%** vs 중+0.02%·저-0.46%, worst 고**-6.50%**, 갭다운 고45%). [S] inverse_vol = sum **+279K(16%↓)**·std↓. **단 알파 아님(여전히 -1.46M)·in-sample** | **제안** — 코드변경, forward 검증 후 |
-| breakout | **실현변동성 상한 진입게이트** `scanner.max_realized_vol`=0.05 (`breakout_scanner.py` compute_realized_vol+_evaluate, 추가 API 0) | ③도입 — **cf+라이브 교차검증 ✅** | **진입 엣지 레버(사이징보다 직접).** vol게이트 스윕: vol≤0.05 = net **-0.417→-0.171%**·승 34→38%·N 161/209(77%) 유지(gross +0.16%≈손익분기). 라이브 corr(vol,익일갭) **-0.313**, 저변동 갭+4.81% vs 고변동 -1.49%. **코드 구현+TDD 완료**(None=비활성 기본·seeds=0.05·main d6876fb). 라이브 활성화 미실행(DB UPDATE+재시작, 사용자 승인 대기) | **구현됨-비활성** — 라이브 활성화 승인 대기(forward, N=12 얇음) |
+| breakout | **변동성 역가중 사이징** (코드: `breakout(=closing_price 별칭)/engine.py` weights에 vol-discount) | ②유의미 → **사이징으론 보류(06-18 강등)** | [S] inverse_vol sum +279K(16%↓)·std↓이나 **worst(-129,964→-133,686)·p5(-71,615→-86,187) 둘 다 악화**·EV 부호 미전환(-1.46M). **변동성 신호의 올바른 활용처는 사이징이 아니라 진입게이트(max_realized_vol)** — 사이징형은 승자 보존 못함 | **보류**(게이트가 우선 레버) |
+| breakout | **실현변동성 상한 진입게이트** `scanner.max_realized_vol`=0.05 (`breakout_scanner.py` compute_realized_vol+_evaluate, 추가 API 0) | ③도입 — **cf+라이브 5선 교차검증 ✅ PRIMARY** | **(06-18 격상)** breakout 유일 검증 진입레버. 5선 일치: cf보수 vol≤0.05 -1.74M→-0.55M(68%↓·승34→38%·77%유지)·cf낙관 +0.82M→+1.36M·[V]고변동손실동인(승27%·worst-6.50%)·라이브 corr(vol,승)**-0.548**(저88%/고25%)·라이브게이트시뮬 @0.05 +110K(현행-18.6K 대비**+128K**). 한계: 음EV 잔존(-0.55M)·임계 0.05↔0.07 흩어짐·최대승자 382800(rv6.98%) 절단. 코드·TDD 완료(seeds=0.05·main d6876fb) | **활성화 권고 — 사용자 판단 대기**(0.05 tail차단 vs 0.06~0.07 승자보존; DB UPDATE name='breakout_strategy'+재시작) |
+| breakout | **ETF/파생 위생필터** `DerivativeEtfFilter` (breakout_scanner.py 미적용) | ①헛수고/해로움 — **closing_price와 정반대** | **(06-18 신규)** closing_price엔 적용했으나 **breakout엔 적용 금지**: closed ETF/레터코드 net **+81,911**(개별주 -259,200), 승자가 저변동 ETF에 집중(=max_realized_vol이 포착하는 신호). blanket 필터는 레터코드 일반테마ETF(0167A0 등)를 무차별 차단=저변동 승자 절단. **레버리지/인버스/곱버스 한정 차단만**(현 진입 5종 섹터/테마/채권혼합·filled정상). n≤6 통계불가 | **보류 — forward 관찰**(0148J0 청산결과) |
 | closing_price | **변동성 역가중 사이징** (코드: `closing_price/engine.py:552` weights에 vol-discount) | ②유의미 — **신규 정량화** | 2026-06-16 cf `--sizing`(사이징 레이어 신규): [V] 고변동 tercile이 손실동인(net 저-1.48%·중-3.31%·고**-3.53%**, worst 고**-7.97%**, 갭다운 고50%). [S] inverse_vol(동일총노출, cap[0.5,2.0]) = sum **+443K(16%↓)**·std↓. **단 알파 아님(여전히 -2.36M)·in-sample** | **제안** — 코드변경, forward 검증 후 |
 | closing_price | 실현변동성 상한 진입게이트 | **기각 — cf/라이브 충돌** | cf는 vol≤0.05 net -2.81→-1.89% 개선처럼 보이나 **라이브 갭 정반대**: corr(vol,갭) **+0.140**(ADR-0002). breakout volume_ratio_min 기각과 같은 함정. **(06-18 재확인)** cf 0.04 흑자는 N4 신기루(0.05까지만 신뢰구간, 여전 음수)·라이브 28건 realized_vol 미기록=검증불가. **적용 금지** | **기각 — 데이터대기** |
 | closing_price | **ETF/파생 유니버스 위생** `DerivativeEtfFilter`를 `closing_price/scanner.py` universe에 적용 | ③도입(위생) | **(06-18 구현·배포)** closing_price 스캐너에 instrument 필터 전무였음 — 진입 ETF 2건(0167A0=레터코드·396500=일반ETF) 둘 다 패. universe 단계에서 레터코드/레버리지/인버스/ETN 제외(`rejection_counts['derivative_etf']` 계측). 손익효과≈0이나 파생ETF 주문거부·API낭비 차단, **승리 11건 전부 개별주라 보존 100%**. 일반ETF 396500류는 DerivativeEtfFilter 통과(회귀가드 테스트로 명시) → exclude_etf 추가배제는 n=2 보류 | **배포됨-검증대기**(main 7427685, push 06-18) |
@@ -287,33 +295,39 @@ candidate 75(진입 28·미진입 47=capital_block 등), quality_block 1,416(정
 
 ---
 
-## breakout (종가돌파) — 13 종결 54%·-291,041 / volume_ratio_min 상향 제안은 검증 패널 기각
+## breakout (종가돌파추격) — 14 종결 57%·-271,780 / 손실=오버나이트 고변동 갭다운, 유일 검증레버=max_realized_vol 게이트 (06-18 재분석)
+
+> **🎯 핵심**: breakout 손익은 **진입직전 realized_vol(오버나이트 갭 위험) 단일 신호가 지배**한다. ETF·재진입·분할매수 등 표면 패턴은 전부 이 신호의 프록시. 유일 직접 actionable = **max_realized_vol 진입게이트 활성화**(이미 구현됨, config만). closing_price(변별력 0)·pullback(forward-gate 1건)과 달리 breakout은 진짜 진입 레버가 있다 — 단 손실 축소지 흑자 전환은 아님(음 EV 잔존).
 
 ### 1. 전략 요약
-13건(real), 7승6패 **54%**, -0.31%/건, **-291,041**(LIFO). 구성 불변: 대덕전자 market_close -156,507(전략 귀속 버그, ea04330 기수정·재발 0) + 손절 5건 -225,795(-3.8~-7.5%) vs 익절·시간만료 +91,261. 신규 1건: 후성 손절 -3.8% -39,826(06-10, max_change_rate 0.20 적용 후 첫 종결).
+14건(real), **8승 6패 57%**, -0.11%/건, **-271,780**(LIFO). 손익 구조: 손절 5건 -225,795(전부 -3.8~-7.5%, 익일 09:00~09:30 시초가 갭다운, SL -3%보다 깊게 관통) + 대덕전자 market_close -156,507(전략 귀속 버그, ea04330 기수정·재발 0) vs 익절·시간만료 +110K. **[5] 시간대: 9시 매도 9건 33%·-336,445(갭다운 실현) vs 10시 매도 5건 100%·+64,665(갭 면한 종목이 10:00 강제청산까지 생존)** — 손실은 전적으로 오버나이트 갭.
 
 ### 2. 진입 게이트 평가
-candidate 12 대비 quality_block 1,155(정상). entry 11.
+[G] candidate 13 대비 quality_block 1,386(universe 사전필터, 정상). entry 12, entry_rejected 0(candidate 이후 진입게이트 차단 없음). **위생 결함: breakout_scanner.py에 `DerivativeEtfFilter` 미적용**(closing_price/scanner.py는 06-18 적용) — 단 breakout에선 적용이 오히려 해로움(§4-2).
 
-### 3. 지표 ↔ 손익 상관 (N=13, 참고용)
-- **volume_ratio**: 승 1.798 vs 패 2.423, tercile **저(≤1.71) 80% / 중 50% / 고(≥2.071) 25%** → **낮을수록 좋음 단조**. cf의 volume_ratio_min 상향 방향과 정면 모순(§4-1).
-- change_rate: 저83/중33/고25 → 클수록 나쁨 단조 — max_change_rate 0.20 적용과 정합.
-- trading_value: 승 813B vs 패 363B → 클수록 좋음. close_vs_high: 고100 → 클수록 좋음.
+### 3. 지표 ↔ 손익 상관 (N=14)
+closing_price(AUC 0.487 변별력 0)와 달리 breakout 진입지표는 **방향성이 있다**:
+- **realized_vol(직전20일)**: 라이브 직접계산 corr(vol,승) **-0.548**, 저변동(≤5.86%) 승률 **88%** vs 고변동 **25%**(각 n=8). corr(vol,익일갭) -0.338, 저변동 평균갭 **+3.91%** vs 고변동 **-0.68%** → **클수록 나쁨, 최강 신호**(§4-1).
+- **volume_ratio**: 승 1.857 vs 패 2.423, tercile 저(≤1.71) 80%/중 60%/고 25% → **낮을수록 좋음 단조**. volume_ratio_**min** 상향은 역방향(기각), max 캡 후보(§4 여록).
+- **change_rate**: 저83/중50/고25 → 클수록 나쁨 단조 — max_change_rate 0.20 적용과 정합.
+- trading_value: 승 955B vs 패 363B(비단조, 저 20%) → 큰 거래대금 승자 多, **상한 캡은 승자절단**(기각). close_vs_high: 저 20%/고 75% → 고가 근접=좋음(격차 2%, 최약).
 
-### 4. 튜닝 조정점 제안 (cf_daily 재실행 baseline N=209 34.9% -1.67M + 검증 패널)
-1. **【기각 — 검증 패널】`scanner.volume_ratio_min` 1.5→2.0**: cf는 2.0 = N150 -0.90M(46%↓)·3.0★ -0.54M로 보였으나, **적대적 검증에서 기각**: ①cf와 라이브 [6]이 **같은 지표 정의**(breakout_scanner.py:264 = counterfactual_daily.py:122 = '당일/전일 거래량')인데 **방향 정반대** — 라이브 승자 평균 1.798이 2.0 컷에 차단, 저 tercile 80%승. ②cf 승률 평탄(34.9→34.7→35.2%) = 선택성 개선 없음, 합 감소는 N 감소 주도. ③동일데이터 스윕 + 이 cf 시뮬레이터는 breakout SL에서 이미 라이브 반증 전력. → **1.5 유지, 라이브 50건 tercile이 cf와 정합할 때만 재론.**
-2. **`scanner.max_change_rate` 0.20(적용됨-검증대기)**: cf 재실행 -1.67M(0.25 대비 44%↓) 재확인 + 라이브 change_rate tercile(클수록 나쁨)과 정합 — vrm과 달리 이건 양쪽 방향 일치. forward 1건뿐(후성 -3.8%) — 누적 대기.
-3. **SL 확대 — 반증 유지(변경금지)**: cf 단조증가(-0.08 +2.06M)는 회복낙관 아티팩트. 라이브 실현손절 전부 갭 관통.
-4. **레버는 family 사이징** — closing_price와 함께.
+### 4. 튜닝 조정점 제안 (cf_daily N=209 보수 34.4% -1.74M / 낙관 44.0% +0.82M + 라이브 5선 교차검증 + 적대검증 패널)
+1. **【PRIMARY·활성화 권고】`scanner.max_realized_vol` None(비활성)→0.05** (`breakout_scanner.py` compute_realized_vol+_evaluate, **추가 API 0**, 코드 구현·TDD 완료 main d6876fb, seeds=0.05). ③도입(=활성화). **5개 검증선 전부 일치**(closing_price corr +0.140 충돌로 기각된 것과 정반대): ①cf 보수 vol≤0.05 N=161/209(77%유지) 승 34.4→37.9%·net -0.417→-0.171%·합 -1.74M→-0.55M(68%↓). ②cf 낙관 vol≤0.05 합 +0.82M→+1.36M. ③cf [V] 고변동 tercile 손실동인(승26.8%·net-0.804%·worst-6.50%·갭다운45%). ④라이브 corr(vol,승) -0.548·저88%/고25%. ⑤라이브 게이트 시뮬(진입단위 net): @0.05 유지 +110,155(현행 -18,649 대비 **+128,804**, 유지 5건 100%승)·@0.07 +185,053(큰승자 382800 보존). **정직한 한계**: (a)게이트 후에도 음 EV 잔존(cf 보수 -0.55M)=손실축소지 흑자전환 아님, (b)최적 임계 cf 0.05↔라이브 0.06~0.07로 흩어짐 — 0.05는 라이브 최대승자 382800(+140K·rv6.98%) 절단=upside 변동성, (c)in-sample cf(라이브 corr가 out-of-sample 보강). **사용자 판단: tail 차단(0.05) vs 큰승자 보존(0.06~0.07) vs forward 50건 후 활성화.** 적용=DB UPDATE(`strategy_config` name='breakout_strategy', config.scanner.max_realized_vol)+trading 재시작(seed insert-only). [ADR 0002](adr/0002-dante-overnight-entry-edge-vol-gate.md).
+2. **【ETF 위생필터 — breakout엔 적용 금지(closing_price와 정반대)】**: breakout_scanner.py에 `DerivativeEtfFilter` 미적용이나 **적용하면 안 됨**. lifo: closed ETF/레터코드 net **+81,911**(개별주 -259,200), 진입단위 5승1패(0183J0 익일갭 손절 1건 포함). ETF 승자는 전부 저변동대(rv 2.3~5.8%)에 몰려 있어 **"ETF라서"가 아니라 "저변동이라" 이긴 것**(F1 게이트가 ETF/개별주 구분 없이 동일 포착). DerivativeEtfFilter는 레터코드(0167A0 등 일반 테마ETF)를 무차별 차단 → 저변동 승자 절단. **정확한 조치는 '레버리지/인버스/곱버스만 차단, 일반 테마ETF 통과'**(현 진입 5종 전부 섹터/테마/채권혼합, filled 정상·주문거부 없음). ETF 표본 n≤6 통계불가 — forward 관찰(특히 미청산 0148J0 청산결과) 후 재평가.
+3. **SL 확대 — 반증 유지(변경금지)**: cf SL -0.08 +2.01M 단조증가는 익일단일바 회복 아티팩트. 라이브 손절 reason 전부 -3.1~-7.5%, "-3.0% 정확" 청산 0건=갭 관통 → SL 넓혀도 갭손실 동일.
+4. **변동성 역가중 사이징 — 사이징 레버로는 보류**: [S] inverse_vol sum +279K(16%↓)·std↓이나 worst(-129,964→-133,686)·p5(-71,615→-86,187) 둘 다 악화, 여전히 -1.46M(EV 부호 미전환). 변동성 신호의 올바른 활용처는 **사이징이 아니라 진입게이트(§4-1)** — 사이징형은 승자 보존 못하고 tail 악화. capital_allocation_pct 균등축소도 EV 불변(노출 비례축소뿐) → 사이징군은 '관찰/보류'.
+- **여록(forward 스윕 후보)**: volume_ratio_**MAX** 캡(라이브 저80%/고25% 단조인데 cf는 min만 스윕)·close_vs_high_min>0.95 — 단 둘 다 realized_vol과 중복 가능(고volume=고vol). cf 스윕 추가 + 라이브 [6] tercile 재정합 시에만. **재진입 캡은 금지**(자료상 재진입 2-3회=0183J0·396500 둘 다 ETF/저변동 승자, 단발손실엔 대덕버그 포함 → "단발=손실" 인과 약함, 캡은 저변동 승자 절단).
 
 ### 5. 전략 자체 평가
-real 54%·-291K(대덕전자 1건이 54%). 진입 게이트 추가 조이기는 vrm 기각으로 닫힘 — **다음 actionable은 family 사이징 + 0.20 forward 누적**. cf 단독 신호 적용 금지 교훈의 발원지.
+real 57%·-271,780(대덕버그 -156K 포함, 실질 음 EV). **사용자 질문 직답: "손실 진입 축소"는 YES**(max_realized_vol 게이트가 고변동 갭다운 손절을 직접 차단 — 라이브 5선 정합·구현완료, breakout이 Dante 3전략 중 유일하게 진짜 진입 레버 보유), **"승자 진입 확대"는 부분적**(승률 34→38%지만 게이트 후에도 음 EV·큰승자 절단 변동성). 손실 본체(오버나이트 갭)는 SL·청산타이밍으로 못 막음(09:00 시초가)=진입 선별이 유일 레버. **다음 actionable: max_realized_vol 활성화 의사결정(사용자) + ETF필터는 레버리지/인버스 한정으로만.**
 
 **변경 이력**
 - 2026-05-18 high_change_min 0.07→0.12(공유). 2026-06-01 cf SL 확대 반증.
 - 2026-06-04 대덕전자 -156K 전략 귀속 버그 규명·기수정(ea04330). **max_change_rate 0.25→0.20 적용**(21ea572).
 - 2026-06-11 **LIFO 전환** 13종결 54%·-291,041. 신규 후성 -39,826(0.20 적용 후 첫 종결). **volume_ratio_min 1.5→2.0 제안이 적대적 검증에서 기각** — cf·라이브 동일 지표 정반대 방향(라이브 저 tercile 80%승). "cf 단독 신호 적용 금지·라이브 tercile 교차 확인" 작성 규칙 추가.
 - 2026-06-16 deep-research(Dante 2전략 재조사) — cf_daily 재실행 baseline N=209 34.4% -1.74M. **SL -0.03→-0.08 단조증가(+2.01M)가 또 나왔으나 재차 아티팩트 확정**: 라이브 손절 5건 전부 -3.8~-7.5%(SL -3%보다 깊음=갭다운), "-3.0% 정확히" 청산 0건 → 장중 휩쏘 없음, cf의 익일-전저점 모델이 10:00 강제청산 컷오프 미반영. **SL 변경금지 불변.** change_rate·volume_ratio 클수록 패(과열 회피) tercile 단조 유지. **사이징: cf `--sizing` [V] 고변동 tercile이 손실동인(net -0.80%·worst -6.50%·갭다운 45%), [S] inverse_vol = sum +279K(16%↓)·std↓ → 변동성 역가중 사이징 제안(코드변경, in-sample·forward 전제). 단 알파 아님(여전히 -1.46M).** **진입엣지(B): cf vol게이트(max_realized_vol 신규) vol≤0.05 = net -0.417→-0.171%·승 34→38%·N 77%유지(gross≈손익분기). 라이브 교차검증(vol_gap_crosscheck: 실거래 진입 종목의 진입직전 vol↔익일갭) corr -0.313·저변동 갭+4.81% vs 고변동 -1.49% — cf+라이브 일치 → `breakout_scanner.py` 변동성 상한게이트 제안(추가 API 0). closing_price는 동일 검사서 corr +0.140로 충돌→기각, pullback +0.209 무효. forward 검증 후 적용.** **구현 완료(main d6876fb, config-gated off-by-default·seeds=0.05·TDD 4테스트) — 결정·변경전 스냅샷·롤백 절차는 [ADR 0002](adr/0002-dante-overnight-entry-edge-vol-gate.md). 라이브 활성화 16:00 이후 예정(미실행).**
+- 2026-06-18 **breakout 단독 재분석**(analyze --indicators + cf_daily 보수/낙관/사이징 + 라이브 진입별 realized_vol 직접계산 + 5-finding 적대검증 워크플로). real 14종결 57%·-271,780. **max_realized_vol 게이트 활성화 권고로 격상** — 5개 검증선 일치(cf보수 vol≤0.05 -1.74M→-0.55M·cf낙관 +0.82M→+1.36M·[V] 고변동손실동인·라이브 corr(vol,승)-0.548 저88%/고25%·라이브게이트시뮬 진입단위 @0.05 +110K(현행-18.6K 대비+128K)). 단 음EV 잔존·임계 0.05↔0.07 흩어짐·최대승자 382800(rv6.98%) 절단 → 사용자 활성화 판단 대기. **신규 확정: ETF/레터코드 진입은 breakout에선 net +81,911(저변동 프록시)이라 closing_price와 정반대 — DerivativeEtfFilter blanket 적용 금지, 레버리지/인버스 한정만**(적대검증: 진입단위 5승1패·n≤6 통계불가). 재진입 "분할매수=이익"은 ETF 100% 교락으로 강등(관찰). SL 변경금지·inverse_vol 사이징 보류(worst/p5 악화) 불변. 신규 라이브 적용 0건.
 
 ---
 
