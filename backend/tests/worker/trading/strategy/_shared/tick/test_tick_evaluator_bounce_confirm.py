@@ -54,12 +54,17 @@ def _set_day_vwap(ev: TickEventEvaluator, code: str, vwap: int) -> None:
     ev._intraday_cum_value[code] = float(vwap * 1000)
 
 
-def _qualifying_ev(bounce_pct: float = 0.005, window_sec: int = 120) -> TickEventEvaluator:
+def _qualifying_ev(
+    bounce_pct: float = 0.005,
+    window_sec: int = 120,
+    min_recent_60s_pct: float | None = None,
+) -> TickEventEvaluator:
     return TickEventEvaluator(
         entry_mode="range_and_vwap",
         vwap_max_gap_pct=0.002,
         bounce_confirm_pct=bounce_pct,
         bounce_confirm_window_sec=window_sec,
+        bounce_min_recent_60s_pct=min_recent_60s_pct,
     )
 
 
@@ -84,6 +89,76 @@ class TestBounceConfig:
         ev = TickEventEvaluator(bounce_confirm_pct=0.005)
         ev.configure_screening(bounce_confirm_pct=None)
         assert ev._bounce_confirm_pct == 0.005
+
+    def test_momentum_guard_default_disabled(self):
+        ev = TickEventEvaluator()
+        assert ev._bounce_min_recent_60s_pct is None
+
+    def test_momentum_guard_constructor_injection(self):
+        ev = TickEventEvaluator(bounce_min_recent_60s_pct=0.0)
+        assert ev._bounce_min_recent_60s_pct == 0.0
+
+    def test_momentum_guard_configure_screening(self):
+        ev = TickEventEvaluator()
+        ev.configure_screening(bounce_min_recent_60s_pct=0.0)
+        assert ev._bounce_min_recent_60s_pct == 0.0
+
+    def test_momentum_guard_configure_none_keeps_current(self):
+        ev = TickEventEvaluator(bounce_min_recent_60s_pct=0.0)
+        ev.configure_screening(bounce_min_recent_60s_pct=None)
+        assert ev._bounce_min_recent_60s_pct == 0.0
+
+
+class TestBounceMomentumGuard:
+    """bounce 확인 틱에서 60초 모멘텀(price_change_rate(60s))이 음수면 진입 보류.
+
+    단일 최저틱 +0.5% 반등이 떨어지는 칼날의 데드캣 반등일 수 있어,
+    60초 추세가 실제로 flat/up 으로 돌았는지 추가 확인한다.
+    2026-06-18 우리기술/대한전선 사례(둘 다 recent_60s 음수에서 진입→손실) 대응.
+    """
+
+    def test_negative_momentum_keeps_waiting(self):
+        """저점+0.5% 회복했어도 60초 모멘텀 음수면 진입하지 않고 대기 유지."""
+        ev = _qualifying_ev(min_recent_60s_pct=0.0)
+        _setup_range_bottom(ev, "000010", 10_000)
+        _set_day_vwap(ev, "000010", 10_000)
+        ev.evaluate_with_reason("000010")  # pending (anchor 10000)
+        # 단조 하락 후 단일 틱 반등 — 60초 모멘텀은 여전히 음수
+        for px in (9_900, 9_850, 9_800):
+            _feed_tick(ev, "000010", px)
+            ev.evaluate_with_reason("000010")
+        _feed_tick(ev, "000010", 9_850)  # 9800*1.005=9849 → +0.5% 회복
+        event, reason, _ = ev.evaluate_with_reason("000010")
+        assert event is None, f"60초 모멘텀 음수면 진입 보류해야: {reason}"
+        assert "bounce_waiting" in reason
+        assert "000010" in ev._bounce_pending  # 대기 유지
+
+    def test_recovered_momentum_enters(self):
+        """반등이 이어져 60초 모멘텀이 flat/up 으로 돌면 진입."""
+        ev = _qualifying_ev(min_recent_60s_pct=0.0)
+        _setup_range_bottom(ev, "000010", 10_000)
+        _set_day_vwap(ev, "000010", 10_000)
+        ev.evaluate_with_reason("000010")
+        _feed_tick(ev, "000010", 9_950)  # 저점 갱신
+        ev.evaluate_with_reason("000010")
+        # 저점 위로 회복 + 60초 윈도우 최초/최종이 상승(모멘텀 양수)
+        _feed_tick(ev, "000010", 10_000)
+        event, reason, _ = ev.evaluate_with_reason("000010")
+        assert event is not None, f"모멘텀 회복 시 진입해야: {reason}"
+        assert event.price == 10_000
+
+    def test_disabled_enters_despite_negative_momentum(self):
+        """가드 비활성(None, 기본)이면 음수 모멘텀에서도 기존대로 진입."""
+        ev = _qualifying_ev(min_recent_60s_pct=None)
+        _setup_range_bottom(ev, "000010", 10_000)
+        _set_day_vwap(ev, "000010", 10_000)
+        ev.evaluate_with_reason("000010")
+        for px in (9_900, 9_850, 9_800):
+            _feed_tick(ev, "000010", px)
+            ev.evaluate_with_reason("000010")
+        _feed_tick(ev, "000010", 9_850)
+        event, _, _ = ev.evaluate_with_reason("000010")
+        assert event is not None  # 가드 없으면 진입(회귀 가드)
 
 
 class TestBounceDisabledImmediate:

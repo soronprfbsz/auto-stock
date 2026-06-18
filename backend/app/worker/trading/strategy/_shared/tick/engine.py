@@ -218,6 +218,7 @@ class TickEngine(EngineBase):
         # bounce-confirmation: 신호 후 저점+pct 회복 확인 진입(칼날 회피). 0/미설정=비활성.
         bounce_confirm_pct = tick_screening.get("bounce_confirm_pct")
         bounce_confirm_window_sec = tick_screening.get("bounce_confirm_window_sec")
+        bounce_min_recent_60s_pct = tick_screening.get("bounce_min_recent_60s_pct")
         self._tick_evaluator.configure_screening(
             min_change_pct=min_change_pct,
             max_change_pct=max_change_pct,
@@ -244,6 +245,7 @@ class TickEngine(EngineBase):
             vwap_max_gap_pct=vwap_max_gap_pct,
             bounce_confirm_pct=bounce_confirm_pct,
             bounce_confirm_window_sec=bounce_confirm_window_sec,
+            bounce_min_recent_60s_pct=bounce_min_recent_60s_pct,
         )
         applied = {
             "min_change_pct": min_change_pct,
@@ -265,6 +267,7 @@ class TickEngine(EngineBase):
             "trend_gate_warmup_min": trend_gate_warmup_min,
             "bounce_confirm_pct": bounce_confirm_pct,
             "bounce_confirm_window_sec": bounce_confirm_window_sec,
+            "bounce_min_recent_60s_pct": bounce_min_recent_60s_pct,
         }
         if any(v is not None for v in applied.values()):
             logger.info("틱 스크리닝 임계값 적용", **{k: v for k, v in applied.items() if v is not None})
