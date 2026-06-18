@@ -74,6 +74,35 @@ def test_extract_closing_price_components():
     assert "bb_proximity" in result
 
 
+def test_extract_closing_price_instrumentation_fields():
+    """2026-06-18 계측 추가: bb_proximity·realized_vol·ma_gap_pct 가 candidate 값으로 채워진다."""
+    c = ClosingPriceCandidate(
+        stock_code="005930",
+        stock_name="삼성전자",
+        current_price=10500,
+        prev_close=10000,
+        today_high=11500,
+        today_volume=500,
+        prev_volume=1000,
+        volume_ratio=0.5,
+        high_change_pct=0.15,
+        ma120=9135.5,
+        bb_lower=8000.0,
+        trading_value=40_000_000_000,
+        score=50.0,
+        detail="",
+        bb_proximity=0.0,
+        realized_vol=0.031,
+        ma_gap_pct=0.149,
+    )
+
+    result = extract_score_components("closing_price", c)
+
+    assert result["bb_proximity"] == 0.0
+    assert result["realized_vol"] == 0.031
+    assert result["ma_gap_pct"] == 0.149
+
+
 def test_extract_breakout_components():
     c = BreakoutCandidate(
         stock_code="412570",

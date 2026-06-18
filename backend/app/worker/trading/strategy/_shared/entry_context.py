@@ -57,9 +57,12 @@ def extract_score_components(strategy_type: str, candidate: Any) -> dict[str, An
         return {
             "volume_ratio": candidate.volume_ratio,
             "high_change_pct": candidate.high_change_pct,
-            "bb_proximity": None,  # P3에서 candidate dataclass 확장 시 채움
+            "bb_proximity": candidate.bb_proximity,
             "trading_value": candidate.trading_value,
             "total_score": candidate.score,
+            # 2026-06-18 계측 추가 — 변동성/이격 ↔ 손익 분석용(게이트 아님).
+            "realized_vol": candidate.realized_vol,
+            "ma_gap_pct": candidate.ma_gap_pct,
         }
     if strategy_type == "breakout":
         if not isinstance(candidate, BreakoutCandidate):
