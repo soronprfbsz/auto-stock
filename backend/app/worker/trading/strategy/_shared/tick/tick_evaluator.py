@@ -181,6 +181,10 @@ DEFAULT_VWAP_MAX_GAP_PCT = 0.0
 # 진입(window 내 미회복이면 skip = 떨어지는 칼날 회피). 0.0 = 비활성(현행 즉시 진입).
 DEFAULT_BOUNCE_CONFIRM_PCT = 0.0
 DEFAULT_BOUNCE_CONFIRM_WINDOW_SEC = 120
+# bounce 모멘텀 가드: 저점+pct 회복 tick 에서 최근 60초 가격변화율(%)이 이 값 미만이면
+# 진입 보류(대기 유지). 단일 최저틱 반등이 떨어지는 칼날의 데드캣일 수 있어, 60초 추세가
+# 실제로 flat/up 으로 돌았는지 추가 확인. None = 비활성(현행 동작). 0.0 = flat-or-up 요구.
+DEFAULT_BOUNCE_MIN_RECENT_60S_PCT: float | None = None
 
 # ── Shadow capture 임계값 (Task 2 에서 signal_shadow 필터에 사용) ────────────
 SHADOW_FLOOR = 1.0  # near-miss 기록 imbalance 하한
@@ -301,6 +305,7 @@ class TickEventEvaluator:
         vwap_max_gap_pct: float = DEFAULT_VWAP_MAX_GAP_PCT,
         bounce_confirm_pct: float = DEFAULT_BOUNCE_CONFIRM_PCT,
         bounce_confirm_window_sec: int = DEFAULT_BOUNCE_CONFIRM_WINDOW_SEC,
+        bounce_min_recent_60s_pct: float | None = DEFAULT_BOUNCE_MIN_RECENT_60S_PCT,
     ) -> None:
         self._min_signals = min_signals
         self._min_change_pct = min_change_pct
@@ -330,6 +335,9 @@ class TickEventEvaluator:
         self._vwap_max_gap_pct = float(vwap_max_gap_pct)
         self._bounce_confirm_pct = max(0.0, float(bounce_confirm_pct))
         self._bounce_confirm_window_sec = max(0, int(bounce_confirm_window_sec))
+        self._bounce_min_recent_60s_pct = (
+            float(bounce_min_recent_60s_pct) if bounce_min_recent_60s_pct is not None else None
+        )
         self._blacklist_ttl_min: dict[str, int] = dict(_DEFAULT_BLACKLIST_TTL_MIN)
         if blacklist_ttl_min:
             for k, v in blacklist_ttl_min.items():
@@ -394,6 +402,7 @@ class TickEventEvaluator:
         vwap_max_gap_pct: float | None = None,
         bounce_confirm_pct: float | None = None,
         bounce_confirm_window_sec: int | None = None,
+        bounce_min_recent_60s_pct: float | None = None,
     ) -> None:
         """DB 설정에서 로드된 스크리닝 임계값을 런타임에 주입."""
         if min_change_pct is not None:
@@ -449,6 +458,8 @@ class TickEventEvaluator:
             self._bounce_confirm_pct = max(0.0, float(bounce_confirm_pct))
         if bounce_confirm_window_sec is not None:
             self._bounce_confirm_window_sec = max(0, int(bounce_confirm_window_sec))
+        if bounce_min_recent_60s_pct is not None:
+            self._bounce_min_recent_60s_pct = float(bounce_min_recent_60s_pct)
 
     # ── 외부 데이터 주입 ─────────────────────────────
 
@@ -808,11 +819,25 @@ class TickEventEvaluator:
                 pend["anchor_min"] = current_price
             anchor = pend["anchor_min"]
             if current_price >= anchor * (1 + self._bounce_confirm_pct):
+                # 모멘텀 가드: 저점+pct 회복했어도 최근 60초 추세가 음수면(=떨어지는
+                # 칼날의 데드캣 반등) 진입 보류하고 대기 유지. 추세가 flat/up 으로 돌거나
+                # window 만료될 때까지 기다린다. 가드 비활성(None)이면 즉시 통과.
+                recent_60s = window.price_change_rate(60.0)
+                if self._bounce_min_recent_60s_pct is not None and recent_60s < self._bounce_min_recent_60s_pct:
+                    return (
+                        None,
+                        (
+                            f"bounce_waiting(momentum recent60s={recent_60s:.2f}%"
+                            f"<min={self._bounce_min_recent_60s_pct:.2f}%)"
+                        ),
+                        pend["details"],
+                    )
                 del self._bounce_pending[stock_code]
                 self._last_signal_ts[stock_code] = now
                 det = pend["details"]
                 det["bounce_anchor"] = int(anchor)
                 det["bounce_recover_pct"] = round((current_price - anchor) / anchor, 4)
+                det["recent_60s_pct"] = round(recent_60s, 3)
                 sigs = pend["signals"]
                 return (
                     SignalEvent(
