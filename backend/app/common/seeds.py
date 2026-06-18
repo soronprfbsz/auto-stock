@@ -323,7 +323,9 @@ SEED_CONFIGS = [
                 # 2026-05-26 추가 분석으로 0.20 → 0.18 강화(고 tercile ≥0.185 승률 33% vs 저·중 67~75%).
                 "high_change_max": 0.18,
                 "pullback_min": 0.05,
-                "pullback_max": 0.10,
+                # 2026-06-18 0.10 → 0.08 (깊은 눌림 >0.08 제거). cf-라이브-양모드 3중 정합 유일 레버
+                # (cf 보수 Δ+199K·라이브[6] pullback tercile 고(깊음) 50%승=최악). forward-gate.
+                "pullback_max": 0.08,
                 "min_trading_value": 50000000000,
                 "ma_short": 5,
                 "ma_long": 20,
