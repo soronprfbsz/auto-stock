@@ -6,8 +6,13 @@ from dataclasses import dataclass, field
 
 import structlog
 
+from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.trading.strategy.closing_price.breakout_scanner import (
+    _REALIZED_VOL_LOOKBACK,
+    compute_realized_vol,
+)
 
 logger = structlog.get_logger()
 
@@ -28,6 +33,10 @@ class ClosingPriceCandidate:
     trading_value: int  # 거래대금
     score: float = 0.0  # 종합 점수
     detail: str = ""
+    # 진입 계측(2026-06-18) — 게이트 아님, candidate context 기록용(변동성/이격 ↔ 손익 분석).
+    bb_proximity: float = 0.0  # 볼린저 하단 근접도(0~1). current>ma20=bb_middle 구조상 통상 0.
+    realized_vol: float = 0.0  # 진입직전 20일 close-to-close 수익률 모표준편차.
+    ma_gap_pct: float = 0.0  # MA20 이격도(current/ma - 1).
 
 
 @dataclass
@@ -71,6 +80,9 @@ class ClosingPriceScanner:
         self._bb_num_std: float = cfg.get("bb_num_std", 2.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
+        # 순위 API는 파생ETF·인버스·레버리지·ETN을 안 걸러 종가베팅 후보로 유입된다
+        # (2026-06-18 분석: ETF 진입 2건 0승, 개별주 갭 엣지 부재). universe 단계에서 제외.
+        self._derivative_filter = DerivativeEtfFilter()
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[ClosingPriceCandidate]:
         """종가베팅 후보 스캔 (기존 호환용)."""
@@ -91,6 +103,7 @@ class ClosingPriceScanner:
         # 이전: KOSPI 코드순 상위 60개 → 우선주/오래된 지주회사만 스캔되어 실제 주도주 누락
         # 이후: 당일 rank API 우선. 실패 시 KOSPI 마스터로 fallback.
         universe: list[dict] = []
+        derivative_excluded = 0
         try:
             rank_items: list = []
             try:
@@ -103,7 +116,10 @@ class ClosingPriceScanner:
                 rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
             except Exception as e:
                 logger.error("거래량 순위 조회 실패", error=str(e), strategy="closing_price")
-            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+            # 파생ETF·인버스·레버리지·ETN 제외 (매매 불가/종가베팅 universe 부적합).
+            filtered_items = [r for r in rank_items if self._derivative_filter.passes(r)]
+            derivative_excluded = len(rank_items) - len(filtered_items)
+            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in filtered_items]
             universe = universe[: self._scan_universe_limit]
             if universe:
                 logger.info(
@@ -137,6 +153,8 @@ class ClosingPriceScanner:
 
         candidates: list[ClosingPriceCandidate] = []
         diagnostics = ClosingPriceScanDiagnostics(total_checked=len(universe))
+        if derivative_excluded:
+            diagnostics.rejection_counts["derivative_etf"] = derivative_excluded
 
         for idx, item in enumerate(universe):
             stock_code = item["code"]
@@ -310,6 +328,13 @@ class ClosingPriceScanner:
 
         score = volume_score + high_score + bb_score
 
+        # === 진입 계측 (게이트 아님 — candidate context 기록용) ===
+        # 진입직전 실현변동성: 직전 20일 close-to-close 모표준편차(breakout 과 동일 정의).
+        closes_asc = [float(c) for c in reversed(closes[:_REALIZED_VOL_LOOKBACK])] + [float(current_price)]
+        realized_vol = compute_realized_vol(closes_asc)
+        # MA20 이격도(현재가/20MA - 1). current>ma 게이트 통과분이라 통상 양수.
+        ma_gap_pct = (current_price / ma120 - 1) if ma120 > 0 else 0.0
+
         detail = (
             f"거래량비={volume_ratio:.1%} 고가변동={high_change_pct:+.1%} "
             f"MA120={ma120:,.0f} BB하단={bb_lower:,.0f} 거래대금={trading_value / 1e8:.1f}억"
@@ -331,6 +356,9 @@ class ClosingPriceScanner:
                 trading_value=trading_value,
                 score=score,
                 detail=detail,
+                bb_proximity=float(bb_proximity),
+                realized_vol=realized_vol,
+                ma_gap_pct=ma_gap_pct,
             ),
             None,
         )
