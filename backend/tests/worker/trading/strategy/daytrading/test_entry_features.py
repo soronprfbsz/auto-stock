@@ -9,7 +9,10 @@ intraday_pullback_pct·or_width_pct)를 계산하는 순수 함수. 게이트 �
 from datetime import datetime, timezone
 
 from app.worker.trading.strategy._shared.candle import Candle
-from app.worker.trading.strategy.daytrading.entry_features import compute_entry_features
+from app.worker.trading.strategy.daytrading.entry_features import (
+    compute_entry_features,
+    rejected_entry_context,
+)
 
 
 def _c(close: float, high: float | None = None, low: float | None = None) -> Candle:
@@ -72,3 +75,35 @@ def test_guards_zero_denominators():
     feats = compute_entry_features(current_price=110, vwap=0, intraday_high=0, candles=[])
     assert feats["vwap_gap_pct"] is None
     assert feats["intraday_pullback_pct"] is None
+
+
+def test_rejected_entry_context_includes_features_and_base_fields():
+    """entry_rejected phase 로깅용 context — signal phase와 같은 스키마로 진입 피처를
+    포함해(2026-06-18) 거부 틱도 forward 상관 분석 모집단에 들어가게 한다."""
+    candles = [_c(100), _c(101), _c(102), _c(103), _c(104), _c(105)]
+    ctx = rejected_entry_context(
+        current_price=110,
+        vwap=100,
+        intraday_high=120,
+        candles=candles,
+        volume=5000,
+        recent_up=2,
+    )
+    # 베이스 필드 (signal ctx와 동일 모양)
+    assert ctx["vwap"] == 100
+    assert ctx["high"] == 120
+    assert ctx["volume"] == 5000
+    assert ctx["up_candles"] == 2
+    # 진입 피처
+    assert ctx["pre5m_change_pct"] == 0.10  # (110-100)/100, candles[-6].close=100
+    assert ctx["vwap_gap_pct"] == 0.10  # (110-100)/100
+    assert ctx["intraday_pullback_pct"] == (120 - 110) / 120
+
+
+def test_rejected_entry_context_has_no_or_width():
+    """거부 경로는 ORB 신호 미발생이라 or_width_pct 없음 (or_high/or_low 미전달)."""
+    candles = [_c(100), _c(101), _c(102), _c(103), _c(104), _c(105)]
+    ctx = rejected_entry_context(
+        current_price=110, vwap=100, intraday_high=120, candles=candles, volume=1000, recent_up=1
+    )
+    assert "or_width_pct" not in ctx

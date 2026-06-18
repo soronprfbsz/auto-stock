@@ -35,7 +35,10 @@ from app.worker.trading.core.engine_base import EngineBase
 from app.worker.trading.executor.risk_manager import RiskManager, calculate_net_profit
 from app.worker.trading.strategy._shared.candle import Candle, CandleAggregator
 from app.worker.trading.strategy._shared.indicators.atr import AtrIndicator
-from app.worker.trading.strategy.daytrading.entry_features import compute_entry_features
+from app.worker.trading.strategy.daytrading.entry_features import (
+    compute_entry_features,
+    rejected_entry_context,
+)
 from app.worker.trading.strategy.daytrading.exit_manager import DayTradingExitManager
 from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
@@ -888,6 +891,8 @@ class DayTradingEngine(EngineBase):
                 if now_sec - prev >= 30.0:
                     self._entry_reject_cache[reject_key] = now_sec
                     try:
+                        # 진입 피처 계측 — 거부 틱도 signal 과 동일 스키마로 남겨(2026-06-18)
+                        # forward 상관 분석 모집단을 키운다(로깅 전용·매매 무영향).
                         await record_scan_detail(
                             self._db,
                             scan_log_id=self._scan_log_id,
@@ -896,6 +901,14 @@ class DayTradingEngine(EngineBase):
                             phase="entry_rejected",
                             block_reason=primary_reason,
                             price_at_event=current_price,
+                            context=rejected_entry_context(
+                                current_price=current_price,
+                                vwap=vwap,
+                                intraday_high=intraday_high,
+                                candles=candles,
+                                volume=volume,
+                                recent_up=recent_up,
+                            ),
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
                             pipeline_id=pipe_id,

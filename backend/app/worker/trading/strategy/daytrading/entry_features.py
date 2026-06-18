@@ -38,3 +38,29 @@ def compute_entry_features(
         feats["or_width_pct"] = (or_high - or_low) / mid if mid > 0 else None
 
     return feats
+
+
+def rejected_entry_context(
+    current_price: float,
+    vwap: float,
+    intraday_high: float,
+    candles: list[Candle],
+    volume: int,
+    recent_up: int,
+) -> dict:
+    """entry_rejected phase scan_detail context — signal phase와 동일 스키마로 진입 피처 포함.
+
+    진입 피처는 신호 발생(signal) 시에만 로깅돼 누적이 느리다(~3건/일, 진입은 ~8건/월).
+    거부 틱(~수천/일)에도 같은 모양으로 남겨 forward 상관 분석 모집단을 키운다(2026-06-18).
+    ORB 신호 미발생(거부)이라 or_high/or_low 미전달 → or_width_pct는 없다.
+    """
+    ctx: dict = {"vwap": vwap, "high": intraday_high, "volume": volume, "up_candles": recent_up}
+    ctx.update(
+        compute_entry_features(
+            current_price=current_price,
+            vwap=vwap,
+            intraday_high=intraday_high,
+            candles=candles,
+        )
+    )
+    return ctx
