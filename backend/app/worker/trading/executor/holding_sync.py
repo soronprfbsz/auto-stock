@@ -351,47 +351,54 @@ class HoldingSync:
 
                     code_variants = {code, h.stock_code}
                     from sqlalchemy import and_ as _and_
-                    from sqlalchemy import or_ as _or_
 
-                    # 매수 의도 보호: rejected 도 포함하여 reconciler 가 일시적으로 강등한
-                    # today's 매수 시도까지 net_buy 계산에 반영. 매도는 status 가 분명한
-                    # filled/simulated/unconfirmed 만 카운트해 잘못된 보호 회피를 막는다.
-                    net_buy = (
+                    # sellable=0 은 (a) 실제 전량 매도 후 결제 지연, (b) 미체결 매도주문이 수량을
+                    # 잠근 경우 모두에서 발생한다. 둘을 가르는 기준은 "실제 체결된 매도가 포지션을
+                    # 줄였는가"다. 전 기간 confirmed net-open(매수 filled/sim/unconfirmed − 매도
+                    # filled/sim)으로 본다:
+                    #  - 매도는 filled/simulated 만 카운트 — unconfirmed 매도는 KIS 미체결이라 잔고를
+                    #    줄이지 않았고(그래서 sellable=0), 이를 차감하면 멀쩡한 보유를 "매도 완료"로
+                    #    오판해 삭제한다(2026-06-18 088350 한화생명: 전날 매수→당일 limit 미체결).
+                    #  - 당일 필터를 두지 않는다 — 오버나이트 전략(pullback/closing/breakout/swing)은
+                    #    매수가 전날이라 당일 스코프로는 매수가 0으로 빠져 net 이 음수가 된다.
+                    net_open = (
                         await self._db.execute(
                             select(
                                 _func2.coalesce(
                                     _func2.sum(
                                         _case(
-                                            (Trade.side == "buy", Trade.quantity),
-                                            else_=-Trade.quantity,
+                                            (
+                                                _and_(
+                                                    Trade.side == "buy",
+                                                    Trade.status.in_(["filled", "simulated", "unconfirmed"]),
+                                                ),
+                                                Trade.quantity,
+                                            ),
+                                            (
+                                                _and_(
+                                                    Trade.side == "sell",
+                                                    Trade.status.in_(["filled", "simulated"]),
+                                                ),
+                                                -Trade.quantity,
+                                            ),
+                                            else_=0,
                                         )
                                     ),
                                     0,
                                 )
                             ).where(
                                 Trade.stock_code.in_(code_variants),
-                                _or_(
-                                    _and_(
-                                        Trade.side == "buy",
-                                        Trade.status.in_(["filled", "simulated", "unconfirmed", "rejected"]),
-                                    ),
-                                    _and_(
-                                        Trade.side == "sell",
-                                        Trade.status.in_(["filled", "simulated", "unconfirmed"]),
-                                    ),
-                                ),
-                                Trade.created_at >= today_start,
                                 Trade.trading_mode == trading_mode,
                                 Trade.strategy_type == h.strategy_type,
                             )
                         )
                     ).scalar() or 0
-                    if net_buy > 0:
+                    if net_open > 0:
                         logger.info(
-                            "KIS 동기화: 당일 순매수 종목 보호 (가능수량=0, 정산 지연)",
+                            "KIS 동기화: 미체결 매도로 잠긴 보유 보존 (가능수량=0, net-open>0)",
                             stock_code=code,
                             strategy_type=h.strategy_type,
-                            net_buy=net_buy,
+                            net_open=net_open,
                         )
                         continue
                     await self._db.delete(h)
