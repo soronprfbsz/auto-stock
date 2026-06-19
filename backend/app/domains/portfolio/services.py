@@ -608,14 +608,14 @@ class PortfolioService:
         if not balance.items:
             return []
 
-        # Holding 테이블에서 전략/매수일 매핑
+        # Holding 테이블에서 전략/매수일 매핑.
+        # 한 종목을 여러 전략으로 보유할 수 있으므로 stock_code → [전략별 holding] 으로 모은다
+        # (대시보드 /balance 와 동일한 전략별 분리 로직).
         mode = await get_trading_mode(redis_client)
-        holding_strategy_map: dict[str, str] = {}
-        holding_created_map: dict[str, datetime] = {}
+        db_holdings: dict[str, list[Holding]] = {}
         holdings_result = await db.execute(select(Holding).where(Holding.trading_mode == mode))
         for h in holdings_result.scalars().all():
-            holding_strategy_map[h.stock_code] = h.strategy_type
-            holding_created_map[h.stock_code] = h.created_at
+            db_holdings.setdefault(h.stock_code, []).append(h)
 
         # 종목별 최근 매수 사유 조회
         from app.domains.trade.models import Trade
@@ -653,32 +653,67 @@ class PortfolioService:
 
         now = datetime.now(timezone.utc)
         result = []
+        # KIS는 종목당 1개의 합산 포지션만 주므로, DB에 전략별 holding이 있으면 그 종목을
+        # 전략 수만큼 전개한다 (각 전략의 실제 매수 수량·평단 사용, 현재가는 KIS 공통).
         for item in balance.items:
             disc = disc_map.get(item.stock_code)
-            # 매수일: Disclosure.entered_at > Holding.created_at 순으로 fallback
-            buy_dt = (disc.entered_at if disc and disc.entered_at else None) or holding_created_map.get(item.stock_code)
-            days_held = (now - buy_dt).days if buy_dt else 0
-
-            result.append(
-                HoldingDetailResponse(
-                    stock_code=item.stock_code,
-                    stock_name=item.stock_name,
-                    strategy_type=holding_strategy_map.get(item.stock_code),
-                    trade_reason=reason_map.get(item.stock_code),
-                    quantity=item.quantity,
-                    average_price=item.average_price,
-                    current_price=item.current_price,
-                    eval_amount=item.eval_amount,
-                    profit_loss=item.profit_loss,
-                    profit_rate=item.profit_rate,
-                    days_held=days_held,
-                    exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
-                    event_type=disc.event_type if disc else None,
-                    report_nm=disc.report_nm if disc else None,
-                    ai_score=normalize_score_100(disc.ai_score, disc.entry_score) if disc else None,
-                    entered_at=buy_dt.isoformat() if buy_dt else None,
+            reason = reason_map.get(item.stock_code)
+            strategy_holdings = db_holdings.get(item.stock_code)
+            if strategy_holdings:
+                for h in strategy_holdings:
+                    qty = h.quantity
+                    avg = int(h.average_buy_price)
+                    cost = avg * qty
+                    eval_amount = item.current_price * qty
+                    profit_loss = eval_amount - cost
+                    profit_rate = round(profit_loss / cost * 100, 2) if cost > 0 else 0.0
+                    # 매수일: Disclosure.entered_at > Holding.created_at 순으로 fallback
+                    buy_dt = (disc.entered_at if disc and disc.entered_at else None) or h.created_at
+                    days_held = (now - buy_dt).days if buy_dt else 0
+                    result.append(
+                        HoldingDetailResponse(
+                            stock_code=item.stock_code,
+                            stock_name=h.stock_name or item.stock_name,
+                            strategy_type=h.strategy_type,
+                            trade_reason=reason,
+                            quantity=qty,
+                            average_price=avg,
+                            current_price=item.current_price,
+                            eval_amount=eval_amount,
+                            profit_loss=profit_loss,
+                            profit_rate=profit_rate,
+                            days_held=days_held,
+                            exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
+                            event_type=disc.event_type if disc else None,
+                            report_nm=disc.report_nm if disc else None,
+                            ai_score=normalize_score_100(disc.ai_score, disc.entry_score) if disc else None,
+                            entered_at=buy_dt.isoformat() if buy_dt else None,
+                        )
+                    )
+            else:
+                # DB에 전략 정보 없음 → KIS 합산값 그대로 (전략 미상)
+                buy_dt = disc.entered_at if disc and disc.entered_at else None
+                days_held = (now - buy_dt).days if buy_dt else 0
+                result.append(
+                    HoldingDetailResponse(
+                        stock_code=item.stock_code,
+                        stock_name=item.stock_name,
+                        strategy_type=None,
+                        trade_reason=reason,
+                        quantity=item.quantity,
+                        average_price=item.average_price,
+                        current_price=item.current_price,
+                        eval_amount=item.eval_amount,
+                        profit_loss=item.profit_loss,
+                        profit_rate=item.profit_rate,
+                        days_held=days_held,
+                        exit_due_at=disc.exit_due_at.isoformat() if disc and disc.exit_due_at else None,
+                        event_type=disc.event_type if disc else None,
+                        report_nm=disc.report_nm if disc else None,
+                        ai_score=normalize_score_100(disc.ai_score, disc.entry_score) if disc else None,
+                        entered_at=buy_dt.isoformat() if buy_dt else None,
+                    )
                 )
-            )
         return result
 
     @staticmethod

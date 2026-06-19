@@ -73,7 +73,7 @@ export function Component() {
             {items.map((h) => {
               const plColor = getPnlClass(h.profitLoss);
               return (
-                <div key={h.stockCode} className="rounded-lg bg-bg px-3 py-3">
+                <div key={`${h.stockCode}::${h.strategyType ?? "none"}`} className="rounded-lg bg-bg px-3 py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <Link to={`/stocks/${h.stockCode}`} className="hover:text-brand transition-colors">
@@ -134,7 +134,7 @@ export function Component() {
                   const plColor = getPnlClass(h.profitLoss);
 
                   return (
-                    <tr key={h.stockCode}>
+                    <tr key={`${h.stockCode}::${h.strategyType ?? "none"}`}>
                       <td className="num text-xs text-text-3 whitespace-nowrap">
                         {h.enteredAt ? formatDateTime(h.enteredAt) : "-"}
                       </td>

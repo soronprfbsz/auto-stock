@@ -113,6 +113,81 @@ async def test_get_balance_expands_one_item_per_strategy(monkeypatch):
     assert by_strategy["scalping"].profit_loss == (200_300 - 199_000) * 4
 
 
+class _SeqResult:
+    """`.all()` 과 `.scalars().all()` 을 모두 지원하는 페이크 결과."""
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+    def scalars(self):
+        return SimpleNamespace(all=lambda: self._rows)
+
+
+class _FakeDBSeq:
+    """execute 호출 순서대로 결과 배치를 반환하는 페이크 DB."""
+
+    def __init__(self, batches):
+        self._batches = list(batches)
+
+    async def execute(self, _stmt):
+        rows = self._batches.pop(0) if self._batches else []
+        return _SeqResult(rows)
+
+
+@pytest.mark.asyncio
+async def test_get_holdings_detail_expands_one_row_per_strategy(monkeypatch):
+    """보유종목 상세도 한 종목을 2개 전략으로 보유하면 전략별 행 2개로 분리된다 (대시보드와 동일)."""
+    from datetime import datetime, timezone
+
+    async def _fake_create_kis_stock(_redis):
+        return _FakeKisStock()
+
+    monkeypatch.setattr("app.domains.portfolio.services.create_kis_stock", _fake_create_kis_stock)
+
+    created = datetime(2026, 6, 18, tzinfo=timezone.utc)
+    holdings = [
+        SimpleNamespace(
+            stock_code="005930",
+            stock_name="삼성전자",
+            strategy_type="swing",
+            quantity=6,
+            average_buy_price=200_000,
+            trading_mode="mock",
+            created_at=created,
+        ),
+        SimpleNamespace(
+            stock_code="005930",
+            stock_name="삼성전자",
+            strategy_type="scalping",
+            quantity=4,
+            average_buy_price=199_000,
+            trading_mode="mock",
+            created_at=created,
+        ),
+    ]
+    # execute 순서: Holding → Trade(reason) → Disclosure
+    db = _FakeDBSeq([holdings, [], []])
+
+    details = await PortfolioService.get_holdings_detail(db, _FakeRedis())
+
+    samsung = [d for d in details if d.stock_code == "005930"]
+    assert len(samsung) == 2  # KIS는 1개 포지션이지만 전략 수만큼 전개
+
+    by_strategy = {d.strategy_type: d for d in samsung}
+    assert set(by_strategy) == {"swing", "scalping"}
+
+    # 전략별 실제 매수정보 + KIS 공통 현재가(200_300) 기준 손익
+    assert by_strategy["swing"].quantity == 6
+    assert by_strategy["swing"].average_price == 200_000
+    assert by_strategy["swing"].eval_amount == 200_300 * 6
+    assert by_strategy["swing"].profit_loss == (200_300 - 200_000) * 6
+    assert by_strategy["scalping"].quantity == 4
+    assert by_strategy["scalping"].profit_loss == (200_300 - 199_000) * 4
+
+
 class _FakeDBTradeSeq:
     """execute 호출 순서대로 trade 목록을 반환하는 페이크 DB (오늘 매도 → 전체 이력)."""
 
