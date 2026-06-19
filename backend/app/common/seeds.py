@@ -134,7 +134,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "closing_price",
             "engine_type": "closing_price",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
             # 종가베팅은 익일 갭상승 차익 실현이 09:00~09:30에 가장 강함 (학술/실무 통계).
@@ -205,7 +205,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "breakout",
             "engine_type": "breakout",
-            "capital_allocation_pct": 0.30,
+            "capital_allocation_pct": 0.15,
             "stop_loss_pct": -0.03,
             # 분할 익절 levels 활성화 시 engine이 사용하지 않는 legacy 필드. 화면/API 표기
             # 일관성을 위해 levels 마지막 단계(+10%)와 같은 값으로 유지.
@@ -291,7 +291,7 @@ SEED_CONFIGS = [
         "config": {
             "strategy_type": "pullback",
             "engine_type": "pullback",
-            "capital_allocation_pct": 0.30,
+            "capital_allocation_pct": 0.15,
             # 손절 -4 → -4.5%: R:R 1:1.11 → 1:1.25 으로 살짝 완화해 노이즈 흡수.
             "stop_loss_pct": -0.045,
             "take_profit_pct": 0.05,
@@ -511,7 +511,7 @@ SEED_CONFIGS = [
             # engine_type 은 코드에서 읽지 않는 문서용 필드. 후보 파이프라인은 콜렉터가 "scalping"
             # 네임스페이스로 하드코딩 생성하고 scalping_vwap 이 그 후보를 소비한다.
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.05,
+            "capital_allocation_pct": 0.10,
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,

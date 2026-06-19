@@ -56,6 +56,13 @@
 > - **Q2 "스캘핑에서 SOL/KODEX AI반도체TOP2 같은 ETF 제외?" → 답: 기각. ETF가 오히려 저위험·net+ 그룹.** real LIFO(72매칭): **ETF 15건 53.3%승·net +0.024%·worst -0.38%** vs **비ETF(개별주) 57건 31.6%승·net -0.641%·-236,488원·worst -3.46%**. ETF=저변동이라 손절 거의 안 맞음(ETF 손절1/15 vs 개별주19/57). 오늘 두 ETF(-0.37%/-0.38%, tick_time_exit)는 ETF worst 범위 내 노이즈. AI반도체TOP2 단독은 3매칭 -8,228원(표본<5, 단독제외 근거 미달). **보정: 한국 ETF는 증권거래세(0.18%) 면제라 균일비용 0.33% 적용한 위 표가 ETF net을 ~0.28%p 과소평가**(실제 ETF net ≈ +0.3%) → 제외는 더더욱 손해. **진짜 손실원은 개별주**([[scalping-bounce-momentum-guard-2026-06-18]] bounce 가드가 겨냥).
 > - 부수 관찰(무해): SOL AI반도체TOP2 코드 `0167A0`(숫자6자리 아님)이 scalping_vwap에 유입 — `DerivativeEtfFilter`(`^\d{6}$` 아니면 제외)가 스캘핑 경로 미적용 추정. 단 ETF가 손실원이 아니라 막을 이유 없음(버그 아닌 무해 통과).
 
+> **🎯 2026-06-19 리스크 규율 사이징 — `capital_allocation_pct` 동시 축소(오버구독 해소)** (신규전략 발굴이 막다른길로 확인된 뒤 사용자 요청 B=리스크규율 정량화. 다관점+적대검증 워크플로. 본문 수치는 06-18/06-19 스냅샷 유지.)
+> - **핵심 발견(코드 검증): `capital_allocation_pct` 합 = 1.45 = 145% 오버구독.** `capital_manager.py:142-144`이 매 배치 `int(get_orderable_cash()*pct)`로 라이브 주문가능금액을 전략 간 예약 없이 공유 → **부분 축소는 푼 현금을 다른 음EV 전략으로 재배분(누수) → 4건 반드시 동시 적용.**
+> - **적용(DB UPDATE 원자 트랜잭션 + trading 재시작, 16:58 KST 장마감후 클린기동·EGW00215 0·엔진 로그 allocations 검증):** closing_price 0.25→0.15, breakout 0.30→0.15, pullback 0.30→0.15, scalping_vwap 0.20→0.10, daytrading 0.20 유지. **합 1.45→0.95**(첫 100% 미만·~5% 현금버퍼). seeds 동기화(이 커밋).
+> - **정직: 흑자전환 아님.** 음EV는 size 아닌 sign 문제 — 축소는 (a)손실 누적규모 capping (b)일봉군 갭 fat-left-tail 방어 (c)오버구독 해소뿐. 적대검증은 closing 0.03 stop 권고했으나 **사용자가 0.15 완화 선택**(버퍼 얇음 인지). 진행중 게이트(max_realized_vol 0.06·pullback_max 0.08·vwap -0.008·bounce-confirm)는 사이징과 직교 — 불변.
+> - **중단 트리거(관찰):** forward net 부호 미전환 시 재검토 — closing 30·scalping_vwap 30·pullback 20·breakout 50건(견고 레버라 가장 느슨).
+> - **다음 actionable = 진입엣지 음수 자체(신규신호 연구).** 신규전략 6후보 적대검증서 5기각·C1(횡단면 저변동 바스켓)만 백테스트 가치(미입증). daytrading `entry_rejected` 진입피처 로깅(~870배 가속)이 첫 단추.
+
 전략별 실거래 성과와 유의미 지표를 기록하는 살아있는 문서.
 진입 게이트·파라미터를 **어떻게 튜닝할지 판단**하는 근거로 쓴다. `strategy-tuning-analysis` 스킬로 갱신한다.
 
@@ -89,6 +96,7 @@
 
 | 전략 | 게이트/레버 | 분류 | 조치 (한 줄 근거) | 상태 |
 |---|---|---|---|---|
+| **전 활성전략(사이징)** | **`capital_allocation_pct` 동시 축소 (합 1.45→0.95)** | ④수정(사이징) | **(06-19 적용)** `capital_manager.py:142-144` 공유풀 145% 오버구독 → 부분축소 재배분 누수, **4건 동시**: closing 0.25→0.15·breakout 0.30→0.15·pullback 0.30→0.15·scalping_vwap 0.20→0.10·daytrading 0.20유지. 음EV tail capping+오버구독 해소(흑자전환 아님). 중단트리거: forward 부호 미전환 시 closing30·scalping30·pullback20·breakout50건 | **적용됨-검증대기**(DB UPDATE 원자트랜잭션+재시작 16:58 KST 라이브검증·seeds 동기화) |
 | scalping_vwap | **`tick_screening.vwap_max_gap_pct` -0.005 → -0.008** | ②유의미-강화 | **(06-16 재분석)** 운영점(range≤0.25)에서 cf 단조 개선 확정: [6] 실트리거 51%→63%·+0.018→+0.180, [8] shadow(n=358) 53%→58%·+1.043→+1.189. 06-11 "비단조"는 range 무필터 [2] 스윕 아티팩트였음. **VWAP 대비 더 깊은 할인(≥0.8% 아래)에서만 진입 = SL 출혈 차단**. 비용: 실트리거 139→51(-63%) — range 완화 동반 적용 | **적용됨-검증대기**(06-16 DB UPDATE+재시작, seeds 동기화) |
 | scalping_vwap | range_position 0.25 → 0.40 (vwap -0.008과 세트) | ①완화 | **(06-16 재분석·적용)** vwap 조이기로 잃는 진입량 보전. cf [8] shadow: vwap-0.005에서 0.25<rng≤0.40 증분 **+0.30**(55.2%승, 양수), vwap-0.008에서 rng≤0.40 +1.521 vs rng≤0.25 +1.189. range 완화가 vwap 규율 하에선 중립~양 | **적용됨-검증대기**(06-16 DB UPDATE+재시작, seeds 동기화) |
 | scalping_vwap | 진입창 후반(10시대) 손실 — `max_entry_hhmm` 1100→1000 | 관찰→**기각** | **(06-16 재분석)** cf [7] shadow: 10:00 컷이 drop_pnl **+0.15**(승자 죽임), 10:00~10:30 버킷은 59%승 +0.23로 오히려 양호. 9:50~10:00만 26%승 -0.086(소표본). 10시대 real 손실(-63,418/7건)은 소표본 집중, 구조적 아님 — **컷오프 단축 금지** | **기각(cf 반증)** |
