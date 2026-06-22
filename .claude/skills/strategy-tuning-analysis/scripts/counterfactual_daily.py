@@ -60,6 +60,7 @@ ENTRY_DEFAULTS = {
         "max_trading_value": None,
         "excessive_spike": 0.25,
         "max_realized_vol": None,
+        "max_ma_gap": None,  # 확장: MA 이격도(close/ma-1) 상한 (None=off=현행). 포물선 과열 차단.
     },
     "breakout": {
         "min_change_rate": 0.03,
@@ -237,10 +238,15 @@ def entry_closing(candles, i, cfg):
         return False, {}
     if hc >= cfg["excessive_spike"]:
         return False, {}
+    ma_gap = close / ind[f"ma{mp}"] - 1
+    max_gap = cfg.get("max_ma_gap")
+    if max_gap is not None and ma_gap > max_gap:
+        return False, {}  # 포물선 과열 차단 (오버나이트 갭다운 회피)
     return True, {
         "high_change_pct": hc,
         "volume_ratio": vr,
         "trading_value": ind["trading_value"],
+        "ma_gap_pct": ma_gap,
     }
 
 
@@ -558,6 +564,7 @@ SWEEP_PARAMS = {
             [100_000_000_000, 200_000_000_000, 400_000_000_000, None],
         ),
         ("max_realized_vol", _MRV_SWEEP),
+        ("max_ma_gap", [0.10, 0.15, 0.20, 0.25, 0.30, 0.40, None]),
     ],
     "breakout": [
         ("max_change_rate", [0.15, 0.20, 0.25]),
