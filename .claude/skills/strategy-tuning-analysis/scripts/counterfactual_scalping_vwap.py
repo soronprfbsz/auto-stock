@@ -11,7 +11,8 @@ tick 경로를 리플레이한다.)
         vwap_day_gap<=-0.005(vwap_max_gap_pct, 06-04 적용·06-05부터 enforce). imbalance_ratio는 보조.
         그 외 게이트: 11:00 이전, min_exec_strength 80, min_change_pct 0.8 등.
   청산: 전 신호 SL=-2% / TP 비활성(9.99) / timeout 300s. be_plus·no_momentum 비활성.
-        트레일링: activation=+1.5%, drop=-1.0%(peak 대비). → 사실상 SL/트레일링/타임아웃 단일모델.
+        트레일링: activation=+1.5%, drop=-1.0%(peak 대비), 손익분기 하한 +0.4%(min_floor, 06-16).
+        → 사실상 SL/트레일링/타임아웃 단일모델. (청산 '정책' 비교는 sibling cfs_policy.py)
 
 auto-stock-api 컨테이너에서 실행 (app 모듈 + DB 접근):
     docker cp counterfactual_scalping_vwap.py auto-stock-api:/app/cfs.py
@@ -45,6 +46,9 @@ SL_PCT = -0.02
 TIMEOUT_SEC = 300
 TRAIL_ACT_PCT = 0.015
 TRAIL_DROP_PCT = 0.010
+# trailing 손익분기 하한(2026-06-16 추가, 라이브 0.004): 되밀린 현재가 pnl 이 이 값
+# 미만이면 trailing 청산을 건너뛴다(1틱 오버슈트로 수수료 손해 확정 방지, SL/timeout 위임).
+TRAIL_FLOOR_PCT = 0.004
 
 # 현행 진입 베이스라인
 BASE_RANGE_MAX = 0.25  # range_position <= 0.25
@@ -78,8 +82,8 @@ ORDER BY stock_code, recorded_at;
 
 
 def simulate_exit(entry_price: float, ticks: list[tuple[float, float]]) -> dict:
-    """라이브 scalping_vwap 청산모델(SL -2% / trailing +1.5%→-1.0% / 300s)을 tick 경로에 재생.
-    ticks: [(sec_offset, price)] 진입~+300s. 트리거 없으면 마지막 tick에서 timeout."""
+    """라이브 scalping_vwap 청산모델(SL -2% / trailing +1.5%→-1.0%, 손익분기 하한 +0.4% / 300s)을
+    tick 경로에 재생. ticks: [(sec_offset, price)] 진입~+300s. 트리거 없으면 마지막 tick에서 timeout."""
     if not ticks:
         return {"pnl_pct": 0.0, "exit_reason": "no_ticks", "exit_sec": 0}
     peak = 0.0
@@ -91,7 +95,13 @@ def simulate_exit(entry_price: float, ticks: list[tuple[float, float]]) -> dict:
             peak = pnl
         if pnl <= SL_PCT:
             return {"pnl_pct": SL_PCT, "exit_reason": "stop_loss", "exit_sec": sec}
-        if peak >= TRAIL_ACT_PCT and (peak - pnl) >= TRAIL_DROP_PCT:
+        # trailing: peak>=act 이고 되밀림>=drop 이고 되밀린 pnl 이 손익분기 하한(floor) 이상일 때만.
+        # floor 미만이면 SL/timeout 에 위임(라이브 trailing_stop_min_floor_pct=0.004 정합).
+        if (
+            peak >= TRAIL_ACT_PCT
+            and (peak - pnl) >= TRAIL_DROP_PCT
+            and (TRAIL_FLOOR_PCT <= 0.0 or pnl >= TRAIL_FLOOR_PCT)
+        ):
             return {"pnl_pct": pnl, "exit_reason": "trailing_stop", "exit_sec": sec}
         if sec >= TIMEOUT_SEC:
             return {"pnl_pct": pnl, "exit_reason": "timeout", "exit_sec": sec}
