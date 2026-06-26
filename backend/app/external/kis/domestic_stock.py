@@ -12,6 +12,7 @@ from app.external.kis.models import (
     BalanceSummary,
     DailyPrice,
     ExecutionItem,
+    IndexDailyBar,
     IndexPrice,
     MinutePrice,
     OrderResponse,
@@ -579,6 +580,46 @@ class KisDomesticStock:
             change=float(output.get("bstp_nmix_prdy_vrss", 0) or 0),
             change_rate=float(output.get("bstp_nmix_prdy_ctrt", 0) or 0),
         )
+
+    async def get_index_daily_range(self, index_code: str, start_date: str, end_date: str) -> list[IndexDailyBar]:
+        """국내업종 일자별 지수 OHLC 조회 (inquire-daily-indexchartprice, TR FHKUP03500100).
+
+        index_code: 0001=KOSPI, 1001=KOSDAQ. start/end: YYYYMMDD. KIS는 한 호출에 최대
+        100건이라 end 를 거슬러 페이지네이션(최대 2년치). get_daily_price_range 와 동일 패턴.
+        """
+        from datetime import datetime, timedelta
+
+        max_start = (datetime.strptime(end_date, "%Y%m%d") - timedelta(days=730)).strftime("%Y%m%d")
+        effective_start = max(start_date, max_start)
+
+        merged: dict[str, IndexDailyBar] = {}
+        cursor_end = end_date
+        for _ in range(10):  # 100건 × 10 안전장치
+            params = {
+                "fid_cond_mrkt_div_code": "U",
+                "fid_input_iscd": index_code,
+                "fid_input_date_1": effective_start,
+                "fid_input_date_2": cursor_end,
+                "fid_period_div_code": "D",
+            }
+            data = await self._client.get(API_PATHS["index_daily"], "index_daily", params=params)
+            items = [i for i in data.get("output2", []) if i.get("stck_bsop_date")]
+            if not items:
+                break
+            for item in items:
+                merged[item["stck_bsop_date"]] = IndexDailyBar(
+                    date=item.get("stck_bsop_date", ""),
+                    close=float(item.get("bstp_nmix_prpr", 0) or 0),
+                    open=float(item.get("bstp_nmix_oprc", 0) or 0),
+                    high=float(item.get("bstp_nmix_hgpr", 0) or 0),
+                    low=float(item.get("bstp_nmix_lwpr", 0) or 0),
+                    volume=int(item.get("acml_vol", 0) or 0),
+                )
+            earliest = min(item["stck_bsop_date"] for item in items)
+            if earliest <= effective_start or len(items) < 100:
+                break
+            cursor_end = (datetime.strptime(earliest, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+        return sorted(merged.values(), key=lambda d: d.date)
 
     # --- 순위분석 ---
 

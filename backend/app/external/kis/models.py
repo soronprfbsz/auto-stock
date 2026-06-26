@@ -96,6 +96,17 @@ class IndexPrice(BaseModel):
     change_rate: float  # 전일대비율 (%)
 
 
+class IndexDailyBar(BaseModel):
+    """국내업종 일자별 지수 OHLC (지수는 실수값)"""
+
+    date: str  # YYYYMMDD
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int | None = None
+
+
 # 주문
 class OrderRequest(BaseModel):
     """주문 요청"""

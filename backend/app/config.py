@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # 거래 모드 기본값 ("real" | "mock")
     kis_default_mode: str = "mock"
 
+    # FRED (US 지수 일별 시세 — S&P500/Nasdaq). 무료 API 키: fredaccount.stlouisfed.org
+    fred_api_key: str = ""
+
     # AI Provider
     ai_provider: str = "claude"
     ai_api_key: str = ""

@@ -33,6 +33,7 @@ from app.worker.trading.jobs.scan_worker import scan_request_listener
 from app.worker.trading.jobs.scheduler import (
     periodic_holdings_subscribe,
     periodic_kis_sync,
+    periodic_market_index_ingest,
     periodic_price_backfill,
     periodic_trade_reconciliation,
     run_representative_selector,
@@ -217,6 +218,9 @@ class MultiStrategyEngine:
         holdings_sub_db = async_session_factory()
         self._engine_sessions.append(holdings_sub_db)
 
+        index_db = async_session_factory()
+        self._engine_sessions.append(index_db)
+
         reload_task = asyncio.create_task(loader.watch_reload(), name="reload-watcher")
         sync_task = asyncio.create_task(
             periodic_kis_sync(sync_holding, kis_stock, is_mock=is_mock),
@@ -246,6 +250,10 @@ class MultiStrategyEngine:
             periodic_holdings_subscribe(holdings_sub_db, self._redis),
             name="holdings-subscribe",
         )
+        index_ingest_task = asyncio.create_task(
+            periodic_market_index_ingest(index_db, kis_stock),
+            name="market-index-ingest",
+        )
 
         # 엔진 tasks + reload watcher + 주기 배치 동시 실행
         all_tasks = self._tasks + [
@@ -257,6 +265,7 @@ class MultiStrategyEngine:
             scan_listener_task,
             startup_backstop_task,
             holdings_sub_task,
+            index_ingest_task,
         ]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 

@@ -282,3 +282,37 @@ async def _catchup_selection(selector: EntryRepresentativeSelector) -> None:
             logger.warning("catchup 그룹2 대표 선정", count=count, hhmm=hhmm)
     except Exception as e:
         logger.error("catchup 대표 선정 오류", error=str(e))
+
+
+async def periodic_market_index_ingest(db, kis_stock: KisDomesticStock) -> None:
+    """매 영업일 1회 시장 지수(US/KR) 일봉 적재. US=FRED, KR=KIS(kis_stock).
+
+    엔진 활성(pre-market 08:30~) 시점에 최근 7일 윈도우를 멱등 upsert 한다. pre-market
+    은 전일 미국장(US 06:00 KST 마감) 이후라 당일 게이팅에 쓸 최신 US 종가를 확보한다.
+    7일 윈도우는 엔진 다운/주말 갭을 자동 보정(멱등이라 중복 무해). 적재 후 다음 영업일
+    pre-market 까지 대기해 하루 1회만 수행.
+    """
+    from datetime import timedelta
+
+    from app.common.market.timezone import now_kst
+    from app.domains.market_index.services import ALL_INDEX_CODES, MarketIndexService
+
+    svc = MarketIndexService(db, kis_stock=kis_stock)
+    while True:
+        if not is_engine_active_hours():
+            await asyncio.sleep(seconds_until_engine_active())
+            continue
+        now = now_kst()
+        start = (now - timedelta(days=7)).strftime("%Y%m%d")
+        end = now.strftime("%Y%m%d")
+        try:
+            res = await svc.ingest(ALL_INDEX_CODES, start, end)
+            await db.commit()
+            logger.info("시장지수 일별 적재 완료", **res)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            await db.rollback()
+            logger.warning("시장지수 일별 적재 실패", error=f"{type(e).__name__}: {e}")
+        # 하루 1회 — 다음 영업일 pre-market 까지 대기
+        await asyncio.sleep(seconds_until_engine_active())

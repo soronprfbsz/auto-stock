@@ -48,6 +48,8 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     "daily_itemchartprice": {"real": "FHKST03010100", "mock": "FHKST03010100"},
     # 국내업종 현재지수 (실전/모의 동일)
     "index_price": {"real": "FHPUP02100000", "mock": "FHPUP02100000"},
+    # 국내업종 일자별 지수 (일/주/월/년, 실전/모의 동일)
+    "index_daily": {"real": "FHKUP03500100", "mock": "FHKUP03500100"},
     # 순위분석 (실전/모의 동일)
     "volume_rank": {"real": "FHPST01710000", "mock": "FHPST01710000"},
     "change_rank": {"real": "FHPST01700000", "mock": "FHPST01700000"},
@@ -84,6 +86,7 @@ API_PATHS = {
     "minute_by_date": "/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice",
     "daily_itemchartprice": "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice",
     "index_price": "/uapi/domestic-stock/v1/quotations/inquire-index-price",
+    "index_daily": "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice",
     "volume_rank": "/uapi/domestic-stock/v1/quotations/volume-rank",
     "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
 }
