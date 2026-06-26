@@ -507,6 +507,20 @@ class ClosingPriceEngine(EngineBase):
 
     async def _closing_price_entry(self) -> None:
         """15:20~15:30 종가 매수"""
+        # 레짐 게이트: 전일 미국장(SPX) 하락 시 진입 보류(config.scanner 로 제어, 기본 OFF).
+        # breakout 만 활성 권고(closing_price 는 cf 무신호) — 같은 엔진이라 config 로 분기.
+        from app.common.market.regime import us_regime_blocks_entry
+
+        _scanner_cfg = (self._injected_config or {}).get("scanner", {})
+        _blocked, _us_ret = await us_regime_blocks_entry(self._db, _scanner_cfg)
+        if _blocked:
+            logger.info(
+                "레짐 게이트: 전일 미국장 하락 — 진입 보류",
+                strategy=self._strategy_type,
+                prior_us_return=round(_us_ret, 4) if _us_ret is not None else None,
+            )
+            return
+
         from datetime import timezone
 
         from app.common.logging.scan_detail_logger import record_entry_detail
