@@ -254,6 +254,11 @@ SEED_CONFIGS = [
                 # 저변동승률 88% vs 고변동 25%), cf보수 vol≤0.06 -1.74M→-0.73M·cf낙관 +1.38M(cf최적).
                 # 2026-06-18 라이브 활성화(0.06, cf최적·최대승자 382800 절단 감수). 음EV 잔존=손실축소.
                 "max_realized_vol": 0.06,
+                # 전일 미국장(SPX) 레짐 게이트: 전일 SPX close-to-close < threshold 면 당일 진입 보류.
+                # cf_daily --regime(2026-06-26) N=182: 전일 SPX<0 차단 시 net -0.149%→+0.037%(부호전환),
+                # 차단분 63건 -0.499%. 전일 US는 KST 06시 마감이라 종가매수 전 확정(룩어헤드 없음).
+                "regime_us_gate_enabled": True,
+                "regime_us_threshold": 0.0,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
@@ -332,6 +337,10 @@ SEED_CONFIGS = [
                 "ma_long": 20,
                 "max_bearish_candles": 3,
                 "min_score": 50,
+                # 전일 미국장(SPX) 레짐 게이트(breakout과 동일). cf_daily --regime(2026-06-26)
+                # N=33: US tercile 단조(저 -2.80%/고 +0.29%). 소표본이라 위험은 더 크나 방향 명확.
+                "regime_us_gate_enabled": True,
+                "regime_us_threshold": 0.0,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
