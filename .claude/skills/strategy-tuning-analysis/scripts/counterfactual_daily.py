@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import bisect
 import math
 import os
 import sys
@@ -532,6 +533,115 @@ def sizing_schemes(trades, schemes=("equal", "inverse_vol")):
     return out
 
 
+async def load_index_returns(index_code):
+    """market_index_daily 에서 index_code 의 일별 종가→close-to-close 수익률 리스트.
+    반환: [(date_yyyymmdd, ret)] 오름차순. 데이터 없으면 []."""
+    from sqlalchemy import select
+
+    from app.common.database import async_session_factory
+    from app.domains.market_index.models import MarketIndexDaily
+
+    async with async_session_factory() as db:
+        rows = (
+            await db.execute(
+                select(MarketIndexDaily.trade_date, MarketIndexDaily.close_price)
+                .where(MarketIndexDaily.index_code == index_code)
+                .order_by(MarketIndexDaily.trade_date)
+            )
+        ).all()
+    out = []
+    prev = None
+    for d, c in rows:
+        ds = d.strftime("%Y%m%d")
+        if prev is not None and prev > 0:
+            out.append((ds, (c - prev) / prev))
+        prev = c
+    return out
+
+
+def make_prev_ret_lookup(returns):
+    """returns=[(date_yyyymmdd, ret)] → prev_ret(kr_date) 함수.
+    kr_date(YYYYMMDD)의 '진입 시점에 이미 알려진 직전 지수 수익률' = trade_date < kr_date 중
+    가장 최근의 ret. US는 전일 종가(KST 06시 마감)가 국장 개장 전 확정되므로 strict-less 가
+    룩어헤드 없는 인과적 신호. 없으면 None."""
+    dates = [d for d, _ in returns]
+    rets = [r for _, r in returns]
+
+    def prev_ret(kr_date):
+        idx = bisect.bisect_left(dates, kr_date) - 1  # 최근 (date < kr_date)
+        return rets[idx] if idx >= 0 else None
+
+    return prev_ret
+
+
+def _net_stats(seg):
+    nets = [t.net_pct for t in seg]
+    downs = sum(1 for t in seg if t.gap_pct < 0)
+    return {
+        "n": len(seg),
+        "win_pct": sum(1 for x in nets if x > 0) / len(seg) * 100,
+        "avg_net": _mean(nets),
+        "sum_net_krw": int(sum(x * CAPITAL_PER_TRADE for x in nets)),
+        "gap_down_pct": downs / len(seg) * 100,
+    }
+
+
+def _ret_terciles(pairs, labels):
+    """pairs=[(trade, signal_ret)] → 신호 수익률 tercile별 net 통계."""
+    xs = sorted(pairs, key=lambda p: p[1])
+    n = len(xs)
+    if n < 6:
+        return []
+    size = n // 3
+    rows = []
+    for b in range(3):
+        lo = b * size
+        hi = n if b == 2 else (b + 1) * size
+        seg = xs[lo:hi]
+        rows.append(
+            {
+                "label": labels[b],
+                "lo": seg[0][1],
+                "hi": seg[-1][1],
+                **_net_stats([t for t, _ in seg]),
+            }
+        )
+    return rows
+
+
+SKIP_THRESHOLDS = [0.0, -0.005, -0.01, -0.015, -0.02]
+
+
+def regime_table(trades, us_prev, kospi_prev):
+    """전일 US(SPX)·KR(KOSPI) 수익률 조건부 분석.
+    - US prev tercile: 하락US 다음날 진입이 더 나쁜가.
+    - skip 임계 스윕: us_prev<th 진입을 차단(keep) vs 차단분(drop)의 net 비교.
+    - KOSPI prev tercile: KR 자체 모멘텀과 비교(US가 KR모멘텀 너머 추가 정보인가).
+    조건부 분석이라 절대 P&L·유니버스 선택과 무관 — 진입 회피 게이트의 '근거'."""
+    rows = [(t, us_prev(t.entry_date), kospi_prev(t.entry_date)) for t in trades]
+    with_us = [(t, u) for t, u, _ in rows if u is not None]
+    with_kospi = [(t, k) for t, _, k in rows if k is not None]
+    out = {
+        "n": len(trades),
+        "n_with_us": len(with_us),
+        "us_terciles": _ret_terciles(with_us, ["저(US하락)", "중", "고(US상승)"]),
+        "kospi_terciles": _ret_terciles(with_kospi, ["저(KR하락)", "중", "고(KR상승)"]),
+        "base_with_us": _net_stats([t for t, _ in with_us]) if with_us else None,
+        "skip": [],
+    }
+    for th in SKIP_THRESHOLDS:
+        keep = [t for t, u in with_us if u >= th]
+        drop = [t for t, u in with_us if u < th]
+        out["skip"].append(
+            {
+                "th": th,
+                "keep": _net_stats(keep) if keep else None,
+                "drop": _net_stats(drop) if drop else None,
+            }
+        )
+    return out
+
+
 def _parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="일봉 반사실 백테스트")
     p.add_argument("--universe", type=int, default=200)
@@ -545,6 +655,11 @@ def _parse_args(argv=None) -> argparse.Namespace:
         "--sizing",
         action="store_true",
         help="변동성 조건부 tail 진단[V] + 사이징 스킴 비교[S] 출력(사이징 분석용)",
+    )
+    p.add_argument(
+        "--regime",
+        action="store_true",
+        help="전일 미국장(SPX)·국장(KOSPI) 수익률 조건부 분석[R] 출력(레짐 게이트 검증)",
     )
     return p.parse_args(argv)
 
@@ -715,6 +830,7 @@ def format_report(
     etf_trades_excluded=None,
     vol_table=None,
     sizing=None,
+    regime=None,
 ):
     L = []
     mode = "OPTIMISTIC(상한)" if optimistic else "CONSERVATIVE(하한)"
@@ -788,11 +904,67 @@ def format_report(
                 f"  {s['scheme']:<12} sum={s['sum_krw']:,}원 worst={s['worst_krw']:,}원 "
                 f"p5={s['p5_krw']:,}원 std={s['std_krw']:,}원{d}"
             )
+    if regime is not None:
+        L.append(
+            "\n[R] 레짐 조건부 (전일 US=SPX/KR=KOSPI 종가수익률, 진입일 기준 직전 세션)"
+        )
+        if not regime.get("us_terciles"):
+            L.append(
+                f"  US 커버리지 {regime['n_with_us']}/{regime['n']} — 표본 부족 또는 지수데이터 없음(백필 필요)"
+            )
+        else:
+            bw = regime["base_with_us"]
+            L.append(
+                f"  US 매칭 {regime['n_with_us']}/{regime['n']}건 baseline "
+                f"net평균={bw['avg_net'] * 100:+.3f}% 합={bw['sum_net_krw']:,}원"
+            )
+            L.append("  전일 US(SPX) tercile:")
+            for r in regime["us_terciles"]:
+                L.append(
+                    f"    {r['label']:<9} US[{r['lo'] * 100:+.2f}~{r['hi'] * 100:+.2f}%] "
+                    f"N={r['n']} 승={r['win_pct']:.1f}% net평균={r['avg_net'] * 100:+.3f}% "
+                    f"합={r['sum_net_krw']:,} 갭다운={r['gap_down_pct']:.1f}%"
+                )
+            L.append(
+                "  skip 임계 스윕 (us_prev<th 진입 차단 → keep=잔존 / drop=차단분):"
+            )
+            for r in regime["skip"]:
+                k, d = r["keep"], r["drop"]
+                ks = (
+                    f"keep N={k['n']} net평균={k['avg_net'] * 100:+.3f}% 합={k['sum_net_krw']:,}"
+                    if k
+                    else "keep N=0"
+                )
+                ds = (
+                    f"drop N={d['n']} net평균={d['avg_net'] * 100:+.3f}% 합={d['sum_net_krw']:,}"
+                    if d
+                    else "drop N=0"
+                )
+                L.append(f"    th={r['th'] * 100:+.1f}% | {ks} | {ds}")
+            if regime["kospi_terciles"]:
+                L.append("  [참고] 전일 KOSPI tercile (KR 자체 모멘텀):")
+                for r in regime["kospi_terciles"]:
+                    L.append(
+                        f"    {r['label']:<9} KR[{r['lo'] * 100:+.2f}~{r['hi'] * 100:+.2f}%] "
+                        f"N={r['n']} 승={r['win_pct']:.1f}% net평균={r['avg_net'] * 100:+.3f}% "
+                        f"합={r['sum_net_krw']:,} 갭다운={r['gap_down_pct']:.1f}%"
+                    )
+            L.append(
+                "  해석: 저(US하락) tercile net이 음수·갭다운↑ 이고 drop net이 크게 음수면 "
+                "= 하락 US 다음날 진입 회피가 이득(게이트 후보). US tercile이 평평하면 신호 없음."
+            )
     return "\n".join(L)
 
 
 async def run_strategy(
-    strategy, candles_by_code, cost, optimistic, etf_codes=None, sizing=False
+    strategy,
+    candles_by_code,
+    cost,
+    optimistic,
+    etf_codes=None,
+    sizing=False,
+    us_prev=None,
+    kospi_prev=None,
 ):
     entry_cfg, exit_cfg = await load_live_config(strategy)
     base_trades = run_backtest(
@@ -835,6 +1007,11 @@ async def run_strategy(
         etf_excluded = baseline["n"] - etf_baseline["n"]
     vol_table = risk_conditioned_table(base_trades) if sizing else None
     sizing_rows = sizing_schemes(base_trades) if sizing else None
+    regime = (
+        regime_table(base_trades, us_prev, kospi_prev)
+        if (us_prev is not None and kospi_prev is not None)
+        else None
+    )
     return format_report(
         strategy,
         entry_cfg,
@@ -848,6 +1025,7 @@ async def run_strategy(
         etf_trades_excluded=etf_excluded,
         vol_table=vol_table,
         sizing=sizing_rows,
+        regime=regime,
     )
 
 
@@ -904,6 +1082,14 @@ async def main():
     candles_by_code = await fetch_all_candles(kis, universe, start, end)
     print(f"# 캔들 확보 종목={len(candles_by_code)}")
 
+    us_prev = kospi_prev = None
+    if args.regime:
+        us_ret = await load_index_returns("SPX")
+        kospi_ret = await load_index_returns("KOSPI")
+        us_prev = make_prev_ret_lookup(us_ret)
+        kospi_prev = make_prev_ret_lookup(kospi_ret)
+        print(f"# 레짐 지수 로드: SPX={len(us_ret)}일 KOSPI={len(kospi_ret)}일")
+
     for st in strategies:
         print(
             await run_strategy(
@@ -913,6 +1099,8 @@ async def main():
                 args.optimistic,
                 etf_codes=etf_codes,
                 sizing=args.sizing,
+                us_prev=us_prev,
+                kospi_prev=kospi_prev,
             )
         )
 
