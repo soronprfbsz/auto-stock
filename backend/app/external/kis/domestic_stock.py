@@ -584,8 +584,10 @@ class KisDomesticStock:
     async def get_index_daily_range(self, index_code: str, start_date: str, end_date: str) -> list[IndexDailyBar]:
         """국내업종 일자별 지수 OHLC 조회 (inquire-daily-indexchartprice, TR FHKUP03500100).
 
-        index_code: 0001=KOSPI, 1001=KOSDAQ. start/end: YYYYMMDD. KIS는 한 호출에 최대
-        100건이라 end 를 거슬러 페이지네이션(최대 2년치). get_daily_price_range 와 동일 패턴.
+        index_code: 0001=KOSPI, 1001=KOSDAQ. start/end: YYYYMMDD. 이 TR은 한 호출에 최대
+        50건(최근일자 우선)만 반환하므로, end 를 거슬러 페이지네이션한다(최대 2년치).
+        주의: stock daily(get_daily_price_range)는 100건/호출이지만 index daily는 50건이라
+        'len<100' 종료 조건을 쓰면 첫 페이지에서 멈춘다 → earliest 진행으로만 종료.
         """
         from datetime import datetime, timedelta
 
@@ -594,7 +596,7 @@ class KisDomesticStock:
 
         merged: dict[str, IndexDailyBar] = {}
         cursor_end = end_date
-        for _ in range(10):  # 100건 × 10 안전장치
+        for _ in range(24):  # 50건/호출 × 24 ≈ 1200거래일 안전장치(2년=~500거래일)
             params = {
                 "fid_cond_mrkt_div_code": "U",
                 "fid_input_iscd": index_code,
@@ -616,9 +618,12 @@ class KisDomesticStock:
                     volume=int(item.get("acml_vol", 0) or 0),
                 )
             earliest = min(item["stck_bsop_date"] for item in items)
-            if earliest <= effective_start or len(items) < 100:
+            if earliest <= effective_start:
                 break
-            cursor_end = (datetime.strptime(earliest, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+            next_end = (datetime.strptime(earliest, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+            if next_end >= cursor_end:  # 진행 없음 가드(무한루프 방지)
+                break
+            cursor_end = next_end
         return sorted(merged.values(), key=lambda d: d.date)
 
     # --- 순위분석 ---
