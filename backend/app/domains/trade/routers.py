@@ -111,9 +111,13 @@ async def get_stats_by_stock(
     redis: aioredis.Redis = Depends(get_redis),
 ):
     """종목별 거래 통계 (from/to 우선, 없으면 period 폴백)"""
+    from app.external.kis.factory import create_kis_stock
+
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
-    data = await service.get_stats_by_stock(stock_code, strategy_type, period, from_dt, to_dt)
+    # stock 테이블에도 없어 코드로만 남은 종목명을 KIS로 보정(자가복구). 미해석 종목에만 호출됨.
+    kis_stock = await create_kis_stock(redis)
+    data = await service.get_stats_by_stock(stock_code, strategy_type, period, from_dt, to_dt, kis_stock=kis_stock)
     return ListResponse(items=[StockStatsResponse(**d) for d in data])
 
 

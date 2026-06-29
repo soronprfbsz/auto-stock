@@ -251,6 +251,92 @@ async def test_get_stats_by_stock_filters_today_sell_matches():
     assert stats[0]["total_trades"] == 1
 
 
+@pytest.mark.asyncio
+async def test_get_stats_by_stock_resolves_code_name_via_kis():
+    """저장된 stock_name이 코드(숫자6자리)이고 stock 테이블에도 없으면 KIS로 보정한다.
+
+    scalping_vwap 회귀: 개장 직후 KIS 이름 해석 실패로 trade.stock_name=코드,
+    stock 테이블 미등록 상태. _fix_name으론 복구 불가 → KIS 폴백으로 종목명 표시.
+    """
+    now = datetime.now(timezone.utc)
+    trades = [
+        SimpleNamespace(
+            id="b1",
+            stock_code="073240",
+            stock_name="073240",
+            side="buy",
+            price=1000,
+            quantity=10,
+            created_at=now - timedelta(minutes=5),
+            executed_at=now - timedelta(minutes=5),
+            status="filled",
+            strategy_type="scalping_vwap",
+        ),
+        SimpleNamespace(
+            id="s1",
+            stock_code="073240",
+            stock_name="073240",
+            side="sell",
+            price=1010,
+            quantity=10,
+            created_at=now - timedelta(minutes=4),
+            executed_at=now - timedelta(minutes=4),
+            status="filled",
+            strategy_type="scalping_vwap",
+        ),
+    ]
+    service = TradeService(db=None)
+    service._repo = StubTradeRepository(trades)
+    service._load_stock_name_map = AsyncMock(return_value={})  # stock 테이블 비어있음
+    service._resolve_name_via_kis = AsyncMock(return_value="금호타이어")
+
+    stats = await service.get_stats_by_stock(strategy_type="scalping_vwap", period="today", kis_stock=object())
+
+    assert len(stats) == 1
+    assert stats[0]["stock_code"] == "073240"
+    assert stats[0]["stock_name"] == "금호타이어"
+    service._resolve_name_via_kis.assert_awaited_once()  # 미해석 코드 1건만 호출
+
+
+@pytest.mark.asyncio
+async def test_get_stats_by_stock_keeps_code_name_without_kis():
+    """kis_stock 미전달 시 기존 동작 유지 — 코드 그대로(추가 외부호출 없음)."""
+    now = datetime.now(timezone.utc)
+    trades = [
+        SimpleNamespace(
+            id="b1",
+            stock_code="073240",
+            stock_name="073240",
+            side="buy",
+            price=1000,
+            quantity=10,
+            created_at=now - timedelta(minutes=5),
+            executed_at=now - timedelta(minutes=5),
+            status="filled",
+            strategy_type="scalping_vwap",
+        ),
+        SimpleNamespace(
+            id="s1",
+            stock_code="073240",
+            stock_name="073240",
+            side="sell",
+            price=1010,
+            quantity=10,
+            created_at=now - timedelta(minutes=4),
+            executed_at=now - timedelta(minutes=4),
+            status="filled",
+            strategy_type="scalping_vwap",
+        ),
+    ]
+    service = TradeService(db=None)
+    service._repo = StubTradeRepository(trades)
+    service._load_stock_name_map = AsyncMock(return_value={})
+
+    stats = await service.get_stats_by_stock(strategy_type="scalping_vwap", period="today")
+
+    assert stats[0]["stock_name"] == "073240"
+
+
 def _trade(tid, code, side, price, qty, created_at, strategy_type="pullback"):
     return SimpleNamespace(
         id=tid,

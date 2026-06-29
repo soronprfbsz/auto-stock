@@ -158,6 +158,12 @@ class TradeService:
 
         return sorted(daily.values(), key=lambda x: x["date"])
 
+    async def _resolve_name_via_kis(self, stock_code: str, kis_stock: object) -> str:
+        """stock 테이블에도 없는 코드를 KIS로 보정 (성공 시 stock 테이블 백필 → 자가복구)."""
+        from app.common.stock.resolver import resolve_stock_name
+
+        return await resolve_stock_name(self._db, stock_code, kis_stock)
+
     async def get_stats_by_stock(
         self,
         stock_code: str | None = None,
@@ -165,6 +171,7 @@ class TradeService:
         period: str = "all",
         from_dt: datetime | None = None,
         to_dt: datetime | None = None,
+        kis_stock: object | None = None,
     ) -> list[dict]:
         """종목+전략별 거래 통계 (LIFO 매칭 기반). from/to 우선, 없으면 period 폴백."""
         if from_dt or to_dt:
@@ -246,6 +253,21 @@ class TradeService:
                     "avg_sell_price": avg_sell_price,
                 }
             )
+
+        # stock_name이 여전히 코드(숫자6자리)인 종목은 KIS로 보정.
+        # (주문 시점 KIS 이름 해석 실패로 trade.stock_name=코드 & stock 테이블 미등록인 경우)
+        # resolve_stock_name이 성공하면 stock 테이블에 백필되어 이후 모든 화면이 자가복구된다.
+        if kis_stock is not None:
+            resolved: dict[str, str] = {}
+            for r in result_list:
+                code = r["stock_code"]
+                if not _CODE_PATTERN.match(r["stock_name"]):
+                    continue
+                if code not in resolved:
+                    resolved[code] = await self._resolve_name_via_kis(code, kis_stock)
+                name = resolved[code]
+                if name and name != code:
+                    r["stock_name"] = name
 
         result_list.sort(key=lambda x: x["last_sell_at"] or datetime.min, reverse=True)
         if stock_code:
