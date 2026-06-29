@@ -53,6 +53,8 @@ TR_ID_MAP: dict[str, dict[str, str]] = {
     # 순위분석 (실전/모의 동일)
     "volume_rank": {"real": "FHPST01710000", "mock": "FHPST01710000"},
     "change_rank": {"real": "FHPST01700000", "mock": "FHPST01700000"},
+    # 상품기본조회 — 종목명(약어명) 조회용. inquire-price는 hts_kor_isnm를 빈값으로 반환.
+    "search_info": {"real": "CTPF1604R", "mock": "CTPF1604R"},
 }
 
 # WebSocket tr_id (실전/모의 공통)
@@ -89,6 +91,7 @@ API_PATHS = {
     "index_daily": "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice",
     "volume_rank": "/uapi/domestic-stock/v1/quotations/volume-rank",
     "change_rank": "/uapi/domestic-stock/v1/ranking/fluctuation",
+    "search_info": "/uapi/domestic-stock/v1/quotations/search-stock-info",
 }
 
 

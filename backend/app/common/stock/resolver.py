@@ -26,9 +26,7 @@ async def resolve_stock_name(
     if normalized_code in _cache:
         return _cache[normalized_code]
 
-    row = (await db.execute(
-        select(Stock).where(Stock.stock_code == normalized_code)
-    )).scalar_one_or_none()
+    row = (await db.execute(select(Stock).where(Stock.stock_code == normalized_code))).scalar_one_or_none()
     if row:
         _cache[normalized_code] = row.stock_name
         return row.stock_name
@@ -36,9 +34,9 @@ async def resolve_stock_name(
     name = stock_code
     if kis_stock:
         try:
-            price_data = await kis_stock.get_price(stock_code)
-            if price_data.stock_name and price_data.stock_name != stock_code:
-                name = price_data.stock_name
+            resolved = await kis_stock.get_stock_name(stock_code)
+            if resolved and resolved != stock_code:
+                name = resolved
         except Exception:
             pass
 
@@ -50,7 +48,9 @@ async def resolve_stock_name(
 
 
 async def ensure_stock_registered(
-    db: AsyncSession, stock_code: str, stock_name: str,
+    db: AsyncSession,
+    stock_code: str,
+    stock_name: str,
     kis_stock: object | None = None,
 ) -> None:
     """stock 테이블에 종목이 없으면 등록 (매수 시 호출).
@@ -63,9 +63,9 @@ async def ensure_stock_registered(
     if not stock_name or stock_name == stock_code:
         if kis_stock:
             try:
-                price_data = await kis_stock.get_price(stock_code)
-                if price_data.stock_name and price_data.stock_name != stock_code:
-                    stock_name = price_data.stock_name
+                resolved = await kis_stock.get_stock_name(stock_code)
+                if resolved and resolved != stock_code:
+                    stock_name = resolved
             except Exception:
                 pass
     if not stock_name or stock_name == stock_code:
@@ -81,9 +81,7 @@ async def _ensure_stock_isolated(stock_code: str, stock_name: str) -> None:
         from app.common.database import async_session_factory
 
         async with async_session_factory() as session:
-            existing = (await session.execute(
-                select(Stock).where(Stock.stock_code == stock_code)
-            )).scalar_one_or_none()
+            existing = (await session.execute(select(Stock).where(Stock.stock_code == stock_code))).scalar_one_or_none()
             if existing:
                 if existing.stock_name != stock_name:
                     existing.stock_name = stock_name

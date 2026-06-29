@@ -54,6 +54,17 @@ class KisDomesticStock:
             market_cap_oku=int(output.get("hts_avls", 0) or 0),  # 시가총액 (억원 단위)
         )
 
+    async def get_stock_name(self, stock_code: str) -> str:
+        """종목명(약어명) 조회 — 상품기본조회(search-stock-info).
+
+        inquire-price(get_price)는 hts_kor_isnm를 빈값으로 반환하므로 종목명 해석엔
+        이 엔드포인트를 쓴다. prdt_abrv_name(약어명) 우선, 없으면 prdt_name(정식명).
+        """
+        params = {"PRDT_TYPE_CD": "300", "PDNO": stock_code}
+        data = await self._client.get(API_PATHS["search_info"], "search_info", params=params)
+        output = data.get("output", {})
+        return output.get("prdt_abrv_name") or output.get("prdt_name") or ""
+
     async def get_asking_price(self, stock_code: str) -> AskingPrice:
         """호가/예상체결 조회"""
         params = {"fid_cond_mrkt_div_code": "J", "fid_input_iscd": stock_code}
