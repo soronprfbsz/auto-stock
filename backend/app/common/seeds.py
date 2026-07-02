@@ -130,11 +130,14 @@ SEED_CONFIGS = [
         "color": "orange",
         "sort_order": 4,
         "scan_tag": "[종가베팅",
-        "is_active": True,
+        # 2026-07-02 기본 비활성화: real 36종결 승률36%·건당 -0.89%·누적 -333,492
+        # (단일 -18.1% 주말갭 손절이 -233K 지배). 오버나이트 갭 리스크가 구조적이고
+        # 진입필터 변별력 0(AUC~0.487)이라 튜닝 레버 없음 → 중단.
+        "is_active": False,
         "config": {
             "strategy_type": "closing_price",
             "engine_type": "closing_price",
-            "capital_allocation_pct": 0.15,
+            "capital_allocation_pct": 0.0,
             "stop_loss_pct": -0.05,
             "take_profit_pct": 0.05,
             # 종가베팅은 익일 갭상승 차익 실현이 09:00~09:30에 가장 강함 (학술/실무 통계).
@@ -514,13 +517,16 @@ SEED_CONFIGS = [
         "color": "pink",
         "sort_order": 8,
         "scan_tag": None,
-        "is_active": True,
+        # 2026-07-02 기본 비활성화: real 88종결 승률41%·건당 -0.41%·누적 -218,224
+        # (최근 30일 60종결 -181,061로 손실 지속). trailing/bounce guard/재진입캡/BE floor
+        # 반복 튜닝에도 건당 음의 엣지 불변 → 중단.
+        "is_active": False,
         "config": {
             "strategy_type": "scalping_vwap",
             # engine_type 은 코드에서 읽지 않는 문서용 필드. 후보 파이프라인은 콜렉터가 "scalping"
             # 네임스페이스로 하드코딩 생성하고 scalping_vwap 이 그 후보를 소비한다.
             "engine_type": "scalping",
-            "capital_allocation_pct": 0.10,
+            "capital_allocation_pct": 0.0,
             "min_signal_count": 2,
             "min_buy_signal_count": 2,
             "max_opposing_signals": 1,

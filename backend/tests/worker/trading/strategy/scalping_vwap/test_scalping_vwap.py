@@ -22,10 +22,11 @@ class TestEngineIdentity:
 class TestSeedContract:
     def test_active_and_capital(self):
         s = _seed()
-        assert s["is_active"] is True
+        # 2026-07-02 기본 비활성화 (real 누적 -218,224·건당 -0.41%, 음의 엣지 불변)
+        assert s["is_active"] is False
         assert s["display_name"] == "스캘핑(VWAP)"
         assert s["config"]["strategy_type"] == "scalping_vwap"
-        assert s["config"]["capital_allocation_pct"] == 0.05
+        assert s["config"]["capital_allocation_pct"] == 0.0
         assert s["config"]["risk"]["daily_max_loss_rate"] == -0.10
 
     def test_entry_is_range_and_vwap(self):
