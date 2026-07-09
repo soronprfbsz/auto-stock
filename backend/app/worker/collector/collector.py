@@ -180,6 +180,20 @@ class DataCollector:
         t = now_kst.hour * 60 + now_kst.minute
         return MARKET_OPEN_HOUR * 60 <= t < SCALPING_ENTRY_CUTOFF_HOUR * 60 + SCALPING_ENTRY_CUTOFF_MIN
 
+    async def _is_scalping_active(self) -> bool:
+        """scalping_vwap 전략이 활성일 때만 collector 스크리닝을 돈다.
+
+        이 스크리닝은 scalping_vwap 전용 후보 생성 경로(SCALPING_SCAN_STRATEGY_TYPE)이고,
+        그 후보를 소비하는 엔진은 strategy_config.is_active 로만 기동된다. 전략이 비활성이면
+        아무도 소비하지 않는 후보를 만들며 KIS rate limit·DB·WebSocket 구독만 소모하므로
+        스크리닝 자체를 건너뛴다 (전략 비활성 = 관련 활동 완전 정지).
+        """
+        from app.domains.setting.repositories import SettingRepository
+
+        repo = SettingRepository(self._db)
+        active_configs = await repo.find_active_strategy_configs("strategy")
+        return any(c.config.get("strategy_type") == SCALPING_SCAN_STRATEGY_TYPE for c in active_configs)
+
     async def _sync_subscription_loop(self) -> None:
         """구독 동기화 루프 — 스크리너 결과 기반 (시작 시 즉시 1회 실행)"""
         first_run = True
@@ -191,7 +205,7 @@ class DataCollector:
             else:
                 await asyncio.sleep(interval)
             try:
-                if self._screener and self._is_trading_hours():
+                if self._screener and self._is_trading_hours() and await self._is_scalping_active():
                     candidates = await self._screener.screen_once()
                     new_codes = {c.stock_code for c in candidates} if candidates else set()
                     await self._sub_manager.replace_internal(new_codes)
@@ -247,6 +261,11 @@ class DataCollector:
                                 pipeline_id=pipe_id,
                             )
                         await self._db.commit()
+                else:
+                    # 스크리닝을 건너뛰면 autobegin 트랜잭션을 정리한다 —
+                    # _is_scalping_active 의 SELECT 가 세션을 idle-in-transaction 으로
+                    # 남길 수 있어 다음 루프까지 누수되는 것을 막는다.
+                    await self._db.rollback()
             except Exception as e:
                 logger.error("구독 동기화 실패", error=str(e))
                 # 실패한 트랜잭션 정리 — 세션을 다음 루프에서 재사용 가능하게 복구
