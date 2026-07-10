@@ -609,7 +609,9 @@ def _ret_terciles(pairs, labels):
     return rows
 
 
-SKIP_THRESHOLDS = [0.0, -0.005, -0.01, -0.015, -0.02]
+# 음수 th = "하락 US 차단"(전일 US<th 진입 회피), 양수 th = "매우 상승 US일 때만 진입"
+# (keep=us_prev>=th). 2026-07-10 확장: 양수 문턱으로 "강한 상승장에서만 거래" 가설 검증.
+SKIP_THRESHOLDS = [-0.02, -0.015, -0.01, -0.005, 0.0, 0.003, 0.005, 0.01]
 
 
 def regime_table(trades, us_prev, kospi_prev):
