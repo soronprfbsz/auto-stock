@@ -342,8 +342,10 @@ SEED_CONFIGS = [
                 "min_score": 50,
                 # 전일 미국장(SPX) 레짐 게이트(breakout과 동일). cf_daily --regime(2026-06-26)
                 # N=33: US tercile 단조(저 -2.80%/고 +0.29%). 소표본이라 위험은 더 크나 방향 명확.
+                # 2026-07-10 문턱 양수 스윕(N=32): th 0→+0.3% keep -0.707%→+0.234%(음→양·단조).
+                # breakout과 달리 강상승일수록 좋음 → threshold +0.003 forward-gate 적용(되돌림=0).
                 "regime_us_gate_enabled": True,
-                "regime_us_threshold": 0.0,
+                "regime_us_threshold": 0.003,
                 "max_candidates": 10,
                 "scan_universe_limit": 60,
             },
