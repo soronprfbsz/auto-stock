@@ -307,31 +307,36 @@ def index_ret(idx_data, cls, d_entry, d_exit):
     return (c - o) / o if o > 0 else None
 
 
+def _entry_point(ev, cache):
+    """이벤트의 진입점(익일 시가) + 게이트 판정. 반환 ((dates,bars,t0,open0), None) 또는 (None, 사유)."""
+    entry = cache.get(ev.stock_code)
+    if not entry or not entry["bars"]:
+        return None, "no_bars"
+    dates = sorted(entry["bars"].keys())
+    t0 = bisect.bisect_right(dates, ev.rcept_dt)
+    if t0 >= len(dates):
+        return None, "too_recent"
+    if t0 < 10:
+        return None, "short_history"
+    bars = entry["bars"]
+    open0 = bars[dates[t0]][0]
+    if open0 < MIN_OPEN_PRICE:
+        return None, "low_price"
+    win = dates[max(0, t0 - 20) : t0]
+    avg_tv = sum(bars[d][3] * bars[d][4] for d in win) / len(win)
+    if avg_tv < MIN_AVG_TV:
+        return None, "illiquid"
+    return (dates, bars, t0, open0), None
+
+
 def compute_outcomes(events, cache, idx_data):
     outcomes, drops = [], defaultdict(int)
     for ev in events:
-        entry = cache.get(ev.stock_code)
-        if not entry or not entry["bars"]:
-            drops["no_bars"] += 1
+        pt, reason = _entry_point(ev, cache)
+        if pt is None:
+            drops[reason] += 1
             continue
-        dates = sorted(entry["bars"].keys())
-        t0 = bisect.bisect_right(dates, ev.rcept_dt)
-        if t0 >= len(dates):
-            drops["too_recent"] += 1
-            continue
-        if t0 < 10:
-            drops["short_history"] += 1
-            continue
-        bars = entry["bars"]
-        open0 = bars[dates[t0]][0]
-        if open0 < MIN_OPEN_PRICE:
-            drops["low_price"] += 1
-            continue
-        win = dates[max(0, t0 - 20) : t0]
-        avg_tv = sum(bars[d][3] * bars[d][4] for d in win) / len(win)
-        if avg_tv < MIN_AVG_TV:
-            drops["illiquid"] += 1
-            continue
+        dates, bars, t0, open0 = pt
         raw, abn = {}, {}
         for h in HORIZONS:
             ei = t0 + h - 1
@@ -428,6 +433,92 @@ def report(outcomes):
             )
 
 
+PATH_HORIZONS = (5, 10, 20)
+PATH_SL_LEVELS = (-0.05, -0.10)
+
+
+def path_report(events, cache, etype):
+    """보유 중 경로 분석: MDD 분포 + 고정보유 vs 손절 병행 비교 (raw·비용차감 net 기준).
+
+    SL 체결 모델: 당일 시가가 이미 SL 이하(갭 관통)면 시가 체결, 아니면 장중 저가가
+    SL 터치 시 SL 가격 체결(보수: 진입일 포함 매일 검사). 시장조정 없음(SL은 raw 가격 동작).
+    """
+    pts = []
+    for ev in events:
+        if ev.etype != etype:
+            continue
+        pt, _ = _entry_point(ev, cache)
+        if pt:
+            pts.append((ev, *pt))
+    print(
+        f"\n===== [{etype}] 보유경로 분석 N={len(pts)} (raw−비용 {ROUND_TRIP_COST:.2%}) ====="
+    )
+    for H in PATH_HORIZONS:
+        rows = []
+        for ev, dates, bars, t0, open0 in pts:
+            end = t0 + H - 1
+            if end >= len(dates):
+                continue
+            seq = [bars[dates[j]] for j in range(t0, end + 1)]
+            mdd = min(b[2] for b in seq) / open0 - 1
+            res = {"ev": ev, "mdd": mdd, "none": seq[-1][3] / open0 - 1}
+            for sl in PATH_SL_LEVELS:
+                ret = res["none"]
+                for b in seq:
+                    if b[0] / open0 - 1 <= sl:  # 갭 관통 → 시가 체결
+                        ret = b[0] / open0 - 1
+                        break
+                    if b[2] / open0 - 1 <= sl:  # 장중 터치 → SL가 체결
+                        ret = sl
+                        break
+                res[f"sl{int(sl * 100)}"] = ret
+            rows.append(res)
+        if not rows:
+            continue
+        mdds = sorted(r["mdd"] for r in rows)
+
+        def pct(q):
+            return mdds[min(int(len(mdds) * q), len(mdds) - 1)]
+
+        touch = {sl: sum(1 for r in rows if r["mdd"] <= sl) for sl in PATH_SL_LEVELS}
+        print(
+            f"\n[H={H}] n={len(rows)} | 보유중 MDD(저가): p10 {pct(0.10) * 100:+.1f}% p25 {pct(0.25) * 100:+.1f}% "
+            f"중앙 {pct(0.5) * 100:+.1f}% p75 {pct(0.75) * 100:+.1f}% p90 {pct(0.90) * 100:+.1f}% | "
+            f"-5%터치 {touch[-0.05]}건({touch[-0.05] / len(rows) * 100:.0f}%) -10%터치 {touch[-0.10]}건({touch[-0.10] / len(rows) * 100:.0f}%)"
+        )
+        for key, label in (
+            ("none", "고정보유(SL없음)"),
+            ("sl-5", "SL -5%"),
+            ("sl-10", "SL -10%"),
+        ):
+            nets = [r[key] - ROUND_TRIP_COST for r in rows]
+            st = _stats(nets)
+            line = (
+                f"  {label:<14} net avg {st['mean'] * 100:+.3f}% 중앙 {st['med'] * 100:+.3f}% "
+                f"승 {st['win']:.1f}% 합 {sum(nets) * 100:+.1f}%p"
+            )
+            if key != "none":
+                hits = [r for r in rows if r[key] != r["none"]]
+                if hits:
+                    delta = sum(r[key] - r["none"] for r in hits) / len(hits)
+                    line += (
+                        f" | 발동 {len(hits)}건, 발동건 Δ(SL−보유) {delta * 100:+.2f}%p"
+                    )
+                else:
+                    line += " | 발동 0건"
+            print(line)
+    # 개별 이벤트 상하위 (H=5 기준)
+    fin = []
+    for ev, dates, bars, t0, open0 in pts:
+        end = t0 + 4
+        if end < len(dates):
+            fin.append((bars[dates[end]][3] / open0 - 1, ev))
+    fin.sort(reverse=True)
+    fmt = lambda x: f"{x[1].stock_code}({x[1].rcept_dt}) {x[0] * 100:+.1f}%"
+    print(f"\n  [H=5 상위5] {' | '.join(fmt(x) for x in fin[:5])}")
+    print(f"  [H=5 하위5] {' | '.join(fmt(x) for x in fin[-5:])}")
+
+
 async def main():
     import logging
 
@@ -442,7 +533,11 @@ async def main():
     p.add_argument("--start", default=None)
     p.add_argument("--end", default=None)
     p.add_argument("--cache", default="/app/sdd_cache.json")
+    p.add_argument("--events-cache", default="/app/sdd_events.json")
     p.add_argument("--cap-per-type", type=int, default=700)
+    p.add_argument(
+        "--path-type", default=None, help="보유경로 분석할 이벤트 유형 (예: free_issue)"
+    )
     args = p.parse_args()
     end = args.end or datetime.now().strftime("%Y%m%d")
     start = args.start or (
@@ -453,11 +548,25 @@ async def main():
     print(
         f"# DART 이벤트 드리프트 백테스트 이벤트기간={start}~{end} 비용={ROUND_TRIP_COST}"
     )
-    async with httpx.AsyncClient(timeout=30) as client:
-        events, scanned = await sweep_dart(client, api_key, start, end)
-    print(f"# 스캔 {scanned}건 → 분류 매치 {len(events)}건")
-    events = dedup_cluster(events)
-    print(f"# 클러스터 dedup(10일) 후 {len(events)}건")
+    ev_cache = None
+    if os.path.exists(args.events_cache):
+        with open(args.events_cache) as f:
+            ev_cache = json.load(f)
+        if ev_cache.get("start") != start or ev_cache.get("end") != end:
+            ev_cache = None  # 기간 불일치 → 재스윕
+    if ev_cache:
+        events = [Event(**e) for e in ev_cache["events"]]
+        print(f"# 이벤트 캐시 로드 {len(events)}건 ({args.events_cache})")
+    else:
+        async with httpx.AsyncClient(timeout=30) as client:
+            events, scanned = await sweep_dart(client, api_key, start, end)
+        print(f"# 스캔 {scanned}건 → 분류 매치 {len(events)}건")
+        events = dedup_cluster(events)
+        print(f"# 클러스터 dedup(10일) 후 {len(events)}건")
+        with open(args.events_cache, "w") as f:
+            json.dump(
+                {"start": start, "end": end, "events": [e.__dict__ for e in events]}, f
+            )
     from collections import Counter
 
     print("# 유형별:", dict(Counter(e.etype for e in events)))
@@ -481,6 +590,8 @@ async def main():
     outcomes, drops = compute_outcomes(events, cache, idx_data)
     print(f"# 결과 산출 {len(outcomes)}건, 탈락 {dict(drops)}")
     report(outcomes)
+    if args.path_type:
+        path_report(events, cache, args.path_type)
     print(
         "\n# 해석 가이드: 롱후보는 abn>0·t>2·net>0 이 3중 충족돼야 후보 유지. "
         "회피참조(유증/CB)는 abn<0 확인 시 기존 전략 진입 게이트(최근 공시 종목 회피) 근거. "
