@@ -513,6 +513,49 @@ SEED_CONFIGS = [
         # 진입: 오전(≤10시) & 전일比≤12% & 레인지하단(≤0.25) AND 당일 VWAP 근처(≤+0.2%).
         # 청산: 고정 300초(5분) + 재난 SL −2% (조기 TP/be_plus/trailing 없음 — 넓은 SL은 노이즈 무관).
         # ⚠️ 표본 3거래일·체제의존(평균회귀) → 손익보다 forward 데이터 수집이 1차 목적. 소액(0.05).
+        "name": "free_issue_strategy",
+        "display_name": "무상증자 드리프트",
+        "category": "strategy",
+        "color": "teal",
+        "sort_order": 9,
+        "scan_tag": None,
+        # 2026-07-22 신규 도입(ADR 0004): DART 무상증자결정 원공시 익일 장전 동시호가(시가)
+        # 진입 → 5거래일 고정보유 → 만기 장마감 동시호가(종가) 청산 + 재난손절 -10%.
+        # 백테스트(shadow_dart_drift.py, 2년 N=66): h=5 시장조정 +4.52%(t=2.65)·승 68.8%·
+        # 전 반기 양수. in-sample — 소액(0.05) 검증 트랙, 판정 트리거 종결 20건 or 6개월.
+        "is_active": True,
+        "config": {
+            "strategy_type": "free_issue",
+            "engine_type": "free_issue",
+            "capital_allocation_pct": 0.05,
+            "hold_days": 5,
+            "stop_loss_pct": -0.10,
+            "max_holdings": 2,
+            "min_avg_trading_value": 1000000000,
+            "min_price": 1000,
+            "dedup_days": 10,
+            "exit_rules": {
+                "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.10},
+                "take_profit": {"is_enabled": False},
+                "partial_take_profit": {"is_enabled": False},
+                "trailing_stop": {"is_enabled": False},
+                "max_hold": {"is_enabled": True, "mode": "days", "value": 5},
+                "no_reaction": {"is_enabled": False},
+                "fast_fail": {"is_enabled": False},
+                "force_exit": {"is_enabled": False},
+            },
+            "guide": {
+                "summary": (
+                    "무상증자결정 원공시(정정·유무상 제외) 종목을 익일 시가에 매수해 "
+                    "5거래일 보유 후 종가에 파는 이벤트 드리프트 전략. AI 게이트 미사용."
+                ),
+                "buyTiming": "공시 익일 08:30~09:00 장전 동시호가 시장가 접수 → 09:00 시가 체결",
+                "holdTiming": "5거래일 고정보유. 중간 익절 없음, 재난손절 -10%·철회공시 즉시청산만",
+                "sellTiming": "만기일(D+5) 15:20 장마감 동시호가 매도(종가 체결)",
+            },
+        },
+    },
+    {
         "name": "scalping_vwap_strategy",
         "display_name": "스캘핑(VWAP)",
         "category": "strategy",
