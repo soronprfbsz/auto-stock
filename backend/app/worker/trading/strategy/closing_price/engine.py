@@ -509,6 +509,7 @@ class ClosingPriceEngine(EngineBase):
         """15:20~15:30 종가 매수"""
         # 레짐 게이트: 전일 미국장(SPX) 하락 시 진입 보류(config.scanner 로 제어, 기본 OFF).
         # breakout 만 활성 권고(closing_price 는 cf 무신호) — 같은 엔진이라 config 로 분기.
+        from app.common.logging.scan_detail_logger import record_entry_detail
         from app.common.market.regime import us_regime_blocks_entry
 
         _scanner_cfg = (self._injected_config or {}).get("scanner", {})
@@ -519,11 +520,25 @@ class ClosingPriceEngine(EngineBase):
                 strategy=self._strategy_type,
                 prior_us_return=round(_us_ret, 4) if _us_ret is not None else None,
             )
+            # 관측성(ADR 0005 후속): 배치 전체가 막혀도 후보별 차단 사유를 남긴다.
+            _th = float(_scanner_cfg.get("regime_us_threshold", 0.0))
+            _us_pct = round(_us_ret * 100, 3) if _us_ret is not None else None
+            _reason = f"regime_us_block(전일 SPX {_us_pct}% < 문턱 {round(_th * 100, 3)}%)"
+            for c in await self._restore_candidates_from_db():
+                await record_entry_detail(
+                    self._db,
+                    stock_code=c.stock_code,
+                    stock_name=c.stock_name,
+                    strategy_type=self._strategy_type,
+                    phase="entry_rejected",
+                    trading_mode=self._trading_mode,
+                    block_reason=_reason,
+                    score=c.score,
+                )
             return
 
         from datetime import timezone
 
-        from app.common.logging.scan_detail_logger import record_entry_detail
         from app.common.market.index_session import IndexSession, IndexSessionProvider
 
         # session/시각 재계산 — IndexSessionProvider 5분 캐시 덕분에 _scan_candidates 직후라면 재호출 비용 없음
