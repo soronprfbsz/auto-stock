@@ -74,6 +74,7 @@ export function Component() {
     pullback: 4,
     daytrading: 5,
     scalping_vwap: 6,
+    free_issue: 7,
     default: 99,
   };
 

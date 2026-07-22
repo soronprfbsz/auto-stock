@@ -66,10 +66,13 @@ def select_representatives(
 def _extract_strategy_type(disclosure: Disclosure) -> str | None:
     """Disclosure에서 전략 타입 추출.
 
+    - free_issue 이벤트 전략: event_type으로 판정 (자체 파이프라인 — 대표선정 그룹 밖)
     - 종가 계열: rcept_no의 prefix로 판정
     - 스윙 RSI: report_nm에 '[RSI모멘텀' 포함
     - 그 외 DART 원본 공시: swing
     """
+    if disclosure.event_type == "free_issue":
+        return "free_issue"
     rcept = disclosure.rcept_no or ""
     for prefix, strategy in _PREFIX_TO_STRATEGY.items():
         if rcept.startswith(f"{prefix}_"):

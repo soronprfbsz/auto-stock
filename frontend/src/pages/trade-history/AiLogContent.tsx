@@ -35,6 +35,7 @@ function getStrategyTypeFromReport(reportNm: string): string {
   if (reportNm.includes("[돌파추격")) return "breakout";
   if (reportNm.includes("[눌림목반등")) return "pullback";
   if (reportNm.includes("[데이트레이딩")) return "daytrading";
+  if (reportNm.includes("무상증자결정")) return "free_issue";
   return "swing";
 }
 

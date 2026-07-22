@@ -165,6 +165,7 @@ async def periodic_trade_reconciliation(
 ) -> None:
     """장중 60초마다 체결가 보정. 미체결 매수 강등은 10분(=10사이클) 주기."""
     from app.worker.trading.jobs.trade_reconciler import (
+        escalate_unfilled_sells,
         promote_back_voided_buys,
         reconcile_today_trades,
         void_unfilled_buys,
@@ -182,6 +183,8 @@ async def periodic_trade_reconciliation(
         try:
             mode = await get_trading_mode(redis_client)
             updated = await reconcile_today_trades(db, kis_stock, mode)
+            # 매도 에스컬레이션 (ADR 0005) — 체결 승격 후 남은 미체결 매도만 시장가 정정
+            escalated = await escalate_unfilled_sells(db, kis_stock, mode)
             cycle += 1
             voided = 0
             promoted = 0
@@ -190,8 +193,8 @@ async def periodic_trade_reconciliation(
                 promoted = await promote_back_voided_buys(db, kis_stock, mode)
                 voided = await void_unfilled_buys(db, kis_stock, mode)
                 cycle = 0
-            if updated or voided or promoted:
-                logger.info("체결가 보정 완료", updated=updated, voided=voided, promoted=promoted)
+            if updated or voided or promoted or escalated:
+                logger.info("체결가 보정 완료", updated=updated, voided=voided, promoted=promoted, escalated=escalated)
         except asyncio.CancelledError:
             return
         except Exception as e:

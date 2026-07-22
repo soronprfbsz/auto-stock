@@ -45,7 +45,7 @@ export const STRATEGY_GROUPS: {
     key: "swing",
     title: "스윙/익일",
     description: "당일 스캔 결과를 기준으로 익일 이후 보유를 전제로 운영되는 전략 그룹입니다.",
-    strategyTypes: ["swing", "swing_rsi_momentum"],
+    strategyTypes: ["swing", "swing_rsi_momentum", "free_issue"],
   },
 ];
 
@@ -384,5 +384,6 @@ export function getStrategySchedule(config: StrategyConfig): StrategySchedule {
   if (st === "closing_price") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 09:30 강제청산", mode: "scheduled" };
   if (st === "breakout") return { scanTime: "15:10 ~ 15:18", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 10:00 강제청산", mode: "scheduled" };
   if (st === "pullback") return { scanTime: "14:30 ~ 14:40", entryWindow: "15:20 ~ 15:30 (동시호가)", exitTime: "익일 11:00 강제청산", mode: "scheduled" };
+  if (st === "free_issue") return { scanTime: "07:50 ~ 08:30 (DART 공시)", entryWindow: "08:30 ~ 09:00 (장전 동시호가)", exitTime: "D+5 15:20 장마감 동시호가 (재난손절 -10%)", mode: "scheduled" };
   return { scanTime: "-", entryWindow: "-", exitTime: "-", mode: "scheduled" };
 }

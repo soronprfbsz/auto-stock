@@ -10,6 +10,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   scalping_vwap: "스캘핑(VWAP)",
   pullback: "눌림목반등",
   daytrading: "데이트레이딩",
+  free_issue: "무상증자 드리프트",
   default: "기본전략",
   unknown: "전략 미확정",
 };
@@ -23,6 +24,7 @@ const DEFAULT_COLORS: Record<string, string> = {
   scalping_vwap: "pink",
   pullback: "cyan",
   daytrading: "amber",
+  free_issue: "teal",
   default: "gray",
   unknown: "gray",
 };

@@ -20,6 +20,7 @@ ENGINE_REGISTRY: dict[str, tuple[str, str]] = {
     "pullback": ("app.worker.trading.strategy.pullback.engine", "PullbackEngine"),
     "daytrading": ("app.worker.trading.strategy.daytrading.engine", "DayTradingEngine"),
     "scalping_vwap": ("app.worker.trading.strategy.scalping_vwap.engine", "ScalpingVwapEngine"),
+    "free_issue": ("app.worker.trading.strategy.free_issue.engine", "FreeIssueEngine"),
     # "default" 폴백 — 공유 틱 레이어(TickEngine). 미등록 tick 전략의 안전 폴백.
     "default": ("app.worker.trading.strategy._shared.tick.engine", "TickEngine"),
 }
