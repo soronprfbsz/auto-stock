@@ -11,6 +11,11 @@ from app.common.stock.code import normalize_stock_code
 from app.domains.scan_detail.models import ScanDetail
 from app.domains.trade.models import Trade
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.worker.trading.core.defaults import (
+    SELL_ESCALATION_AFTER_SEC,
+    SELL_ESCALATION_WINDOW_END,
+    SELL_LOCKED_ALERT_AFTER_SEC,
+)
 
 logger = structlog.get_logger()
 
@@ -353,3 +358,140 @@ async def promote_back_voided_buys(
     await db.commit()
 
     return promoted
+
+
+# ─── 매도 에스컬레이션 워치독 (ADR 0005) ──────────────────────────
+
+# 시장가 미체결(하한가 잠김 의심) 알림 dedup — 프로세스 수명 동안 주문번호당 1회.
+_locked_sell_alerted: set[str] = set()
+
+
+async def escalate_unfilled_sells(
+    db: AsyncSession,
+    kis_stock: KisDomesticStock,
+    trading_mode: str,
+    *,
+    after_seconds: int = SELL_ESCALATION_AFTER_SEC,
+    now_kst: datetime | None = None,
+) -> int:
+    """미체결 매도 주문을 시장가로 정정하는 전략 공통 보험 계층 (ADR 0005).
+
+    당일 unconfirmed 매도 중 after_seconds 이상 미체결 건을 KIS 정정
+    (order-rvsecncl, ORD_DVSN=01·잔량 전부)으로 시장가 전환한다. 각 전략의 지정가
+    1차 시도는 유지된다 — 이 워치독은 급락으로 지정가가 안 잡힐 때만 개입한다.
+
+    - 연속거래 시간(09:00~15:18 KST)에만 동작: 장전/장마감 동시호가 접수 주문은
+      체결 대기가 정상이므로 제외.
+    - 이미 시장가인 미체결(=정정 완료 포함)은 정정 수단이 없다 — 하한가 잠김·거래정지
+      의심이므로 SELL_LOCKED_ALERT_AFTER_SEC 경과 시 텔레그램 1회 알림만 남긴다
+      (주문은 유효 유지 — 잠김 해제 시 자동 체결).
+    - real 전용: mock 매도는 simulated 로 즉시 확정되어 대상이 없다.
+
+    Returns: 시장가 정정 접수 건수.
+    """
+    if trading_mode != "real":
+        return 0
+    now = now_kst or datetime.now(KST)
+    minutes = now.hour * 60 + now.minute
+    window_end = SELL_ESCALATION_WINDOW_END[0] * 60 + SELL_ESCALATION_WINDOW_END[1]
+    if not (9 * 60 <= minutes < window_end):
+        return 0
+
+    now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc - timedelta(seconds=after_seconds)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+    trades = (
+        (
+            await db.execute(
+                select(Trade).where(
+                    Trade.side == "sell",
+                    Trade.status == "unconfirmed",
+                    Trade.kis_order_no.isnot(None),
+                    Trade.trading_mode == trading_mode,
+                    Trade.created_at >= today_start,
+                    Trade.created_at < cutoff,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not trades:
+        return 0
+
+    escalated = 0
+    for trade in trades:
+        age_sec = int((now_utc - trade.created_at).total_seconds())
+
+        if trade.order_type == "market":
+            if age_sec >= SELL_LOCKED_ALERT_AFTER_SEC and trade.kis_order_no not in _locked_sell_alerted:
+                _locked_sell_alerted.add(trade.kis_order_no)
+                logger.warning(
+                    "시장가 매도 장기 미체결 — 하한가 잠김/거래정지 의심",
+                    strategy="reconciler",
+                    stock_code=trade.stock_code,
+                    strategy_type=trade.strategy_type,
+                    kis_order_no=trade.kis_order_no,
+                    age_sec=age_sec,
+                )
+                try:
+                    from app.common.notification.telegram import send_telegram
+
+                    await send_telegram(
+                        f"⚠️ 시장가 매도 {age_sec // 60}분 미체결: {trade.stock_name}"
+                        f"({trade.stock_code}) {trade.quantity}주 — 하한가 잠김/거래정지 의심. "
+                        f"주문은 유효(해제 시 자동 체결)."
+                    )
+                except Exception:
+                    pass
+            continue
+
+        try:
+            res = await kis_stock.modify_order(
+                trade.kis_order_no,
+                trade.stock_code,
+                trade.quantity,
+                0,
+                qty_all=True,
+                order_type="01",  # 시장가
+            )
+        except Exception as e:
+            logger.warning(
+                "매도 시장가 정정 실패",
+                strategy="reconciler",
+                stock_code=trade.stock_code,
+                kis_order_no=trade.kis_order_no,
+                error=f"{type(e).__name__}: {e}",
+            )
+            continue
+
+        if res.is_success:
+            old_no = trade.kis_order_no
+            if res.order_no:
+                trade.kis_order_no = res.order_no
+            trade.order_type = "market"
+            escalated += 1
+            logger.info(
+                "매도 에스컬레이션: 지정가 → 시장가 정정",
+                strategy="reconciler",
+                stock_code=trade.stock_code,
+                strategy_type=trade.strategy_type,
+                old_order_no=old_no,
+                new_order_no=res.order_no,
+                age_sec=age_sec,
+                limit_price=trade.price,
+            )
+        else:
+            # 이미 전량 체결·취소·만료된 주문 등 — 체결이면 reconcile 이 다음 사이클에 승격
+            logger.info(
+                "매도 정정 거부 (체결/만료 추정)",
+                strategy="reconciler",
+                stock_code=trade.stock_code,
+                kis_order_no=trade.kis_order_no,
+                message=res.message,
+            )
+
+    if escalated:
+        await db.commit()
+    return escalated

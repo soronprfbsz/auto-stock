@@ -267,3 +267,141 @@ async def test_void_skips_when_sell_exists_after_buy():
     assert trade.status == "filled"  # 강등 안 됨
     # read-only 사이클도 commit 호출 — idle 트랜잭션 누적 방지
     db.commit.assert_called_once()
+
+
+# ─── escalate_unfilled_sells (ADR 0005) ──────────────────────────
+
+from datetime import datetime as _dt  # noqa: E402
+
+from app.worker.trading.jobs import trade_reconciler as _tr  # noqa: E402
+from app.worker.trading.jobs.trade_reconciler import escalate_unfilled_sells  # noqa: E402
+
+KST_TZ = timezone(timedelta(hours=9))
+IN_WINDOW = _dt(2026, 7, 22, 10, 0, tzinfo=KST_TZ)  # 10:00 KST 연속거래
+AFTER_WINDOW = _dt(2026, 7, 22, 15, 25, tzinfo=KST_TZ)  # 장마감 동시호가
+
+
+def _make_sell(
+    kis_order_no: str,
+    *,
+    order_type: str = "limit",
+    age_sec: int = 120,
+    quantity: int = 10,
+):
+    return SimpleNamespace(
+        kis_order_no=kis_order_no,
+        stock_code="005930",
+        stock_name="삼성전자",
+        strategy_type="pullback",
+        side="sell",
+        status="unconfirmed",
+        order_type=order_type,
+        price=70000,
+        quantity=quantity,
+        total_amount=70000 * quantity,
+        created_at=datetime.now(timezone.utc) - timedelta(seconds=age_sec),
+        trading_mode="real",
+    )
+
+
+def _kis_with_modify(is_success: bool = True, new_order_no: str = "NEW001"):
+    kis = MagicMock()
+    kis.modify_order = AsyncMock(
+        return_value=SimpleNamespace(order_no=new_order_no, order_time="100000", is_success=is_success, message="")
+    )
+    return kis
+
+
+@pytest.mark.asyncio
+async def test_escalates_stale_limit_sell_to_market():
+    """90초 넘은 미체결 지정가 매도는 시장가로 정정된다."""
+    trade = _make_sell("ORD001", order_type="limit", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=IN_WINDOW)
+
+    assert n == 1
+    kis.modify_order.assert_awaited_once()
+    _, kwargs = kis.modify_order.await_args
+    assert kwargs["order_type"] == "01"
+    assert kwargs["qty_all"] is True
+    assert trade.order_type == "market"
+    assert trade.kis_order_no == "NEW001"
+    db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_skips_outside_continuous_session():
+    """장마감 동시호가 시간대에는 정정하지 않는다 (체결 대기가 정상)."""
+    trade = _make_sell("ORD002", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=AFTER_WINDOW)
+
+    assert n == 0
+    kis.modify_order.assert_not_awaited()
+    assert trade.order_type == "limit"
+
+
+@pytest.mark.asyncio
+async def test_skips_mock_mode():
+    db = _db_with_trades([_make_sell("ORD003")])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "mock", now_kst=IN_WINDOW)
+
+    assert n == 0
+    kis.modify_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_modify_failure_keeps_trade_untouched():
+    """정정 거부(이미 체결/만료 등) 시 상태를 바꾸지 않는다."""
+    trade = _make_sell("ORD004", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify(is_success=False)
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=IN_WINDOW)
+
+    assert n == 0
+    assert trade.order_type == "limit"
+    assert trade.kis_order_no == "ORD004"
+
+
+@pytest.mark.asyncio
+async def test_locked_market_sell_alerts_once(monkeypatch):
+    """시장가인데도 장기 미체결(하한가 잠김 의심)은 정정 없이 1회만 알림."""
+    _tr._locked_sell_alerted.clear()
+    sent = []
+
+    async def _fake_send(msg):
+        sent.append(msg)
+
+    monkeypatch.setattr("app.common.notification.telegram.send_telegram", _fake_send)
+    trade = _make_sell("ORD005", order_type="market", age_sec=400)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n1 = await escalate_unfilled_sells(db, kis, "real", now_kst=IN_WINDOW)
+    n2 = await escalate_unfilled_sells(db, kis, "real", now_kst=IN_WINDOW)
+
+    assert n1 == 0 and n2 == 0
+    kis.modify_order.assert_not_awaited()
+    assert len(sent) == 1  # dedup — 주문번호당 1회
+    assert "005930" in sent[0]
+
+
+@pytest.mark.asyncio
+async def test_young_market_sell_not_alerted():
+    """시장가 미체결이라도 알림 임계(300초) 전에는 조용히 대기한다."""
+    _tr._locked_sell_alerted.clear()
+    trade = _make_sell("ORD006", order_type="market", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=IN_WINDOW)
+
+    assert n == 0
+    assert "ORD006" not in _tr._locked_sell_alerted

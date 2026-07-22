@@ -15,6 +15,11 @@ HOLDING_CHECK_INTERVAL_SEC = 30
 KIS_SYNC_INTERVAL_SEC = 30
 KIS_SELL_PENDING_TIMEOUT_SEC = KIS_SYNC_INTERVAL_SEC * 2  # 매도 체결 후 KIS sync 확인 대기
 
+# 매도 에스컬레이션 워치독 (ADR 0005) — 전략 공통 보험 계층
+SELL_ESCALATION_AFTER_SEC = 90  # 미체결 매도 → 시장가 정정까지 대기
+SELL_ESCALATION_WINDOW_END = (15, 18)  # 연속거래 내에서만 정정 (이후 동시호가 주문은 대기가 정상)
+SELL_LOCKED_ALERT_AFTER_SEC = 300  # 시장가로도 미체결(하한가 잠김·거래정지 의심) 알림 임계
+
 # Redis Streams
 STREAM_KEY = "stream:market:tick"
 STREAM_MAXLEN = 10000
