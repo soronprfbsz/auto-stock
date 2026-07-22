@@ -554,6 +554,13 @@ class PullbackEngine(EngineBase):
                 strategy=self._strategy_type,
                 prior_us_return=round(_us_ret, 4) if _us_ret is not None else None,
             )
+            # 관측성(ADR 0005 후속): 배치 전체가 막혀도 후보별 차단 사유를 남긴다.
+            # 기록이 없으면 UI에서 "대표선정됐는데 미매수"가 이유 없이 증발한 것처럼 보인다.
+            _th = float(_scanner_cfg.get("regime_us_threshold", 0.0))
+            _us_pct = round(_us_ret * 100, 3) if _us_ret is not None else None
+            _reason = f"regime_us_block(전일 SPX {_us_pct}% < 문턱 {round(_th * 100, 3)}%)"
+            for c in await self._restore_candidates_from_db():
+                await self._record_entry_detail(c, "entry_rejected", block_reason=_reason)
             return
 
         from datetime import timezone
