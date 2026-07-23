@@ -4,6 +4,7 @@ import zipfile
 import pytest
 
 from app.external.dart.client import DartClient
+from app.external.dart.rate_limit import DartCircuitOpenError
 
 
 def _make_zip(files: dict[str, str]) -> bytes:
@@ -87,3 +88,17 @@ def test_build_earnings_summary_uses_turnaround_hint():
     )
 
     assert "흑자전환" in summary
+
+
+@pytest.mark.asyncio
+async def test_search_disclosures_propagates_circuit_open(monkeypatch):
+    """서킷 오픈은 '검색 결과 없음([])'으로 흡수되면 안 된다."""
+    client = DartClient(api_key="test")
+
+    async def fake_get_json(self, path, params):
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+    monkeypatch.setattr(DartClient, "_get_json", fake_get_json)
+
+    with pytest.raises(DartCircuitOpenError):
+        await client.search_disclosures(bgn_de="20260101")

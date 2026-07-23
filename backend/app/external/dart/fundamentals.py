@@ -11,7 +11,7 @@ import structlog
 from pydantic import BaseModel
 
 from app.config import settings
-from app.external.dart.rate_limit import dart_limiter
+from app.external.dart.rate_limit import DartCircuitOpenError, dart_limiter
 
 logger = structlog.get_logger()
 
@@ -230,6 +230,8 @@ class DartFundamentalsClient:
                     "fnlttSinglAcntAll.json",
                     {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div},
                 )
+            except DartCircuitOpenError:
+                raise
             except Exception as e:
                 logger.warning(
                     "DART 재무제표 조회 실패",
@@ -268,6 +270,8 @@ class DartFundamentalsClient:
                 "stockTotqySttus.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 주식총수 조회 실패", corp_code=corp_code, error=str(e))
             return None
@@ -287,6 +291,8 @@ class DartFundamentalsClient:
                 "alotMatter.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 배당 조회 실패", corp_code=corp_code, error=str(e))
             return empty
@@ -306,6 +312,8 @@ class DartFundamentalsClient:
                 resp = await client.get(f"{DART_BASE_URL}/corpCode.xml", params={"crtfc_key": self._api_key})
                 resp.raise_for_status()
             mapping = parse_corp_code_zip(resp.content)
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             dart_limiter.record_failure()
             logger.error("DART corpCode 조회 실패", error=str(e))

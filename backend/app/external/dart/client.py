@@ -11,7 +11,7 @@ import structlog
 from app.config import settings
 from app.external.dart.extractor import extract_quant_hints
 from app.external.dart.models import DartDisclosure
-from app.external.dart.rate_limit import dart_limiter
+from app.external.dart.rate_limit import DartCircuitOpenError, dart_limiter
 
 logger = structlog.get_logger()
 
@@ -165,6 +165,8 @@ class DartClient:
                             "reprt_code": report_code,
                         },
                     )
+                except DartCircuitOpenError:
+                    raise
                 except Exception as e:
                     logger.warning(
                         "DART 매출 조회 실패", corp_code=corp_code, year=year, report_code=report_code, error=str(e)
@@ -262,6 +264,8 @@ class DartClient:
                         f"계약목적 {item.get('ctr_pp', '')}. 계약체결기관 {item.get('ctr_cns_int', '')}. "
                         f"계약기간 {item.get('ctr_pd_bgd', '')}~{item.get('ctr_pd_edd', '')}."
                     ).strip()
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 주요사항 구조화 조회 실패", rcept_no=rcept_no, report_nm=report_nm, error=str(e))
 
@@ -314,6 +318,8 @@ class DartClient:
 
             try:
                 data = await self._get_json("list.json", params)
+            except DartCircuitOpenError:
+                raise
             except Exception as e:
                 logger.error("DART API 호출 실패", page_no=page_no, error=str(e))
                 break

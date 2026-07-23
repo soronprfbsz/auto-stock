@@ -2,6 +2,7 @@ import pytest
 
 import app.external.dart.fundamentals as fundamentals_module
 from app.external.dart.fundamentals import DartFundamentalsClient, DartQuotaExceededError
+from app.external.dart.rate_limit import DartCircuitOpenError
 
 
 @pytest.mark.asyncio
@@ -208,3 +209,41 @@ async def test_get_json_wires_rate_limiter_success_and_failure(monkeypatch):
     assert spy.acquire_calls == 2
     assert spy.success_calls == 1
     assert spy.failure_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_statement_lines_propagates_circuit_open_without_ofs_fallback(monkeypatch):
+    """서킷 오픈은 '데이터 없음'으로 흡수되면 안 되고, OFS 재시도로도 넘어가면 안 된다."""
+    calls = []
+
+    async def fake_get_json(self, path, params):
+        calls.append(params["fs_div"])
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    with pytest.raises(DartCircuitOpenError):
+        await client.fetch_statement_lines("00126380", "2023", "11011")
+    assert calls == ["CFS"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_shares_outstanding_propagates_circuit_open(monkeypatch):
+    async def fake_get_json(self, path, params):
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    with pytest.raises(DartCircuitOpenError):
+        await client.fetch_shares_outstanding("00126380", "2023", "11011")
+
+
+@pytest.mark.asyncio
+async def test_fetch_dividend_propagates_circuit_open(monkeypatch):
+    async def fake_get_json(self, path, params):
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    with pytest.raises(DartCircuitOpenError):
+        await client.fetch_dividend("00126380", "2023", "11011")

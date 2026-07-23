@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.fundamental.models import FundamentalUniverse
+from app.external.dart.fundamentals import DartFundamentalsClient
 from app.external.dart.rate_limit import DartCircuitOpenError
 from app.worker.fundamental.static_universe import build_static_universe, rank_by_size
 from tests.worker.fundamental.conftest import LogRecorder
@@ -72,3 +73,49 @@ async def test_build_static_universe_aborts_on_circuit_open_without_looping_all_
     assert (await db_session.execute(select(FundamentalUniverse))).scalars().all() == []
     errors = [event for level, event, _ in recorder.events if level == "error"]
     assert any("서킷" in event or "차단" in event for event in errors)
+
+
+class _CircuitAfterThirdCompanyClient(DartFundamentalsClient):
+    """전송계층(_get_json)만 대체하고 fetch_statement_lines 는 실제 구현을 그대로 태운다.
+
+    fetch_statement_lines 가 서킷 오픈을 삼켜 빈 결과로 흘리면(회귀) 워커가
+    50개 종목을 전부 순회하게 된다 — 실제 클라이언트 메서드가 재전파하는지까지
+    검증하는 종단 테스트다(위 _CircuitOpenDart 테스트는 fetch_statement_lines
+    자체를 대역으로 바꿔치기해 클라이언트 내부 흡수 버그를 못 잡는다).
+    """
+
+    def __init__(self, corp_map: dict[str, str]) -> None:
+        super().__init__(api_key="k")
+        self._corp_map = corp_map
+        self.calls: list[str] = []
+        self._seen: set[str] = set()
+
+    async def fetch_corp_code_map(self) -> dict[str, str]:
+        return self._corp_map
+
+    async def _get_json(self, path: str, params: dict) -> dict:
+        corp_code = params["corp_code"]
+        self.calls.append(corp_code)
+        self._seen.add(corp_code)
+        if len(self._seen) >= 3:
+            raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+        return {
+            "status": "000",
+            "list": [
+                {"account_id": "ifrs-full_Revenue", "account_nm": "매출액", "sj_div": "IS", "thstrm_amount": "1000"},
+            ],
+        }
+
+
+@pytest.mark.asyncio
+async def test_build_static_universe_end_to_end_client_propagates_circuit_open(db_session):
+    """실제 DartFundamentalsClient.fetch_statement_lines 를 태워, 3번째 종목에서
+    서킷이 열리면 나머지 47개 종목을 돌지 않고 즉시 중단하는지 종단으로 검증한다."""
+    corp_map = {f"{i:06d}": f"C{i}" for i in range(50)}
+    dart = _CircuitAfterThirdCompanyClient(corp_map)
+
+    inserted = await build_static_universe(dart, db_session, base_year="2023", top_n=10, concurrency=1)
+
+    assert inserted == 0
+    assert len(dart.calls) <= 5  # 50종목 전부 돌면 안 됨 — 3번째 종목에서 즉시 중단
+    assert (await db_session.execute(select(FundamentalUniverse))).scalars().all() == []
