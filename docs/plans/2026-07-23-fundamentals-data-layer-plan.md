@@ -1510,3 +1510,206 @@ git commit -m "feat(fundamental): 백필 오케스트레이터 + 실행 문서"
 - **유니버스 operationalization**: spec 의 "KOSPI200+유동 KOSDAQ"를 **현재 시총 상위 300**으로 근사(엄밀 지수 멤버십 API 부재). 결과적으로 대형 KOSPI+대형 KOSDAQ 혼합. 엄밀 멤버십이 필요하면 후속.
 - **rcept_dt**: v1 은 보수적 공시 지연 기본값(사업보고서=다음해 4/1 등)으로 룩어헤드 안전측. 정교화(실제 공시일)는 후속.
 - **market 컬럼**: v1 best-effort(null 허용). 백테스트 필수 아님.
+
+---
+
+## ★ Controller Revision (2026-07-23) — DB 코드 패턴 정정 (Task 1/5/7/8 지배)
+
+실환경 점검에서 두 가지가 드러나, 아래가 위 태스크 본문의 상충 코드를 **대체(supersede)** 한다:
+
+1. **테스트 하니스는 SQLite 인메모리**(`tests/conftest.py`), 앱 전체에 **`on_conflict` 사용 0건**. → PostgreSQL 전용 `insert().on_conflict_*` 는 **금지**. 기존 `MarketIndexRepository`(`app/domains/market_index/repositories.py`)의 **이식 가능 select-후-update/insert** 패턴을 따른다(PG·SQLite 동일 동작).
+2. 리포지토리는 **클래스 기반**, `commit` 아닌 **`self.db.flush()`**(커밋은 워커/오케스트레이터가 배치 단위로). 각 도메인 테스트는 **자체 인메모리 픽스처로 자기 테이블만 생성**(market_index 테스트 선례).
+
+### 정정 A — Task 1 모델의 `created_at` 임포트
+모델 상단 import는 정확히: `from sqlalchemy import BigInteger, Boolean, DateTime, Float, String, UniqueConstraint, func` (계획 본문의 `__import__("sqlalchemy").DateTime` 축약 표기는 무시). 모든 `created_at` 은 `mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)`.
+
+### 정정 B — Task 5 리포지토리 (본문 코드 전체 대체)
+
+`backend/app/domains/fundamental/repositories.py`:
+
+```python
+"""fundamental 도메인 리포지토리: 이식 가능 멱등 upsert + point-in-time 조회.
+
+market_index 리포지토리와 동일하게 select-후-update/insert (PG·SQLite 동일 동작),
+커밋은 호출자(워커)가 담당하고 여기서는 flush 만 한다.
+"""
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.fundamental.models import (
+    Dividend,
+    FinancialStatement,
+    FundamentalRatio,
+    FundamentalUniverse,
+    PriceMonthly,
+)
+from app.external.dart.fundamentals import FinStmtLine, FundamentalFigures
+
+_RATIO_COLS = ("revenue", "operating_income", "net_income", "total_equity", "total_liabilities",
+               "operating_cash_flow", "shares_outstanding", "eps", "bps", "roe", "debt_ratio",
+               "operating_margin", "net_margin", "rcept_dt")
+_DIV_COLS = ("dps", "total_dividend", "payout_ratio", "rcept_dt")
+_PRICE_COLS = ("close", "open", "high", "low", "volume")
+
+
+class FundamentalRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def upsert_statement_lines(
+        self, stock_code: str, corp_code: str, bsns_year: str, reprt_code: str,
+        fs_div: str, rcept_no: str, rcept_dt: str, lines: list[FinStmtLine],
+    ) -> int:
+        """do-nothing 의미(원공시 우선): 신규 라인만 삽입, 삽입 건수 반환."""
+        if not lines:
+            return 0
+        result = await self.db.execute(
+            select(FinancialStatement.sj_div, FinancialStatement.account_id).where(
+                FinancialStatement.stock_code == stock_code,
+                FinancialStatement.bsns_year == bsns_year,
+                FinancialStatement.reprt_code == reprt_code,
+                FinancialStatement.fs_div == fs_div,
+            )
+        )
+        existing = {(sj, aid) for sj, aid in result.all()}
+        inserted = 0
+        for ln in lines:
+            if (ln.sj_div, ln.account_id) in existing:
+                continue
+            self.db.add(FinancialStatement(
+                stock_code=stock_code, corp_code=corp_code, bsns_year=bsns_year,
+                reprt_code=reprt_code, fs_div=fs_div, sj_div=ln.sj_div,
+                account_id=ln.account_id, account_nm=ln.account_nm,
+                thstrm_amount=ln.thstrm_amount, rcept_no=rcept_no, rcept_dt=rcept_dt,
+            ))
+            inserted += 1
+        await self.db.flush()
+        return inserted
+
+    async def upsert_fundamental_ratio(
+        self, stock_code: str, bsns_year: str, reprt_code: str, fs_div: str,
+        rcept_dt: str, figures: FundamentalFigures, shares: int | None, ratios: dict,
+    ) -> None:
+        values = {
+            "revenue": figures.revenue, "operating_income": figures.operating_income,
+            "net_income": figures.net_income, "total_equity": figures.total_equity,
+            "total_liabilities": figures.total_liabilities,
+            "operating_cash_flow": figures.operating_cash_flow,
+            "shares_outstanding": shares, "rcept_dt": rcept_dt, **ratios,
+        }
+        existing = (await self.db.execute(
+            select(FundamentalRatio).where(
+                FundamentalRatio.stock_code == stock_code,
+                FundamentalRatio.bsns_year == bsns_year,
+                FundamentalRatio.reprt_code == reprt_code,
+            )
+        )).scalar_one_or_none()
+        if existing is not None:
+            existing.fs_div = fs_div
+            for col in _RATIO_COLS:
+                setattr(existing, col, values.get(col))
+        else:
+            self.db.add(FundamentalRatio(
+                stock_code=stock_code, bsns_year=bsns_year, reprt_code=reprt_code,
+                fs_div=fs_div, **values,
+            ))
+        await self.db.flush()
+
+    async def upsert_dividend(self, stock_code: str, bsns_year: str, rcept_dt: str, dividend: dict) -> None:
+        existing = (await self.db.execute(
+            select(Dividend).where(Dividend.stock_code == stock_code, Dividend.bsns_year == bsns_year)
+        )).scalar_one_or_none()
+        payload = {"dps": dividend["dps"], "total_dividend": dividend["total_dividend"],
+                   "payout_ratio": dividend["payout_ratio"], "rcept_dt": rcept_dt}
+        if existing is not None:
+            for col in _DIV_COLS:
+                setattr(existing, col, payload[col])
+        else:
+            self.db.add(Dividend(stock_code=stock_code, bsns_year=bsns_year, **payload))
+        await self.db.flush()
+
+    async def upsert_monthly_prices(self, stock_code: str, bars: list) -> int:
+        """update-semantics upsert. 반영 건수(=유효 bar 수) 반환."""
+        rows = [b for b in bars if len(b.date) >= 6]
+        if not rows:
+            return 0
+        yms = {b.date[:6] for b in rows}
+        existing = {m.ym: m for m in (await self.db.execute(
+            select(PriceMonthly).where(PriceMonthly.stock_code == stock_code, PriceMonthly.ym.in_(yms))
+        )).scalars()}
+        for b in rows:
+            ym = b.date[:6]
+            vals = {"close": b.close_price, "open": b.open_price, "high": b.high_price,
+                    "low": b.low_price, "volume": b.volume}
+            row = existing.get(ym)
+            if row is not None:
+                for col in _PRICE_COLS:
+                    setattr(row, col, vals[col])
+            else:
+                self.db.add(PriceMonthly(stock_code=stock_code, ym=ym, **vals))
+        await self.db.flush()
+        return len(rows)
+
+    async def upsert_universe(self, entries: list[dict]) -> int:
+        """do-nothing 의미: 신규 stock_code 만 삽입, 삽입 건수 반환."""
+        if not entries:
+            return 0
+        codes = {e["stock_code"] for e in entries}
+        existing = {c for (c,) in (await self.db.execute(
+            select(FundamentalUniverse.stock_code).where(FundamentalUniverse.stock_code.in_(codes))
+        )).all()}
+        inserted = 0
+        for e in entries:
+            if e["stock_code"] in existing:
+                continue
+            self.db.add(FundamentalUniverse(**e))
+            inserted += 1
+        await self.db.flush()
+        return inserted
+
+    async def get_latest_ratio_asof(self, stock_code: str, asof: str, reprt_code: str = "11011") -> FundamentalRatio | None:
+        return (await self.db.execute(
+            select(FundamentalRatio).where(
+                FundamentalRatio.stock_code == stock_code,
+                FundamentalRatio.reprt_code == reprt_code,
+                FundamentalRatio.rcept_dt <= asof,
+            ).order_by(FundamentalRatio.rcept_dt.desc()).limit(1)
+        )).scalar_one_or_none()
+```
+
+### 정정 C — Task 5 테스트: 자체 픽스처 + 클래스 호출
+
+`tests/domains/fundamental/conftest.py` 신규 (market_index 테스트 선례):
+
+```python
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.common.database import Base
+from app.domains.fundamental.models import (
+    Dividend, FinancialStatement, FundamentalRatio, FundamentalUniverse, PriceMonthly,
+)
+
+
+@pytest_asyncio.fixture
+async def db_session():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=[
+            FinancialStatement.__table__, FundamentalRatio.__table__, Dividend.__table__,
+            PriceMonthly.__table__, FundamentalUniverse.__table__,
+        ]))
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+    await engine.dispose()
+```
+
+Task 5 테스트는 `repo.upsert_*(session, ...)` 대신 `r = FundamentalRepository(db_session); await r.upsert_*(...)` 로 호출. 나머지 단언은 그대로(멱등: 2회차 `upsert_statement_lines` == 0; point-in-time: `get_latest_ratio_asof` 경계).
+
+### 정정 D — Task 7/8 워커: 클래스 사용 + 커밋
+
+`backfill_one`/`backfill_universe`/`backfill_prices` 내부에서 `repo = FundamentalRepository(session)` 를 만들어 메서드 호출. 워커는 **한 종목 처리 후 `await session.commit()`** (배치 커밋, 장시간 트랜잭션 누수 방지 — [[trading-readonly-session-leak]]). Task 7/8 테스트의 fake dart/kis 는 그대로, 워커가 내부에서 `FundamentalRepository` 생성. 테스트는 `tests/domains/fundamental/conftest.py` 의 `db_session` 을 재사용하도록 `tests/worker/fundamental/` 에도 동일 픽스처를 두거나 `tests/conftest.py` 공용화(구현 시 택1, 5개 테이블 생성이 핵심).
+
+**이 정정 섹션이 Task 1/5/7/8 본문의 상충 코드보다 우선한다.**
