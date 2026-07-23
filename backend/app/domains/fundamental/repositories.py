@@ -217,6 +217,13 @@ class FundamentalRepository:
         await self.db.flush()
         return inserted
 
+    async def get_persisted_ratio_keys(self) -> set[tuple[str, str, str]]:
+        """이미 적재된 (stock_code, bsns_year, reprt_code) 전체 집합. 백필 재개 시 skip 판단용."""
+        result = await self.db.execute(
+            select(FundamentalRatio.stock_code, FundamentalRatio.bsns_year, FundamentalRatio.reprt_code)
+        )
+        return {(code, year, reprt) for code, year, reprt in result.all()}
+
     async def get_latest_ratio_asof(
         self, stock_code: str, asof: str, reprt_code: str = "11011"
     ) -> FundamentalRatio | None:

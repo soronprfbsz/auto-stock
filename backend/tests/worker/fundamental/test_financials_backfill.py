@@ -350,6 +350,33 @@ async def test_backfill_one_logs_skip_reason_distinguishing_no_data_from_api_fai
 
 
 @pytest.mark.asyncio
+async def test_backfill_universe_skips_already_persisted_units(db_session, monkeypatch):
+    """day2 재실행 시 day1 에 이미 적재된 유닛은 DART 호출 없이 skip 해야 할당량을 아끼고 수렴한다."""
+    monkeypatch.setattr("app.worker.fundamental.financials_backfill.REPRT_CODES", ["11011", "11012"])
+
+    # day1: 005930/2023/11011 을 미리 적재해둔다
+    ok = await backfill_one(_FakeDart(), db_session, "005930", "C1", "2023", "11011")
+    assert ok is True
+    await db_session.commit()
+
+    class _CountingDart(_FakeDart):
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str, str]] = []
+
+        async def fetch_statement_lines(self, corp_code, bsns_year, reprt_code):
+            self.calls.append((corp_code, bsns_year, reprt_code))
+            return await super().fetch_statement_lines(corp_code, bsns_year, reprt_code)
+
+    dart = _CountingDart()
+    universe = [{"stock_code": "005930", "corp_code": "C1"}]
+    completed = await backfill_universe(dart, db_session, universe, ["2023"], throttle_sec=0)
+
+    assert completed is True
+    assert ("C1", "2023", "11011") not in dart.calls  # 이미 적재된 유닛은 DART 호출 없이 skip
+    assert ("C1", "2023", "11012") in dart.calls  # 새 유닛은 정상 호출
+
+
+@pytest.mark.asyncio
 async def test_backfill_universe_aborts_immediately_on_dart_quota_exhaustion(db_session, monkeypatch):
     """한도 초과는 루프를 계속 태우지 않고 error 로그와 함께 전체 중단한다."""
     recorder = LogRecorder()

@@ -122,11 +122,21 @@ async def backfill_universe(
     단, DART 일일 호출 한도 초과(020/021)는 계속 돌아봐야 전부 실패하므로 즉시 전체 중단한다.
     반환값 False 는 호출자(main)가 이후 단계를 건너뛰고 중단 사실을 반영하라는 신호다 —
     그렇지 않으면 잘린 백필이 "완료"로 보고된다.
+
+    루프 진입 전 이미 적재된 (종목,연도,보고서) 를 한 번에 조회해두고, 해당 유닛은 DART 호출 없이
+    skip 한다 — 분할 실행(일일 한도로 2~3일에 나눠 진행) 시 다음 날 재실행이 전날 적재분을
+    재호출하지 않아야 할당량 안에서 전체 유니버스가 수렴한다.
     """
+    repo = FundamentalRepository(session)
+    already_persisted = await repo.get_persisted_ratio_keys()
+    skipped = 0
     persisted = 0
     for entry in universe:
         for year in years:
             for reprt_code in REPRT_CODES:
+                if (entry["stock_code"], year, reprt_code) in already_persisted:
+                    skipped += 1
+                    continue
                 try:
                     ok = await backfill_one(dart, session, entry["stock_code"], entry["corp_code"], year, reprt_code)
                     await session.commit()
@@ -153,5 +163,6 @@ async def backfill_universe(
                     )
                 await asyncio.sleep(throttle_sec)  # DART 예의상 스로틀
         logger.info("재무 백필 진행", stock_code=entry["stock_code"], persisted=persisted)
-    logger.info("재무 백필 완료", persisted=persisted, universe_size=len(universe))
+    logger.info("이미 적재됨 skip", skipped=skipped)
+    logger.info("재무 백필 완료", persisted=persisted, skipped=skipped, universe_size=len(universe))
     return True

@@ -18,6 +18,20 @@ async def test_upsert_statement_lines_idempotent(db_session):
 
 
 @pytest.mark.asyncio
+async def test_get_persisted_ratio_keys_returns_stored_units(db_session):
+    repo = FundamentalRepository(db_session)
+    ratios = {"roe": 0.1, "debt_ratio": None, "operating_margin": None, "net_margin": None, "eps": None, "bps": None}
+    await repo.upsert_fundamental_ratio(
+        "005930", "2023", "11011", "CFS", "20240315", FundamentalFigures(net_income=80, total_equity=800), 10, ratios
+    )
+    await repo.upsert_fundamental_ratio(
+        "000660", "2022", "11012", "CFS", "20230815", FundamentalFigures(net_income=80, total_equity=800), 10, ratios
+    )
+    keys = await repo.get_persisted_ratio_keys()
+    assert keys == {("005930", "2023", "11011"), ("000660", "2022", "11012")}
+
+
+@pytest.mark.asyncio
 async def test_get_latest_ratio_asof_respects_point_in_time(db_session):
     repo = FundamentalRepository(db_session)
     fig = FundamentalFigures(net_income=80, total_equity=800)
