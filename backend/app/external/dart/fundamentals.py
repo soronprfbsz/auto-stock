@@ -11,6 +11,7 @@ import structlog
 from pydantic import BaseModel
 
 from app.config import settings
+from app.external.dart.rate_limit import DartCircuitOpenError, dart_limiter
 
 logger = structlog.get_logger()
 
@@ -196,10 +197,17 @@ class DartFundamentalsClient:
         self._api_key = api_key or settings.dart_api_key
 
     async def _get_json(self, path: str, params: dict) -> dict:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(f"{DART_BASE_URL}/{path}", params={**params, "crtfc_key": self._api_key})
-            resp.raise_for_status()
-            return resp.json()
+        await dart_limiter.acquire()
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.get(f"{DART_BASE_URL}/{path}", params={**params, "crtfc_key": self._api_key})
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception:
+            dart_limiter.record_failure()
+            raise
+        dart_limiter.record_success()
+        return data
 
     @staticmethod
     def _raise_if_quota_exceeded(payload: dict, api: str) -> str:
@@ -222,6 +230,8 @@ class DartFundamentalsClient:
                     "fnlttSinglAcntAll.json",
                     {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div},
                 )
+            except DartCircuitOpenError:
+                raise
             except Exception as e:
                 logger.warning(
                     "DART 재무제표 조회 실패",
@@ -260,6 +270,8 @@ class DartFundamentalsClient:
                 "stockTotqySttus.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 주식총수 조회 실패", corp_code=corp_code, error=str(e))
             return None
@@ -279,6 +291,8 @@ class DartFundamentalsClient:
                 "alotMatter.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 배당 조회 실패", corp_code=corp_code, error=str(e))
             return empty
@@ -292,11 +306,17 @@ class DartFundamentalsClient:
     async def fetch_corp_code_map(self) -> dict[str, str]:
         if not self._api_key:
             return {}
+        await dart_limiter.acquire()
         try:
             async with httpx.AsyncClient(timeout=60) as client:
                 resp = await client.get(f"{DART_BASE_URL}/corpCode.xml", params={"crtfc_key": self._api_key})
                 resp.raise_for_status()
-            return parse_corp_code_zip(resp.content)
+            mapping = parse_corp_code_zip(resp.content)
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
+            dart_limiter.record_failure()
             logger.error("DART corpCode 조회 실패", error=str(e))
             return {}
+        dart_limiter.record_success()
+        return mapping

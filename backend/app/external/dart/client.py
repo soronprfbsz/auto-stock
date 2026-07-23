@@ -11,6 +11,7 @@ import structlog
 from app.config import settings
 from app.external.dart.extractor import extract_quant_hints
 from app.external.dart.models import DartDisclosure
+from app.external.dart.rate_limit import DartCircuitOpenError, dart_limiter
 
 logger = structlog.get_logger()
 
@@ -67,32 +68,51 @@ class DartClient:
         return best[:4000]
 
     async def _get_json(self, path: str, params: dict[str, str]) -> dict:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(f"{DART_BASE_URL}/{path}", params=params)
-            resp.raise_for_status()
-            return resp.json()
+        await dart_limiter.acquire()
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.get(f"{DART_BASE_URL}/{path}", params=params)
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception:
+            dart_limiter.record_failure()
+            raise
+        dart_limiter.record_success()
+        return data
 
     async def get_document_summary(self, rcept_no: str) -> str:
         """공시서류 원본 ZIP에서 실제 본문에 가까운 텍스트를 추출."""
         if not self._api_key:
             return ""
 
+        await dart_limiter.acquire()
         try:
             async with httpx.AsyncClient(timeout=20) as client:
                 resp = await client.get(
                     f"{DART_BASE_URL}/document.xml",
                     params={"crtfc_key": self._api_key, "rcept_no": rcept_no},
                 )
-                if resp.status_code != 200 or len(resp.content) < 100:
+                if resp.status_code != 200:
                     logger.warning(
                         "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
                     )
+                    dart_limiter.record_failure()
                     return ""
+                if len(resp.content) < 100:
+                    # 200 인데 본문이 짧음 = 이 rcept_no 엔 다운로드 가능한 원문이 없다는
+                    # 데이터 상태다(전송 실패 아님) — record_failure() 로 세면 안 된다.
+                    logger.warning(
+                        "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
+                    )
+                    dart_limiter.record_success()
+                    return ""
+            dart_limiter.record_success()
             text = self._extract_best_document_text(resp.content)
             if not text:
                 logger.warning("DART 본문 추출 후보 없음", rcept_no=rcept_no)
             return text
         except Exception as e:
+            dart_limiter.record_failure()
             logger.warning("공시 본문 추출 실패", rcept_no=rcept_no, error=str(e))
             return ""
 
@@ -153,6 +173,8 @@ class DartClient:
                             "reprt_code": report_code,
                         },
                     )
+                except DartCircuitOpenError:
+                    raise
                 except Exception as e:
                     logger.warning(
                         "DART 매출 조회 실패", corp_code=corp_code, year=year, report_code=report_code, error=str(e)
@@ -250,6 +272,8 @@ class DartClient:
                         f"계약목적 {item.get('ctr_pp', '')}. 계약체결기관 {item.get('ctr_cns_int', '')}. "
                         f"계약기간 {item.get('ctr_pd_bgd', '')}~{item.get('ctr_pd_edd', '')}."
                     ).strip()
+        except DartCircuitOpenError:
+            raise
         except Exception as e:
             logger.warning("DART 주요사항 구조화 조회 실패", rcept_no=rcept_no, report_nm=report_nm, error=str(e))
 
@@ -302,6 +326,8 @@ class DartClient:
 
             try:
                 data = await self._get_json("list.json", params)
+            except DartCircuitOpenError:
+                raise
             except Exception as e:
                 logger.error("DART API 호출 실패", page_no=page_no, error=str(e))
                 break

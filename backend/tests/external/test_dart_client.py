@@ -3,7 +3,9 @@ import zipfile
 
 import pytest
 
+import app.external.dart.client as client_module
 from app.external.dart.client import DartClient
+from app.external.dart.rate_limit import DartCircuitOpenError
 
 
 def _make_zip(files: dict[str, str]) -> bytes:
@@ -87,3 +89,70 @@ def test_build_earnings_summary_uses_turnaround_hint():
     )
 
     assert "흑자전환" in summary
+
+
+class _SpyLimiter:
+    """dart_limiter 대역 — get_document_summary 가 성공/실패 중 무엇을 기록하는지 증명."""
+
+    def __init__(self) -> None:
+        self.acquire_calls = 0
+        self.success_calls = 0
+        self.failure_calls = 0
+
+    async def acquire(self) -> None:
+        self.acquire_calls += 1
+
+    def record_success(self) -> None:
+        self.success_calls += 1
+
+    def record_failure(self) -> None:
+        self.failure_calls += 1
+
+
+@pytest.mark.asyncio
+async def test_get_document_summary_short_200_body_is_not_counted_as_transport_failure(monkeypatch):
+    """200 + 짧은 본문("이 rcept_no 엔 다운로드 가능한 원문 없음")은 데이터 상태지 전송
+    실패가 아니다. record_failure() 로 세면 같은 싱글턴을 공유하는 free_issue/swing
+    스캔의 서킷을 부당하게 열 수 있다."""
+    spy = _SpyLimiter()
+    monkeypatch.setattr(client_module, "dart_limiter", spy)
+
+    class _FakeResponse:
+        status_code = 200
+        content = b"short"  # 100바이트 미만
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args) -> bool:
+            return False
+
+        async def get(self, url, params=None):
+            return _FakeResponse()
+
+    monkeypatch.setattr(client_module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    client = DartClient(api_key="test")
+    result = await client.get_document_summary("20260407000001")
+
+    assert result == ""
+    assert spy.failure_calls == 0
+    assert spy.success_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_search_disclosures_propagates_circuit_open(monkeypatch):
+    """서킷 오픈은 '검색 결과 없음([])'으로 흡수되면 안 된다."""
+    client = DartClient(api_key="test")
+
+    async def fake_get_json(self, path, params):
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+    monkeypatch.setattr(DartClient, "_get_json", fake_get_json)
+
+    with pytest.raises(DartCircuitOpenError):
+        await client.search_disclosures(bgn_de="20260101")
