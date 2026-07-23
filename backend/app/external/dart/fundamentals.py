@@ -180,6 +180,7 @@ class DartFundamentalsClient:
                     "fnlttSinglAcntAll.json",
                     {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div},
                 )
+                lines = parse_statement_lines(payload)
             except Exception as e:
                 logger.warning(
                     "DART 재무제표 조회 실패",
@@ -190,7 +191,6 @@ class DartFundamentalsClient:
                     error=str(e),
                 )
                 continue
-            lines = parse_statement_lines(payload)
             if lines:
                 return lines, fs_div
         return [], ""
@@ -203,10 +203,10 @@ class DartFundamentalsClient:
                 "stockTotqySttus.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+            return parse_shares_outstanding(payload)
         except Exception as e:
             logger.warning("DART 주식총수 조회 실패", corp_code=corp_code, error=str(e))
             return None
-        return parse_shares_outstanding(payload)
 
     async def fetch_dividend(self, corp_code: str, bsns_year: str, reprt_code: str) -> dict:
         if not self._api_key:
@@ -216,10 +216,10 @@ class DartFundamentalsClient:
                 "alotMatter.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
+            return parse_dividend(payload)
         except Exception as e:
             logger.warning("DART 배당 조회 실패", corp_code=corp_code, error=str(e))
             return {"dps": None, "total_dividend": None, "payout_ratio": None}
-        return parse_dividend(payload)
 
     async def fetch_corp_code_map(self) -> dict[str, str]:
         if not self._api_key:
