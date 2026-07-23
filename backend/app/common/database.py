@@ -21,6 +21,7 @@ def import_models() -> None:
     """모든 SQLAlchemy 모델 import (Alembic autogenerate용)"""
     import app.domains.ai_log.models  # noqa: F401
     import app.domains.disclosure.models  # noqa: F401
+    import app.domains.fundamental.models  # noqa: F401
     import app.domains.market_index.models  # noqa: F401
     import app.domains.portfolio.models  # noqa: F401
     import app.domains.scan_detail.models  # noqa: F401
