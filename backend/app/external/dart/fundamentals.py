@@ -1,4 +1,4 @@
-"""DART 재무제표·주식총수·배당·corpCode 순수 파서 (네트워크 없음)."""
+"""DART 재무제표·주식총수·배당·corpCode 파서 (순수) + 클라이언트 (I/O)."""
 
 import io
 import math
@@ -6,7 +6,15 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
+import httpx
+import structlog
 from pydantic import BaseModel
+
+from app.config import settings
+
+logger = structlog.get_logger()
+
+DART_BASE_URL = "https://opendart.fss.or.kr/api"
 
 
 class FinStmtLine(BaseModel):
@@ -147,3 +155,80 @@ def parse_corp_code_zip(content: bytes) -> dict[str, str]:
         if re.fullmatch(r"\d{6}", stock_code) and corp_code:
             mapping[stock_code] = corp_code
     return mapping
+
+
+class DartFundamentalsClient:
+    """DART 재무제표·주식총수·배당·corpCode 수집 (I/O)."""
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = api_key or settings.dart_api_key
+
+    async def _get_json(self, path: str, params: dict) -> dict:
+        async with httpx.AsyncClient(timeout=20) as client:
+            resp = await client.get(f"{DART_BASE_URL}/{path}", params={**params, "crtfc_key": self._api_key})
+            resp.raise_for_status()
+            return resp.json()
+
+    async def fetch_statement_lines(
+        self, corp_code: str, bsns_year: str, reprt_code: str
+    ) -> tuple[list[FinStmtLine], str]:
+        if not self._api_key:
+            return [], ""
+        for fs_div in ("CFS", "OFS"):
+            try:
+                payload = await self._get_json(
+                    "fnlttSinglAcntAll.json",
+                    {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div},
+                )
+            except Exception as e:
+                logger.warning(
+                    "DART 재무제표 조회 실패",
+                    corp_code=corp_code,
+                    bsns_year=bsns_year,
+                    reprt_code=reprt_code,
+                    fs_div=fs_div,
+                    error=str(e),
+                )
+                continue
+            lines = parse_statement_lines(payload)
+            if lines:
+                return lines, fs_div
+        return [], ""
+
+    async def fetch_shares_outstanding(self, corp_code: str, bsns_year: str, reprt_code: str) -> int | None:
+        if not self._api_key:
+            return None
+        try:
+            payload = await self._get_json(
+                "stockTotqySttus.json",
+                {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
+            )
+        except Exception as e:
+            logger.warning("DART 주식총수 조회 실패", corp_code=corp_code, error=str(e))
+            return None
+        return parse_shares_outstanding(payload)
+
+    async def fetch_dividend(self, corp_code: str, bsns_year: str, reprt_code: str) -> dict:
+        if not self._api_key:
+            return {"dps": None, "total_dividend": None, "payout_ratio": None}
+        try:
+            payload = await self._get_json(
+                "alotMatter.json",
+                {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
+            )
+        except Exception as e:
+            logger.warning("DART 배당 조회 실패", corp_code=corp_code, error=str(e))
+            return {"dps": None, "total_dividend": None, "payout_ratio": None}
+        return parse_dividend(payload)
+
+    async def fetch_corp_code_map(self) -> dict[str, str]:
+        if not self._api_key:
+            return {}
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                resp = await client.get(f"{DART_BASE_URL}/corpCode.xml", params={"crtfc_key": self._api_key})
+                resp.raise_for_status()
+            return parse_corp_code_zip(resp.content)
+        except Exception as e:
+            logger.error("DART corpCode 조회 실패", error=str(e))
+            return {}
