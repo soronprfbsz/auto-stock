@@ -1,6 +1,8 @@
 import io
 import zipfile
 
+import pytest
+
 from app.external.dart.fundamentals import (
     FundamentalFigures,
     _to_int,
@@ -207,6 +209,27 @@ def test_parse_dividend_ignores_preferred_stock_rows():
     assert d["dps"] == 500
     assert d["payout_ratio"] == 30.5
     assert d["total_dividend"] == 5_000
+
+
+@pytest.mark.parametrize("placeholder", ["", "-", "—"])
+def test_parse_dividend_accepts_placeholder_stock_knd(placeholder):
+    """DART 는 집계행 stock_knd 에 자리표시자 대시를 채우기도 한다.
+
+    이를 실제(비보통주) 종류로 오인해 걸러내면 total_dividend/payout_ratio 가 통째로 유실된다
+    — 미표기("")와 동일하게 "수용"으로 취급해야 한다.
+    """
+    payload = {
+        "status": "000",
+        "list": [
+            {"stock_knd": placeholder, "se": "주당 현금배당금(원)", "thstrm": "500"},
+            {"stock_knd": placeholder, "se": "현금배당금총액(백만원)", "thstrm": "5,000"},
+            {"stock_knd": placeholder, "se": "현금배당성향(%)", "thstrm": "30.5"},
+        ],
+    }
+    d = parse_dividend(payload)
+    assert d["dps"] == 500
+    assert d["total_dividend"] == 5_000
+    assert d["payout_ratio"] == 30.5
 
 
 def test_to_int_non_finite_returns_none():

@@ -118,3 +118,24 @@ async def test_fetch_statement_lines_surfaces_no_data_status(monkeypatch):
 
     monkeypatch.setattr(DartFundamentalsClient, "_get_json", boom)
     assert (await client.fetch_statement_lines("00126380", "2023", "11011")) == ([], "", "")
+
+
+@pytest.mark.asyncio
+async def test_fetch_statement_lines_does_not_leak_stale_status_when_later_attempt_errors(monkeypatch):
+    """CFS 가 013(보고서없음)을 관측한 뒤 OFS 호출이 네트워크 오류로 실패하면,
+    최종 status 는 CFS 의 013 을 그대로 물려받으면 안 된다 — OFS 자체 실패가
+    "보고서 없음(status=013)"으로 오분류돼 스킵 로그가 원인을 오도한다."""
+    calls = []
+
+    async def fake_get_json(self, path, params):
+        calls.append(params["fs_div"])
+        if params["fs_div"] == "CFS":
+            return {"status": "013", "message": "조회된 데이타가 없습니다."}
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    lines, fs_div, status = await client.fetch_statement_lines("00126380", "2023", "11011")
+    assert calls == ["CFS", "OFS"]
+    assert lines == []
+    assert status != "013"

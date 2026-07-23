@@ -126,7 +126,8 @@ async def test_backfill_universe_isolates_failures_and_persists_successes(db_ses
         {"stock_code": "999999", "corp_code": "FAIL"},
         {"stock_code": "005930", "corp_code": "C1"},
     ]
-    await backfill_universe(_MixedDart(), db_session, universe, ["2023"], throttle_sec=0)
+    completed = await backfill_universe(_MixedDart(), db_session, universe, ["2023"], throttle_sec=0)
+    assert completed is True  # 개별 종목 실패는 흡수하고 정상 완료로 보고해야 한다
 
     failed = (
         (await db_session.execute(select(FundamentalRatio).where(FundamentalRatio.stock_code == "999999")))
@@ -361,7 +362,8 @@ async def test_backfill_universe_aborts_immediately_on_dart_quota_exhaustion(db_
             raise DartQuotaExceededError("fnlttSinglAcntAll status=020")
 
     universe = [{"stock_code": "000001", "corp_code": "C1"}, {"stock_code": "000002", "corp_code": "C2"}]
-    await backfill_universe(_QuotaDart(), db_session, universe, ["2022", "2023"], throttle_sec=0)
+    completed = await backfill_universe(_QuotaDart(), db_session, universe, ["2022", "2023"], throttle_sec=0)
 
     assert len(calls) == 1  # 첫 한도 초과에서 즉시 중단 (2종목×2연도×4보고서=16회가 아님)
     assert [event for level, event, _ in recorder.events if level == "error"] == ["DART 호출 한도 초과 — 백필 중단"]
+    assert completed is False  # 호출자(main)가 후속 단계를 건너뛰도록 신호해야 한다

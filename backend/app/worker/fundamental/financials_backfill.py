@@ -113,13 +113,15 @@ async def backfill_universe(
     universe: list[dict],
     years: list[str],
     throttle_sec: float = 0.1,
-) -> None:
-    """유니버스 × 연도 × 보고서 전수 백필.
+) -> bool:
+    """유니버스 × 연도 × 보고서 전수 백필. 정상 완료 시 True, DART 한도 초과로 조기 중단 시 False.
 
     (종목,연도,보고서) 단위마다 성공 시 커밋, 실패 시 롤백 후 경고 로그만 남기고 계속한다.
     롤백 없이 넘어가면 flush 실패로 세션 트랜잭션이 오염돼 이후 모든 종목이 연쇄 실패한다.
 
     단, DART 일일 호출 한도 초과(020/021)는 계속 돌아봐야 전부 실패하므로 즉시 전체 중단한다.
+    반환값 False 는 호출자(main)가 이후 단계를 건너뛰고 중단 사실을 반영하라는 신호다 —
+    그렇지 않으면 잘린 백필이 "완료"로 보고된다.
     """
     persisted = 0
     for entry in universe:
@@ -139,7 +141,7 @@ async def backfill_universe(
                         persisted=persisted,
                         error=str(e),
                     )
-                    return
+                    return False
                 except Exception as e:
                     await session.rollback()
                     logger.warning(
@@ -152,3 +154,4 @@ async def backfill_universe(
                 await asyncio.sleep(throttle_sec)  # DART 예의상 스로틀
         logger.info("재무 백필 진행", stock_code=entry["stock_code"], persisted=persisted)
     logger.info("재무 백필 완료", persisted=persisted, universe_size=len(universe))
+    return True

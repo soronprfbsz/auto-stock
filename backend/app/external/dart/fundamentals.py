@@ -157,9 +157,11 @@ def parse_dividend(payload: dict) -> dict:
     if payload.get("status") != "000":
         return out
     for item in payload.get("list", []):
-        # 우선주 행이 뒤에 오면 보통주 DPS 를 덮어쓴다 → 보통주(또는 종류 미표기)만 채택
+        # 우선주 행이 뒤에 오면 보통주 DPS 를 덮어쓴다 → 보통주(또는 종류 미표기)만 채택.
+        # DART 는 집계행에 자리표시자 대시(-, —)를 채우기도 하는데, 이를 실제 우선주로
+        # 오인하면 total_dividend/payout_ratio 가 통째로 유실된다 → 미표기와 동일 취급.
         stock_knd = (item.get("stock_knd") or "").strip()
-        if stock_knd and "보통주" not in stock_knd:
+        if stock_knd not in ("", "-", "—") and "보통주" not in stock_knd:
             continue
         se = (item.get("se") or "").replace(" ", "")
         val = item.get("thstrm")
@@ -229,6 +231,9 @@ class DartFundamentalsClient:
                     fs_div=fs_div,
                     error=str(e),
                 )
+                # 이전 fs_div 시도의 status(예: 013=보고서없음)가 여기 남아있으면,
+                # 이번 시도가 네트워크 오류로 실패했는데도 "보고서 없음"으로 오분류된다.
+                last_status = ""
                 continue
             last_status = self._raise_if_quota_exceeded(payload, "fnlttSinglAcntAll")
             try:

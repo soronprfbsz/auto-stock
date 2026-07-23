@@ -50,12 +50,16 @@ async def main(top_n: int = 300, start_year: int = 2015) -> None:
                 ).scalars()
             ]
             logger.info("② 재무·배당 백필 시작", universe=len(universe), years=years)
-            await backfill_universe(dart, session, universe, years)
+            completed = await backfill_universe(dart, session, universe, years)
 
-            logger.info("③ 월봉 가격 백필 시작", start=start_date, end=end_date)
-            await backfill_prices(kis, session, universe, start_date, end_date)
+            if completed:
+                logger.info("③ 월봉 가격 백필 시작", start=start_date, end=end_date)
+                await backfill_prices(kis, session, universe, start_date, end_date)
 
-        logger.info("백필 완료", universe=len(universe))
+        if completed:
+            logger.info("백필 완료", universe=len(universe))
+        else:
+            logger.error("백필 중단 — DART 한도 초과", universe=len(universe))
     finally:
         await redis_client.aclose()
         await engine.dispose()
