@@ -1,6 +1,7 @@
 """DART 재무제표·주식총수·배당·corpCode 순수 파서 (네트워크 없음)."""
 
 import io
+import math
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -42,9 +43,12 @@ def _to_int(raw: object) -> int | None:
     if not s or s in ("-", "—"):
         return None
     try:
-        return int(float(s))
+        f = float(s)
     except ValueError:
         return None
+    if not math.isfinite(f):
+        return None
+    return int(f)
 
 
 def _to_float(raw: object) -> float | None:

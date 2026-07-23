@@ -3,6 +3,7 @@ import zipfile
 
 from app.external.dart.fundamentals import (
     FundamentalFigures,
+    _to_int,
     compute_ratios,
     extract_figures,
     parse_corp_code_zip,
@@ -120,6 +121,13 @@ def test_parse_dividend():
     assert d["dps"] == 500
     assert d["total_dividend"] == 5_000
     assert d["payout_ratio"] == 30.5
+
+
+def test_to_int_non_finite_returns_none():
+    assert _to_int("inf") is None
+    assert _to_int("Infinity") is None
+    assert _to_int("-inf") is None
+    assert _to_int("1e400") is None
 
 
 def test_parse_corp_code_zip_listed_only():
