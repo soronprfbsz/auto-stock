@@ -151,6 +151,48 @@ class KisDomesticStock:
             cursor_end = prev
         return sorted(merged.values(), key=lambda d: d.date)
 
+    async def get_monthly_prices(self, stock_code: str, start_date: str, end_date: str) -> list[DailyPrice]:
+        """월봉(수정주가) 조회. start/end: YYYYMMDD. 100건/호출, 상한 없이 페이지네이션.
+
+        get_daily_price_range 와 달리 2년 상한이 없고 period=M·수정주가를 쓴다
+        (라이브용 get_daily_price_range 는 변경하지 않음).
+
+        fid_org_adj_prc="0"(수정주가)는 KIS 문서상 관례를 따른 잠정값 — 삼성전자
+        액면분할(2018-05, 50:1) 전후 연속성 실측은 라이브 KIS 키가 있는 서버 환경에서
+        확인 후 확정 필요(현재 워크트리는 KIS 키 미설정으로 실측 불가, 배포 전 1회 검증 대기).
+        """
+        from datetime import datetime, timedelta
+
+        merged: dict[str, DailyPrice] = {}
+        cursor_end = end_date
+        for _ in range(60):  # 월봉 60페이지 = 6000개월 안전장치
+            params = {
+                "fid_cond_mrkt_div_code": "J",
+                "fid_input_iscd": stock_code,
+                "fid_input_date_1": start_date,
+                "fid_input_date_2": cursor_end,
+                "fid_period_div_code": "M",
+                "fid_org_adj_prc": "0",  # 서버 환경 실측 후 확정 (docstring 참고)
+            }
+            data = await self._client.get(API_PATHS["daily_itemchartprice"], "daily_itemchartprice", params=params)
+            items = [i for i in data.get("output2", []) if i.get("stck_bsop_date")]
+            if not items:
+                break
+            for item in items:
+                merged[item["stck_bsop_date"]] = DailyPrice(
+                    date=item.get("stck_bsop_date", ""),
+                    close_price=int(item.get("stck_clpr", 0) or 0),
+                    open_price=int(item.get("stck_oprc", 0) or 0),
+                    high_price=int(item.get("stck_hgpr", 0) or 0),
+                    low_price=int(item.get("stck_lwpr", 0) or 0),
+                    volume=int(item.get("acml_vol", 0) or 0),
+                )
+            earliest = min(item["stck_bsop_date"] for item in items)
+            if earliest <= start_date or len(items) < 100:
+                break
+            cursor_end = (datetime.strptime(earliest, "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
+        return sorted(merged.values(), key=lambda d: d.date)
+
     async def get_minute_chart(self, stock_code: str, start_time: str = "160000") -> list[MinutePrice]:
         """분봉 조회 (당일 데이터만 제공)
 
