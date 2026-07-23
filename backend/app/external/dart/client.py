@@ -92,11 +92,19 @@ class DartClient:
                     f"{DART_BASE_URL}/document.xml",
                     params={"crtfc_key": self._api_key, "rcept_no": rcept_no},
                 )
-                if resp.status_code != 200 or len(resp.content) < 100:
+                if resp.status_code != 200:
                     logger.warning(
                         "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
                     )
                     dart_limiter.record_failure()
+                    return ""
+                if len(resp.content) < 100:
+                    # 200 인데 본문이 짧음 = 이 rcept_no 엔 다운로드 가능한 원문이 없다는
+                    # 데이터 상태다(전송 실패 아님) — record_failure() 로 세면 안 된다.
+                    logger.warning(
+                        "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
+                    )
+                    dart_limiter.record_success()
                     return ""
             dart_limiter.record_success()
             text = self._extract_best_document_text(resp.content)

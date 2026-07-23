@@ -20,7 +20,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.fundamental.repositories import FundamentalRepository
-from app.external.dart.fundamentals import DartFundamentalsClient, extract_figures
+from app.external.dart.fundamentals import DartFundamentalsClient, DartQuotaExceededError, extract_figures
 from app.external.dart.rate_limit import DartCircuitOpenError
 
 logger = structlog.get_logger()
@@ -80,14 +80,14 @@ async def build_static_universe(
     sizes: dict[str, int] = {}
     names: dict[str, str] = {}
     prev_year = str(int(base_year) - 1)
-    circuit_open = False
+    abort = False
 
     async def _size(code: str, corp_code: str) -> None:
-        nonlocal circuit_open
-        if circuit_open:
+        nonlocal abort
+        if abort:
             return
         async with sem:
-            if circuit_open:
+            if abort:
                 return
             try:
                 lines, _, _ = await dart.fetch_statement_lines(corp_code, base_year, REPRT_CODE_ANNUAL)
@@ -104,9 +104,11 @@ async def build_static_universe(
                 if size is None or size <= 0:
                     return
                 sizes[code] = size
-            except DartCircuitOpenError:
-                # DART 가 IP 차단됐다고 판단 — 나머지 종목을 계속 두드리면 안 된다.
-                circuit_open = True
+            except (DartCircuitOpenError, DartQuotaExceededError):
+                # DART 가 IP 차단됐거나(서킷) 일일 호출 한도를 소진했다(한도초과, HTTP 200
+                # 이라 record_success() 가 돌아 서킷은 안 열림) — 어느 쪽이든 나머지 종목을
+                # 계속 두드리면 안 된다.
+                abort = True
                 raise
             except Exception as e:
                 logger.debug("규모 조회 실패", stock_code=code, error=str(e))
@@ -115,6 +117,9 @@ async def build_static_universe(
         await asyncio.gather(*(_size(code, corp_code) for code, corp_code in corp_map.items()))
     except DartCircuitOpenError:
         logger.error("DART 서킷 오픈 — IP 차단 의심, 유니버스 스캔 중단(미적재)")
+        return 0
+    except DartQuotaExceededError:
+        logger.error("DART 호출 한도 초과 — 유니버스 스캔 중단(미적재)")
         return 0
 
     success_rate = len(sizes) / len(corp_map)

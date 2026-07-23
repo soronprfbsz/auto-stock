@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app.domains.fundamental.models import FundamentalUniverse
-from app.external.dart.fundamentals import DartFundamentalsClient
+from app.external.dart.fundamentals import DartFundamentalsClient, DartQuotaExceededError, FinStmtLine
 from app.external.dart.rate_limit import DartCircuitOpenError
 from app.worker.fundamental.static_universe import build_static_universe, rank_by_size
 from tests.worker.fundamental.conftest import LogRecorder
@@ -113,6 +113,45 @@ async def test_build_static_universe_end_to_end_client_propagates_circuit_open(d
     서킷이 열리면 나머지 47개 종목을 돌지 않고 즉시 중단하는지 종단으로 검증한다."""
     corp_map = {f"{i:06d}": f"C{i}" for i in range(50)}
     dart = _CircuitAfterThirdCompanyClient(corp_map)
+
+    inserted = await build_static_universe(dart, db_session, base_year="2023", top_n=10, concurrency=1)
+
+    assert inserted == 0
+    assert len(dart.calls) <= 5  # 50종목 전부 돌면 안 됨 — 3번째 종목에서 즉시 중단
+    assert (await db_session.execute(select(FundamentalUniverse))).scalars().all() == []
+
+
+class _QuotaExceededOnThirdCompanyDart:
+    """3번째 종목의 fetch_statement_lines 에서 DartQuotaExceededError 를 던지는 fake.
+
+    DART 는 한도초과에도 HTTP 200 을 반환해 record_success() 가 돌고 서킷은 절대
+    열리지 않는다 — 이 예외를 일반 except Exception 이 흡수하면 나머지 47종목을
+    전부 두드리게 된다(2026-07-23 사고 재현).
+    """
+
+    def __init__(self, corp_map: dict[str, str]) -> None:
+        self._corp_map = corp_map
+        self.calls: list[str] = []
+
+    async def fetch_corp_code_map(self) -> dict[str, str]:
+        return self._corp_map
+
+    async def fetch_statement_lines(self, corp_code, bsns_year, reprt_code):
+        self.calls.append(corp_code)
+        if len(self.calls) == 3:
+            raise DartQuotaExceededError("사용한도를 초과하였습니다.")
+        return (
+            [FinStmtLine(account_id="rev", account_nm="매출액", sj_div="IS", thstrm_amount=1000)],
+            "CFS",
+            "000",
+        )
+
+
+@pytest.mark.asyncio
+async def test_build_static_universe_aborts_on_quota_exceeded_without_looping_all_companies(db_session):
+    """DartQuotaExceededError 도 DartCircuitOpenError 와 동일하게 즉시 전체 빌드를 중단해야 한다."""
+    corp_map = {f"{i:06d}": f"C{i}" for i in range(50)}
+    dart = _QuotaExceededOnThirdCompanyDart(corp_map)
 
     inserted = await build_static_universe(dart, db_session, base_year="2023", top_n=10, concurrency=1)
 
