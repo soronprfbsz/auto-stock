@@ -54,3 +54,11 @@ async def test_get_monthly_prices_paginates_beyond_100():
     bars = await svc.get_monthly_prices("005930", "20150101", "20240101")
     assert len(fake.calls) == 2  # 페이지네이션 발생
     assert bars == sorted(bars, key=lambda b: b.date)
+
+    # 커서 계산 고정: 다음 페이지는 1페이지 최소일 - 1일부터 조회한다.
+    # (하루를 더 빼면 그 달이 통째로 유실되고, 빼지 않으면 경계 달이 두 페이지에 중복돼
+    #  upsert_monthly_prices 의 ym 중복 처리에 의존하게 된다.)
+    earliest_page1 = min(item["stck_bsop_date"] for item in page1["output2"])
+    assert earliest_page1 == "20150128"
+    assert fake.calls[1]["fid_input_date_2"] == "20150127"
+    assert fake.calls[1]["fid_input_date_1"] == "20150101"  # 시작일은 고정

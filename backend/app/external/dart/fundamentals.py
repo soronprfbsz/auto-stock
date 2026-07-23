@@ -22,6 +22,16 @@ class FinStmtLine(BaseModel):
     account_nm: str
     sj_div: str
     thstrm_amount: int | None
+    rcept_no: str = ""
+
+
+class DartQuotaExceededError(RuntimeError):
+    """DART 일일 호출 한도 초과(status 020/021). 백필 전체를 즉시 중단시킨다."""
+
+
+# 020=사용한도 초과, 021=조회 가능 회수 초과. 이 상태를 "데이터 없음"으로 흘리면
+# 잘린 백필이 성공처럼 보인다.
+DART_QUOTA_STATUSES = frozenset({"020", "021"})
 
 
 class FundamentalFigures(BaseModel):
@@ -71,17 +81,33 @@ def _to_float(raw: object) -> float | None:
         return None
 
 
+def _account_key(item: dict, index: int) -> str:
+    """(sj_div, account_id) 유니크 키로 쓸 계정 식별자.
+
+    DART 는 비표준 계정에 '-표준계정코드 미사용-' 리터럴을 채워 넣는다(빈값이 아니다).
+    그대로 쓰면 한 보고서의 모든 비표준 계정이 같은 키로 뭉개져 원천 라인이 유실되므로,
+    account_nm + ord(계정 정렬 순서)로 보고서 내 결정적 키를 합성한다(멱등성 유지).
+    """
+    account_id = (item.get("account_id") or "").strip()
+    if account_id and not account_id.startswith("-"):
+        return account_id
+    account_nm = item.get("account_nm", "")
+    ordinal = str(item.get("ord") or "").strip() or str(index)
+    return f"{account_nm[:90]}#{ordinal}"  # account_id 컬럼은 100자 상한, account_nm 은 200자까지
+
+
 def parse_statement_lines(payload: dict) -> list[FinStmtLine]:
     if payload.get("status") != "000":
         return []
     lines: list[FinStmtLine] = []
-    for item in payload.get("list", []):
+    for index, item in enumerate(payload.get("list", [])):
         lines.append(
             FinStmtLine(
-                account_id=item.get("account_id") or item.get("account_nm", ""),
+                account_id=_account_key(item, index),
                 account_nm=item.get("account_nm", ""),
                 sj_div=item.get("sj_div", ""),
                 thstrm_amount=_to_int(item.get("thstrm_amount")),
+                rcept_no=(item.get("rcept_no") or "").strip(),
             )
         )
     return lines
@@ -131,6 +157,10 @@ def parse_dividend(payload: dict) -> dict:
     if payload.get("status") != "000":
         return out
     for item in payload.get("list", []):
+        # 우선주 행이 뒤에 오면 보통주 DPS 를 덮어쓴다 → 보통주(또는 종류 미표기)만 채택
+        stock_knd = (item.get("stock_knd") or "").strip()
+        if stock_knd and "보통주" not in stock_knd:
+            continue
         se = (item.get("se") or "").replace(" ", "")
         val = item.get("thstrm")
         if "주당현금배당금" in se:
@@ -169,18 +199,27 @@ class DartFundamentalsClient:
             resp.raise_for_status()
             return resp.json()
 
+    @staticmethod
+    def _raise_if_quota_exceeded(payload: dict, api: str) -> str:
+        """DART status 를 반환하고, 한도 초과(020/021)면 예외로 승격한다."""
+        status = str(payload.get("status") or "")
+        if status in DART_QUOTA_STATUSES:
+            raise DartQuotaExceededError(f"{api} status={status} message={payload.get('message', '')}")
+        return status
+
     async def fetch_statement_lines(
         self, corp_code: str, bsns_year: str, reprt_code: str
-    ) -> tuple[list[FinStmtLine], str]:
+    ) -> tuple[list[FinStmtLine], str, str]:
+        """(lines, fs_div, status). status 는 마지막으로 관측한 DART status('' = 호출 자체 실패)."""
         if not self._api_key:
-            return [], ""
+            return [], "", ""
+        last_status = ""
         for fs_div in ("CFS", "OFS"):
             try:
                 payload = await self._get_json(
                     "fnlttSinglAcntAll.json",
                     {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div},
                 )
-                lines = parse_statement_lines(payload)
             except Exception as e:
                 logger.warning(
                     "DART 재무제표 조회 실패",
@@ -191,9 +230,22 @@ class DartFundamentalsClient:
                     error=str(e),
                 )
                 continue
+            last_status = self._raise_if_quota_exceeded(payload, "fnlttSinglAcntAll")
+            try:
+                lines = parse_statement_lines(payload)
+            except Exception as e:
+                logger.warning(
+                    "DART 재무제표 파싱 실패",
+                    corp_code=corp_code,
+                    bsns_year=bsns_year,
+                    reprt_code=reprt_code,
+                    fs_div=fs_div,
+                    error=str(e),
+                )
+                continue
             if lines:
-                return lines, fs_div
-        return [], ""
+                return lines, fs_div, last_status
+        return [], "", last_status
 
     async def fetch_shares_outstanding(self, corp_code: str, bsns_year: str, reprt_code: str) -> int | None:
         if not self._api_key:
@@ -203,23 +255,34 @@ class DartFundamentalsClient:
                 "stockTotqySttus.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
-            return parse_shares_outstanding(payload)
         except Exception as e:
             logger.warning("DART 주식총수 조회 실패", corp_code=corp_code, error=str(e))
             return None
+        self._raise_if_quota_exceeded(payload, "stockTotqySttus")
+        try:
+            return parse_shares_outstanding(payload)
+        except Exception as e:
+            logger.warning("DART 주식총수 파싱 실패", corp_code=corp_code, error=str(e))
+            return None
 
     async def fetch_dividend(self, corp_code: str, bsns_year: str, reprt_code: str) -> dict:
+        empty = {"dps": None, "total_dividend": None, "payout_ratio": None}
         if not self._api_key:
-            return {"dps": None, "total_dividend": None, "payout_ratio": None}
+            return empty
         try:
             payload = await self._get_json(
                 "alotMatter.json",
                 {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code},
             )
-            return parse_dividend(payload)
         except Exception as e:
             logger.warning("DART 배당 조회 실패", corp_code=corp_code, error=str(e))
-            return {"dps": None, "total_dividend": None, "payout_ratio": None}
+            return empty
+        self._raise_if_quota_exceeded(payload, "alotMatter")
+        try:
+            return parse_dividend(payload)
+        except Exception as e:
+            logger.warning("DART 배당 파싱 실패", corp_code=corp_code, error=str(e))
+            return empty
 
     async def fetch_corp_code_map(self) -> dict[str, str]:
         if not self._api_key:

@@ -1,6 +1,6 @@
 import pytest
 
-from app.external.dart.fundamentals import DartFundamentalsClient
+from app.external.dart.fundamentals import DartFundamentalsClient, DartQuotaExceededError
 
 
 @pytest.mark.asyncio
@@ -20,8 +20,9 @@ async def test_fetch_statement_lines_falls_back_to_ofs(monkeypatch):
 
     monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
     client = DartFundamentalsClient(api_key="k")
-    lines, fs_div = await client.fetch_statement_lines("00126380", "2023", "11011")
+    lines, fs_div, status = await client.fetch_statement_lines("00126380", "2023", "11011")
     assert calls == ["CFS", "OFS"]
+    assert status == "000"
     assert fs_div == "OFS"
     assert lines[0].account_nm == "자본총계"
 
@@ -39,7 +40,7 @@ async def test_fetch_statement_lines_prefers_cfs(monkeypatch):
 
     monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
     client = DartFundamentalsClient(api_key="k")
-    lines, fs_div = await client.fetch_statement_lines("00126380", "2023", "11011")
+    lines, fs_div, _ = await client.fetch_statement_lines("00126380", "2023", "11011")
     assert fs_div == "CFS"
     assert lines[0].account_nm == "매출액"
 
@@ -51,8 +52,8 @@ async def test_fetch_statement_lines_no_key_returns_empty(monkeypatch):
 
     monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
     client = DartFundamentalsClient(api_key=None)
-    lines, fs_div = await client.fetch_statement_lines("x", "2023", "11011")
-    assert lines == [] and fs_div == ""
+    lines, fs_div, status = await client.fetch_statement_lines("x", "2023", "11011")
+    assert lines == [] and fs_div == "" and status == ""
 
 
 @pytest.mark.asyncio
@@ -63,7 +64,7 @@ async def test_fetch_methods_swallow_malformed_payload(monkeypatch):
     monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
     client = DartFundamentalsClient(api_key="k")
 
-    lines, fs_div = await client.fetch_statement_lines("00126380", "2023", "11011")
+    lines, fs_div, _ = await client.fetch_statement_lines("00126380", "2023", "11011")
     assert (lines, fs_div) == ([], "")
 
     shares = await client.fetch_shares_outstanding("00126380", "2023", "11011")
@@ -71,3 +72,49 @@ async def test_fetch_methods_swallow_malformed_payload(monkeypatch):
 
     dividend = await client.fetch_dividend("00126380", "2023", "11011")
     assert dividend == {"dps": None, "total_dividend": None, "payout_ratio": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["020", "021"])
+async def test_fetch_statement_lines_raises_on_quota_exhaustion(monkeypatch, status):
+    """한도 초과(020/021)를 '데이터 없음'으로 흘리면 잘린 백필이 성공처럼 보인다."""
+
+    async def fake_get_json(self, path, params):
+        return {"status": status, "message": "사용한도를 초과하였습니다."}
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    with pytest.raises(DartQuotaExceededError):
+        await client.fetch_statement_lines("00126380", "2023", "11011")
+
+
+@pytest.mark.asyncio
+async def test_fetch_shares_and_dividend_raise_on_quota_exhaustion(monkeypatch):
+    async def fake_get_json(self, path, params):
+        return {"status": "020", "message": "사용한도를 초과하였습니다."}
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    with pytest.raises(DartQuotaExceededError):
+        await client.fetch_shares_outstanding("00126380", "2023", "11011")
+    with pytest.raises(DartQuotaExceededError):
+        await client.fetch_dividend("00126380", "2023", "11011")
+
+
+@pytest.mark.asyncio
+async def test_fetch_statement_lines_surfaces_no_data_status(monkeypatch):
+    """'보고서 없음(013)'과 '호출 자체 실패('')'를 스킵 로그에서 구분할 수 있어야 한다."""
+
+    async def fake_get_json(self, path, params):
+        return {"status": "013", "message": "조회된 데이타가 없습니다."}
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", fake_get_json)
+    client = DartFundamentalsClient(api_key="k")
+    lines, fs_div, status = await client.fetch_statement_lines("00126380", "2023", "11011")
+    assert (lines, fs_div, status) == ([], "", "013")
+
+    async def boom(self, path, params):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(DartFundamentalsClient, "_get_json", boom)
+    assert (await client.fetch_statement_lines("00126380", "2023", "11011")) == ([], "", "")

@@ -33,7 +33,7 @@ _RATIO_COLS = (
     "rcept_dt",
 )
 _DIV_COLS = ("dps", "total_dividend", "payout_ratio", "rcept_dt")
-_PRICE_COLS = ("close", "open", "high", "low", "volume")
+_PRICE_COLS = ("close", "open", "high", "low", "volume", "trade_date")
 
 
 class FundamentalRepository:
@@ -153,27 +153,38 @@ class FundamentalRepository:
         await self.db.flush()
 
     async def upsert_monthly_prices(self, stock_code: str, bars: list) -> int:
-        """update-semantics upsert. 반영 건수(=유효 bar 수) 반환."""
-        rows = [b for b in bars if len(b.date) >= 6]
-        if not rows:
+        """update-semantics upsert. 반영 건수(=유효 월 수) 반환.
+
+        KIS 페이지네이션(cursor_end = 최소일-1)은 경계 달을 두 페이지에 걸쳐 돌려줄 수 있어
+        한 호출 안에 같은 ym 봉이 둘 이상 올 수 있다. 그대로 add 하면 uq_price_monthly 위반으로
+        그 종목의 가격 이력 전체가 날아가므로 호출 내에서 먼저 ym 기준 중복을 제거한다
+        (월말 종가가 이기도록 date 가 가장 늦은 봉을 채택).
+        """
+        latest_by_ym: dict[str, object] = {}
+        for b in bars:
+            if len(b.date) < 6:
+                continue
+            prev = latest_by_ym.get(b.date[:6])
+            if prev is None or b.date > prev.date:
+                latest_by_ym[b.date[:6]] = b
+        if not latest_by_ym:
             return 0
-        yms = {b.date[:6] for b in rows}
         existing = {
             m.ym: m
             for m in (
                 await self.db.execute(
-                    select(PriceMonthly).where(PriceMonthly.stock_code == stock_code, PriceMonthly.ym.in_(yms))
+                    select(PriceMonthly).where(PriceMonthly.stock_code == stock_code, PriceMonthly.ym.in_(latest_by_ym))
                 )
             ).scalars()
         }
-        for b in rows:
-            ym = b.date[:6]
+        for ym, b in latest_by_ym.items():
             vals = {
                 "close": b.close_price,
                 "open": b.open_price,
                 "high": b.high_price,
                 "low": b.low_price,
                 "volume": b.volume,
+                "trade_date": b.date,
             }
             row = existing.get(ym)
             if row is not None:
@@ -182,7 +193,7 @@ class FundamentalRepository:
             else:
                 self.db.add(PriceMonthly(stock_code=stock_code, ym=ym, **vals))
         await self.db.flush()
-        return len(rows)
+        return len(latest_by_ym)
 
     async def upsert_universe(self, entries: list[dict]) -> int:
         """do-nothing 의미: 신규 stock_code 만 삽입, 삽입 건수 반환."""
@@ -218,6 +229,25 @@ class FundamentalRepository:
                     FundamentalRatio.rcept_dt <= asof,
                 )
                 .order_by(FundamentalRatio.rcept_dt.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    async def get_price_asof(self, stock_code: str, asof: str) -> PriceMonthly | None:
+        """기준일(YYYYMMDD) 시점에 실제로 존재했던 최신 월봉.
+
+        trade_date(실제 거래일) 기준이라 월중 기준일이 월말 종가를 집어가는 룩어헤드를 막는다.
+        trade_date 가 없는 레거시 행은 시점 보장을 못 하므로 제외한다.
+        """
+        return (
+            await self.db.execute(
+                select(PriceMonthly)
+                .where(
+                    PriceMonthly.stock_code == stock_code,
+                    PriceMonthly.trade_date.is_not(None),
+                    PriceMonthly.trade_date <= asof,
+                )
+                .order_by(PriceMonthly.trade_date.desc())
                 .limit(1)
             )
         ).scalar_one_or_none()

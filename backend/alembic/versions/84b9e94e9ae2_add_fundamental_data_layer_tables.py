@@ -101,6 +101,7 @@ def upgrade() -> None:
         sa.Column("id", sa.UUID(as_uuid=False), nullable=False),
         sa.Column("stock_code", sa.String(length=16), nullable=False),
         sa.Column("ym", sa.String(length=6), nullable=False),
+        sa.Column("trade_date", sa.String(length=8), nullable=True),
         sa.Column("close", sa.BigInteger(), nullable=False),
         sa.Column("open", sa.BigInteger(), nullable=True),
         sa.Column("high", sa.BigInteger(), nullable=True),
@@ -111,11 +112,13 @@ def upgrade() -> None:
         sa.UniqueConstraint("stock_code", "ym", name="uq_price_monthly"),
     )
     op.create_index(op.f("ix_price_monthly_stock_code"), "price_monthly", ["stock_code"], unique=False)
+    op.create_index(op.f("ix_price_monthly_trade_date"), "price_monthly", ["trade_date"], unique=False)
     op.create_index(op.f("ix_price_monthly_ym"), "price_monthly", ["ym"], unique=False)
 
 
 def downgrade() -> None:
     op.drop_index(op.f("ix_price_monthly_ym"), table_name="price_monthly")
+    op.drop_index(op.f("ix_price_monthly_trade_date"), table_name="price_monthly")
     op.drop_index(op.f("ix_price_monthly_stock_code"), table_name="price_monthly")
     op.drop_table("price_monthly")
     op.drop_index(op.f("ix_fundamental_universe_stock_code"), table_name="fundamental_universe")

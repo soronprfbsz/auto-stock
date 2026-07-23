@@ -53,6 +53,74 @@ def test_parse_statement_lines_bad_status_returns_empty():
     assert parse_statement_lines({"status": "013", "message": "no data"}) == []
 
 
+def test_parse_statement_lines_keeps_rcept_no():
+    """실제 공시일 산출의 원천이므로 rcept_no(14자리)를 버리지 않고 보존한다."""
+    payload = {
+        "status": "000",
+        "list": [
+            {
+                "rcept_no": "20240312000123",
+                "account_id": "ifrs-full_Equity",
+                "account_nm": "자본총계",
+                "sj_div": "BS",
+                "thstrm_amount": "500",
+            },
+        ],
+    }
+    assert parse_statement_lines(payload)[0].rcept_no == "20240312000123"
+
+
+def test_parse_statement_lines_synthesizes_key_for_non_standard_account_id():
+    """DART 는 비표준계정에 '-표준계정코드 미사용-' 리터럴을 채운다.
+
+    그대로 두면 한 보고서의 모든 비표준 계정이 같은 (sj_div, account_id) 키로 뭉개져
+    _dedupe_lines 에서 하나만 남고 나머지 원천 라인이 유실된다.
+    """
+    payload = {
+        "status": "000",
+        "list": [
+            {
+                "account_id": "-표준계정코드 미사용-",
+                "account_nm": "기타포괄손익",
+                "sj_div": "IS",
+                "ord": "7",
+                "thstrm_amount": "100",
+            },
+            {
+                "account_id": "-표준계정코드 미사용-",
+                "account_nm": "기타영업외수익",
+                "sj_div": "IS",
+                "ord": "8",
+                "thstrm_amount": "200",
+            },
+        ],
+    }
+    lines = parse_statement_lines(payload)
+    assert [line.account_id for line in lines] == ["기타포괄손익#7", "기타영업외수익#8"]
+
+
+def test_parse_statement_lines_synthesized_key_falls_back_to_index_without_ord():
+    payload = {
+        "status": "000",
+        "list": [
+            {"account_id": "", "account_nm": "계정A", "sj_div": "BS", "thstrm_amount": "1"},
+            {"account_id": "-표준계정코드 미사용-", "account_nm": "계정B", "sj_div": "BS", "thstrm_amount": "2"},
+        ],
+    }
+    assert [line.account_id for line in parse_statement_lines(payload)] == ["계정A#0", "계정B#1"]
+
+
+def test_parse_statement_lines_synthesized_key_fits_account_id_column():
+    """account_id 컬럼은 100자 상한인데 account_nm 은 200자까지 올 수 있다."""
+    payload = {
+        "status": "000",
+        "list": [{"account_id": "-표준계정코드 미사용-", "account_nm": "가" * 200, "sj_div": "BS", "ord": "3"}],
+    }
+    account_id = parse_statement_lines(payload)[0].account_id
+    assert len(account_id) <= 100
+    assert account_id.endswith("#3")
+
+
 def test_extract_figures_maps_canonical_accounts():
     fig = extract_figures(parse_statement_lines(_acnt_all_payload()))
     assert fig.revenue == 1_000_000
@@ -121,6 +189,24 @@ def test_parse_dividend():
     assert d["dps"] == 500
     assert d["total_dividend"] == 5_000
     assert d["payout_ratio"] == 30.5
+
+
+def test_parse_dividend_ignores_preferred_stock_rows():
+    """stock_knd 를 무시하면 뒤에 오는 우선주 행이 보통주 DPS 를 덮어쓴다."""
+    payload = {
+        "status": "000",
+        "list": [
+            {"stock_knd": "보통주", "se": "주당 현금배당금(원)", "thstrm": "500"},
+            {"stock_knd": "우선주", "se": "주당 현금배당금(원)", "thstrm": "550"},
+            {"stock_knd": "보통주", "se": "현금배당성향(%)", "thstrm": "30.5"},
+            {"stock_knd": "우선주", "se": "현금배당성향(%)", "thstrm": "99.9"},
+            {"se": "현금배당금총액(백만원)", "thstrm": "5,000"},  # stock_knd 없는 행은 수용
+        ],
+    }
+    d = parse_dividend(payload)
+    assert d["dps"] == 500
+    assert d["payout_ratio"] == 30.5
+    assert d["total_dividend"] == 5_000
 
 
 def test_to_int_non_finite_returns_none():

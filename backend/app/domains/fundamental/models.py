@@ -92,6 +92,9 @@ class PriceMonthly(Base):
     id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
     stock_code: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     ym: Mapped[str] = mapped_column(String(6), nullable=False, index=True)
+    # 봉의 실제 거래일(YYYYMMDD). ym 만 두면 월중 기준일 조회가 월말 종가를 집어가는
+    # 월중 룩어헤드를 코드로 막을 수 없다(get_price_asof 가 이 컬럼을 쓴다).
+    trade_date: Mapped[str | None] = mapped_column(String(8), index=True)
     close: Mapped[int] = mapped_column(BigInteger, nullable=False)
     open: Mapped[int | None] = mapped_column(BigInteger)
     high: Mapped[int | None] = mapped_column(BigInteger)
