@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.fundamental.repositories import FundamentalRepository
 from app.external.dart.fundamentals import DartFundamentalsClient, extract_figures
+from app.external.dart.rate_limit import DartCircuitOpenError
 
 logger = structlog.get_logger()
 
@@ -59,12 +60,15 @@ async def build_static_universe(
     session: AsyncSession,
     base_year: str,
     top_n: int = 300,
-    concurrency: int = 5,
+    concurrency: int = 1,
 ) -> int:
     """corpCode 로 상장사 목록 → 각 매출액(자기자본 폴백) 조회 → 상위 top_n 적재.
 
     유니버스는 이후 모든 백필·백테스트의 앵커라 부분 실패로 왜곡된 채 적재되면 안 된다.
     조회 성공률이 MIN_LOOKUP_SUCCESS_RATE 미만이면 아무것도 쓰지 않고 중단한다.
+
+    concurrency 기본값은 1(순차 실행)이다 — 2026-07-23 사고에서 concurrency=5 로
+    수천 종목을 동시 발사해 DART 가 서버 IP를 차단했다. 벌크 스캔은 반드시 직렬로 돈다.
     """
     corp_map = await dart.fetch_corp_code_map()
     logger.info("corpCode 로드", listed=len(corp_map))
@@ -76,9 +80,15 @@ async def build_static_universe(
     sizes: dict[str, int] = {}
     names: dict[str, str] = {}
     prev_year = str(int(base_year) - 1)
+    circuit_open = False
 
     async def _size(code: str, corp_code: str) -> None:
+        nonlocal circuit_open
+        if circuit_open:
+            return
         async with sem:
+            if circuit_open:
+                return
             try:
                 lines, _, _ = await dart.fetch_statement_lines(corp_code, base_year, REPRT_CODE_ANNUAL)
                 if not lines:
@@ -94,10 +104,18 @@ async def build_static_universe(
                 if size is None or size <= 0:
                     return
                 sizes[code] = size
+            except DartCircuitOpenError:
+                # DART 가 IP 차단됐다고 판단 — 나머지 종목을 계속 두드리면 안 된다.
+                circuit_open = True
+                raise
             except Exception as e:
                 logger.debug("규모 조회 실패", stock_code=code, error=str(e))
 
-    await asyncio.gather(*(_size(code, corp_code) for code, corp_code in corp_map.items()))
+    try:
+        await asyncio.gather(*(_size(code, corp_code) for code, corp_code in corp_map.items()))
+    except DartCircuitOpenError:
+        logger.error("DART 서킷 오픈 — IP 차단 의심, 유니버스 스캔 중단(미적재)")
+        return 0
 
     success_rate = len(sizes) / len(corp_map)
     logger.info("유니버스 규모 조회 성공률", looked_up=len(sizes), listed=len(corp_map), success_rate=success_rate)

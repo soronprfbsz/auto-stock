@@ -13,6 +13,7 @@ from app.external.dart.fundamentals import (
     compute_ratios,
     extract_figures,
 )
+from app.external.dart.rate_limit import DartCircuitOpenError
 
 logger = structlog.get_logger()
 
@@ -145,6 +146,17 @@ async def backfill_universe(
                     await session.rollback()
                     logger.error(
                         "DART 호출 한도 초과 — 백필 중단",
+                        stock_code=entry["stock_code"],
+                        bsns_year=year,
+                        reprt_code=reprt_code,
+                        persisted=persisted,
+                        error=str(e),
+                    )
+                    return False
+                except DartCircuitOpenError as e:
+                    await session.rollback()
+                    logger.error(
+                        "DART 서킷 오픈 — IP 차단 의심, 백필 중단",
                         stock_code=entry["stock_code"],
                         bsns_year=year,
                         reprt_code=reprt_code,

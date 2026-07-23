@@ -1,4 +1,10 @@
-from app.worker.fundamental.static_universe import rank_by_size
+import pytest
+from sqlalchemy import select
+
+from app.domains.fundamental.models import FundamentalUniverse
+from app.external.dart.rate_limit import DartCircuitOpenError
+from app.worker.fundamental.static_universe import build_static_universe, rank_by_size
+from tests.worker.fundamental.conftest import LogRecorder
 
 
 def test_rank_by_size_ranks_desc_and_caps_at_top_n():
@@ -33,3 +39,36 @@ def test_rank_by_size_market_cap_oku_none_and_name_populated():
     assert result[1]["market_cap_oku"] is None
     assert result[1]["name"] is None
     assert result[0]["market"] is None
+
+
+class _CircuitOpenDart:
+    """모든 fetch_statement_lines 호출이 서킷 오픈으로 즉시 실패하는 fake."""
+
+    def __init__(self, corp_map: dict[str, str]) -> None:
+        self._corp_map = corp_map
+        self.calls: list[str] = []
+
+    async def fetch_corp_code_map(self) -> dict[str, str]:
+        return self._corp_map
+
+    async def fetch_statement_lines(self, corp_code, bsns_year, reprt_code):
+        self.calls.append(corp_code)
+        raise DartCircuitOpenError("서킷 오픈 — DART IP 차단 의심")
+
+
+@pytest.mark.asyncio
+async def test_build_static_universe_aborts_on_circuit_open_without_looping_all_companies(db_session, monkeypatch):
+    """DartCircuitOpenError 는 일반 except Exception 에 흡수되지 말고 전체 빌드를 즉시 중단해야 한다."""
+    recorder = LogRecorder()
+    monkeypatch.setattr("app.worker.fundamental.static_universe.logger", recorder)
+
+    corp_map = {f"00000{i}": f"C{i}" for i in range(5)}
+    dart = _CircuitOpenDart(corp_map)
+
+    inserted = await build_static_universe(dart, db_session, base_year="2023", top_n=10, concurrency=1)
+
+    assert inserted == 0
+    assert len(dart.calls) == 1  # 전체 5종목을 돌지 않고 서킷 오픈에서 즉시 중단
+    assert (await db_session.execute(select(FundamentalUniverse))).scalars().all() == []
+    errors = [event for level, event, _ in recorder.events if level == "error"]
+    assert any("서킷" in event or "차단" in event for event in errors)

@@ -11,6 +11,7 @@ import structlog
 from app.config import settings
 from app.external.dart.extractor import extract_quant_hints
 from app.external.dart.models import DartDisclosure
+from app.external.dart.rate_limit import dart_limiter
 
 logger = structlog.get_logger()
 
@@ -67,16 +68,24 @@ class DartClient:
         return best[:4000]
 
     async def _get_json(self, path: str, params: dict[str, str]) -> dict:
-        async with httpx.AsyncClient(timeout=20) as client:
-            resp = await client.get(f"{DART_BASE_URL}/{path}", params=params)
-            resp.raise_for_status()
-            return resp.json()
+        await dart_limiter.acquire()
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.get(f"{DART_BASE_URL}/{path}", params=params)
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception:
+            dart_limiter.record_failure()
+            raise
+        dart_limiter.record_success()
+        return data
 
     async def get_document_summary(self, rcept_no: str) -> str:
         """공시서류 원본 ZIP에서 실제 본문에 가까운 텍스트를 추출."""
         if not self._api_key:
             return ""
 
+        await dart_limiter.acquire()
         try:
             async with httpx.AsyncClient(timeout=20) as client:
                 resp = await client.get(
@@ -87,12 +96,15 @@ class DartClient:
                     logger.warning(
                         "DART 본문 조회 실패", rcept_no=rcept_no, status=resp.status_code, size=len(resp.content)
                     )
+                    dart_limiter.record_failure()
                     return ""
+            dart_limiter.record_success()
             text = self._extract_best_document_text(resp.content)
             if not text:
                 logger.warning("DART 본문 추출 후보 없음", rcept_no=rcept_no)
             return text
         except Exception as e:
+            dart_limiter.record_failure()
             logger.warning("공시 본문 추출 실패", rcept_no=rcept_no, error=str(e))
             return ""
 

@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.domains.fundamental.models import Dividend, FinancialStatement, FundamentalRatio
 from app.domains.fundamental.repositories import FundamentalRepository
 from app.external.dart.fundamentals import DartQuotaExceededError, FinStmtLine, parse_statement_lines
+from app.external.dart.rate_limit import DartCircuitOpenError
 from app.worker.fundamental.financials_backfill import (
     _default_rcept_dt,
     backfill_one,
@@ -394,3 +395,25 @@ async def test_backfill_universe_aborts_immediately_on_dart_quota_exhaustion(db_
     assert len(calls) == 1  # 첫 한도 초과에서 즉시 중단 (2종목×2연도×4보고서=16회가 아님)
     assert [event for level, event, _ in recorder.events if level == "error"] == ["DART 호출 한도 초과 — 백필 중단"]
     assert completed is False  # 호출자(main)가 후속 단계를 건너뛰도록 신호해야 한다
+
+
+@pytest.mark.asyncio
+async def test_backfill_universe_aborts_immediately_on_dart_circuit_open(db_session, monkeypatch):
+    """서킷 브레이커 오픈(IP 차단 의심)도 한도 초과와 동일하게 루프를 계속 태우지 않고 즉시 전체 중단한다."""
+    recorder = LogRecorder()
+    monkeypatch.setattr("app.worker.fundamental.financials_backfill.logger", recorder)
+    calls = []
+
+    class _CircuitOpenDart(_FakeDart):
+        async def fetch_statement_lines(self, corp_code, bsns_year, reprt_code):
+            calls.append((corp_code, bsns_year, reprt_code))
+            raise DartCircuitOpenError("DART 서킷 오픈")
+
+    universe = [{"stock_code": "000001", "corp_code": "C1"}, {"stock_code": "000002", "corp_code": "C2"}]
+    completed = await backfill_universe(_CircuitOpenDart(), db_session, universe, ["2022", "2023"], throttle_sec=0)
+
+    assert len(calls) == 1  # 첫 서킷 오픈에서 즉시 중단
+    assert [event for level, event, _ in recorder.events if level == "error"] == [
+        "DART 서킷 오픈 — IP 차단 의심, 백필 중단"
+    ]
+    assert completed is False

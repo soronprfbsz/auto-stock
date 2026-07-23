@@ -1,5 +1,6 @@
 import pytest
 
+import app.external.dart.fundamentals as fundamentals_module
 from app.external.dart.fundamentals import DartFundamentalsClient, DartQuotaExceededError
 
 
@@ -139,3 +140,71 @@ async def test_fetch_statement_lines_does_not_leak_stale_status_when_later_attem
     assert calls == ["CFS", "OFS"]
     assert lines == []
     assert status != "013"
+
+
+class _SpyLimiter:
+    """dart_limiter 대역 — _get_json 이 실제로 record_success/record_failure 를 호출하는지 증명."""
+
+    def __init__(self) -> None:
+        self.acquire_calls = 0
+        self.success_calls = 0
+        self.failure_calls = 0
+
+    async def acquire(self) -> None:
+        self.acquire_calls += 1
+
+    def record_success(self) -> None:
+        self.success_calls += 1
+
+    def record_failure(self) -> None:
+        self.failure_calls += 1
+
+
+@pytest.mark.asyncio
+async def test_get_json_wires_rate_limiter_success_and_failure(monkeypatch):
+    """_get_json 의 httpx 호출을 대체해 record_success/record_failure 배선이 실제로 도는지 검증."""
+    spy = _SpyLimiter()
+    monkeypatch.setattr(fundamentals_module, "dart_limiter", spy)
+
+    class _FakeResponse:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {"status": "000"}
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args) -> bool:
+            return False
+
+        async def get(self, url, params=None):
+            return _FakeResponse()
+
+    monkeypatch.setattr(fundamentals_module.httpx, "AsyncClient", _FakeAsyncClient)
+
+    client = DartFundamentalsClient(api_key="k")
+    result = await client._get_json("fnlttSinglAcntAll.json", {"corp_code": "C1"})
+
+    assert result == {"status": "000"}
+    assert spy.acquire_calls == 1
+    assert spy.success_calls == 1
+    assert spy.failure_calls == 0
+
+    class _FailingAsyncClient(_FakeAsyncClient):
+        async def get(self, url, params=None):
+            raise RuntimeError("네트워크 차단 시뮬레이션")
+
+    monkeypatch.setattr(fundamentals_module.httpx, "AsyncClient", _FailingAsyncClient)
+
+    with pytest.raises(RuntimeError):
+        await client._get_json("fnlttSinglAcntAll.json", {"corp_code": "C1"})
+
+    assert spy.acquire_calls == 2
+    assert spy.success_calls == 1
+    assert spy.failure_calls == 1
