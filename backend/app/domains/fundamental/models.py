@@ -33,7 +33,7 @@ class FinancialStatement(Base):
     reprt_code: Mapped[str] = mapped_column(String(5), nullable=False)
     fs_div: Mapped[str] = mapped_column(String(3), nullable=False)  # CFS / OFS
     sj_div: Mapped[str] = mapped_column(String(3), nullable=False)  # BS/IS/CIS/CF
-    account_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    account_id: Mapped[str] = mapped_column(String(300), nullable=False)
     account_nm: Mapped[str] = mapped_column(String(200), nullable=False)
     thstrm_amount: Mapped[int | None] = mapped_column(BigInteger)
     rcept_no: Mapped[str] = mapped_column(String(40), nullable=False)
