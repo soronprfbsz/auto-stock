@@ -522,12 +522,13 @@ SEED_CONFIGS = [
         # 2026-07-22 신규 도입(ADR 0004): DART 무상증자결정 원공시 익일 장전 동시호가(시가)
         # 진입 → 5거래일 고정보유 → 만기 장마감 동시호가(종가) 청산 + 재난손절 -10%.
         # 백테스트(shadow_dart_drift.py, 2년 N=66): h=5 시장조정 +4.52%(t=2.65)·승 68.8%·
-        # 전 반기 양수. in-sample — 소액(0.05) 검증 트랙, 판정 트리거 종결 20건 or 6개월.
+        # 전 반기 양수. in-sample — 예산 0.05→0.20 상향(2026-07-24 사용자 지시),
+        # 판정 트리거 종결 20건 or 6개월.
         "is_active": True,
         "config": {
             "strategy_type": "free_issue",
             "engine_type": "free_issue",
-            "capital_allocation_pct": 0.05,
+            "capital_allocation_pct": 0.20,
             "hold_days": 5,
             "stop_loss_pct": -0.10,
             "max_holdings": 2,
