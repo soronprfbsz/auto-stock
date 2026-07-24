@@ -278,6 +278,8 @@ from app.worker.trading.jobs.trade_reconciler import escalate_unfilled_sells  # 
 
 KST_TZ = timezone(timedelta(hours=9))
 IN_WINDOW = _dt(2026, 7, 22, 10, 0, tzinfo=KST_TZ)  # 10:00 KST 연속거래
+LATE_CONTINUOUS = _dt(2026, 7, 22, 15, 19, tzinfo=KST_TZ)  # 연속거래 막바지(구 15:18 창 밖·신 15:20 창 안)
+AUCTION_START = _dt(2026, 7, 22, 15, 20, tzinfo=KST_TZ)  # 장마감 동시호가 시작(경계, 제외)
 AFTER_WINDOW = _dt(2026, 7, 22, 15, 25, tzinfo=KST_TZ)  # 장마감 동시호가
 
 
@@ -339,6 +341,34 @@ async def test_skips_outside_continuous_session():
     kis = _kis_with_modify()
 
     n = await escalate_unfilled_sells(db, kis, "real", now_kst=AFTER_WINDOW)
+
+    assert n == 0
+    kis.modify_order.assert_not_awaited()
+    assert trade.order_type == "limit"
+
+
+@pytest.mark.asyncio
+async def test_escalates_late_continuous_session_edge():
+    """연속거래 막바지(15:19)의 미체결 매도도 정정한다 — 창을 15:20으로 넓힌 엣지 보강."""
+    trade = _make_sell("ORD003", order_type="limit", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=LATE_CONTINUOUS)
+
+    assert n == 1
+    kis.modify_order.assert_awaited_once()
+    assert trade.order_type == "market"
+
+
+@pytest.mark.asyncio
+async def test_skips_at_auction_start_boundary():
+    """15:20 정각(장마감 동시호가 시작)은 창 밖 — 정정하지 않는다."""
+    trade = _make_sell("ORD004", age_sec=120)
+    db = _db_with_trades([trade])
+    kis = _kis_with_modify()
+
+    n = await escalate_unfilled_sells(db, kis, "real", now_kst=AUCTION_START)
 
     assert n == 0
     kis.modify_order.assert_not_awaited()
