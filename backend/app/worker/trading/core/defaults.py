@@ -17,7 +17,10 @@ KIS_SELL_PENDING_TIMEOUT_SEC = KIS_SYNC_INTERVAL_SEC * 2  # 매도 체결 후 KI
 
 # 매도 에스컬레이션 워치독 (ADR 0005) — 전략 공통 보험 계층
 SELL_ESCALATION_AFTER_SEC = 90  # 미체결 매도 → 시장가 정정까지 대기
-SELL_ESCALATION_WINDOW_END = (15, 18)  # 연속거래 내에서만 정정 (이후 동시호가 주문은 대기가 정상)
+# 연속거래 마감(15:20)까지 정정 — 이후 15:20~15:30 동시호가 접수 주문은 대기가 정상이라 제외.
+# 구 15:18은 장 마감 직전 미체결 매도가 90초 age 도달 시 창 밖으로 떨어져 종일 방치되는
+# 갭이 있어 15:20(연속거래 마감)으로 확대 (2026-07-24).
+SELL_ESCALATION_WINDOW_END = (15, 20)
 SELL_LOCKED_ALERT_AFTER_SEC = 300  # 시장가로도 미체결(하한가 잠김·거래정지 의심) 알림 임계
 
 # Redis Streams
