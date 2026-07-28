@@ -9,6 +9,7 @@ from app.common.market.timezone import KST
 @dataclass
 class Candle:
     """1분봉 캔들"""
+
     timestamp: datetime
     open: float
     high: float
@@ -36,7 +37,7 @@ class CandleAggregator:
         self._current_minute: str = ""
         # 장중 누적 VWAP 계산용
         self._cum_pv: float = 0.0  # 누적 (가격 × 거래량)
-        self._cum_vol: int = 0     # 누적 거래량
+        self._cum_vol: int = 0  # 누적 거래량
 
     def update(self, price: float, volume: int = 0) -> Candle | None:
         """틱 데이터를 받아 캔들을 업데이트한다.
@@ -58,7 +59,7 @@ class CandleAggregator:
             if self._current is not None:
                 self._candles.append(self._current)
                 if len(self._candles) > self._max:
-                    self._candles = self._candles[-self._max:]
+                    self._candles = self._candles[-self._max :]
                 completed = self._current
 
             # 새 캔들 시작
@@ -85,6 +86,13 @@ class CandleAggregator:
         """확정된 캔들 목록 (최신이 인덱스 0)"""
         return list(reversed(self._candles))
 
+    def get_candles_oldest_first(self) -> list[Candle]:
+        """확정된 캔들 목록 (과거→최신 오름차순, candles[-1]이 직전 완성봉)
+
+        `candles[-1]`·`candles[-6]` 처럼 시간 오름차순을 가정하는 소비자용.
+        """
+        return list(self._candles)
+
     def get_closes(self) -> list[float]:
         """확정된 캔들 종가 목록 (최신이 인덱스 0)"""
         return [c.close for c in reversed(self._candles)]
@@ -109,7 +117,7 @@ class CandleAggregator:
 
         candles는 시간 오름차순(과거→최신)으로 전달해야 한다.
         """
-        self._candles = candles[-self._max:] if len(candles) > self._max else list(candles)
+        self._candles = candles[-self._max :] if len(candles) > self._max else list(candles)
         # VWAP 누적값도 복원
         for c in self._candles:
             self._cum_pv += c.close * c.volume

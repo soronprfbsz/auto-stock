@@ -710,7 +710,8 @@ class DayTradingEngine(EngineBase):
         for h in holdings:
             if h.stock_code == stock_code:
                 vwap = agg.get_intraday_vwap() if agg else 0
-                candle_lows = list(agg.get_lows())[-3:] if agg else []
+                # get_lows()는 최신순 — 최근 3봉 저가는 앞에서 자른다.
+                candle_lows = list(agg.get_lows())[:3] if agg else []
                 self._exit_mgr.update_candle_low(stock_code, candle_lows)
 
                 # ATR 계산
@@ -804,7 +805,8 @@ class DayTradingEngine(EngineBase):
             return
 
         # OR 수집 (09:00~09:30: 첫 30개 1분봉으로 오프닝 레인지 확정)
-        candles = agg.get_candles() if agg else []
+        # 진입 판정 전 구간은 과거→최신 오름차순 캔들을 쓴다 — candles[-1]=직전 완성봉.
+        candles = agg.get_candles_oldest_first() if agg else []
         if not self._orb.has_range(stock_code) and len(candles) >= self._cfg.get("orb_candle_count", 30):
             self._orb.try_set_range(stock_code, candles)
 
