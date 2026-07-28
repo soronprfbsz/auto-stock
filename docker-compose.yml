@@ -1,9 +1,19 @@
 # auto-stock infrastructure + services
+
+# 컨테이너 로그 로테이션 — json-file 로그가 로테이션 없이 무한 증가해 디스크 100% 사고
+# (2026-07-27, 컨테이너 로그 96G)를 낸 뒤 재발 방지로 도입. 서비스당 최대 50m×5=250m.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
 services:
   postgres:
     container_name: auto-stock-postgres
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: auto_stock
       POSTGRES_USER: ${DB_USER}
@@ -22,6 +32,7 @@ services:
     container_name: auto-stock-redis
     image: redis:8-alpine
     restart: unless-stopped
+    logging: *default-logging
     command: redis-server --appendonly yes
     volumes:
       - /data/auto-stock/redis:/data
@@ -37,6 +48,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     command: >
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
@@ -66,6 +78,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     command: python -m app.worker.collector.main
     env_file: .env
     environment:
@@ -84,6 +97,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     command: python -m app.worker.trading.main
     env_file: .env
     environment:
@@ -100,6 +114,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - api-server
     ports:
