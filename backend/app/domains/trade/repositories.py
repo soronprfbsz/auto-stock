@@ -202,7 +202,7 @@ class TradeRepository:
         if from_dt:
             conditions.append(Trade.created_at >= from_dt)
         if to_dt:
-            conditions.append(Trade.created_at <= to_dt)
+            conditions.append(Trade.created_at < to_dt)  # 상한 exclusive (kst_date_range_to_utc 와 정합)
         if not conditions:
             return None
         from sqlalchemy import and_
