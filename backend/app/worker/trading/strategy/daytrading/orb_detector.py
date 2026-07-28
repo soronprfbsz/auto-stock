@@ -43,6 +43,9 @@ class OrbDetector:
     def try_set_range(self, stock_code: str, candles: list[Candle]) -> bool:
         """첫 N개 캔들이 모이면 OR을 확정한다. 이미 설정됐으면 False.
 
+        candles 는 과거→최신 오름차순이어야 한다 — OR은 개장 첫 N봉이므로
+        뒤(최근)가 아니라 앞에서 잘라낸다.
+
         OR 폭이 너무 좁으면(min_or_width_pct 미만) 등록을 거부하고
         당일 narrow_or 차단 목록에 등록한다 — 가짜 돌파 회피.
         """
@@ -51,7 +54,7 @@ class OrbDetector:
         if len(candles) < self._orb_candle_count:
             return False
 
-        or_candles = candles[-self._orb_candle_count :]
+        or_candles = candles[: self._orb_candle_count]
         or_high = max(c.high for c in or_candles)
         or_low = min(c.low for c in or_candles)
         or_avg_volume = sum(c.volume for c in or_candles) / self._orb_candle_count
