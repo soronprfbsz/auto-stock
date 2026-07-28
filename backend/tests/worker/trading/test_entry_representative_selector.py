@@ -87,8 +87,14 @@ class TestSelectRepresentatives:
 
 class TestExtractStrategyType:
     @staticmethod
-    def _d(rcept_no: str = "", report_nm: str = "") -> SimpleNamespace:
-        return SimpleNamespace(rcept_no=rcept_no, report_nm=report_nm)
+    def _d(rcept_no: str = "", report_nm: str = "", event_type: str | None = None) -> SimpleNamespace:
+        # event_type 은 Disclosure 모델의 실제 컬럼 — 스텁에서 빼면 _extract_strategy_type
+        # 첫 분기(free_issue 판정)에서 AttributeError 가 난다.
+        return SimpleNamespace(rcept_no=rcept_no, report_nm=report_nm, event_type=event_type)
+
+    def test_free_issue_by_event_type(self):
+        """free_issue 는 rcept_no prefix 가 아니라 event_type 으로 판정한다."""
+        assert _extract_strategy_type(self._d(rcept_no="20260723000456", event_type="free_issue")) == "free_issue"
 
     def test_rsi_momentum_by_report_marker(self):
         assert (
