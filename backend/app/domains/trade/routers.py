@@ -1,12 +1,11 @@
 """매매 이력 API 엔드포인트"""
 
-from datetime import datetime
-
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.dependency import get_db, get_redis
+from app.common.market.timezone import kst_date_range_to_utc
 from app.common.schema import ListResponse, PaginatedResponse, Pagination
 from app.domains.trade.schemas import DailyPnlResponse, StockStatsResponse, TradeResponse, TradeStatsResponse
 from app.domains.trade.services import TradeService
@@ -19,15 +18,21 @@ router = APIRouter()
 async def get_trades(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100, alias="perPage"),
-    from_dt: datetime | None = Query(None, alias="from"),
-    to_dt: datetime | None = Query(None, alias="to"),
+    from_date: str | None = Query(None, alias="from", description="YYYY-MM-DD (KST 기준) 또는 ISO 8601"),
+    to_date: str | None = Query(None, alias="to", description="YYYY-MM-DD (KST 기준, 그날 포함) 또는 ISO 8601"),
     stock_code: str | None = Query(None, alias="stockCode"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """매매 내역 조회 (필터, 페이징)"""
+    """매매 내역 조회 (필터, 페이징)
+
+    from/to 는 프론트가 보내는 **KST 날짜**를 KST 하루 전체로 해석한다
+    (`kst_date_range_to_utc`). 과거엔 UTC 자정으로 해석해 from==to 조회가 0건이었고
+    KST 장전 08:30 체결이 누락됐다.
+    """
     mode = await get_trading_mode(redis)
+    from_dt, to_dt = kst_date_range_to_utc(from_date, to_date)
     service = TradeService(db, trading_mode=mode)
     trades, total = await service.get_paginated(page, per_page, from_dt, to_dt, stock_code, strategy_type)
 
@@ -73,14 +78,15 @@ async def get_trades(
 @router.get("/stats", response_model=TradeStatsResponse)
 async def get_trade_stats(
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
-    from_dt: datetime | None = Query(None, alias="from"),
-    to_dt: datetime | None = Query(None, alias="to"),
+    from_date: str | None = Query(None, alias="from", description="YYYY-MM-DD (KST 기준) 또는 ISO 8601"),
+    to_date: str | None = Query(None, alias="to", description="YYYY-MM-DD (KST 기준, 그날 포함) 또는 ISO 8601"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """매매 통계 (from/to 우선, 없으면 period 폴백)"""
+    """매매 통계 (from/to 우선, 없으면 period 폴백). 날짜는 KST 기준."""
     mode = await get_trading_mode(redis)
+    from_dt, to_dt = kst_date_range_to_utc(from_date, to_date)
     service = TradeService(db, trading_mode=mode)
     stats = await service.get_stats(period, strategy_type, from_dt, to_dt)
     return TradeStatsResponse(**stats)
@@ -104,15 +110,16 @@ async def get_daily_pnl(
 async def get_stats_by_stock(
     stock_code: str | None = Query(None, alias="stockCode"),
     period: str = Query(default="all", pattern="^(today|week|month|all)$"),
-    from_dt: datetime | None = Query(None, alias="from"),
-    to_dt: datetime | None = Query(None, alias="to"),
+    from_date: str | None = Query(None, alias="from", description="YYYY-MM-DD (KST 기준) 또는 ISO 8601"),
+    to_date: str | None = Query(None, alias="to", description="YYYY-MM-DD (KST 기준, 그날 포함) 또는 ISO 8601"),
     strategy_type: str | None = Query(None, alias="strategyType"),
     db: AsyncSession = Depends(get_db),
     redis: aioredis.Redis = Depends(get_redis),
 ):
-    """종목별 거래 통계 (from/to 우선, 없으면 period 폴백)"""
+    """종목별 거래 통계 (from/to 우선, 없으면 period 폴백). 날짜는 KST 기준."""
     from app.external.kis.factory import create_kis_stock
 
+    from_dt, to_dt = kst_date_range_to_utc(from_date, to_date)
     mode = await get_trading_mode(redis)
     service = TradeService(db, trading_mode=mode)
     # stock 테이블에도 없어 코드로만 남은 종목명을 KIS로 보정(자가복구). 미해석 종목에만 호출됨.
