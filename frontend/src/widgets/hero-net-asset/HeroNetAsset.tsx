@@ -61,9 +61,12 @@ export function HeroNetAsset() {
           <span aria-hidden>{positive ? "▲" : "▼"}</span>
           {formatSignedKrwWithRate(balance.totalProfitLoss, balance.totalProfitRate)}
         </span>
-        <span className="text-[11px] text-text-3">30일</span>
+        {/* totalProfitLoss/Rate 는 보유종목 매입가 대비 평가손익(portfolio/services.py).
+            30일 수익이 아니므로 기간 라벨은 아래 스파크라인에만 둔다. */}
+        <span className="text-[11px] text-text-3">보유 평가손익</span>
       </div>
       <div className="mt-4">
+        <p className="text-[11px] text-text-3 mb-1">최근 30일 자산 추이</p>
         <Sparkline values={values} height={92} />
       </div>
       <div className="grid grid-cols-3 gap-4 mt-3.5 pt-3.5 border-t border-line">
