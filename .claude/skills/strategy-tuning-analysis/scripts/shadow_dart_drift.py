@@ -435,6 +435,10 @@ def report(outcomes):
 
 PATH_HORIZONS = (5, 10, 20)
 PATH_SL_LEVELS = (-0.05, -0.10)
+TP_LEVELS = (0.05, 0.06, 0.08, 0.10, 0.12, 0.15, 0.20)
+TRAIL_GIVEBACKS = (0.03, 0.05, 0.07)
+TRAIL_ACTIVATE = 0.05
+MFE_MARKS = (0.05, 0.08, 0.10, 0.12, 0.15, 0.20)
 
 
 def path_report(events, cache, etype):
@@ -519,6 +523,191 @@ def path_report(events, cache, etype):
     print(f"  [H=5 하위5] {' | '.join(fmt(x) for x in fin[-5:])}")
 
 
+def _simulate(seq, open0, tp=None, sl=None, trail=None):
+    """진입일~만기일 일봉을 걸으며 청산 정책을 적용. 반환 (수익률, 사유, 보유일수).
+
+    체결 모델: ①시가 갭 판정 우선(갭이 임계를 관통하면 시가 체결) ②장중은 SL 우선
+    (일봉으론 고·저가 순서를 모르므로 보수적) ③트레일링 peak 은 **종가 기준**으로
+    갱신(일중 고점 추적 불가 — 실제 5분 폴링보다 보수적) ④미터치 시 만기 종가.
+    """
+    peak = None
+    for i, b in enumerate(seq):
+        o, hi, lo, c = b[0], b[1], b[2], b[3]
+        o_r = o / open0 - 1
+        if sl is not None and o_r <= sl:
+            return o_r, "sl_gap", i
+        if tp is not None and o_r >= tp:
+            return o_r, "tp_gap", i
+        if trail is not None and peak is not None:
+            act, give = trail
+            if peak >= act and o_r <= peak - give:
+                return o_r, "trail_gap", i
+        if sl is not None and lo / open0 - 1 <= sl:
+            return sl, "sl", i
+        if tp is not None and hi / open0 - 1 >= tp:
+            return tp, "tp", i
+        if trail is not None and peak is not None:
+            act, give = trail
+            if peak >= act and lo / open0 - 1 <= peak - give:
+                return peak - give, "trail", i
+        c_r = c / open0 - 1
+        if peak is None or c_r > peak:
+            peak = c_r
+    return seq[-1][3] / open0 - 1, "maturity", len(seq) - 1
+
+
+def _paired(nets, base_nets):
+    """페어드 차이(정책−고정보유)의 평균·t·개선건수."""
+    diffs = [a - b for a, b in zip(nets, base_nets)]
+    st = _stats(diffs)
+    changed = sum(1 for d in diffs if abs(d) > 1e-9)
+    return st, changed
+
+
+def tp_report(events, cache, etype, base_sl=-0.10):
+    """익절(TP)·트레일링 반사실: 고정보유 대비 net 개선 여부 + MFE(미실현 최대이익) 분포.
+
+    "평균 기대수익보다 높이 떠 있을 때 익절하는 게 나은가"에 답하는 섹션.
+    베이스라인 = 라이브 운영 형태(고정보유 + 재난 SL -10%).
+    """
+    pts = []
+    for ev in events:
+        if ev.etype != etype:
+            continue
+        pt, _ = _entry_point(ev, cache)
+        if pt:
+            pts.append((ev, *pt))
+    print(
+        f"\n===== [{etype}] 익절정책 반사실 N={len(pts)} "
+        f"(raw−비용 {ROUND_TRIP_COST:.2%}, 베이스=고정보유+SL{base_sl:.0%}) ====="
+    )
+    for H in PATH_HORIZONS:
+        rows = []
+        for ev, dates, bars, t0, open0 in pts:
+            end = t0 + H - 1
+            if end >= len(dates):
+                continue
+            seq = [bars[dates[j]] for j in range(t0, end + 1)]
+            mfe = max(b[1] for b in seq) / open0 - 1
+            rows.append({"ev": ev, "seq": seq, "open0": open0, "mfe": mfe})
+        if not rows:
+            continue
+        n = len(rows)
+        mfes = sorted(r["mfe"] for r in rows)
+
+        def q(p):
+            return mfes[min(int(n * p), n - 1)]
+
+        print(
+            f"\n[H={H}] n={n} | 보유중 MFE(고가): p10 {q(0.10) * 100:+.1f}% p25 {q(0.25) * 100:+.1f}% "
+            f"중앙 {q(0.5) * 100:+.1f}% p75 {q(0.75) * 100:+.1f}% p90 {q(0.90) * 100:+.1f}%"
+        )
+        # MFE 도달 건이 만기까지 얼마나 반납하는가 — 익절 논거의 핵심 통계
+        cells = []
+        for mark in MFE_MARKS:
+            hit = [r for r in rows if r["mfe"] >= mark]
+            if not hit:
+                continue
+            fins = [r["seq"][-1][3] / r["open0"] - 1 for r in hit]
+            keep = sum(1 for f in fins if f >= mark) / len(hit) * 100
+            cells.append(
+                f"+{mark * 100:.0f}%도달 {len(hit)}건({len(hit) / n * 100:.0f}%)→만기평균 "
+                f"{sum(fins) / len(fins) * 100:+.1f}% 유지율{keep:.0f}%"
+            )
+        for c in cells:
+            print(f"    {c}")
+
+        base = [
+            _simulate(r["seq"], r["open0"], sl=base_sl)[0] - ROUND_TRIP_COST
+            for r in rows
+        ]
+        bst = _stats(base)
+        print(
+            f"  {'고정보유(베이스)':<20} net avg {bst['mean'] * 100:+.3f}% 중앙 {bst['med'] * 100:+.3f}% "
+            f"승 {bst['win']:.1f}% 합 {sum(base) * 100:+.1f}%p"
+        )
+        policies = [(f"TP +{tp * 100:.0f}%", {"tp": tp}) for tp in TP_LEVELS] + [
+            (
+                f"트레일 -{g * 100:.0f}%p(발동+{TRAIL_ACTIVATE * 100:.0f}%)",
+                {"trail": (TRAIL_ACTIVATE, g)},
+            )
+            for g in TRAIL_GIVEBACKS
+        ]
+        for label, kw in policies:
+            sims = [_simulate(r["seq"], r["open0"], sl=base_sl, **kw) for r in rows]
+            nets = [s[0] - ROUND_TRIP_COST for s in sims]
+            st = _stats(nets)
+            dst, changed = _paired(nets, base)
+            fired = sum(1 for s in sims if s[1].startswith(("tp", "trail")))
+            hold = sum(s[2] + 1 for s in sims) / n
+            print(
+                f"  {label:<20} net avg {st['mean'] * 100:+.3f}% 중앙 {st['med'] * 100:+.3f}% "
+                f"승 {st['win']:.1f}% 합 {sum(nets) * 100:+.1f}%p | 발동 {fired}건 "
+                f"평균보유 {hold:.1f}일 | Δ {dst['mean'] * 100:+.3f}%p (t={dst['t']:+.2f}, 변동 {changed}건)"
+            )
+    # 반기별 안정성 — H=5 기준, 주요 TP 후보만
+    H = 5
+    rows = []
+    for ev, dates, bars, t0, open0 in pts:
+        end = t0 + H - 1
+        if end >= len(dates):
+            continue
+        rows.append(
+            {
+                "ev": ev,
+                "seq": [bars[dates[j]] for j in range(t0, end + 1)],
+                "open0": open0,
+            }
+        )
+    if rows:
+        print(f"\n  [H={H} 반기별 안정성] (net avg)")
+        groups = defaultdict(list)
+        for r in rows:
+            groups[halfyear(r["ev"].rcept_dt)].append(r)
+        header = (
+            ["고정보유"]
+            + [f"TP+{int(tp * 100)}%" for tp in (0.08, 0.10, 0.12)]
+            + ["트레일-5%p"]
+        )
+        print(
+            "    "
+            + "반기".ljust(8)
+            + "n".rjust(4)
+            + "".join(h.rjust(11) for h in header)
+        )
+        for g in sorted(groups):
+            rs = groups[g]
+            vals = [
+                [
+                    _simulate(r["seq"], r["open0"], sl=base_sl)[0] - ROUND_TRIP_COST
+                    for r in rs
+                ]
+            ]
+            for tp in (0.08, 0.10, 0.12):
+                vals.append(
+                    [
+                        _simulate(r["seq"], r["open0"], sl=base_sl, tp=tp)[0]
+                        - ROUND_TRIP_COST
+                        for r in rs
+                    ]
+                )
+            vals.append(
+                [
+                    _simulate(
+                        r["seq"], r["open0"], sl=base_sl, trail=(TRAIL_ACTIVATE, 0.05)
+                    )[0]
+                    - ROUND_TRIP_COST
+                    for r in rs
+                ]
+            )
+            cells = "".join(f"{sum(v) / len(v) * 100:+10.2f}%" for v in vals)
+            print("    " + g.ljust(8) + str(len(rs)).rjust(4) + cells)
+    print(
+        "\n  # 편향 주의: TP/트레일 체결은 일봉 고가·저가 터치=체결 가정(라이브 5분 폴링은"
+        " 스파이크를 놓칠 수 있어 낙관), 고정보유 만기청산은 종가라 정확 → 비교는 TP에 유리하게 기움."
+    )
+
+
 async def main():
     import logging
 
@@ -537,6 +726,16 @@ async def main():
     p.add_argument("--cap-per-type", type=int, default=700)
     p.add_argument(
         "--path-type", default=None, help="보유경로 분석할 이벤트 유형 (예: free_issue)"
+    )
+    p.add_argument(
+        "--tp-type",
+        default=None,
+        help="익절정책 반사실을 돌릴 이벤트 유형 (예: free_issue)",
+    )
+    p.add_argument(
+        "--only-type",
+        default=None,
+        help="이 유형만 남겨 일봉 fetch·분석 (속도 — 단일 유형 재분석용)",
     )
     args = p.parse_args()
     end = args.end or datetime.now().strftime("%Y%m%d")
@@ -570,6 +769,9 @@ async def main():
     from collections import Counter
 
     print("# 유형별:", dict(Counter(e.etype for e in events)))
+    if args.only_type:
+        events = [e for e in events if e.etype == args.only_type]
+        print(f"# --only-type {args.only_type} → {len(events)}건만 분석")
     events = cap_per_type(events, args.cap_per_type)
 
     from redis.asyncio import from_url
@@ -592,6 +794,8 @@ async def main():
     report(outcomes)
     if args.path_type:
         path_report(events, cache, args.path_type)
+    if args.tp_type:
+        tp_report(events, cache, args.tp_type)
     print(
         "\n# 해석 가이드: 롱후보는 abn>0·t>2·net>0 이 3중 충족돼야 후보 유지. "
         "회피참조(유증/CB)는 abn<0 확인 시 기존 전략 진입 게이트(최근 공시 종목 회피) 근거. "
