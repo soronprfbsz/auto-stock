@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import structlog
 
+from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.domains.stock.master_loader import load_stock_master
 from app.external.kis.domestic_stock import KisDomesticStock
 
@@ -73,6 +74,7 @@ class PullbackScanner:
         self._min_score: float = cfg.get("min_score", 50.0)
         self._max_candidates: int = cfg.get("max_candidates", 10)
         self._scan_universe_limit: int = cfg.get("scan_universe_limit", 120)
+        self._derivative_filter = DerivativeEtfFilter()
 
     async def scan(self, kis_stock: KisDomesticStock) -> list[PullbackCandidate]:
         """눌림목 반등 후보 스캔 (기존 호환용)."""
@@ -92,6 +94,7 @@ class PullbackScanner:
         # 스캔 유니버스: 당일 등락률 상위 + 거래량 순위 상위 (시장 주도주 우선)
         # 이전: KOSPI 코드순 상위 60개 → 저유동성 종목 무더기 탈락 (low_trading_value 85%)
         universe: list[dict] = []
+        derivative_excluded = 0
         try:
             rank_items: list = []
             try:
@@ -104,7 +107,10 @@ class PullbackScanner:
                 rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
             except Exception as e:
                 logger.warning("거래량 순위 조회 실패", error=str(e), strategy="pullback")
-            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in rank_items]
+            # 파생ETF·인버스·레버리지·ETN 제외 — 계좌가 파생ETF 미신청이면 주문이 거부된다.
+            filtered_items = [r for r in rank_items if self._derivative_filter.passes(r)]
+            derivative_excluded = len(rank_items) - len(filtered_items)
+            universe = [{"code": r.stock_code, "name": r.stock_name or r.stock_code} for r in filtered_items]
             universe = universe[: self._scan_universe_limit]
             if universe:
                 logger.info(
@@ -138,6 +144,8 @@ class PullbackScanner:
 
         candidates: list[PullbackCandidate] = []
         diagnostics = PullbackScanDiagnostics(total_checked=len(universe))
+        if derivative_excluded:
+            diagnostics.rejection_counts["derivative_etf"] = derivative_excluded
 
         for item in universe:
             stock_code = item["code"]

@@ -11,6 +11,7 @@ import { Badge } from "@/shared/ui/Badge";
 import { formatKrw } from "@/shared/lib/format-number";
 import { getStrategyColorValue } from "@/shared/lib/strategy-label";
 import { StrategyChip } from "@/shared/ui/StrategyChip";
+import { PHASE_CONFIG, PHASE_ORDER, TERMINAL_PHASES, isFilledPhase } from "./phases";
 import dayjs from "dayjs";
 
 // ── 타입 ──
@@ -34,55 +35,6 @@ export interface PipelineEntry {
   createdAt: string;
   confidence?: number | null;
 }
-
-// ── 상수 ──
-export type PhaseVariant = "success" | "danger" | "warning" | "info" | "default";
-export interface PhaseInfo { label: string; variant: PhaseVariant }
-
-export const PHASE_CONFIG: Record<string, PhaseInfo> = {
-  candidate: { label: "후보 감지", variant: "default" },
-  regime_blocked: { label: "횡보 차단", variant: "danger" },
-  signal: { label: "신호 감지", variant: "info" },
-  score_pass: { label: "스코어 통과", variant: "success" },
-  score_block: { label: "스코어 차단", variant: "danger" },
-  ai_block: { label: "AI 차단", variant: "warning" },
-  ai_pass: { label: "AI 승인", variant: "success" },
-  ai_buy: { label: "AI 승인", variant: "success" },
-  ai_sell: { label: "AI 차단", variant: "warning" },
-  ai_hold: { label: "AI 보류", variant: "default" },
-  quality_block: { label: "품질 차단", variant: "danger" },
-  quality_pass: { label: "품질 통과", variant: "success" },
-  risk_block: { label: "리스크 차단", variant: "danger" },
-  max_holdings_block: { label: "보유한도 차단", variant: "danger" },
-  already_holding: { label: "이미 보유", variant: "default" },
-  price_block: { label: "가격조회 차단", variant: "danger" },
-  order_failed: { label: "주문 실패", variant: "danger" },
-  entry: { label: "진입", variant: "success" },
-  entry_approved: { label: "진입 승인", variant: "success" },
-  entry_rejected: { label: "진입 거부", variant: "danger" },
-  daily_halt_block: { label: "일일 한도 차단", variant: "danger" },
-  cooldown_block: { label: "쿨다운 차단", variant: "danger" },
-  capital_block: { label: "자금 부족", variant: "danger" },
-  breakeven_exit: { label: "손익분기 매도", variant: "info" },
-};
-
-const TERMINAL_PHASES = new Set([
-  "ai_block",
-  "quality_block",
-  "risk_block",
-  "max_holdings_block",
-  "already_holding",
-  "price_block",
-  "order_failed",
-  "regime_blocked",
-  "entry",
-  "entry_approved",
-  "entry_rejected",
-  "daily_halt_block",
-  "cooldown_block",
-  "capital_block",
-  "ai_sell",
-]);
 
 // ── 파이프라인 그룹핑 ──
 interface Pipeline {
@@ -145,23 +97,6 @@ export function groupIntoPipelines(items: PipelineEntry[]): Pipeline[] {
     return new Date(b.startTime).getTime() - new Date(a.startTime).getTime();
   });
 }
-
-// 파이프라인 내 단계 우선순위: candidate가 항상 맨 앞
-const PHASE_ORDER: Record<string, number> = {
-  candidate: 0,
-  signal: 10,
-  quality_pass: 20,
-  ai_pass: 30, ai_buy: 30,
-  entry_approved: 40, entry: 40,
-  // 거부/차단 계열
-  entry_rejected: 50,
-  quality_block: 50,
-  ai_block: 50, ai_sell: 50, ai_hold: 50,
-  regime_blocked: 50,
-  risk_block: 50, max_holdings_block: 50,
-  daily_halt_block: 50, cooldown_block: 50, capital_block: 50,
-  order_failed: 60,
-};
 
 function buildPipeline(steps: PipelineEntry[]): Pipeline {
   // 시간 오름차순 정렬 (자연스러운 흐름)
@@ -292,11 +227,13 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
   const endInfo = PHASE_CONFIG[pipeline.endPhase] ?? { label: pipeline.endPhase, variant: "default" as const };
   const collapsed = collapseSteps(pipeline.steps);
   const stepCount = collapsed.length;
-  const isComplete = pipeline.endPhase === "entry" || pipeline.endPhase === "entry_approved";
-  const progressPct = isComplete ? 100 : Math.min(90, (stepCount / 6) * 100);
+  const isFilled = isFilledPhase(pipeline.endPhase);
+  const progressPct = isFilled ? 100 : Math.min(90, (stepCount / 6) * 100);
   // strategyColor prop이 미지정이면 파이프라인의 strategyType으로 자동 매칭
   // (여러 전략이 섞여 있는 화면에서 카드별 색상 구분이 가능하도록)
   const effectiveStrategyColor = strategyColor ?? (pipeline.strategyType ? getStrategyColorValue(pipeline.strategyType) : undefined);
+  // 미체결이면 전략색(대개 초록 계열)을 쓰지 않는다 — 진행 막대가 완료처럼 보인다.
+  const barColor = pipeline.isBlocked ? "#ef4444" : isFilled ? (effectiveStrategyColor ?? "#22c55e") : "#6b7280";
 
   return (
     <div
@@ -308,12 +245,13 @@ function PipelineCard({ pipeline, strategyColor, showDate }: { pipeline: Pipelin
           {expanded ? <ChevronDown size={13} className="text-text-3" /> : <ChevronRight size={13} className="text-text-3" />}
           <span className="num text-text-3">{startTime}</span>
           {startTime !== endTime && (<><span className="text-text-3">→</span><span className="num text-text-3">{endTime}</span></>)}
+          <Badge variant={isFilled ? "success" : "default"}>{isFilled ? "체결" : "미체결"}</Badge>
           <Badge variant={endInfo.variant}>{endInfo.label}</Badge>
           {pipeline.strategyType && <StrategyChip strategyType={pipeline.strategyType} />}
           <span className="text-text-3">{stepCount}단계</span>
         </div>
         <div className="w-16 h-1 bg-line rounded-full overflow-hidden hidden sm:block">
-          <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: pipeline.isBlocked ? "#ef4444" : (effectiveStrategyColor ?? "#22c55e") }} />
+          <div className="h-full rounded-full transition-all" style={{ width: `${progressPct}%`, backgroundColor: barColor }} />
         </div>
       </button>
 

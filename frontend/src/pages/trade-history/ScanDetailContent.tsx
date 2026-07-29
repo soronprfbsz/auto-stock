@@ -7,7 +7,7 @@ import { EmptyState } from "@/shared/ui/EmptyState";
 import { Badge } from "@/shared/ui/Badge";
 import { apiClient } from "@/shared/api/client";
 import { getStrategyLabel, getStrategyColorValue } from "@/shared/lib/strategy-label";
-import { PipelineTimeline, PHASE_CONFIG, type PipelineEntry } from "@/widgets/pipeline-timeline";
+import { PipelineTimeline, PHASE_CONFIG, isFilledPhase, type PipelineEntry } from "@/widgets/pipeline-timeline";
 
 
 // ── scan-details/by-pipeline 응답 엔트리 (PipelineEntry + disclosure 결합 필드) ──
@@ -55,6 +55,7 @@ function buildStockList(items: PipelineEntry[]): StockSummary[] {
         max_holdings_block: 6,
         risk_block: 6,
         quality_pass: 6,
+        duplicate_block: 6,
         quality_block: 5,
         already_holding: 5,
         price_block: 5,
@@ -231,6 +232,11 @@ export function ScanDetailContent(props: ScanDetailContentProps) {
                       {s.latestBlockReason}
                     </span>
                   )}
+                  {isFilledPhase(s.latestPhase) ? (
+                    <Badge variant="success">체결</Badge>
+                  ) : (
+                    <Badge variant="default">미체결</Badge>
+                  )}
                   <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>
                   <ChevronRight size={14} className="text-text-3" />
                 </div>
@@ -313,6 +319,12 @@ function StockPipelineView({ stockCode, stockName, strategyType, pipelineId, sca
               {getStrategyLabel(strategyType)}
             </span>
           )}
+          {lastEntry &&
+            (isFilledPhase(lastEntry.phase) ? (
+              <Badge variant="success">체결</Badge>
+            ) : (
+              <Badge variant="default">미체결</Badge>
+            ))}
           {phaseInfo && <Badge variant={phaseInfo.variant}>{phaseInfo.label}</Badge>}
           {displayScore != null && (
             <span className="text-xs text-text-3">
