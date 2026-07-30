@@ -1,5 +1,7 @@
 """스크리닝 로그 기록 유틸 — 모든 전략 스캔 서비스에서 사용"""
 
+from datetime import datetime, timezone
+
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +28,10 @@ async def record_scan(
     이전 동작 (id=None인 ScanLog 반환) 은 NOT NULL 제약 위반을 유발해 세션을 파탄시킴.
     """
     log = ScanLog(
+        # server_default now() 는 트랜잭션 시작 시각 — 세션을 길게 여는 워커에서
+        # 스캔 시각이 과거로 찍힌다(free_issue 엔진: 장중 SELECT 로 열린 트랜잭션에
+        # 다음날 아침 폴링이 INSERT). 실제 기록 시각을 파이썬에서 명시한다.
+        scanned_at=datetime.now(timezone.utc),
         strategy_config_id=strategy_config_id,
         strategy_type=strategy_type,
         total_checked=total_checked,
