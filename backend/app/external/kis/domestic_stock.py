@@ -52,6 +52,7 @@ class KisDomesticStock:
             low_price=int(output.get("stck_lwpr", 0)),
             trading_value=int(output.get("acml_tr_pbmn", 0)),
             market_cap_oku=int(output.get("hts_avls", 0) or 0),  # 시가총액 (억원 단위)
+            prev_volume_rate_pct=float(output.get("prdy_vrss_vol_rate", 0) or 0),
         )
 
     async def get_stock_name(self, stock_code: str) -> str:

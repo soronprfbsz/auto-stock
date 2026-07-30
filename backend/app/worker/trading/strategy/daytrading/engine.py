@@ -238,9 +238,8 @@ class DayTradingEngine(EngineBase):
         상한을 리터럴로 두지 말고 pullback_end에 묶어 config 변경에 자동 정렬한다.
         entry_blackout 구간도 진입을 안 하므로 동일하게 제외. 보유 청산은 스캔과 무관.
         """
-        return (
-            self._to_minutes(9, 0) <= now_min < self._to_minutes(*self._pb_end)
-            and not self._is_entry_blackout(now_min)
+        return self._to_minutes(9, 0) <= now_min < self._to_minutes(*self._pb_end) and not self._is_entry_blackout(
+            now_min
         )
 
     async def _force_close_carryover_holdings(self, now: datetime) -> None:
@@ -436,7 +435,10 @@ class DayTradingEngine(EngineBase):
         rej = rejection_counts
         rej_breakdown = (
             f" (거부: 등락률 {rej['change_rate']}, 거래량비 {rej['volume_ratio']}, "
-            f"거래대금 {rej['trading_value']}, 스프레드 {rej['spread']})"
+            f"거래대금 {rej['trading_value']}, 스프레드 {rej['spread']}, "
+            f"파생ETF {rej.get('derivative_etf', 0)}"
+            # 거부가 아니라 "전일거래량 미제공으로 RVOL 판정 불가 → 통과"시킨 건수.
+            f" | 거래량판정불가 {rej.get('volume_unverified', 0)})"
         )
         msg = (
             f"{total_checked}종목 스캔 → {len(candidates)}건 후보 (횡보장 진입 차단)"
@@ -487,7 +489,9 @@ class DayTradingEngine(EngineBase):
                     notes.append("VWAP 눌림 재개 대기 중")
                 status_note = " | ".join(notes) if notes else "진입 조건 평가 대기"
 
-            base_detail = f"등락률={c.change_rate:+.1%} 거래량={c.volume_ratio:.1f}배"
+            # volume_ratio None = 두 KIS 소스 모두 전일 거래량 미제공 → RVOL 판정 불가
+            vr_text = f"{c.volume_ratio:.1f}배" if c.volume_ratio is not None else "판정불가"
+            base_detail = f"등락률={c.change_rate:+.1%} 거래량={vr_text}"
             detail = f"{base_detail} | {status_note}" if not is_regime_blocked else base_detail
 
             await record_scan_detail(

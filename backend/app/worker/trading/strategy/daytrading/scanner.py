@@ -22,6 +22,12 @@ _MARKET_DURATION_MIN = (15 * 60 + 30) - _MARKET_OPEN_MIN
 _MIN_ELAPSED_FRAC = 0.05
 
 
+def _elapsed_fraction(now_min: int) -> float:
+    """장 경과율 (0~1). 극초반 분모 폭발을 막는 하한으로 클램프."""
+    elapsed = now_min - _MARKET_OPEN_MIN
+    return min(1.0, max(_MIN_ELAPSED_FRAC, elapsed / _MARKET_DURATION_MIN))
+
+
 def _time_normalized_volume_ratio(today_volume: int, prev_volume: int, now_min: int) -> float:
     """RVOL-TOD(Time-of-Day Relative Volume) 근사 — 시간 보정 거래량 배율.
 
@@ -37,12 +43,25 @@ def _time_normalized_volume_ratio(today_volume: int, prev_volume: int, now_min: 
     """
     if prev_volume <= 0:
         return 0.0
-    elapsed = now_min - _MARKET_OPEN_MIN
-    elapsed_frac = min(1.0, max(_MIN_ELAPSED_FRAC, elapsed / _MARKET_DURATION_MIN))
-    expected_volume = prev_volume * elapsed_frac
+    expected_volume = prev_volume * _elapsed_fraction(now_min)
     if expected_volume <= 0:
         return 0.0
     return today_volume / expected_volume
+
+
+def _time_normalized_ratio_from_pct(prev_volume_rate_pct: float, now_min: int) -> float:
+    """KIS `prdy_vrss_vol_rate`(당일누적/전일종일 ×100)를 같은 척도로 시간 보정한다.
+
+    등락률순위 API(FHPST01700000)는 응답에 `prdy_vol` 이 없어 전일 거래량으로
+    RVOL 을 계산할 수 없다. 현재가 조회(inquire-price)의 이 필드가 동일한 비율을
+    이미 담고 있으므로 경과율 정규화만 같게 적용해 위 함수와 호환되게 만든다.
+
+    0(또는 음수) = KIS 가 값을 주지 않은 것이므로 "거래량 0"이 아니라
+    **판정 불가**를 뜻한다 — 호출부가 그렇게 분기해야 한다.
+    """
+    if prev_volume_rate_pct <= 0:
+        return 0.0
+    return (prev_volume_rate_pct / 100.0) / _elapsed_fraction(now_min)
 
 
 @dataclass
@@ -51,7 +70,9 @@ class DayTradingCandidate:
     stock_name: str
     current_price: int
     change_rate: float
-    volume_ratio: float
+    # None = RVOL 판정 불가(두 KIS 소스 모두 전일 거래량 미제공). 0.0 으로 채우면
+    # scan_detail 지표 분석에 가짜 0 클러스터가 생기므로 결측으로 남긴다.
+    volume_ratio: float | None
     trading_value: int
 
 
@@ -83,7 +104,10 @@ class DayTradingScanner:
 
         Returns:
             (candidates, rejection_counts, checked) 튜플.
-            rejection_counts 키: change_rate, volume_ratio, trading_value, spread
+            rejection_counts 키: derivative_etf, change_rate, volume_ratio,
+            trading_value, spread, volume_unverified.
+            `volume_unverified` 만은 **거부가 아니라 통과 건수**다 — 두 KIS 소스
+            모두 전일 거래량을 안 줘 RVOL 판정을 못 한 종목(계측용).
         """
         held = held_codes or set()
         blocked = blocked_codes or set()
@@ -95,6 +119,8 @@ class DayTradingScanner:
             "volume_ratio": 0,
             "trading_value": 0,
             "spread": 0,
+            # 거부 아님 — RVOL 판정 불가로 게이트를 통과시킨 건수(아래 참조).
+            "volume_unverified": 0,
         }
 
         rank_items = []
@@ -143,18 +169,32 @@ class DayTradingScanner:
 
             prev_volume = int(item.prev_volume or 0)
             today_volume = int(item.volume or 0)
-            if prev_volume <= 0:
-                rejection_counts["volume_ratio"] += 1
-                continue
-            # RVOL-TOD: 장 경과율로 보정한 거래량 배율 (오전장 구조적 차단 방지)
-            volume_ratio = _time_normalized_volume_ratio(today_volume, prev_volume, now_min)
-            if volume_ratio < self._min_volume_ratio:
-                rejection_counts["volume_ratio"] += 1
-                continue
+            volume_ratio: float | None = None
+            if prev_volume > 0:
+                # RVOL-TOD: 장 경과율로 보정한 거래량 배율 (오전장 구조적 차단 방지)
+                volume_ratio = _time_normalized_volume_ratio(today_volume, prev_volume, now_min)
+                if volume_ratio < self._min_volume_ratio:
+                    rejection_counts["volume_ratio"] += 1
+                    continue
+            # prev_volume 미제공 → 여기서 거부하지 않고 아래 get_price 응답으로 판정을 미룬다.
+            # 등락률순위 API(FHPST01700000)는 응답에 `prdy_vol` 필드가 **아예 없어**
+            # 항상 0이 온다. 예전처럼 이걸 "조건 미달"로 처리하면 급등주 유니버스가
+            # 매 스캔 통째로 탈락한다(2026-07-30 발견 — 후보가 100% 거래량순위 출신이던 원인).
 
             # 거래대금/스프레드는 추가 API 호출이 필요하므로 후보에 대해서만 조회
             try:
                 price_data = await kis_stock.get_price(stock_code)
+                if volume_ratio is None:
+                    # 대체 소스: inquire-price 의 전일 대비 거래량 비율(%)
+                    volume_ratio = _time_normalized_ratio_from_pct(price_data.prev_volume_rate_pct, now_min)
+                    if volume_ratio <= 0:
+                        # 두 소스 모두 전일 거래량을 안 줌 → 미달로 단정하지 않고 통과·계측.
+                        rejection_counts["volume_unverified"] += 1
+                        volume_ratio = None
+                    elif volume_ratio < self._min_volume_ratio:
+                        rejection_counts["volume_ratio"] += 1
+                        continue
+
                 trading_value = price_data.trading_value
                 if trading_value < self._min_trading_value:
                     rejection_counts["trading_value"] += 1

@@ -41,6 +41,9 @@ class StockPrice(BaseModel):
     low_price: int = 0
     trading_value: int = 0  # 누적 거래대금 (원)
     market_cap_oku: int = 0  # 시가총액 (억원). KIS hts_avls 매핑 — pump-dump 필터 등에서 사용
+    # 전일 대비 거래량 비율 (%, 당일누적/전일종일 ×100). KIS prdy_vrss_vol_rate 매핑.
+    # 0 = KIS 미제공(=판정 불가). 등락률순위 API가 prdy_vol 을 안 주는 종목의 RVOL 대체 소스.
+    prev_volume_rate_pct: float = 0.0
 
 
 class AskingPrice(BaseModel):
