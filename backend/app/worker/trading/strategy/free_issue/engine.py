@@ -63,6 +63,15 @@ def _add_business_days(start: datetime, days: int) -> datetime:
     return current
 
 
+def _is_matured(due: datetime, now: datetime) -> bool:
+    """만기 도달 여부 — 양쪽을 KST 날짜로 정규화해 비교.
+
+    exit_due_at 은 진입 시각(08:30 KST)을 기준으로 기록되므로 UTC 로는 전일
+    23:30 이다. UTC 날짜로 비교하면 만기가 하루 앞당겨져 4거래일만 보유한다.
+    """
+    return due.astimezone(KST).date() <= now.astimezone(KST).date()
+
+
 def _prev_business_day(day: datetime) -> datetime:
     current = day
     while True:
@@ -423,7 +432,7 @@ class FreeIssueEngine(EngineBase):
             if self._is_sell_pending(h.stock_code):
                 continue
             due = await self._exit_due_for(h)
-            if due is None or due.date() > now.date():
+            if due is None or not _is_matured(due, now):
                 continue
             try:
                 await self._execute_sell(
