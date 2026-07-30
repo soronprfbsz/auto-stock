@@ -171,6 +171,16 @@ class OrbDetector:
             None,
         )
 
+    def release(self, stock_code: str) -> None:
+        """당일 돌파 등록을 되돌린다 — 신호가 진입으로 이어지지 않았을 때.
+
+        `_triggered` 는 신호 반환 시점에 등록되므로, 이후 AI 차단·품질 필터·
+        가용자금 부족·주문 실패로 막히면 진입 없이 "당일 1회"가 타버린다
+        (2026-07-30: 진입 없이 소진된 종목-일이 vwap 80건·orb 4건).
+        엔진이 그 경로에서 이 메서드로 소진을 취소한다.
+        """
+        self._triggered.discard(stock_code)
+
     def reset_daily(self) -> None:
         """장 시작 시 호출 — 전일 상태 초기화."""
         self._or_ranges.clear()

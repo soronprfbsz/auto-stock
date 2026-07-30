@@ -12,6 +12,7 @@ import structlog
 from app.common.market.timezone import now_kst
 from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.external.kis.domestic_stock import KisDomesticStock
+from app.external.kis.models import RankItem
 
 logger = structlog.get_logger()
 
@@ -74,6 +75,10 @@ class DayTradingCandidate:
     # scan_detail 지표 분석에 가짜 0 클러스터가 생기므로 결측으로 남긴다.
     volume_ratio: float | None
     trading_value: int
+    # 어느 순위 API 에서 온 종목인지 — "change_rank"(급등주) | "volume_rank".
+    # 등락률순위 유니버스는 2026-07-30 까지 prev_volume=0 으로 전량 탈락했으므로,
+    # 복원 효과를 손익으로 검증하려면 후보 출처가 기록돼 있어야 한다.
+    universe: str = ""
 
 
 class DayTradingScanner:
@@ -123,20 +128,21 @@ class DayTradingScanner:
             "volume_unverified": 0,
         }
 
-        rank_items = []
+        # (RankItem, universe) — universe 는 후보 출처 추적용(아래 dataclass 주석 참조)
+        rank_items: list[tuple[RankItem, str]] = []
         change_count = 0
         vol_count = 0
         try:
             change_rank = await kis_stock.get_change_rank(is_upper=True)
             change_count = len(change_rank)
-            rank_items.extend(change_rank)
+            rank_items.extend((r, "change_rank") for r in change_rank)
         except Exception as e:
             logger.warning("데이트레이딩 등락률 조회 실패", error=str(e), strategy="daytrading")
         try:
             vol_rank = await kis_stock.get_volume_rank()
             vol_count = len(vol_rank)
-            seen = {r.stock_code for r in rank_items}
-            rank_items.extend(r for r in vol_rank if r.stock_code not in seen)
+            seen = {r.stock_code for r, _ in rank_items}
+            rank_items.extend((r, "volume_rank") for r in vol_rank if r.stock_code not in seen)
         except Exception as e:
             logger.warning("데이트레이딩 거래량 조회 실패", error=str(e), strategy="daytrading")
 
@@ -152,7 +158,7 @@ class DayTradingScanner:
 
         candidates: list[DayTradingCandidate] = []
 
-        for item in rank_items[: self._scan_pool_size]:
+        for item, universe in rank_items[: self._scan_pool_size]:
             stock_code = item.stock_code
             if stock_code in held or stock_code in blocked:
                 continue
@@ -215,6 +221,7 @@ class DayTradingScanner:
                         change_rate=change_rate,
                         volume_ratio=volume_ratio,
                         trading_value=trading_value,
+                        universe=universe,
                     )
                 )
             except Exception as e:

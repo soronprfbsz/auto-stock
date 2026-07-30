@@ -124,6 +124,33 @@ class TestPrevVolumeMissingFallback:
         assert rejections["trading_value"] == 1
 
 
+class TestUniverseOrigin:
+    """후보 출처 기록 — 유니버스 복원 효과를 손익으로 검증하려면 필수."""
+
+    @pytest.mark.asyncio
+    async def test_change_rank_and_volume_rank_are_distinguishable(self):
+        scanner = DayTradingScanner()
+        kis = _make_kis([_rank_item("214330", prev_volume=0)], prev_volume_rate_pct=300.0)
+        kis.get_volume_rank = AsyncMock(return_value=[_rank_item("005930", prev_volume=1_000_000)])
+
+        candidates, _, _ = await scanner.scan(kis, now=_MARKET_CLOSE)
+
+        origins = {c.stock_code: c.universe for c in candidates}
+        assert origins == {"214330": "change_rank", "005930": "volume_rank"}
+
+    @pytest.mark.asyncio
+    async def test_duplicate_stock_is_attributed_to_change_rank(self):
+        """양쪽에 다 있으면 등락률순위 레코드가 채택된다 — 그 레코드가 prev_volume=0 이라
+        기존에는 급등+대량 종목(가장 좋은 후보)이 오히려 죽었다."""
+        scanner = DayTradingScanner()
+        kis = _make_kis([_rank_item("073240", prev_volume=0)], prev_volume_rate_pct=300.0)
+        kis.get_volume_rank = AsyncMock(return_value=[_rank_item("073240", prev_volume=1_000_000)])
+
+        candidates, _, _ = await scanner.scan(kis, now=_MARKET_CLOSE)
+
+        assert [(c.stock_code, c.universe) for c in candidates] == [("073240", "change_rank")]
+
+
 class TestNoRegressionOnVolumeRankPath:
     """거래량순위 출신(prev_volume 정상)은 기존 동작이 그대로여야 한다."""
 

@@ -51,6 +51,10 @@ logger = structlog.get_logger()
 CONSUMER_GROUP = "daytrading-engine"
 CONSUMER_NAME = "daytrading-1"
 HOLDING_CHECK_INTERVAL_SEC = 30
+# 신호가 진입으로 이어지지 않아 detector 등록을 해제한 뒤, 같은 종목의 재신호를
+# 억제하는 시간. 해제(release)만으로는 조건이 계속 성립하는 종목이 매 틱 재신호해
+# AI 호출·품질 필터 호가조회까지 폭주한다. 30초 거부기록 cooldown 의 2배로 둔다.
+SIGNAL_RETRY_COOLDOWN_SEC = 60.0
 
 
 class DayTradingEngine(EngineBase):
@@ -148,6 +152,23 @@ class DayTradingEngine(EngineBase):
         self._pipeline_reset_date: str = ""  # 당일 리셋용
         # 진입 거부 사유 30초 cooldown — 같은 종목·같은 사유 반복 기록 방지 (스캘핑과 동일 패턴)
         self._entry_reject_cache: dict[str, float] = {}
+        # 신호가 진입으로 이어지지 않아 detector 등록을 해제한 종목의 재신호 억제 시각.
+        # 해제만 하면 조건이 계속 성립하는 종목이 매 틱 재신호해 AI 호출까지 폭주한다.
+        self._signal_retry_cooldown: dict[str, float] = {}
+
+    def _release_signal_trigger(self, stock_code: str, *, is_orb: bool) -> None:
+        """신호가 진입으로 이어지지 않았을 때 detector 의 '당일 1회' 소진을 되돌린다.
+
+        detector 는 신호 반환 시점에 `_triggered` 를 등록하므로, 이후 fallback
+        강화필터·AI 차단·품질 필터·가용자금 부족·주문 실패로 막히면 진입 없이
+        당일 기회가 타버렸다(2026-07-30: vwap 83 종목-일 중 진입 3건).
+        해제와 함께 재신호 쿨다운을 걸어 같은 조건이 매 틱 재신호하는 것을 막는다.
+        """
+        if is_orb:
+            self._orb.release(stock_code)
+        else:
+            self._vwap_pullback.release(stock_code)
+        self._signal_retry_cooldown[stock_code] = time.monotonic() + SIGNAL_RETRY_COOLDOWN_SEC
 
     async def _get_or_create_pipeline_id(self, stock_code: str) -> str:
         """종목별 당일 단일 pipeline_id를 유지해 반복 candidate가 40개 파이프라인으로 쪼개지는 문제 해결.
@@ -211,6 +232,7 @@ class DayTradingEngine(EngineBase):
             self._cooldown_until = 0.0
             self._preloaded_stocks.clear()
             self._preload_attempts.clear()
+            self._signal_retry_cooldown.clear()
             self._orb.reset_daily()
             self._exit_mgr.reset_daily()
             self._order_filter.reset_daily()
@@ -507,6 +529,7 @@ class DayTradingEngine(EngineBase):
                 context={
                     "change_rate": c.change_rate,
                     "volume_ratio": c.volume_ratio,
+                    "universe": c.universe,
                 },
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
@@ -820,6 +843,11 @@ class DayTradingEngine(EngineBase):
         if not in_orb_entry and not in_pb_window:
             return
 
+        # 직전 신호가 진입으로 이어지지 않아 등록을 해제한 종목은 잠시 재신호를 억제한다.
+        retry_at = self._signal_retry_cooldown.get(stock_code, 0.0)
+        if retry_at and time.monotonic() < retry_at:
+            return
+
         vwap = agg.get_intraday_vwap() if agg else 0
         recent_candles = candles[-3:] if len(candles) >= 3 else candles
         recent_up = sum(1 for c in recent_candles if c.close > c.open)
@@ -873,6 +901,9 @@ class DayTradingEngine(EngineBase):
                         strategy="daytrading",
                     )
                     vwap_pb_signal = None
+                    # detector 는 이미 `_triggered` 에 등록했으므로 해제한다 —
+                    # 신호가 존재하지도 않았는데 당일 1회를 소진하던 버그(2026-07-30).
+                    self._release_signal_trigger(stock_code, is_orb=False)
                     # 강화 필터 차단도 거부사유로 남겨 진단에 노출
                     vwap_reason = (
                         f"vwap_fallback_weak(candles={len(candles)}<{fb_min_candles} or up={fb_up_count}<{fb_min_up})"
@@ -1013,6 +1044,7 @@ class DayTradingEngine(EngineBase):
                             pipeline_id=pipe_id,
                         )
                     await self._db.commit()
+                    self._release_signal_trigger(stock_code, is_orb=orb_signal is not None)
                     return
             except Exception as e:
                 logger.warning(
@@ -1080,6 +1112,9 @@ class DayTradingEngine(EngineBase):
                     pipeline_id=pipe_id,
                 )
                 await self._db.commit()
+            # 품질 차단은 대개 일시적(직전 5분 모멘텀·스프레드 등)이므로 당일 기회를
+            # 태우지 않는다 — 조건이 회복되면 쿨다운 후 재신호할 수 있게 해제.
+            self._release_signal_trigger(stock_code, is_orb=orb_signal is not None)
             return
 
         # scan_detail: 품질 통과
@@ -1116,13 +1151,31 @@ class DayTradingEngine(EngineBase):
             await self._db.commit()
 
         # ── 5. 매수 실행 ──
-        await self._execute_buy(stock_code, current_price, trade_reason=signal_type)
+        await self._execute_buy(
+            stock_code,
+            current_price,
+            trade_reason=signal_type,
+            is_orb_signal=orb_signal is not None,
+        )
 
     # ─── 주문 실행 ────────────────────────────────────────
 
-    async def _execute_buy(self, stock_code: str, current_price: int, *, trade_reason: str | None = None) -> None:
+    async def _execute_buy(
+        self,
+        stock_code: str,
+        current_price: int,
+        *,
+        trade_reason: str | None = None,
+        is_orb_signal: bool | None = None,
+    ) -> None:
+        """is_orb_signal: 진입 실패 시 detector '당일 1회' 소진을 되돌릴 대상 구분.
+        None 이면 신호 경로가 아닌 호출(해제 대상 없음)."""
         # scan_detail 가드용 — _process_tick 동일 사유 (다른 전략 후보 종목 차단)
         pipe_id = self._pipeline_ids.get(stock_code)
+
+        def release_on_failure() -> None:
+            if is_orb_signal is not None:
+                self._release_signal_trigger(stock_code, is_orb=is_orb_signal)
 
         if self._capital_manager:
             # 스캘핑과 동일한 progressive 사이징: 매수 직전 주문가능금액 × allocation_pct.
@@ -1139,6 +1192,7 @@ class DayTradingEngine(EngineBase):
                     price=current_price,
                     strategy=self._strategy_type,
                 )
+                release_on_failure()
                 return
             logger.info(
                 "포지션 사이징",
@@ -1158,6 +1212,7 @@ class DayTradingEngine(EngineBase):
         stock_name = await resolve_stock_name(self._db, stock_code, self._kis_stock)
 
         if not self._order_gateway:
+            release_on_failure()
             return
 
         trade = None
@@ -1214,6 +1269,9 @@ class DayTradingEngine(EngineBase):
                 except Exception as log_err:
                     logger.warning("entry 기록 실패", stock_code=stock_code, error=str(log_err))
             return
+
+        # 주문 실패 → 당일 1회를 태우지 않고 해제 (미체결·거부는 신호 품질과 무관)
+        release_on_failure()
 
         # 주문 실패 → scan_detail에 entry_rejected 기록 (UI에서 사유 확인 가능)
         fail_reason = (

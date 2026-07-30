@@ -118,5 +118,14 @@ class VwapPullbackDetector:
             None,
         )
 
+    def release(self, stock_code: str) -> None:
+        """당일 신호 등록을 되돌린다 — 신호가 진입으로 이어지지 않았을 때.
+
+        `_triggered` 는 신호 반환 시점에 등록되므로, 엔진의 fallback 강화필터가
+        신호를 버리거나 이후 AI/품질/자금/주문 단계에서 막히면 진입 없이
+        "당일 1회"가 타버린다(2026-07-30: 83 종목-일 중 진입은 3건뿐).
+        """
+        self._triggered.discard(stock_code)
+
     def reset_daily(self) -> None:
         self._triggered.clear()
