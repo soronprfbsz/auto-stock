@@ -472,7 +472,7 @@ class DayTradingEngine(EngineBase):
     # ─── 스캔 ─────────────────────────────────────────────
 
     async def _run_scan(self) -> None:
-        """스크리너 실행 → 횡보장 감지 갱신 → scan_log 기록."""
+        """스크리너 실행 → 레짐(시장 폭락) 갱신 → scan_log 기록."""
         held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
         blocked = set(self._order_filter._loss_times.keys())
         # Stage 0 계측 — 게이트 통과 여부와 무관하게 평가한 전 종목을 수집한다.
@@ -481,11 +481,25 @@ class DayTradingEngine(EngineBase):
             self._kis_stock, held_codes, blocked, universe_sink=universe_obs
         )
 
-        # 횡보장 감지 갱신
-        await self._regime.update(self._kis_stock, len(candidates))
+        # 지수는 스캔당 1회만 조회해 레짐 판정과 Stage 0 스냅샷이 같은 값을 공유한다.
+        # 예전엔 detector 가 주식 TR 로 따로 조회해 항상 0.0 을 받았다(= 게이트 사망).
+        index_change_rate = await self._kospi_change_rate()
+        await self._regime.update(index_change_rate, len(candidates))
+
+        # 매 스캔 1줄 기록 — "발동한 적 없는 게이트"와 "죽은 게이트"를 구분하는 유일한
+        # 수단이다. 이번 버그가 3,524 스캔 동안 들키지 않은 이유가 정확히 이 침묵이었다.
+        if index_change_rate is None:
+            logger.warning("레짐 지수 조회 실패 — 차단 판단 불가(통과 처리)", strategy="daytrading")
+        else:
+            logger.info(
+                "레짐 지수",
+                kospi=f"{index_change_rate:+.2%}",
+                blocked=self._regime.is_blocked,
+                strategy="daytrading",
+            )
 
         # scan_log 생성
-        is_regime_blocked = self._regime.is_sideways
+        is_regime_blocked = self._regime.is_blocked
         status = "regime_blocked" if is_regime_blocked else "success"
         # 필터별 거부 분해 — 후보 0건일 때 어느 필터가 막았는지 진단용
         rej = rejection_counts
@@ -496,18 +510,19 @@ class DayTradingEngine(EngineBase):
             # 거부가 아니라 "전일거래량 미제공으로 RVOL 판정 불가 → 통과"시킨 건수.
             f" | 거래량판정불가 {rej.get('volume_unverified', 0)})"
         )
-        msg = (
-            f"{total_checked}종목 스캔 → {len(candidates)}건 후보 (횡보장 진입 차단)"
-            if is_regime_blocked
-            else f"{total_checked}종목 스캔 → {len(candidates)}건 후보{rej_breakdown}"
-        )
+        # 지수는 차단 여부와 무관하게 항상 남긴다 — 사후 반사실(이 문턱이었다면?)의 라벨이다.
+        kospi_note = f" | KOSPI {index_change_rate:+.2%}" if index_change_rate is not None else " | KOSPI 조회실패"
+        blocked_note = " (시장 폭락 진입 차단)" if is_regime_blocked else ""
+        msg = f"{total_checked}종목 스캔 → {len(candidates)}건 후보{rej_breakdown}{kospi_note}{blocked_note}"
         scan_log = await record_scan(
             self._db,
             "daytrading",
             total_checked=total_checked,
             candidates_found=len(candidates),
-            candidates_passed=0 if is_regime_blocked else len(candidates),
-            filter_passed=0 if is_regime_blocked else len(candidates),
+            # 차단됐다고 0 으로 덮지 않는다 — 스크리닝은 실제로 통과했고, 덮으면
+            # 퍼널 지표에 가짜 "후보 0"이 섞여 튜닝 분석을 오염시킨다. 차단 사실은 status 로.
+            candidates_passed=len(candidates),
+            filter_passed=len(candidates),
             status=status,
             message=msg,
             trading_mode=self._trading_mode,
@@ -528,7 +543,7 @@ class DayTradingEngine(EngineBase):
             # 후보가 왜 다음 단계로 안 가는지 상태 설명
             if is_regime_blocked:
                 phase = "regime_blocked"
-                block_reason = "횡보장 감지로 신규 진입 차단"
+                block_reason = "시장 폭락 감지로 신규 진입 차단"
                 status_note = ""
             else:
                 phase = "candidate"
@@ -624,7 +639,7 @@ class DayTradingEngine(EngineBase):
         # 예외를 삼키되 rollback 은 반드시 한다 — 이 세션은 포트폴리오와 공유하므로
         # abort 상태로 남기면 다음 사이클의 매수/매도 DB 쓰기까지 전부 실패한다.
         try:
-            await self._record_universe_snapshot(scan_log.id, universe_obs, now_kst)
+            await self._record_universe_snapshot(scan_log.id, universe_obs, now_kst, index_change_rate)
         except Exception as e:
             logger.warning("유니버스 스냅샷 기록 실패", error=f"{type(e).__name__}: {e}", strategy="daytrading")
             try:
@@ -637,6 +652,7 @@ class DayTradingEngine(EngineBase):
         scan_log_id: str,
         observations: list[UniverseObservation],
         now: datetime,
+        kospi_change_rate: float | None,
     ) -> None:
         """스캔 유니버스 전 종목을 종목-일 1회 기록한다 (Stage 0 계측 전용).
 
@@ -654,7 +670,6 @@ class DayTradingEngine(EngineBase):
 
         disclosures = await self._recent_disclosures({o.stock_code for o in fresh}, now)
         snapshot_min = minutes_since_open(now)
-        kospi_change_rate = await self._kospi_change_rate()
         for o in fresh:
             # 같은 스캔 응답 안의 중복 종목까지 막는다 — `fresh` 는 루프 전에 한 번
             # 계산되므로 순위 API 가 같은 코드를 두 번 주면 둘 다 통과한다.
@@ -684,20 +699,20 @@ class DayTradingEngine(EngineBase):
         await self._db.commit()
 
     async def _kospi_change_rate(self) -> float | None:
-        """스냅샷용 KOSPI 등락률(비율). 조회 불가면 None.
+        """KOSPI 등락률(비율). 조회 불가면 None. **스캔당 1회** 호출해 공유한다.
 
-        `RegimeDetector` 가 쓰는 `get_price("0001")` 은 **주식** TR(`fid_cond_mrkt_div_code="J"`)
-        이라 지수 코드에 대해 에러 없이 빈 응답을 준다 → 등락률이 항상 0.0 이다. 그 값을
-        그대로 실으면 "진짜 보합"과 구분 불가능한 상수 피처가 된다(결측을 0 으로 채우지
-        말라는 원칙 위반). 그래서 업종 TR(`FHPUP02100000`)을 쓰는 전용 조회를 한다.
+        업종 TR(`FHPUP02100000`)을 쓴다. 예전에 `RegimeDetector` 가 쓰던
+        `get_price("0001")` 은 **주식** TR(`fid_cond_mrkt_div_code="J"`)이라 지수 코드에
+        대해 에러 없이 빈 응답을 줘서 등락률이 항상 0.0 이었고, 그래서 폭락 차단이
+        3,524 스캔 동안 한 번도 발동하지 못했다(2026-07-31 발견).
 
-        **비용을 정직하게 적는다: 스캔당 KIS 1회 추가**(일 ~48회). `IndexSessionProvider`
-        는 KOSPI+KOSDAQ 2건을 5분 TTL 로 캐시하는데, 스캔 주기가 정확히 300초라 매번
-        캐시 미스가 나 오히려 2회가 된다 — 여기선 KOSDAQ 이 필요 없으므로 단건이 싸다.
-        실패는 삼키고 None 을 남긴다(계측이 스캔을 막지 않는다).
+        이 값 하나를 레짐 판정과 Stage 0 스냅샷이 함께 쓴다 — 같은 시장 사실을 두 코드가
+        서로 다른 API 로 각자 구하던 구조가 이번 버그의 원인이었다.
 
-        regime_detector 자체는 고치지 않는다 — 지수 값이 살아나면 지금까지 한 번도
-        발동하지 않던 폭락 차단이 활성화돼 **매매 동작이 바뀐다**. 계측 변경의 범위 밖이다.
+        **비용: 스캔당 KIS 1회**(일 ~48회). `IndexSessionProvider` 는 KOSPI+KOSDAQ 2건을
+        5분 TTL 로 캐시하는데 스캔 주기가 정확히 300초라 매번 캐시 미스가 나 오히려 2회가
+        된다 — 여기선 KOSDAQ 이 필요 없으므로 단건이 싸다.
+        실패는 삼키고 None 을 남긴다(계측·판정이 스캔을 막지 않는다 = fail-open).
         """
         if self._kis_stock is None:
             return None
@@ -951,8 +966,8 @@ class DayTradingEngine(EngineBase):
         if not in_orb_window and not in_pb_window:
             return
 
-        # 횡보장이면 신규 진입 제한
-        if self._regime.is_sideways:
+        # 시장 폭락이면 신규 진입 제한 (청산은 위에서 이미 처리됨 — 차단해도 포지션 방치 없음)
+        if self._regime.is_blocked:
             return
 
         # 쿨다운 체크

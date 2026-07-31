@@ -34,7 +34,7 @@ def _obs(code: str, gate: str = "passed") -> UniverseObservation:
     )
 
 
-def _engine(*, stub_index: bool = True) -> DayTradingEngine:
+def _engine() -> DayTradingEngine:
     eng = DayTradingEngine(
         db=MagicMock(),
         redis_client=MagicMock(),
@@ -44,22 +44,6 @@ def _engine(*, stub_index: bool = True) -> DayTradingEngine:
     eng._db.commit = AsyncMock()
     # 공시 조회는 별도 관심사 — 여기서는 없음으로 고정한다.
     eng._recent_disclosures = AsyncMock(return_value={})
-    if stub_index:
-        eng._kospi_change_rate = AsyncMock(return_value=None)
-    return eng
-
-
-def _engine_with_index(kospi_change_pct: float | None) -> DayTradingEngine:
-    """지수 조회 경로를 실제로 태우는 엔진 — KIS 호출만 대역으로 바꾼다.
-
-    `kospi_change_pct=None` 이면 조회 실패를 흉내낸다.
-    """
-    eng = _engine(stub_index=False)
-    eng._kis_stock = MagicMock()
-    if kospi_change_pct is None:
-        eng._kis_stock.get_index_change_rate = AsyncMock(side_effect=Exception("index down"))
-    else:
-        eng._kis_stock.get_index_change_rate = AsyncMock(return_value=kospi_change_pct)
     return eng
 
 
@@ -77,6 +61,7 @@ async def test_records_every_observation_regardless_of_gate(monkeypatch):
         "log-1",
         [_obs("000001"), _obs("000002", gate="change_rate"), _obs("000003", gate="already_held")],
         NOW,
+        None,
     )
 
     assert [r["stock_code"] for r in recorded] == ["000001", "000002", "000003"]
@@ -94,8 +79,8 @@ async def test_same_stock_recorded_once_per_day(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW)
-    await eng._record_universe_snapshot("log-2", [_obs("000001"), _obs("000002")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW, None)
+    await eng._record_universe_snapshot("log-2", [_obs("000001"), _obs("000002")], NOW, None)
 
     assert [r["stock_code"] for r in recorded] == ["000001", "000002"]
 
@@ -110,9 +95,9 @@ async def test_daily_reset_reopens_snapshot(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW, None)
     eng._maybe_reset_daily(datetime(2026, 8, 3, 9, 0, tzinfo=KST))
-    await eng._record_universe_snapshot("log-2", [_obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-2", [_obs("000001")], NOW, None)
 
     assert len(recorded) == 2
 
@@ -128,20 +113,20 @@ async def test_snapshot_stays_out_of_the_trading_pipeline(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW, None)
 
     assert recorded[0].get("pipeline_id") is None
     assert recorded[0].get("score") is None
 
 
 @pytest.mark.asyncio
-async def test_context_carries_market_state(monkeypatch):
-    """KOSPI 등락률은 업종 TR(`get_index_change_rate`)에서 온다.
+async def test_context_carries_injected_market_state(monkeypatch):
+    """지수는 스캔당 1회 조회한 값을 주입받는다 — 스냅샷이 따로 조회하지 않는다.
 
-    RegimeDetector 의 `get_price("0001")` 은 **주식** TR 이라 지수에 대해 에러 없이
-    빈 응답(등락률 0.0)을 준다 — 그 값을 실으면 상수 0 피처가 된다.
+    레짐 판정과 스냅샷이 같은 값을 공유해야 한다. 같은 시장 사실을 두 코드가 서로 다른
+    API 로 각자 구하던 것이 폭락 차단이 3,524 스캔 동안 죽어 있던 원인이었다.
     """
-    eng = _engine_with_index(-1.23)
+    eng = _engine()
     recorded = []
 
     async def _capture(db, **kw):
@@ -149,10 +134,10 @@ async def test_context_carries_market_state(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW, -0.0123)
 
     ctx = recorded[0]["context"]
-    assert ctx["kospi_change_rate"] == pytest.approx(-0.0123)  # % → 비율
+    assert ctx["kospi_change_rate"] == pytest.approx(-0.0123)
     assert ctx["snapshot_min"] == 30
     assert ctx["gate"] == "passed"
 
@@ -160,7 +145,7 @@ async def test_context_carries_market_state(monkeypatch):
 @pytest.mark.asyncio
 async def test_index_failure_leaves_market_state_null(monkeypatch):
     """지수 조회 실패는 결측(None)이어야 한다 — 0 은 '진짜 보합'과 구분되지 않는다."""
-    eng = _engine_with_index(None)
+    eng = _engine()
     recorded = []
 
     async def _capture(db, **kw):
@@ -168,7 +153,7 @@ async def test_index_failure_leaves_market_state_null(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001")], NOW, None)
 
     assert recorded[0]["context"]["kospi_change_rate"] is None
 
@@ -184,6 +169,6 @@ async def test_duplicate_codes_in_one_scan_recorded_once(monkeypatch):
 
     monkeypatch.setattr("app.worker.trading.strategy.daytrading.engine.record_scan_detail", _capture)
 
-    await eng._record_universe_snapshot("log-1", [_obs("000001"), _obs("000001")], NOW)
+    await eng._record_universe_snapshot("log-1", [_obs("000001"), _obs("000001")], NOW, None)
 
     assert len(recorded) == 1

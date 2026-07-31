@@ -492,7 +492,13 @@ SEED_CONFIGS = [
                 "max_loss_per_stock_per_day": 2,
             },
             "regime": {
+                # 폭락 차단은 **기본 비활성**. 2026-07-31 실측에서 -1.5% 는 현 레짐의
+                # 꼬리가 아니고(거래일 23%·장중저가 42%), 차단의 손익 효과가 순열검정
+                # p=0.42 로 무작위 가지치기와 구별되지 않았다. 켜려면 근거 먼저.
+                "crash_block_enabled": False,
                 "market_crash_threshold": -0.015,
+                # index_flat_threshold·min_active_stocks 는 더 이상 읽지 않는다
+                # (횡보 분기 삭제 — min_active_stocks=0 이라 구조적으로 발동 불가였음).
                 "index_flat_threshold": 0.001,
                 "vkospi_caution_threshold": 28,
                 "vkospi_block_threshold": 35,
