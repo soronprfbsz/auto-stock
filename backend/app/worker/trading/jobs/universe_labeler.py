@@ -72,7 +72,12 @@ def compute_labels(bars: list[MinutePrice], *, from_hhmm: str, ref_price: int) -
 
     ordered = sorted((b for b in bars if _is_valid(b)), key=lambda b: b.time)
     from_key = f"{from_hhmm}00"
-    forward = [b for b in ordered if b.time >= from_key]
+    # KIS 분봉의 `stck_cntg_hour` 는 **봉의 시작 시각**이다. 스냅샷이 09:33:47 이면
+    # 09:33 봉은 관측 이전 47초를 포함하므로, 그 봉을 forward 에 넣으면 이미 지나간
+    # 고가/저가가 MFE·MAE·sl_touch 에 섞인다. 오염량이 종목 변동성에 비례해
+    # "변동성 큰 종목이 MFE 가 높다"는 방향성 편향을 만들므로 — 랭킹 축을 검증하는
+    # 도구에서는 치명적이다. 최대 60초의 forward 를 잃더라도 편향 없는 쪽을 택한다.
+    forward = [b for b in ordered if b.time > from_key]
     if not forward:
         return None
 
@@ -103,7 +108,7 @@ async def label_universe_snapshots(
     kis_stock: KisDomesticStock,
     *,
     target_date: date | None = None,
-    max_stocks: int = 150,
+    max_stocks: int = 300,
 ) -> int:
     """해당 거래일의 미라벨 유니버스 스냅샷에 라벨을 채운다. Returns: 갱신 행 수.
 
@@ -111,9 +116,24 @@ async def label_universe_snapshots(
     호출은 `minute_by_date` = BATCH_SCAN 우선순위라 주문·청산·잔고·실시간 스캔에
     자리를 내주고, 초당 한도는 REST 클라이언트의 레이트리미터가 처리한다.
     max_stocks 로 상한을 두되, 잘린 종목 수를 로그에 남긴다 — 조용한 절단은
-    "전수 계측"이라는 전제를 깨뜨린다.
+    "전수 계측"이라는 전제를 깨뜨린다. 상한 초과분은 다음 실행의 소급 처리에서
+    회수되므로 영구 결손은 아니다.
+
+    **어느 경로로 나가든 트랜잭션을 닫는다**(try/finally). SELECT 만 한 세션도
+    autobegin 으로 트랜잭션이 열리는데, 이 잡은 하루 1회 도는 장수명 전용 세션이라
+    열어둔 채 반환하면 다음 실행(=다음 영업일)까지 idle-in-transaction 으로 남아
+    scan_detail 락으로 alembic DDL 을 막고 autovacuum 을 무력화한다.
     """
-    day = target_date or now_kst().date()
+    try:
+        return await _label_day(db, kis_stock, day=target_date or now_kst().date(), max_stocks=max_stocks)
+    finally:
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+
+
+async def _label_day(db: AsyncSession, kis_stock: KisDomesticStock, *, day: date, max_stocks: int) -> int:
     start = datetime.combine(day, dt_time.min, tzinfo=KST)
     rows = (
         (
@@ -182,7 +202,5 @@ async def label_universe_snapshots(
         if touched:
             await db.commit()
 
-    if not updated:
-        await db.commit()  # SELECT 로 열린 트랜잭션 종료 (idle-in-transaction 방지)
     logger.info("유니버스 스냅샷 라벨링", date=date_str, stocks=len(codes), updated=updated, strategy="daytrading")
     return updated

@@ -180,7 +180,7 @@ class DayTradingScanner:
                 change_rate=change_rate,
                 universe=universe,
                 universe_rank=universe_rank,
-                gate="passed",
+                gate="unevaluated",  # 아래 각 분기에서 확정 — 미설정이 통과로 새지 않게
             )
             if universe_sink is not None:
                 universe_sink.append(obs)
@@ -252,6 +252,7 @@ class DayTradingScanner:
                         rejection_counts["spread"] += 1
                         continue
 
+                obs.gate = "passed"
                 candidates.append(
                     DayTradingCandidate(
                         stock_code=stock_code,

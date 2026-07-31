@@ -14,6 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.scan_detail.models import ScanDetail
+from app.domains.scan_detail.repositories import INSTRUMENTATION_PHASES
 from app.domains.stock.models import PriceHistory
 
 logger = structlog.get_logger()
@@ -37,6 +38,12 @@ async def backfill_prices(db: AsyncSession, batch_size: int = 100) -> int:
                 select(ScanDetail)
                 .where(
                     ScanDetail.price_at_event.isnot(None),
+                    # 계측 전용 phase 제외. 유니버스 스냅샷은 게이트 탈락 종목이 대부분이라
+                    # 콜렉터에 구독되지 않아 price_history 에 행 자체가 없다 → 5회 조회가
+                    # 전부 헛돌면서 배치 슬롯만 먹는다. price_history 는 (stock_code,
+                    # recorded_at) 인덱스가 없어 조회 1회가 21M행 seq scan 이다.
+                    # 스냅샷의 forward 는 universe_labeler 가 KIS 분봉으로 더 정확히 붙인다.
+                    ScanDetail.phase.notin_(INSTRUMENTATION_PHASES),
                     or_(
                         ScanDetail.price_after_1m.is_(None),
                         ScanDetail.price_after_2m.is_(None),

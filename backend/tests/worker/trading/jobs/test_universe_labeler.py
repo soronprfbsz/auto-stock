@@ -42,10 +42,30 @@ class TestComputeLabels:
         assert labels.mae_pct == pytest.approx(-0.03)
         assert labels.ret_1400_pct == pytest.approx(0.01)
         assert labels.ret_close_pct == pytest.approx(0.005)
-        assert labels.bars == 5
+        assert labels.bars == 4  # 스냅샷 자신의 봉(0930)은 제외 — 아래 참조
+
+    def test_excludes_the_snapshot_own_bar(self):
+        """KIS 분봉 시각은 **봉의 시작 시각**이라, 스냅샷 시각의 봉은 관측 이전 구간을 품는다.
+
+        09:33:47 에 관측했다면 09:33 봉의 고가/저가는 최대 47초가 이미 지나간 값이다.
+        이걸 MFE/MAE 에 넣으면 오염량이 종목 변동성에 비례해 "변동성 큰 종목이 MFE 가
+        높다"는 방향성 편향이 생기고, 랭킹 축을 검증하는 도구에서는 치명적이다.
+        """
+        bars = [
+            _bar("0930", close=10_000, high=13_000, low=7_000),  # 관측 시점 봉 — 극값 제외돼야
+            _bar("0931", close=10_100, high=10_150, low=9_950),
+        ]
+
+        labels = compute_labels(bars, from_hhmm="0930", ref_price=10_000)
+
+        assert labels is not None
+        assert labels.mfe_pct == pytest.approx(0.015)
+        assert labels.mae_pct == pytest.approx(-0.005)
+        assert labels.sl_touch is False
+        assert labels.bars == 1
 
     def test_ignores_bars_before_snapshot(self):
-        """스냅샷 이전 구간이 섞이면 룩어헤드가 아니라 '이미 지난 수익'을 라벨에 넣게 된다."""
+        """스냅샷 이전 구간이 섞이면 '이미 지난 수익'을 라벨에 넣게 된다."""
         bars = [
             _bar("0900", close=9_000, high=12_000, low=8_000),  # 스냅샷 이전 — 무시돼야
             _bar("1000", close=10_000),
@@ -56,8 +76,8 @@ class TestComputeLabels:
 
         assert labels is not None
         assert labels.mfe_pct == pytest.approx(0.015)
-        assert labels.mae_pct == pytest.approx(0.0)
-        assert labels.bars == 2
+        assert labels.mae_pct == pytest.approx(0.01)
+        assert labels.bars == 1
 
     def test_sl_touch_uses_low_not_close(self):
         """저가로 스치고 회복한 케이스 — 종가만 보면 손절 도달을 놓친다."""

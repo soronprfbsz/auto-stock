@@ -63,6 +63,8 @@ HOLDING_CHECK_INTERVAL_SEC = 30
 # 억제하는 시간. 해제(release)만으로는 조건이 계속 성립하는 종목이 매 틱 재신호해
 # AI 호출·품질 필터 호가조회까지 폭주한다. 30초 거부기록 cooldown 의 2배로 둔다.
 SIGNAL_RETRY_COOLDOWN_SEC = 60.0
+# 같은 종목·같은 사유의 차단 기록 최소 간격. 로깅 전용 — 매매 판단에는 관여하지 않는다.
+BLOCK_RECORD_COOLDOWN_SEC = 30.0
 
 
 class DayTradingEngine(EngineBase):
@@ -167,6 +169,23 @@ class DayTradingEngine(EngineBase):
         # 매 스캔 기록하면 30초~5분 주기가 표본을 수십 배 부풀려 게이트 중요도를
         # 왜곡한다(2026-07-30 틱 200배 부풀림 교훈).
         self._snapshot_codes: set[str] = set()
+        # 지수 등락률 5분 캐시 — 첫 스냅샷 때 지연 생성(closing_price·pullback 과 동일 패턴).
+        self._index_session_provider = None
+
+    def _block_record_allowed(self, stock_code: str, reason: str) -> bool:
+        """같은 종목·같은 사유의 차단 기록을 30초에 1회로 제한한다.
+
+        쿨다운이 없으면 차단이 지속되는 동안 구독 중 모든 종목의 모든 틱이 쌓여
+        게이트 중요도 판정이 최대 200배 왜곡된다(2026-07-31 실측: risk_block
+        13,213행 = 실제 6종목). 사유는 괄호 앞 카테고리만 키로 쓴다 — 가격 등
+        동적 값이 매번 달라지면 쿨다운이 무력화된다.
+        """
+        key = f"{stock_code}:{reason.split('(', 1)[0]}"
+        now_sec = time.monotonic()
+        if now_sec - self._entry_reject_cache.get(key, 0.0) < BLOCK_RECORD_COOLDOWN_SEC:
+            return False
+        self._entry_reject_cache[key] = now_sec
+        return True
 
     def _release_signal_trigger(self, stock_code: str, *, is_orb: bool) -> None:
         """신호가 진입으로 이어지지 않았을 때 detector 의 '당일 1회' 소진을 되돌린다.
@@ -554,8 +573,6 @@ class DayTradingEngine(EngineBase):
             )
         await self._db.commit()
 
-        await self._record_universe_snapshot(scan_log.id, universe_obs, now_kst)
-
         if candidates:
             codes = [c.stock_code for c in candidates[:10]]
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
@@ -604,6 +621,19 @@ class DayTradingEngine(EngineBase):
             except Exception as e:
                 logger.warning("콜렉터 구독 요청 실패", error=str(e), strategy="daytrading")
 
+        # Stage 0 계측은 **매매 경로가 전부 끝난 뒤** 마지막에 한다. 콜렉터 구독 publish
+        # 앞에 두면 계측 실패가 그 사이클의 구독을 통째로 날려 틱·진입이 사라진다.
+        # 예외를 삼키되 rollback 은 반드시 한다 — 이 세션은 포트폴리오와 공유하므로
+        # abort 상태로 남기면 다음 사이클의 매수/매도 DB 쓰기까지 전부 실패한다.
+        try:
+            await self._record_universe_snapshot(scan_log.id, universe_obs, now_kst)
+        except Exception as e:
+            logger.warning("유니버스 스냅샷 기록 실패", error=f"{type(e).__name__}: {e}", strategy="daytrading")
+            try:
+                await self._db.rollback()
+            except Exception:
+                pass
+
     async def _record_universe_snapshot(
         self,
         scan_log_id: str,
@@ -626,8 +656,12 @@ class DayTradingEngine(EngineBase):
 
         disclosures = await self._recent_disclosures({o.stock_code for o in fresh}, now)
         snapshot_min = minutes_since_open(now)
-        kospi_change_rate = self._regime.last_index_change_rate
+        kospi_change_rate = await self._kospi_change_rate()
         for o in fresh:
+            # 같은 스캔 응답 안의 중복 종목까지 막는다 — `fresh` 는 루프 전에 한 번
+            # 계산되므로 순위 API 가 같은 코드를 두 번 주면 둘 다 통과한다.
+            if o.stock_code in self._snapshot_codes:
+                continue
             rcept_dt, event_type = disclosures.get(o.stock_code, (None, None))
             await record_scan_detail(
                 self._db,
@@ -650,6 +684,28 @@ class DayTradingEngine(EngineBase):
             self._snapshot_codes.add(o.stock_code)
         await self._db.commit()
 
+    async def _kospi_change_rate(self) -> float | None:
+        """스냅샷용 KOSPI 등락률(비율). 조회 불가면 None.
+
+        `RegimeDetector` 가 쓰는 `get_price("0001")` 은 **주식** TR(`fid_cond_mrkt_div_code="J"`)
+        이라 지수 코드에 대해 에러 없이 빈 응답을 준다 → 등락률이 항상 0.0 이다. 그 값을
+        그대로 실으면 "진짜 보합"과 구분 불가능한 상수 피처가 된다(결측을 0 으로 채우지
+        말라는 원칙 위반). 그래서 업종 TR 을 쓰는 `IndexSessionProvider` 를 재사용한다 —
+        5분 TTL 캐시라 스캔 주기(300초)당 실호출 1회이고, 실패해도 예외를 전파하지 않고
+        None 을 돌려주는 계약이라 계측이 스캔을 막지 않는다(closing_price·pullback 과 동일 패턴).
+
+        regime_detector 자체는 고치지 않는다 — 지수 값이 살아나면 지금까지 한 번도
+        발동하지 않던 폭락 차단이 활성화돼 **매매 동작이 바뀐다**. 계측 변경의 범위 밖이다.
+        """
+        if self._kis_stock is None:
+            return None
+        if self._index_session_provider is None:
+            from app.common.market.index_session import IndexSessionProvider
+
+            self._index_session_provider = IndexSessionProvider(self._kis_stock)
+        session = await self._index_session_provider.fetch()
+        return None if session.kospi_change_pct is None else session.kospi_change_pct / 100
+
     async def _recent_disclosures(self, codes: set[str], now: datetime) -> dict[str, tuple[str, str | None]]:
         """최근 3일 공시 (stock_code -> (rcept_dt, event_type)).
 
@@ -671,7 +727,14 @@ class DayTradingEngine(EngineBase):
                 )
             ).all()
         except Exception as e:
-            logger.debug("유니버스 스냅샷 공시 조회 실패", error=str(e), strategy="daytrading")
+            # 이 세션은 포트폴리오·주문 기록과 공유한다. rollback 없이 삼키면 세션이
+            # abort 상태로 남아 이후 매수/매도 DB 쓰기가 재시작 전까지 전부 실패한다
+            # (공시 조회 실패 → 세션 롤백 → 사이클 전체 실패 전례와 같은 형태).
+            logger.warning("유니버스 스냅샷 공시 조회 실패", error=str(e), strategy="daytrading")
+            try:
+                await self._db.rollback()
+            except Exception:
+                pass
             return {}
         latest: dict[str, tuple[str, str | None]] = {}
         for stock_code, rcept_dt, event_type in rows:
@@ -896,14 +959,15 @@ class DayTradingEngine(EngineBase):
 
         # 동시 보유 한도
         if len(holdings) >= self._max_holdings:
-            if self._scan_log_id and pipe_id:
+            reason = f"동시 보유 한도 초과 ({len(holdings)}/{self._max_holdings})"
+            if self._scan_log_id and pipe_id and self._block_record_allowed(stock_code, reason):
                 await record_scan_detail(
                     self._db,
                     scan_log_id=self._scan_log_id,
                     stock_code=stock_code,
                     stock_name="",
                     phase="risk_block",
-                    block_reason=f"동시 보유 한도 초과 ({len(holdings)}/{self._max_holdings})",
+                    block_reason=reason,
                     price_at_event=current_price,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
@@ -919,14 +983,15 @@ class DayTradingEngine(EngineBase):
             risk_total_asset = total_asset
         can_trade, risk_reason = self._risk_manager.check_can_trade(stock_code, 0, risk_total_asset, len(holdings))
         if not can_trade:
-            if self._scan_log_id and pipe_id:
+            reason = risk_reason or "리스크 한도 초과"
+            if self._scan_log_id and pipe_id and self._block_record_allowed(stock_code, reason):
                 await record_scan_detail(
                     self._db,
                     scan_log_id=self._scan_log_id,
                     stock_code=stock_code,
                     stock_name="",
                     phase="risk_block",
-                    block_reason=risk_reason or "리스크 한도 초과",
+                    block_reason=reason,
                     price_at_event=current_price,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
@@ -1022,14 +1087,7 @@ class DayTradingEngine(EngineBase):
             else:
                 primary_reason = orb_reason or vwap_reason
             if primary_reason and self._scan_log_id and pipe_id:
-                # cache key는 reason의 카테고리(괄호 앞)만 사용. 가격 등 동적 값이 매번
-                # 달라져 cooldown이 무력화되는 것을 방지.
-                reason_category = primary_reason.split("(", 1)[0]
-                reject_key = f"{stock_code}:{reason_category}"
-                prev = self._entry_reject_cache.get(reject_key, 0.0)
-                now_sec = time.monotonic()
-                if now_sec - prev >= 30.0:
-                    self._entry_reject_cache[reject_key] = now_sec
+                if self._block_record_allowed(stock_code, primary_reason):
                     try:
                         # 진입 피처 계측 — 거부 틱도 signal 과 동일 스키마로 남겨(2026-06-18)
                         # forward 상관 분석 모집단을 키운다(로깅 전용·매매 무영향).
@@ -1095,6 +1153,10 @@ class DayTradingEngine(EngineBase):
             )
 
         # ── 3. AI 차단 필터 ──
+        # 이 판단이 옳았는지는 나중에 forward 로만 검증할 수 있는데, `scan_detail.ai_decision_id`
+        # 가 한 번도 채워진 적이 없어 종목·시각 ±90초 근접 조인에 의존해야 했다(2026-07-31).
+        # 아래 phase 들에 id 를 실어 정확한 조인이 가능하게 한다.
+        ai_decision_id: str | None = None
         if self._ai_role == "block_only":
             try:
                 from app.common.logging.ai_decision_logger import save_ai_decision
@@ -1113,7 +1175,7 @@ class DayTradingEngine(EngineBase):
                     indicators=indicators,
                 )
                 # ai_decision에 기록
-                await save_ai_decision(
+                ai_record = await save_ai_decision(
                     self._db,
                     stock_code=stock_code,
                     decision=ai_result.decision,
@@ -1125,6 +1187,7 @@ class DayTradingEngine(EngineBase):
                     provider="gemini",
                     model="gemini-2.5-flash",
                 )
+                ai_decision_id = ai_record.id
                 if ai_result.decision == "sell" and ai_result.confidence >= 0.7:
                     logger.info(
                         "AI 차단",
@@ -1141,6 +1204,7 @@ class DayTradingEngine(EngineBase):
                             phase="ai_block",
                             detail=ai_result.reasoning[:200],
                             price_at_event=current_price,
+                            ai_decision_id=ai_decision_id,
                             context=ctx,
                             strategy_type="daytrading",
                             trading_mode=self._trading_mode,
@@ -1209,6 +1273,7 @@ class DayTradingEngine(EngineBase):
                     phase="quality_block",
                     block_reason=reason,
                     price_at_event=current_price,
+                    ai_decision_id=ai_decision_id,
                     context=ctx,
                     strategy_type="daytrading",
                     trading_mode=self._trading_mode,
@@ -1230,6 +1295,7 @@ class DayTradingEngine(EngineBase):
                 phase="quality_pass",
                 detail=signal_detail[:200],
                 price_at_event=current_price,
+                ai_decision_id=ai_decision_id,
                 context=ctx,
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
@@ -1244,6 +1310,7 @@ class DayTradingEngine(EngineBase):
                 stock_code=stock_code,
                 stock_name="",
                 phase="entry_approved",
+                ai_decision_id=ai_decision_id,
                 detail=f"{signal_type} 진입 승인",
                 price_at_event=current_price,
                 context=ctx,

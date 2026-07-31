@@ -199,7 +199,14 @@ async def daily_universe_labeling(db, kis_stock: KisDomesticStock) -> None:
         except asyncio.CancelledError:
             return
         except Exception as e:
+            # rollback 없이 넘어가면 세션이 abort 상태로 굳어 이후 재시도가 전부
+            # PendingRollbackError 로 즉사하고 트랜잭션도 계속 열려 있다
+            # (periodic_holdings_subscribe 가 같은 이유로 rollback 한다).
             logger.warning("유니버스 스냅샷 라벨링 실패", error=f"{type(e).__name__}: {e}")
+            try:
+                await db.rollback()
+            except Exception:
+                pass
 
 
 async def periodic_trade_reconciliation(

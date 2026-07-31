@@ -41,7 +41,12 @@ class UniverseObservation:
 
     `gate` 는 이 종목이 어디서 멈췄는지다:
       passed | already_held | blocked | derivative_etf | change_rate
-      | volume_ratio | trading_value | spread | error
+      | volume_ratio | trading_value | spread | error | unevaluated
+
+    기본값이 `unevaluated` 인 것은 안전장치다 — 나중에 게이트를 하나 더 추가하면서
+    `obs.gate=` 를 빠뜨리면, 기본값이 `passed` 일 경우 **거부된 종목이 조용히 통과로
+    집계**돼 IC 분석 모집단이 오염되고 로그에도 안 남는다. `passed` 는 후보 확정
+    시점에 명시적으로만 찍힌다.
 
     `trading_value`·`spread_pct` 는 밴드를 통과해 가격·호가 조회까지 간 종목만
     값이 있다. 스냅샷을 위해 API 를 추가로 부르지 않는다(추가 호출 0 원칙).
@@ -96,7 +101,7 @@ def build_snapshot_context(
     kospi_change_rate: float | None,
     disclosure_rcept_dt: str | None,
     disclosure_event_type: str | None,
-) -> dict:
+) -> dict[str, object]:
     """scan_detail.context 에 실을 피처 벡터.
 
     결측은 0 이 아니라 None 으로 남긴다 — 0 으로 채우면 지표 분석에 가짜 클러스터가

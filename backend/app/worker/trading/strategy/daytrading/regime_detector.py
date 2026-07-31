@@ -25,18 +25,10 @@ class RegimeDetector:
         self._vkospi_caution: float = cfg.get("vkospi_caution_threshold", 28)
         self._vkospi_block: float = cfg.get("vkospi_block_threshold", 35)
         self._is_sideways: bool = False
-        # 마지막으로 조회한 KOSPI 등락률 — 이미 매 스캔 부르고 버리던 값이라
-        # Stage 0 스냅샷에 싣는 데 추가 API 비용이 0이다. None = 조회 실패/미조회.
-        self._last_index_change_rate: float | None = None
 
     @property
     def is_sideways(self) -> bool:
         return self._is_sideways
-
-    @property
-    def last_index_change_rate(self) -> float | None:
-        """마지막 `update` 시점의 KOSPI 등락률 (부호 보존, 비율)."""
-        return self._last_index_change_rate
 
     async def update(
         self,
@@ -50,7 +42,6 @@ class RegimeDetector:
         try:
             kospi = await kis_stock.get_price("0001")
             change_rate = float(kospi.change_rate or 0) / 100  # 부호 보존
-            self._last_index_change_rate = change_rate
 
             # 시장 폭락 감지 (hard block): KOSPI < -1.5%
             if change_rate < self._market_crash_threshold:
@@ -87,4 +78,3 @@ class RegimeDetector:
 
     def reset_daily(self) -> None:
         self._is_sideways = False
-        self._last_index_change_rate = None
