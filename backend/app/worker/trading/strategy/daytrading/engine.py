@@ -761,6 +761,16 @@ class DayTradingEngine(EngineBase):
 
         # ── 2. 신규 진입 조건 ──
 
+        # 본 전략 스크리닝을 통과한 당일 후보만 진입 평가한다. 콜렉터는 다른 전략의 후보와
+        # `_restore_holding_stocks_orb` 가 요청한 전략 무관 보유 종목까지 함께 구독하므로,
+        # 가드가 없으면 daytrading 스캔(max_change_rate 등)을 한 번도 거치지 않은 종목이
+        # ORB/VWAP 신호만으로 진입한다. `_pipeline_ids` 는 `_run_scan` 의 후보 루프에서만
+        # 채워지므로 "당일 스크리닝 1회 이상 통과" 와 동치다.
+        # 2026-07-31 092190: 당일 스캔 후보에 한 번도 없었으나 pullback 전략의 잔여 보유분이라
+        # ORB 복원 대상이 됐고, 전일 종가 대비 +11.4% 인 당일 최고가에 매수 → 손절.
+        if stock_code not in self._pipeline_ids:
+            return
+
         # entry_blackout 시간대(예: 14:00~15:00)에는 신규 진입 평가 전부 단락 — preload·ORB
         # 돌파·VWAP 풀백 등 KIS API/DB 사이드이펙트 차단. 보유 청산은 위에서 이미 처리됨.
         if self._is_entry_blackout(now_min):
