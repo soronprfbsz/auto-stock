@@ -35,6 +35,9 @@ STOP_LOSS_PCT = -0.022
 
 # 14:00 익절마감(time_profit_lock) 시각 — 분봉 시간 문자열 비교용.
 _LOCK_TIME = "140000"
+# 15:00 강제청산 시작(force_exit_start) — 이 전략이 실제로 들고 있는 마지막 시각이다.
+# 종가(15:30)까지의 수익률은 전략이 보유하지 않는 구간을 포함하므로 참고용.
+_FORCE_EXIT_TIME = "150000"
 
 
 @dataclass
@@ -46,6 +49,8 @@ class IntradayLabels:
     """
 
     ret_1400_pct: float | None
+    # 15:00 강제청산 시각 — **주 지표**. 전략이 실제로 보유하는 마지막 시점이다.
+    ret_1500_pct: float | None
     ret_close_pct: float | None
     mfe_pct: float
     mae_pct: float
@@ -81,7 +86,10 @@ def compute_labels(bars: list[MinutePrice], *, from_hhmm: str, ref_price: int) -
     if not forward:
         return None
 
-    prior = [b for b in ordered if b.time <= from_key]
+    # `<= from_key` 로 잡으면 prior[-1] 이 스냅샷 자신의 봉이 되고, 그 종가는 HH:MM:59
+    # — 관측보다 최대 59초 **미래**다. 모멘텀 유니버스에선 그 드리프트가 평균 양(+)이라
+    # "정합이 깨졌는지" 보려고 넣은 필드가 늘 양의 편향을 보이게 된다.
+    prior = [b for b in ordered if b.time < from_key]
     bar_ref_price = prior[-1].close_price if prior else forward[0].open_price or forward[0].close_price
 
     highest = max(b.high_price for b in forward)
@@ -89,11 +97,13 @@ def compute_labels(bars: list[MinutePrice], *, from_hhmm: str, ref_price: int) -
     mfe_pct = (highest - ref_price) / ref_price
     mae_pct = (lowest - ref_price) / ref_price
 
-    at_lock = [b for b in forward if b.time <= _LOCK_TIME]
-    ret_1400_pct = (at_lock[-1].close_price - ref_price) / ref_price if at_lock else None
+    def _ret_at(cutoff: str) -> float | None:
+        upto = [b for b in forward if b.time <= cutoff]
+        return (upto[-1].close_price - ref_price) / ref_price if upto else None
 
     return IntradayLabels(
-        ret_1400_pct=ret_1400_pct,
+        ret_1400_pct=_ret_at(_LOCK_TIME),
+        ret_1500_pct=_ret_at(_FORCE_EXIT_TIME),
         ret_close_pct=(forward[-1].close_price - ref_price) / ref_price,
         mfe_pct=mfe_pct,
         mae_pct=mae_pct,
@@ -155,8 +165,10 @@ async def _label_day(db: AsyncSession, kis_stock: KisDomesticStock, *, day: date
 
     by_code: dict[str, list[ScanDetail]] = {}
     for row in rows:
-        if (row.context or {}).get("labels"):
-            continue  # 멱등 — 이미 라벨된 행은 건너뛴다
+        # 멱등 판정은 `labels` 가 아니라 `labels_status` 로 한다 — 라벨을 붙일 수 없는
+        # 행도 "처리됨"으로 남겨야 매 실행마다 같은 종목을 다시 조회하지 않는다.
+        if (row.context or {}).get("labels_status"):
+            continue
         by_code.setdefault(row.stock_code, []).append(row)
     if not by_code:
         return 0
@@ -174,17 +186,34 @@ async def _label_day(db: AsyncSession, kis_stock: KisDomesticStock, *, day: date
 
     date_str = day.strftime("%Y%m%d")
     updated = 0
+    status_counts: dict[str, int] = {}
+
+    def _mark(row: ScanDetail, status: str, labels: IntradayLabels | None = None) -> None:
+        """처리 결과를 항상 남긴다 — 실패 사유를 구분 못 하면 결측 편향을 진단할 수 없다.
+
+        라벨 실패는 무작위가 아니라 VI 발동·거래정지 종목에 몰리는데, 그게 정확히
+        이 유니버스의 극단 무버다. 사유 없이 `labels` 부재로만 남기면 "아직 미처리",
+        "분봉 없음", "forward 없음", "조회 실패"가 DB 상 완전히 같아진다.
+        """
+        # jsonb 는 in-place 변경을 감지하지 못하므로 새 dict 로 교체한다.
+        patch: dict = {"labels_status": status}
+        if labels is not None:
+            patch["labels"] = asdict(labels)
+        row.context = {**(row.context or {}), **patch}
+        status_counts[status] = status_counts.get(status, 0) + 1
+
     for code in codes:
         try:
             bars = await kis_stock.get_minutes_by_date(code, date_str)
         except Exception as e:
             logger.debug("유니버스 라벨링 분봉 조회 실패", stock_code=code, error=str(e))
-            continue
-        if not bars:
+            # 일시적 장애일 수 있으므로 상태를 남기지 않는다 — 다음 실행에서 재시도.
             continue
 
-        touched = False
         for row in by_code[code]:
+            if not bars:
+                _mark(row, "no_bars")
+                continue
             created = row.created_at
             if created.tzinfo is None:
                 created = created.replace(tzinfo=timezone.utc)
@@ -194,13 +223,18 @@ async def _label_day(db: AsyncSession, kis_stock: KisDomesticStock, *, day: date
                 ref_price=row.price_at_event or 0,
             )
             if labels is None:
+                _mark(row, "no_forward_bars")
                 continue
-            # jsonb 는 in-place 변경을 감지하지 못하므로 새 dict 로 교체한다.
-            row.context = {**(row.context or {}), "labels": asdict(labels)}
+            _mark(row, "ok", labels)
             updated += 1
-            touched = True
-        if touched:
-            await db.commit()
+        await db.commit()
 
-    logger.info("유니버스 스냅샷 라벨링", date=date_str, stocks=len(codes), updated=updated, strategy="daytrading")
+    logger.info(
+        "유니버스 스냅샷 라벨링",
+        date=date_str,
+        stocks=len(codes),
+        updated=updated,
+        status=status_counts,
+        strategy="daytrading",
+    )
     return updated

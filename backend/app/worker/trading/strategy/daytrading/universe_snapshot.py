@@ -19,6 +19,7 @@ NULL, 유일한 순위는 거래대금 정렬). 게이트는 전부 pass/fail �
 (공시·수급 등)일 때만 버전을 올려 추가한다.
 """
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -29,10 +30,6 @@ SNAPSHOT_SCHEMA_VERSION = 1
 SNAPSHOT_PHASE = "universe_snapshot"
 
 _MARKET_OPEN_MIN = 9 * 60
-
-# 어림수 그리드 — (상한 미만이면, 이 간격) 순서대로 평가.
-_ROUND_GRIDS = ((10_000, 1_000), (100_000, 10_000))
-_TOP_ROUND_GRID = 100_000
 
 
 @dataclass
@@ -62,6 +59,10 @@ class UniverseObservation:
     volume_ratio: float | None = None
     trading_value: int | None = None
     spread_pct: float | None = None
+    # 순위 API 원자료. `volume_ratio` 는 파생값(시간보정 배율)이고 결측도 잦아,
+    # 원자료가 없으면 나중에 다른 정규화를 시도할 수 없다 — 비용 0이라 함께 남긴다.
+    volume: int | None = None
+    prev_volume: int | None = None
 
 
 def minutes_since_open(now: datetime) -> int:
@@ -74,24 +75,29 @@ def minutes_since_open(now: datetime) -> int:
 
 
 def round_number_gap_pct(price: int) -> float | None:
-    """현재가에서 바로 위 어림수(1천/1만/10만원)까지의 거리 비율.
+    """바로 위 어림수까지 남은 거리를 **어림수 간격 대비 비율**로 (∈ [0, 1)).
 
     급등 종목이 어림수에 도달·초과하면 기존 보유자의 처분 트리거로 작동해 장중
     변동성이 오르고 당일 수익률이 음(-)이라는 KRX 실증(우민철·김명애 2025)을
     사후 검정하기 위한 피처. **게이트가 아니라 랭킹 후보 피처로만 쓴다** — 검증
     전에 게이트로 걸면 월 5.6건인 진입을 더 줄여 영구 검증 불능이 된다.
 
-    None = 가격 결측(0 을 반환하면 "어림수 바로 아래"라는 가짜 신호가 된다).
+    분모가 `price` 면 값이 `그리드/가격` 에 지배당해 **어림수 근접도가 아니라
+    가격 자릿수의 프록시**가 된다(라이브 유니버스 59종목 실측: 중앙 0.232인데
+    90원 종목은 10.11, 29%가 0.5 초과). 그러면 횡단면 rank 가 사실상 가격대
+    순위라 원 가설이 검정되지 않는다. 그래서 그리드를 가격 자릿수에 맞춰
+    스케일-프리로 잡고(`10^floor(log10(price))`), 그 간격으로 정규화한다.
+
+    한국 저가주(1,000원 미만)까지 담기 위해 원 논문의 고정 1천/1만/10만 그리드
+    대신 자릿수 그리드를 쓴다 — 1,000원 이상 구간에서는 둘이 일치한다.
+
+    None = 가격 결측(0 을 반환하면 "어림수에 도달"이라는 가짜 신호가 된다).
     """
     if price <= 0:
         return None
-    grid = _TOP_ROUND_GRID
-    for upper, candidate_grid in _ROUND_GRIDS:
-        if price < upper:
-            grid = candidate_grid
-            break
+    grid = 10 ** int(math.log10(price))
     next_level = -(-price // grid) * grid  # ceil division
-    return (next_level - price) / price
+    return (next_level - price) / grid
 
 
 def build_snapshot_context(
@@ -101,6 +107,7 @@ def build_snapshot_context(
     kospi_change_rate: float | None,
     disclosure_rcept_dt: str | None,
     disclosure_event_type: str | None,
+    disclosure_source: str | None = None,
 ) -> dict[str, object]:
     """scan_detail.context 에 실을 피처 벡터.
 
@@ -117,6 +124,10 @@ def build_snapshot_context(
         # 스크리닝 피처 (전 종목 공통)
         "change_rate": obs.change_rate,
         "volume_ratio": obs.volume_ratio,
+        "volume": obs.volume,
+        "prev_volume": obs.prev_volume,
+        # trading_value·spread_pct 는 밴드를 통과해 가격·호가 조회까지 간 종목만 값이
+        # 있다(전 종목 공통 아님) — 결측 자체가 게이트 정보라 gate 와 함께 읽을 것.
         "trading_value": obs.trading_value,
         "spread_pct": obs.spread_pct,
         "round_gap_pct": round_number_gap_pct(obs.current_price),
@@ -124,8 +135,14 @@ def build_snapshot_context(
         "snapshot_min": snapshot_min,
         # 시장 상태 (종목 간 상수 — 횡단면 IC 로는 검증 불가, 시계열 조건부 분석용)
         "kospi_change_rate": kospi_change_rate,
-        # 가격 밖 정보원 — free_issue 가 검증한 유일한 양(+) 엣지의 축
+        # 가격 밖 정보원 — free_issue 가 검증한 유일한 양(+) 엣지의 축.
+        # ⚠ `disclosure` 테이블에는 타 전략 스캐너가 남긴 마커도 섞여 있다
+        # (`breakout_251340_20260729` 형태, 전기간 2,472행 중 203행). 그걸 세면
+        # "다른 가격기반 스크리너도 이 종목을 골랐다"는 뜻이 돼 **정보원의 정반대**가
+        # 되므로, 조회 단계에서 14자리 실제 DART 접수번호만 남긴다. `disclosure_source`
+        # 는 그 필터가 의도대로 작동했는지 사후 확인용.
         "has_disclosure": disclosure_rcept_dt is not None,
         "disclosure_rcept_dt": disclosure_rcept_dt,
         "disclosure_event_type": disclosure_event_type,
+        "disclosure_source": disclosure_source,
     }

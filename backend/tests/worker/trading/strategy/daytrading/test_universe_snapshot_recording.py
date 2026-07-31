@@ -50,14 +50,16 @@ def _engine(*, stub_index: bool = True) -> DayTradingEngine:
 
 
 def _engine_with_index(kospi_change_pct: float | None) -> DayTradingEngine:
-    """지수 조회 경로를 실제로 태우는 엔진 — provider 만 대역으로 바꾼다."""
-    from app.common.market.index_session import IndexSession
+    """지수 조회 경로를 실제로 태우는 엔진 — KIS 호출만 대역으로 바꾼다.
 
+    `kospi_change_pct=None` 이면 조회 실패를 흉내낸다.
+    """
     eng = _engine(stub_index=False)
     eng._kis_stock = MagicMock()
-    provider = MagicMock()
-    provider.fetch = AsyncMock(return_value=IndexSession(kospi_change_pct=kospi_change_pct, kosdaq_change_pct=None))
-    eng._index_session_provider = provider
+    if kospi_change_pct is None:
+        eng._kis_stock.get_index_change_rate = AsyncMock(side_effect=Exception("index down"))
+    else:
+        eng._kis_stock.get_index_change_rate = AsyncMock(return_value=kospi_change_pct)
     return eng
 
 
@@ -134,7 +136,7 @@ async def test_snapshot_stays_out_of_the_trading_pipeline(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_context_carries_market_state(monkeypatch):
-    """KOSPI 등락률은 업종 TR 을 쓰는 IndexSessionProvider(5분 캐시)에서 온다.
+    """KOSPI 등락률은 업종 TR(`get_index_change_rate`)에서 온다.
 
     RegimeDetector 의 `get_price("0001")` 은 **주식** TR 이라 지수에 대해 에러 없이
     빈 응답(등락률 0.0)을 준다 — 그 값을 실으면 상수 0 피처가 된다.

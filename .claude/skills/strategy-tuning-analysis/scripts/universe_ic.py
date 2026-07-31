@@ -49,17 +49,21 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 FEATURES = [
     ("change_rate", "등락률 — 높을수록 나쁨(고정 손절과 상호작용)"),
     ("volume_ratio", "RVOL-TOD — 카탈리스트 프록시, 높을수록 좋음 가설"),
-    ("trading_value", "거래대금 — 유동성"),
-    ("spread_pct", "스프레드 — 좁을수록 좋음"),
-    ("round_gap_pct", "어림수까지 거리 — 가까울수록 나쁨 가설(처분 트리거)"),
+    ("volume", "당일 누적 거래량(원자료)"),
+    ("trading_value", "거래대금 — 유동성 (게이트 통과분만 값 존재)"),
+    ("spread_pct", "스프레드 — 좁을수록 좋음 (게이트 통과분만 값 존재)"),
+    ("round_gap_pct", "어림수까지 거리/그리드 — 가까울수록 나쁨 가설(처분 트리거)"),
     ("universe_rank", "유니버스 내 순위 — 낮을수록 상위"),
     ("snapshot_min", "관측 시각(통제 변수 — 유의하면 다른 피처 해석에 주의)"),
 ]
 
 BINARY_FEATURES = [("has_disclosure", "최근 3일 공시 유무")]
 
+# 종목-일당 1행만 — 장중 재시작이면 `_snapshot_codes`(인메모리)가 비어 같은 종목이
+# 다시 기록되고, 그러면 그 종목이 일별 IC 에서 이중 가중된다. 첫 관측만 채택한다.
 ROWS_SQL = """
-SELECT (created_at AT TIME ZONE 'Asia/Seoul')::date AS d,
+SELECT DISTINCT ON (d, stock_code)
+       (created_at AT TIME ZONE 'Asia/Seoul')::date AS d,
        stock_code, context
 FROM scan_detail
 WHERE strategy_type = 'daytrading'
@@ -67,7 +71,7 @@ WHERE strategy_type = 'daytrading'
   AND context ? 'labels'
   {mode_clause}
   {days_clause}
-ORDER BY d, stock_code
+ORDER BY d, stock_code, created_at
 """
 
 
@@ -123,7 +127,9 @@ def iso_week(d) -> str:
 
 async def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--label", default="ret_close_pct")
+    # 기본이 15:00 인 이유: 라이브 `force_exit_start=15:00` 이라 전략이 실제로 보유하는
+    # 마지막 시각이다. 종가(15:30)까지는 전략이 들고 있지 않는 구간을 포함한다.
+    ap.add_argument("--label", default="ret_1500_pct")
     ap.add_argument("--days", type=int, default=0)
     ap.add_argument("--mode", choices=["real", "mock", "all"], default="real")
     ap.add_argument(
@@ -177,11 +183,23 @@ async def main() -> None:
         print(
             f"⚠ 유효 거래일 {len(usable)}일 — 사전 등록 기준(20~30거래일) 미달. 판정하지 말 것."
         )
+    med_n = sorted(len(by_day[d]) for d in usable)[len(usable) // 2] if usable else 0
     print(
-        f"일별 종목수: 중앙 {sorted(len(by_day[d]) for d in usable)[len(usable) // 2] if usable else 0}"
+        f"일별 종목수: 중앙 {med_n}"
         f" / 최소 {min((len(by_day[d]) for d in usable), default=0)}"
         f" / 최대 {max((len(by_day[d]) for d in usable), default=0)}"
     )
+    if usable and med_n > 1:
+        # 검출력 고지 — 일별 IC 의 표준편차는 대략 1/√(n−1). 거래일 D 에서 t>2 를 넘으려면
+        # 평균 IC 가 최소 이 정도는 돼야 한다. 이보다 작은 진짜 효과는 "없다"가 아니라
+        # "이 표본으로는 못 본다"이다(귀무 기각 실패 ≠ 부재 증명).
+        need = 2 * (1 / math.sqrt(med_n - 1)) / math.sqrt(len(usable))
+        print(
+            f"검출 한계: t>2 에 필요한 평균 IC ≈ {need:.3f} — 그보다 작은 효과는 이 표본으로 기각도 채택도 못 한다."
+        )
+        print(
+            f"다중검정: 피처 {len(FEATURES)}개를 동시에 보므로 t>2 하나만으로는 부족(우연 기대 {len(FEATURES) * 0.05:.1f}개)."
+        )
 
     print(
         f"\n{'피처':18}{'유효일':>6}{'평균IC':>9}{'표준편차':>9}{'t':>7}{'주부호일치':>11}  판정"

@@ -181,6 +181,8 @@ class DayTradingScanner:
                 universe=universe,
                 universe_rank=universe_rank,
                 gate="unevaluated",  # 아래 각 분기에서 확정 — 미설정이 통과로 새지 않게
+                volume=int(item.volume or 0),
+                prev_volume=int(item.prev_volume or 0) or None,
             )
             if universe_sink is not None:
                 universe_sink.append(obs)

@@ -66,26 +66,39 @@ def _make_kis(items: list[RankItem], *, trading_value: int = 50_000_000_000, spr
 
 
 class TestRoundNumberGap:
-    """어림수(1천/1만/10만원) 근접도 — KRX 실증(우민철·김명애 2025) 사후 검정용 피처."""
+    """어림수 근접도 — KRX 실증(우민철·김명애 2025) 사후 검정용 피처.
+
+    분모는 가격이 아니라 **그리드**다. 가격으로 나누면 값이 `그리드/가격`에 지배당해
+    어림수 근접도가 아니라 가격 자릿수의 프록시가 된다(라이브 59종목 실측: 90원
+    종목이 10.11, 29%가 0.5 초과) — 그러면 원 가설이 검정되지 않는다.
+    """
 
     @pytest.mark.parametrize(
         "price,expected",
         [
-            (4_475, (5_000 - 4_475) / 4_475),  # 1천원 그리드
-            (9_850, (10_000 - 9_850) / 9_850),  # 1만원 목전
-            (45_000, (50_000 - 45_000) / 45_000),  # 1만원 그리드
-            (250_000, (300_000 - 250_000) / 250_000),  # 10만원 그리드
+            (4_475, (5_000 - 4_475) / 1_000),  # 1천원 그리드
+            (9_850, (10_000 - 9_850) / 1_000),  # 1만원 목전
+            (45_000, (50_000 - 45_000) / 10_000),  # 1만원 그리드
+            (250_000, (300_000 - 250_000) / 100_000),  # 10만원 그리드
+            (94, (100 - 94) / 10),  # 저가주 — 자릿수 그리드라 스케일 프리
         ],
     )
     def test_gap_to_next_level(self, price, expected):
         assert round_number_gap_pct(price) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("price", [90, 850, 4_475, 9_850, 45_000, 250_000, 1_000_000])
+    def test_always_within_unit_interval(self, price):
+        """[0,1) 을 벗어나면 횡단면 rank 가 가격대 순위로 오염된다."""
+        gap = round_number_gap_pct(price)
+        assert gap is not None
+        assert 0.0 <= gap < 1.0
 
     def test_exactly_on_level_is_zero(self):
         # 어림수에 정확히 안착한 상태 = 이미 도달했으므로 거리 0.
         assert round_number_gap_pct(10_000) == 0.0
 
     def test_non_positive_price_is_unknown(self):
-        # 0 을 반환하면 "어림수 바로 아래"라는 가짜 신호가 된다 → 결측으로.
+        # 0 을 반환하면 "어림수에 도달"이라는 가짜 신호가 된다 → 결측으로.
         assert round_number_gap_pct(0) is None
 
 
@@ -134,7 +147,7 @@ class TestBuildSnapshotContext:
         assert ctx["spread_pct"] == pytest.approx(0.001)
         assert ctx["snapshot_min"] == 30
         assert ctx["kospi_change_rate"] == pytest.approx(0.0072)
-        assert ctx["round_gap_pct"] == pytest.approx((10_000 - 9_850) / 9_850)
+        assert ctx["round_gap_pct"] == pytest.approx((10_000 - 9_850) / 1_000)
         assert ctx["has_disclosure"] is True
         assert ctx["disclosure_rcept_dt"] == "20260731"
         assert ctx["disclosure_event_type"] == "buyback"

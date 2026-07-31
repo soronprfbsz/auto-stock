@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.logging.scan_detail_logger import record_scan_detail
@@ -169,8 +169,6 @@ class DayTradingEngine(EngineBase):
         # 매 스캔 기록하면 30초~5분 주기가 표본을 수십 배 부풀려 게이트 중요도를
         # 왜곡한다(2026-07-30 틱 200배 부풀림 교훈).
         self._snapshot_codes: set[str] = set()
-        # 지수 등락률 5분 캐시 — 첫 스냅샷 때 지연 생성(closing_price·pullback 과 동일 패턴).
-        self._index_session_provider = None
 
     def _block_record_allowed(self, stock_code: str, reason: str) -> bool:
         """같은 종목·같은 사유의 차단 기록을 30초에 1회로 제한한다.
@@ -677,6 +675,7 @@ class DayTradingEngine(EngineBase):
                     kospi_change_rate=kospi_change_rate,
                     disclosure_rcept_dt=rcept_dt,
                     disclosure_event_type=event_type,
+                    disclosure_source="dart" if rcept_dt else None,
                 ),
                 strategy_type="daytrading",
                 trading_mode=self._trading_mode,
@@ -690,39 +689,52 @@ class DayTradingEngine(EngineBase):
         `RegimeDetector` 가 쓰는 `get_price("0001")` 은 **주식** TR(`fid_cond_mrkt_div_code="J"`)
         이라 지수 코드에 대해 에러 없이 빈 응답을 준다 → 등락률이 항상 0.0 이다. 그 값을
         그대로 실으면 "진짜 보합"과 구분 불가능한 상수 피처가 된다(결측을 0 으로 채우지
-        말라는 원칙 위반). 그래서 업종 TR 을 쓰는 `IndexSessionProvider` 를 재사용한다 —
-        5분 TTL 캐시라 스캔 주기(300초)당 실호출 1회이고, 실패해도 예외를 전파하지 않고
-        None 을 돌려주는 계약이라 계측이 스캔을 막지 않는다(closing_price·pullback 과 동일 패턴).
+        말라는 원칙 위반). 그래서 업종 TR(`FHPUP02100000`)을 쓰는 전용 조회를 한다.
+
+        **비용을 정직하게 적는다: 스캔당 KIS 1회 추가**(일 ~48회). `IndexSessionProvider`
+        는 KOSPI+KOSDAQ 2건을 5분 TTL 로 캐시하는데, 스캔 주기가 정확히 300초라 매번
+        캐시 미스가 나 오히려 2회가 된다 — 여기선 KOSDAQ 이 필요 없으므로 단건이 싸다.
+        실패는 삼키고 None 을 남긴다(계측이 스캔을 막지 않는다).
 
         regime_detector 자체는 고치지 않는다 — 지수 값이 살아나면 지금까지 한 번도
         발동하지 않던 폭락 차단이 활성화돼 **매매 동작이 바뀐다**. 계측 변경의 범위 밖이다.
         """
         if self._kis_stock is None:
             return None
-        if self._index_session_provider is None:
-            from app.common.market.index_session import IndexSessionProvider
-
-            self._index_session_provider = IndexSessionProvider(self._kis_stock)
-        session = await self._index_session_provider.fetch()
-        return None if session.kospi_change_pct is None else session.kospi_change_pct / 100
+        try:
+            return float(await self._kis_stock.get_index_change_rate("0001")) / 100
+        except Exception as e:
+            logger.debug("스냅샷 지수 조회 실패", error=str(e), strategy="daytrading")
+            return None
 
     async def _recent_disclosures(self, codes: set[str], now: datetime) -> dict[str, tuple[str, str | None]]:
-        """최근 3일 공시 (stock_code -> (rcept_dt, event_type)).
+        """최근 공시 (stock_code -> (rcept_dt, event_type)).
 
         가격 밖 정보원을 처음부터 스냅샷에 실어야 "가격 피처는 죽고 이벤트 피처만
-        산다"는 가설을 같은 IC 루프에서 동시 검정할 수 있다. 3일 창은 주말·공휴일
-        직후 공시를 놓치지 않기 위함이고, 실제 시차는 `disclosure_rcept_dt` 로
-        분석에서 되살릴 수 있다. trading_mode 는 걸지 않는다 — 공시는 시장 사실이라
-        모드와 무관하고, 한쪽 모드에서만 수집된 경우 결측이 되기 때문.
+        산다"는 가설을 같은 IC 루프에서 동시 검정할 수 있다. 창을 5일로 잡은 것은
+        월요일에 `range(3)` 이 월·일·토가 돼 **직전 영업일인 금요일을 놓치기** 때문이고,
+        실제 시차는 `disclosure_rcept_dt` 로 분석에서 되살릴 수 있다.
+
+        **14자리 접수번호만 센다.** `disclosure` 테이블에는 타 전략 스캐너가 남긴
+        마커(`breakout_251340_20260729` 형태)가 섞여 있어(전기간 2,472행 중 203행),
+        그걸 세면 `has_disclosure` 가 "다른 가격기반 스크리너도 이 종목을 골랐다"는
+        뜻이 된다 — 검정하려는 '가격 밖 정보'의 정반대다.
+
+        trading_mode 는 걸지 않는다 — 공시는 시장 사실이라 모드와 무관하고,
+        한쪽 모드에서만 수집된 경우 결측이 되기 때문.
         """
         if not codes:
             return {}
-        window = [(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(3)]
+        window = [(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(5)]
         try:
             rows = (
                 await self._db.execute(
                     select(Disclosure.stock_code, Disclosure.rcept_dt, Disclosure.event_type)
-                    .where(Disclosure.stock_code.in_(codes), Disclosure.rcept_dt.in_(window))
+                    .where(
+                        Disclosure.stock_code.in_(codes),
+                        Disclosure.rcept_dt.in_(window),
+                        func.length(Disclosure.rcept_no) == 14,
+                    )
                     .order_by(Disclosure.rcept_dt.desc())
                 )
             ).all()

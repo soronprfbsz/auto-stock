@@ -121,8 +121,13 @@ class TestComputeLabels:
         assert compute_labels(bars, from_hhmm="0930", ref_price=0) is None
 
     def test_records_bar_reference_price_for_sanity(self):
-        """순위 API 가격과 분봉 종가가 크게 다르면 스냅샷 시각 정합이 깨진 것 — 탐지용."""
-        bars = [_bar("0930", close=10_050), _bar("0931", close=10_100)]
+        """순위 API 가격과 분봉 종가가 크게 다르면 스냅샷 시각 정합이 깨진 것 — 탐지용.
+
+        기준은 스냅샷 **직전** 봉의 종가다. 스냅샷 시각의 봉을 쓰면 그 종가가
+        HH:MM:59 라 관측보다 최대 59초 미래가 되고, 모멘텀 유니버스에선 그 드리프트가
+        평균 양(+)이라 정합 진단 필드가 늘 양의 편향을 보인다.
+        """
+        bars = [_bar("0929", close=10_050), _bar("0930", close=10_400), _bar("0931", close=10_100)]
 
         labels = compute_labels(bars, from_hhmm="0930", ref_price=10_000)
 

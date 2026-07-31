@@ -19,6 +19,7 @@ def test_registered_features_match_snapshot_schema():
     assert keys == {
         "change_rate",
         "volume_ratio",
+        "volume",
         "trading_value",
         "spread_pct",
         "round_gap_pct",
@@ -83,4 +84,5 @@ def test_query_only_reads_labeled_snapshot_rows():
     sql = uic.ROWS_SQL
     assert "phase = 'universe_snapshot'" in sql
     assert "context ? 'labels'" in sql
+    assert "DISTINCT ON (d, stock_code)" in sql  # 장중 재시작 중복 제거
     assert "strategy_type = 'daytrading'" in sql
