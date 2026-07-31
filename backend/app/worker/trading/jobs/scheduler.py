@@ -156,6 +156,39 @@ async def periodic_price_backfill(db) -> None:
             logger.debug("가격 백필 실패", error=f"{type(e).__name__}: {e}")
 
 
+async def daily_universe_labeling(db, kis_stock: KisDomesticStock) -> None:
+    """장 마감 후 하루 1회, daytrading 유니버스 스냅샷에 당일 실현 라벨을 붙인다.
+
+    Stage 0 계측의 후반부 — 스냅샷(스캐너)이 X, 이 잡이 y 를 만든다. 15:30 마감 직후는
+    KIS 분봉이 아직 정리 중일 수 있어 15:45 이후부터 시도하고, 실패하면 엔진 활성
+    시간(~16:30) 안에서 5분 주기로 재시도한다. 라벨링 자체가 멱등이라 중복 실행은
+    무해하다(이미 라벨된 행은 건너뜀).
+    """
+    from app.common.market.timezone import now_kst as _now_kst
+    from app.worker.trading.jobs.universe_labeler import label_universe_snapshots
+
+    LABEL_START_MIN = 15 * 60 + 45
+    last_run_date = ""
+
+    while True:
+        if not is_engine_active_hours():
+            await asyncio.sleep(seconds_until_engine_active())
+            continue
+        await asyncio.sleep(300)
+        now = _now_kst()
+        today = now.strftime("%Y-%m-%d")
+        if today == last_run_date or now.hour * 60 + now.minute < LABEL_START_MIN:
+            continue
+        try:
+            labeled = await label_universe_snapshots(db, kis_stock)
+            last_run_date = today
+            logger.info("유니버스 스냅샷 라벨링 완료", date=today, labeled=labeled)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.warning("유니버스 스냅샷 라벨링 실패", error=f"{type(e).__name__}: {e}")
+
+
 async def periodic_trade_reconciliation(
     db,
     redis_client,

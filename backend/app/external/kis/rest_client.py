@@ -55,6 +55,9 @@ _TR_ID_PRIORITY_MAP: dict[str, RequestPriority] = {
     "change_rank": RequestPriority.BATCH_SCAN,
     "daily_price": RequestPriority.BATCH_SCAN,
     "minute_chart": RequestPriority.BATCH_SCAN,
+    # 과거일 분봉 — 장마감 후 유니버스 라벨링이 종목당 ~13회 호출하므로, 미매핑 시
+    # 기본값(REALTIME_SCAN)으로 떨어져 실시간 스캔보다 앞서게 된다.
+    "minute_by_date": RequestPriority.BATCH_SCAN,
     "index_price": RequestPriority.BATCH_SCAN,
 }
 

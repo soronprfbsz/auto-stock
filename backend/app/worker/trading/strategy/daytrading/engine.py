@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.common.logging.scan_detail_logger import record_scan_detail
@@ -24,6 +25,7 @@ from app.common.logging.scan_logger import record_scan
 from app.common.market.calendar import is_kr_business_day
 from app.common.market.timezone import KST
 from app.common.stock.resolver import resolve_stock_name
+from app.domains.disclosure.models import Disclosure
 from app.worker.trading.ai_advisor.config import create_ai_advisor
 from app.worker.trading.core.defaults import (
     BUY_SUCCESS_STATUSES,
@@ -44,6 +46,12 @@ from app.worker.trading.strategy.daytrading.orb_detector import OrbDetector
 from app.worker.trading.strategy.daytrading.order_filter import DayTradingOrderFilter
 from app.worker.trading.strategy.daytrading.regime_detector import RegimeDetector
 from app.worker.trading.strategy.daytrading.scanner import DayTradingScanner
+from app.worker.trading.strategy.daytrading.universe_snapshot import (
+    SNAPSHOT_PHASE,
+    UniverseObservation,
+    build_snapshot_context,
+    minutes_since_open,
+)
 from app.worker.trading.strategy.daytrading.vwap_pullback import VwapPullbackDetector
 
 logger = structlog.get_logger()
@@ -155,6 +163,10 @@ class DayTradingEngine(EngineBase):
         # 신호가 진입으로 이어지지 않아 detector 등록을 해제한 종목의 재신호 억제 시각.
         # 해제만 하면 조건이 계속 성립하는 종목이 매 틱 재신호해 AI 호출까지 폭주한다.
         self._signal_retry_cooldown: dict[str, float] = {}
+        # Stage 0 계측: 유니버스 스냅샷을 남긴 종목 (종목-일 1회, 첫 관측 시점 기록).
+        # 매 스캔 기록하면 30초~5분 주기가 표본을 수십 배 부풀려 게이트 중요도를
+        # 왜곡한다(2026-07-30 틱 200배 부풀림 교훈).
+        self._snapshot_codes: set[str] = set()
 
     def _release_signal_trigger(self, stock_code: str, *, is_orb: bool) -> None:
         """신호가 진입으로 이어지지 않았을 때 detector 의 '당일 1회' 소진을 되돌린다.
@@ -233,6 +245,7 @@ class DayTradingEngine(EngineBase):
             self._preloaded_stocks.clear()
             self._preload_attempts.clear()
             self._signal_retry_cooldown.clear()
+            self._snapshot_codes.clear()
             self._orb.reset_daily()
             self._exit_mgr.reset_daily()
             self._order_filter.reset_daily()
@@ -445,7 +458,11 @@ class DayTradingEngine(EngineBase):
         """스크리너 실행 → 횡보장 감지 갱신 → scan_log 기록."""
         held_codes = {h.stock_code for h in await self._portfolio.get_holdings()}
         blocked = set(self._order_filter._loss_times.keys())
-        candidates, rejection_counts, total_checked = await self._scanner.scan(self._kis_stock, held_codes, blocked)
+        # Stage 0 계측 — 게이트 통과 여부와 무관하게 평가한 전 종목을 수집한다.
+        universe_obs: list[UniverseObservation] = []
+        candidates, rejection_counts, total_checked = await self._scanner.scan(
+            self._kis_stock, held_codes, blocked, universe_sink=universe_obs
+        )
 
         # 횡보장 감지 갱신
         await self._regime.update(self._kis_stock, len(candidates))
@@ -537,6 +554,8 @@ class DayTradingEngine(EngineBase):
             )
         await self._db.commit()
 
+        await self._record_universe_snapshot(scan_log.id, universe_obs, now_kst)
+
         if candidates:
             codes = [c.stock_code for c in candidates[:10]]
             logger.info("데이트레이딩 스캔 후보", count=len(candidates), strategy="daytrading", top=codes[:5])
@@ -584,6 +603,80 @@ class DayTradingEngine(EngineBase):
                             )
             except Exception as e:
                 logger.warning("콜렉터 구독 요청 실패", error=str(e), strategy="daytrading")
+
+    async def _record_universe_snapshot(
+        self,
+        scan_log_id: str,
+        observations: list[UniverseObservation],
+        now: datetime,
+    ) -> None:
+        """스캔 유니버스 전 종목을 종목-일 1회 기록한다 (Stage 0 계측 전용).
+
+        후보(candidate)만 남기면 '이미 게이트를 통과한 것들끼리'만 비교하게 돼
+        횡단면 랭킹을 검증할 수 없다. 거부된 종목까지 같은 스키마로 남겨야
+        "무엇을 샀어야 했나"를 사후에 물을 수 있다 — 2026-07-31 실측에서 후보 풀
+        안에는 매 거래일 오르는 종목이 있었고(61/61일), 없는 건 고르는 축이었다.
+
+        `pipeline_id` 를 붙이지 않으므로 UI 후보 목록(pipeline 기준 조회)에는
+        나타나지 않는다. 매매 판단에도 일절 쓰이지 않는다.
+        """
+        fresh = [o for o in observations if o.stock_code not in self._snapshot_codes]
+        if not fresh:
+            return
+
+        disclosures = await self._recent_disclosures({o.stock_code for o in fresh}, now)
+        snapshot_min = minutes_since_open(now)
+        kospi_change_rate = self._regime.last_index_change_rate
+        for o in fresh:
+            rcept_dt, event_type = disclosures.get(o.stock_code, (None, None))
+            await record_scan_detail(
+                self._db,
+                scan_log_id=scan_log_id,
+                stock_code=o.stock_code,
+                stock_name=o.stock_name,
+                phase=SNAPSHOT_PHASE,
+                detail=f"{o.universe} #{o.universe_rank} · {o.gate}",
+                price_at_event=o.current_price,
+                context=build_snapshot_context(
+                    o,
+                    snapshot_min=snapshot_min,
+                    kospi_change_rate=kospi_change_rate,
+                    disclosure_rcept_dt=rcept_dt,
+                    disclosure_event_type=event_type,
+                ),
+                strategy_type="daytrading",
+                trading_mode=self._trading_mode,
+            )
+            self._snapshot_codes.add(o.stock_code)
+        await self._db.commit()
+
+    async def _recent_disclosures(self, codes: set[str], now: datetime) -> dict[str, tuple[str, str | None]]:
+        """최근 3일 공시 (stock_code -> (rcept_dt, event_type)).
+
+        가격 밖 정보원을 처음부터 스냅샷에 실어야 "가격 피처는 죽고 이벤트 피처만
+        산다"는 가설을 같은 IC 루프에서 동시 검정할 수 있다. 3일 창은 주말·공휴일
+        직후 공시를 놓치지 않기 위함이고, 실제 시차는 `disclosure_rcept_dt` 로
+        분석에서 되살릴 수 있다. trading_mode 는 걸지 않는다 — 공시는 시장 사실이라
+        모드와 무관하고, 한쪽 모드에서만 수집된 경우 결측이 되기 때문.
+        """
+        if not codes:
+            return {}
+        window = [(now - timedelta(days=d)).strftime("%Y%m%d") for d in range(3)]
+        try:
+            rows = (
+                await self._db.execute(
+                    select(Disclosure.stock_code, Disclosure.rcept_dt, Disclosure.event_type)
+                    .where(Disclosure.stock_code.in_(codes), Disclosure.rcept_dt.in_(window))
+                    .order_by(Disclosure.rcept_dt.desc())
+                )
+            ).all()
+        except Exception as e:
+            logger.debug("유니버스 스냅샷 공시 조회 실패", error=str(e), strategy="daytrading")
+            return {}
+        latest: dict[str, tuple[str, str | None]] = {}
+        for stock_code, rcept_dt, event_type in rows:
+            latest.setdefault(stock_code, (rcept_dt, event_type))
+        return latest
 
     async def _maybe_preload_intraday_state(self, stock_code: str, now: datetime) -> None:
         """장중 재기동 시 ORB/VWAP 계산을 위해 당일 1분봉을 복원한다."""
