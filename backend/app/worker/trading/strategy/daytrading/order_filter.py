@@ -32,6 +32,14 @@ class DayTradingOrderFilter:
         # TP_max=4.5% 기준 이론 상한 1.30/1.045−1 = 24.40%, 슬리피지 0.4%p 반영해 24%.
         # (스캘핑은 TP_max 가 작아 별도로 27%.)
         self._max_change_pct: float = cfg.get("max_change_pct", 0.24)
+        # 진입 시점 과열 차단 — screening.max_change_rate 는 **스캔 시점 스냅샷**이라 후보
+        # 통과 뒤 급등한 종목을 못 거른다(위 max_change_pct 는 상한가 근접 전용이라 24%).
+        # 0 (기본) = 비활성. 근거가 약해 기본값을 켜지 않는다: +10% 초과 진입 실측은 4건뿐이고
+        # 승 2 / 패 2, 합계 -13,995원인데 064260(-20,580) 한 건을 빼면 +6,585로 부호가 뒤집힌다.
+        # 게다가 같은 저장소의 breakout 은 high_change_min 을 0.12로 **올려서** 이득을 봤다.
+        # ORB 는 정의상 당일 강세를 요구하므로 과하게 조이면 진입이 굶는다 — 켤 때도
+        # screening.max_change_rate(0.075) 보다 넉넉한 값을 쓸 것.
+        self._max_entry_change_pct: float = cfg.get("max_entry_change_pct", 0.0)
         # 직전 5분 추세 게이트 — 매수 시점 직전 N분간 가격이 임계 이상 하락 중이면 진입 차단.
         # 운영 데이터(2026-05-04) 분석에서 한온시스템 직전 5분 -2.21% 하락 추세 중 진입 →
         # 즉시 -2.26% SL hit. "되돌림 진입" 신호가 추세 지속을 못 거름.
@@ -90,6 +98,16 @@ class DayTradingOrderFilter:
         if prev_close > 0 and is_near_upper_limit(current_price, prev_close, threshold_pct=self._max_change_pct):
             change_pct = (current_price - prev_close) / prev_close * 100.0
             return False, f"near_upper_limit({change_pct:+.1f}%>=max={self._max_change_pct * 100:.0f}%)"
+
+        # 1-c. 진입 시점 과열 차단 — 스캔 통과 후 급등분을 재확인한다. 상한만 보므로 하락
+        # 종목은 이 게이트가 막지 않는다(하락 추세 차단은 min_pre5m_change_pct 몫).
+        # prev_close 미제공(0)이면 skip — KIS 응답 결손으로 전량 차단되면 안 된다.
+        if self._max_entry_change_pct > 0 and prev_close > 0:
+            entry_change_pct = (current_price - prev_close) / prev_close
+            if entry_change_pct > self._max_entry_change_pct:
+                return False, (
+                    f"진입 시점 과열 {entry_change_pct * 100:+.1f}%>max={self._max_entry_change_pct * 100:.1f}%"
+                )
 
         # 2. VWAP 위 확인 — 직전 완성봉 종가 기준(틱 뻥튀기 차단), 미제공 시 현재가 fallback.
         if self._require_above_vwap and intraday_vwap > 0:
