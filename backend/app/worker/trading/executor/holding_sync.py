@@ -484,8 +484,12 @@ class HoldingSync:
                 changed += 1
                 logger.info("KIS 동기화: holding 추가", stock_code=code, strategy=strategy)
 
-        if changed:
-            await self._db.commit()
+        # 변경이 없어도 commit 한다. 이 함수는 시작하자마자 holding·trade 를 SELECT 하는데
+        # AsyncSession 은 SELECT 만으로도 autobegin 하므로, 변경 0(=주기 동기화의 대부분)
+        # 경로에서 트랜잭션이 열린 채 다음 호출까지 남는다. 그 열린 트랜잭션이 두 테이블에
+        # ACCESS SHARE 락을 쥐고 있어 배포 시 자동 실행되는 alembic DDL 을 막을 수 있고,
+        # xmin horizon 이 멈춰 autovacuum 도 무력화된다(2026-07-31 라이브 실측).
+        await self._db.commit()
         return changed
 
     async def global_sync(self, kis_stock: KisDomesticStock, is_mock: bool = False) -> None:
@@ -527,6 +531,8 @@ class HoldingSync:
                     inactive_holdings.append(h)
 
             if not inactive_holdings:
+                # 위 SELECT 로 열린 트랜잭션을 닫고 나간다(조기 반환이 흔한 경로다).
+                await self._db.commit()
                 return
 
             executor = BaseOrderExecutor(kis_stock, self._db)
@@ -554,5 +560,13 @@ class HoldingSync:
                         logger.info("비활성 전략 청산 완료", stock_code=h.stock_code)
                 except Exception as e:
                     logger.error("비활성 전략 청산 실패", stock_code=h.stock_code, error=str(e))
+            # 주문이 하나도 성사되지 않으면 위 commit 이 한 번도 안 돌아 트랜잭션이 남는다.
+            await self._db.commit()
         except Exception as e:
+            # rollback 없이 나가면 세션이 abort 상태로 굳어 이후 이 세션의 모든 쿼리가
+            # PendingRollbackError 로 실패한다(공유 세션이라 파급이 크다).
             logger.error("비활성 전략 청산 전체 실패", error=str(e))
+            try:
+                await self._db.rollback()
+            except Exception:
+                pass

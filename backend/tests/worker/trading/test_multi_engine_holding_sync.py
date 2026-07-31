@@ -218,7 +218,11 @@ async def test_sync_holdings_preserves_strategy_quantities_for_same_stock():
     )
 
     assert changed == 0
-    assert db.committed is False
+    # "아무것도 쓰지 않았다"를 commit 플래그로 보던 것을 실제 쓰기 여부로 바꾼다 —
+    # 변경이 없어도 SELECT 로 열린 트랜잭션은 닫아야 하므로 commit 자체는 항상 돈다
+    # (2026-07-31 idle-in-transaction 누수 수정). 검증 의도는 그대로다.
+    assert db.added == []
+    assert db.deleted == []
     assert scalping_holding.quantity == 10
     assert scalping_holding.average_buy_price == 70000
     assert swing_holding.quantity == 5
