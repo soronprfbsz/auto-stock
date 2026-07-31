@@ -20,6 +20,11 @@ from app.worker.trading.executor.holding_sync import HoldingSync
 
 logger = structlog.get_logger()
 
+# 유니버스 스냅샷 라벨링 — 15:30 마감 직후는 KIS 분봉이 아직 정리 중일 수 있어 15:45 부터.
+LABEL_START_MIN = 15 * 60 + 45
+# 당일뿐 아니라 최근 며칠을 되짚는다(실행 창 45분 + 멱등). KIS 과거일 분봉은 수십 일 서빙된다.
+LABEL_LOOKBACK_DAYS = 5
+
 
 def is_engine_active_hours() -> bool:
     """엔진 인프라(KIS 동기화, 백필)가 활성화되어야 하는 시간인지 확인.
@@ -161,13 +166,17 @@ async def daily_universe_labeling(db, kis_stock: KisDomesticStock) -> None:
 
     Stage 0 계측의 후반부 — 스냅샷(스캐너)이 X, 이 잡이 y 를 만든다. 15:30 마감 직후는
     KIS 분봉이 아직 정리 중일 수 있어 15:45 이후부터 시도하고, 실패하면 엔진 활성
-    시간(~16:30) 안에서 5분 주기로 재시도한다. 라벨링 자체가 멱등이라 중복 실행은
-    무해하다(이미 라벨된 행은 건너뜀).
+    시간(~16:30) 안에서 5분 주기로 재시도한다.
+
+    당일뿐 아니라 **최근 며칠을 함께 훑는다**. 실행 창이 45분(15:45~16:30)뿐이라
+    그 사이 배포·재시작이 겹치면 그날 라벨이 영구 누락되는데, 라벨링이 멱등이라
+    이미 채워진 날은 SELECT 한 번으로 끝나기 때문에 되짚는 비용이 사실상 없다.
     """
+    from datetime import timedelta
+
     from app.common.market.timezone import now_kst as _now_kst
     from app.worker.trading.jobs.universe_labeler import label_universe_snapshots
 
-    LABEL_START_MIN = 15 * 60 + 45
     last_run_date = ""
 
     while True:
@@ -180,7 +189,11 @@ async def daily_universe_labeling(db, kis_stock: KisDomesticStock) -> None:
         if today == last_run_date or now.hour * 60 + now.minute < LABEL_START_MIN:
             continue
         try:
-            labeled = await label_universe_snapshots(db, kis_stock)
+            labeled = 0
+            for back in range(LABEL_LOOKBACK_DAYS):
+                labeled += await label_universe_snapshots(
+                    db, kis_stock, target_date=(now - timedelta(days=back)).date()
+                )
             last_run_date = today
             logger.info("유니버스 스냅샷 라벨링 완료", date=today, labeled=labeled)
         except asyncio.CancelledError:
