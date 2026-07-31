@@ -31,6 +31,7 @@ from app.worker.trading.executor.order_gateway import SharedOrderGateway
 from app.worker.trading.executor.trade_verifier import verify_today_trades
 from app.worker.trading.jobs.scan_worker import scan_request_listener
 from app.worker.trading.jobs.scheduler import (
+    daily_universe_labeling,
     periodic_holdings_subscribe,
     periodic_kis_sync,
     periodic_market_index_ingest,
@@ -221,6 +222,9 @@ class MultiStrategyEngine:
         index_db = async_session_factory()
         self._engine_sessions.append(index_db)
 
+        labeling_db = async_session_factory()
+        self._engine_sessions.append(labeling_db)
+
         reload_task = asyncio.create_task(loader.watch_reload(), name="reload-watcher")
         sync_task = asyncio.create_task(
             periodic_kis_sync(sync_holding, kis_stock, is_mock=is_mock),
@@ -254,6 +258,10 @@ class MultiStrategyEngine:
             periodic_market_index_ingest(index_db, kis_stock),
             name="market-index-ingest",
         )
+        universe_labeling_task = asyncio.create_task(
+            daily_universe_labeling(labeling_db, kis_stock),
+            name="universe-labeling",
+        )
 
         # 엔진 tasks + reload watcher + 주기 배치 동시 실행
         all_tasks = self._tasks + [
@@ -266,6 +274,7 @@ class MultiStrategyEngine:
             startup_backstop_task,
             holdings_sub_task,
             index_ingest_task,
+            universe_labeling_task,
         ]
         done, pending = await asyncio.wait(all_tasks, return_when=asyncio.FIRST_COMPLETED)
 

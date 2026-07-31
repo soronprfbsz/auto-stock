@@ -13,6 +13,7 @@ from app.common.market.timezone import now_kst
 from app.domains.screener.filters.derivative_etf import DerivativeEtfFilter
 from app.external.kis.domestic_stock import KisDomesticStock
 from app.external.kis.models import RankItem
+from app.worker.trading.strategy.daytrading.universe_snapshot import UniverseObservation
 
 logger = structlog.get_logger()
 
@@ -102,10 +103,15 @@ class DayTradingScanner:
         held_codes: set[str] | None = None,
         blocked_codes: set[str] | None = None,
         now: datetime | None = None,
+        universe_sink: list[UniverseObservation] | None = None,
     ) -> tuple[list[DayTradingCandidate], dict[str, int], int]:
         """스크리닝 1회 실행. held_codes/blocked_codes는 제외.
 
         now: RVOL-TOD 경과율 정규화 기준 시각 (미지정 시 현재 KST).
+        universe_sink: 지정하면 **게이트 판정과 무관하게** 평가한 전 종목의
+            관측치를 여기에 append 한다(Stage 0 계측 전용, 매매 무영향).
+            통과분만 봐서는 횡단면 랭킹을 검증할 수 없기 때문 —
+            `universe_snapshot.py` 모듈 도크 참조.
 
         Returns:
             (candidates, rejection_counts, checked) 튜플.
@@ -128,21 +134,24 @@ class DayTradingScanner:
             "volume_unverified": 0,
         }
 
-        # (RankItem, universe) — universe 는 후보 출처 추적용(아래 dataclass 주석 참조)
-        rank_items: list[tuple[RankItem, str]] = []
+        # (RankItem, universe, 유니버스 내 순위) — universe 는 후보 출처 추적용(아래
+        # dataclass 주석 참조), 순위는 Stage 0 스냅샷 피처. 순위는 **유니버스별**로
+        # 매긴다 — 합집합 통짜 인덱스면 두 유니버스를 같은 척도로 비교할 수 없다.
+        rank_items: list[tuple[RankItem, str, int]] = []
         change_count = 0
         vol_count = 0
         try:
             change_rank = await kis_stock.get_change_rank(is_upper=True)
             change_count = len(change_rank)
-            rank_items.extend((r, "change_rank") for r in change_rank)
+            rank_items.extend((r, "change_rank", i) for i, r in enumerate(change_rank, 1))
         except Exception as e:
             logger.warning("데이트레이딩 등락률 조회 실패", error=str(e), strategy="daytrading")
         try:
             vol_rank = await kis_stock.get_volume_rank()
             vol_count = len(vol_rank)
-            seen = {r.stock_code for r, _ in rank_items}
-            rank_items.extend((r, "volume_rank") for r in vol_rank if r.stock_code not in seen)
+            seen = {r.stock_code for r, _, _ in rank_items}
+            # 중복 제거 후에도 순위는 원본 API 위치를 유지한다(제거된 종목이 뒤 순위를 당기지 않게).
+            rank_items.extend((r, "volume_rank", i) for i, r in enumerate(vol_rank, 1) if r.stock_code not in seen)
         except Exception as e:
             logger.warning("데이트레이딩 거래량 조회 실패", error=str(e), strategy="daytrading")
 
@@ -158,18 +167,41 @@ class DayTradingScanner:
 
         candidates: list[DayTradingCandidate] = []
 
-        for item, universe in rank_items[: self._scan_pool_size]:
+        for item, universe, universe_rank in rank_items[: self._scan_pool_size]:
             stock_code = item.stock_code
-            if stock_code in held or stock_code in blocked:
+            change_rate = float(item.change_rate or 0) / 100
+
+            # Stage 0 계측: 게이트 판정과 무관하게 전 종목을 남긴다. 아래에서 어디까지
+            # 갔는지에 따라 gate/피처를 채워 넣는다(append 한 객체를 그대로 갱신).
+            obs = UniverseObservation(
+                stock_code=stock_code,
+                stock_name=item.stock_name or stock_code,
+                current_price=item.current_price,
+                change_rate=change_rate,
+                universe=universe,
+                universe_rank=universe_rank,
+                gate="unevaluated",  # 아래 각 분기에서 확정 — 미설정이 통과로 새지 않게
+                volume=int(item.volume or 0),
+                prev_volume=int(item.prev_volume or 0) or None,
+            )
+            if universe_sink is not None:
+                universe_sink.append(obs)
+
+            if stock_code in held:
+                obs.gate = "already_held"
+                continue
+            if stock_code in blocked:
+                obs.gate = "blocked"
                 continue
 
             # 파생ETF·인버스·레버리지·ETN 제외 (매매 불가/universe 부적합)
             if not self._derivative_filter.passes(item):
+                obs.gate = "derivative_etf"
                 rejection_counts["derivative_etf"] += 1
                 continue
 
-            change_rate = float(item.change_rate or 0) / 100
             if change_rate < self._min_change_rate or change_rate > self._max_change_rate:
+                obs.gate = "change_rate"
                 rejection_counts["change_rate"] += 1
                 continue
 
@@ -179,7 +211,9 @@ class DayTradingScanner:
             if prev_volume > 0:
                 # RVOL-TOD: 장 경과율로 보정한 거래량 배율 (오전장 구조적 차단 방지)
                 volume_ratio = _time_normalized_volume_ratio(today_volume, prev_volume, now_min)
+                obs.volume_ratio = volume_ratio
                 if volume_ratio < self._min_volume_ratio:
+                    obs.gate = "volume_ratio"
                     rejection_counts["volume_ratio"] += 1
                     continue
             # prev_volume 미제공 → 여기서 거부하지 않고 아래 get_price 응답으로 판정을 미룬다.
@@ -198,21 +232,29 @@ class DayTradingScanner:
                         rejection_counts["volume_unverified"] += 1
                         volume_ratio = None
                     elif volume_ratio < self._min_volume_ratio:
+                        obs.volume_ratio = volume_ratio
+                        obs.gate = "volume_ratio"
                         rejection_counts["volume_ratio"] += 1
                         continue
+                    obs.volume_ratio = volume_ratio
 
                 trading_value = price_data.trading_value
+                obs.trading_value = trading_value
                 if trading_value < self._min_trading_value:
+                    obs.gate = "trading_value"
                     rejection_counts["trading_value"] += 1
                     continue
 
                 asking = await kis_stock.get_asking_price(stock_code)
                 if asking.ask_prices and asking.bid_prices and asking.bid_prices[0] > 0:
                     spread = (asking.ask_prices[0] - asking.bid_prices[0]) / asking.bid_prices[0]
+                    obs.spread_pct = spread
                     if spread > self._max_spread_pct:
+                        obs.gate = "spread"
                         rejection_counts["spread"] += 1
                         continue
 
+                obs.gate = "passed"
                 candidates.append(
                     DayTradingCandidate(
                         stock_code=stock_code,
@@ -225,6 +267,7 @@ class DayTradingScanner:
                     )
                 )
             except Exception as e:
+                obs.gate = "error"
                 logger.debug("데이트레이딩 개별 평가 실패", stock_code=stock_code, error=str(e))
 
         candidates.sort(key=lambda c: c.trading_value, reverse=True)

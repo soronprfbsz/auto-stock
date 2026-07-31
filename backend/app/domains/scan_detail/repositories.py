@@ -24,6 +24,11 @@ PIPELINE_PHASES = [
     "entry",
 ]
 
+# 매매 파이프라인이 아니라 사후 분석용으로만 적재되는 phase — 스캔 상세 조회에서
+# 기본 제외한다(daytrading 유니버스 전수 스냅샷이 스캔당 수십 건이라 UI 를 덮는다).
+# 명시적으로 `phase=` 를 지정하면 그대로 조회된다.
+INSTRUMENTATION_PHASES = ["universe_snapshot"]
+
 
 class ScanDetailRepository:
     def __init__(self, db: AsyncSession, trading_mode: str = "mock") -> None:
@@ -43,6 +48,8 @@ class ScanDetailRepository:
 
         if phase:
             query = query.where(ScanDetail.phase == phase)
+        else:
+            query = query.where(ScanDetail.phase.notin_(INSTRUMENTATION_PHASES))
 
         query = query.order_by(ScanDetail.created_at.desc())
         return (await self._db.execute(query)).all()
@@ -106,6 +113,9 @@ class ScanDetailRepository:
         if phase:
             base = base.where(ScanDetail.phase == phase)
             count_base = count_base.where(ScanDetail.phase == phase)
+        else:
+            base = base.where(ScanDetail.phase.notin_(INSTRUMENTATION_PHASES))
+            count_base = count_base.where(ScanDetail.phase.notin_(INSTRUMENTATION_PHASES))
         if from_dt:
             base = base.where(ScanDetail.created_at >= from_dt)
             count_base = count_base.where(ScanDetail.created_at >= from_dt)
