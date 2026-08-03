@@ -18,13 +18,14 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import redis.asyncio as aioredis
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.common.logging.scan_detail_logger import record_scan_detail
+from app.common.logging.scan_detail_logger import record_entry_detail, record_scan_detail
 from app.common.logging.scan_logger import record_scan
 from app.common.market.calendar import is_kr_business_day, is_kr_holiday
 from app.common.market.timezone import KST
@@ -217,7 +218,7 @@ class FreeIssueEngine(EngineBase):
             if existing:
                 continue
 
-            block_reason = await self._gate_block_reason(kis_stock, code, f.rcept_dt)
+            block_reason, metrics = await self._gate_block_reason(kis_stock, code, f.rcept_dt)
             row = Disclosure(
                 rcept_no=f.rcept_no,
                 stock_code=code,
@@ -246,9 +247,15 @@ class FreeIssueEngine(EngineBase):
                     detail=f.report_nm.strip()[:200],
                     trading_mode=self._trading_mode,
                     strategy_type=self._strategy_type,
+                    pipeline_id=str(uuid4()),
+                    price_at_event=metrics.get("last_close"),
+                    context={"rcept_no": f.rcept_no, "rcept_dt": f.rcept_dt, **metrics},
                 )
             if not block_reason:
                 passed += 1
+        if scan_log is not None:
+            scan_log.filter_passed = passed
+            await self._db.commit()
         logger.info(
             "무상증자 스테이징 완료",
             matched=len(matched),
@@ -256,8 +263,8 @@ class FreeIssueEngine(EngineBase):
             strategy=self._strategy_type,
         )
 
-    async def _gate_block_reason(self, kis_stock, code: str, rcept_dt: str) -> str | None:
-        """진입 게이트 — 통과면 None, 아니면 사유. 백테스트와 동일 기준."""
+    async def _gate_block_reason(self, kis_stock, code: str, rcept_dt: str) -> tuple[str | None, dict[str, int]]:
+        """진입 게이트 — (차단 사유, 지표 컨텍스트). 통과면 사유 None. 백테스트와 동일 기준."""
         recent = (
             await self._db.execute(
                 select(Disclosure)
@@ -275,7 +282,7 @@ class FreeIssueEngine(EngineBase):
             prev = datetime.strptime(recent.rcept_dt, "%Y%m%d")
             cur = datetime.strptime(rcept_dt, "%Y%m%d")
             if (cur - prev).days <= self._cfg["dedup_days"]:
-                return f"dedup({self._cfg['dedup_days']}일 내 동일종목 무상증자)"
+                return f"dedup({self._cfg['dedup_days']}일 내 동일종목 무상증자)", {}
 
         try:
             end = (datetime.now(KST) - timedelta(days=1)).strftime("%Y%m%d")
@@ -283,15 +290,16 @@ class FreeIssueEngine(EngineBase):
             bars = await kis_stock.get_daily_price_range(code, start_date=start, end_date=end, period="D")
             bars = sorted([b for b in bars if b.close_price > 0], key=lambda b: b.date)[-20:]
         except Exception as e:
-            return f"일봉 조회 실패({e})"
+            return f"일봉 조회 실패({e})", {}
         if not bars:
-            return "일봉 없음"
+            return "일봉 없음", {}
         avg_tv = sum(b.close_price * b.volume for b in bars) / len(bars)
+        metrics = {"avg_trading_value_20d": int(avg_tv), "last_close": bars[-1].close_price}
         if avg_tv < self._cfg["min_avg_trading_value"]:
-            return f"유동성 미달(평균 거래대금 {int(avg_tv):,} < {self._cfg['min_avg_trading_value']:,})"
+            return f"유동성 미달(평균 거래대금 {int(avg_tv):,} < {self._cfg['min_avg_trading_value']:,})", metrics
         if bars[-1].close_price < self._cfg["min_price"]:
-            return f"저가주({bars[-1].close_price} < {self._cfg['min_price']})"
-        return None
+            return f"저가주({bars[-1].close_price} < {self._cfg['min_price']})", metrics
+        return None, metrics
 
     # ── 진입 (장전 동시호가) ─────────────────────────────────────
 
@@ -360,6 +368,17 @@ class FreeIssueEngine(EngineBase):
                     d.entered_price = ref_price
                     d.exit_due_at = _add_business_days(now, self._cfg["hold_days"] - 1)
                     await self._db.commit()
+                    await record_entry_detail(
+                        self._db,
+                        stock_code=d.stock_code,
+                        stock_name=d.corp_name,
+                        strategy_type=self._strategy_type,
+                        phase="entry",
+                        trading_mode=self._trading_mode,
+                        detail=f"매수 체결 qty={quantity} 만기={d.exit_due_at.strftime('%Y-%m-%d')}",
+                        price_at_event=ref_price,
+                        context={"rcept_no": d.rcept_no, "rcept_dt": d.rcept_dt},
+                    )
                     logger.info(
                         "무상증자 진입",
                         stock_code=d.stock_code,

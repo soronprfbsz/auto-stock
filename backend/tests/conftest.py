@@ -45,8 +45,8 @@ async def db_session():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
 
     async with engine.begin() as conn:
-        # strategy_config 스텁 + disclosure + scan_detail 테이블만 생성.
-        # scan_detail 의 scan_log/ai_decision FK 대상 테이블은 만들지 않는다 —
+        # strategy_config 스텁 + disclosure + scan_detail + scan_log 테이블만 생성.
+        # ai_decision (scan_detail 의 FK 대상) 테이블은 만들지 않는다 —
         # SQLite 는 PRAGMA foreign_keys 가 기본 OFF 라 참조 무결성을 강제하지 않는다.
         await conn.run_sync(
             lambda sync_conn: Base.metadata.create_all(
@@ -55,6 +55,7 @@ async def db_session():
                     _strategy_config_stub,
                     app.domains.disclosure.models.Disclosure.__table__,
                     app.domains.scan_detail.models.ScanDetail.__table__,
+                    app.domains.scan_log.models.ScanLog.__table__,
                 ],
             )
         )
