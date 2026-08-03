@@ -116,11 +116,15 @@ daytrading 장중 **청산정책**(트레일링 발동선/되밀림, 시간기�
 scp -i ~/.ssh/oracle_key .../scripts/counterfactual_daytrading.py ubuntu@<oracle>:/tmp/cfd2.py
 ssh -i ~/.ssh/oracle_key ubuntu@<oracle> \
   "docker cp /tmp/cfd2.py auto-stock-api:/app/cfd2.py && \
-   docker exec -w /app auto-stock-api python cfd2.py"   # --mode real(기본)
+   docker exec -w /app auto-stock-api python cfd2.py"   # --mode real(기본) / --since YYYY-MM-DD / --regime
 # 끝나면 정리
 ```
 
-출력: 라운드트립별 정책 요약표(BASE=실제, trail 변형들, time 13:00/13:30/14:00 익절, giveback)의 net합·승률·Δ베이스 + give-back 케이스별 정책 net%. 문서 **4번** 근거. **한계**: ①단일 lot(분할익절 미반영, peak≥+2.5% 행 ★). ②STOP −2.2% 고정(라이브 ATR-wider보다 타이트=보수). ③vwap_exit/post_partial 미모델 — BASE만 라이브 결과, trail/time은 가상 대안. ④time 정책은 컷오프 이전 진입에만 적용. ⑤real 표본 작음 — forward 검증 전 운영 금지. ⑥**mock은 유령체결로 무효(real 전용)**.
+출력: 정책 요약표(BASE=실제, **LIVE모델**, tp1 익절 스윕, trail 변형, BE가드, 전량TP)의 net합·승률·**Δ베이스 및 Δ LIVE모델** + **[S]** 견고성(개선/악화 건수·부트스트랩 95% CI·상위2제외 Δ) + 앞뒤 절반 **홀드아웃** + **[T]** 라운드트립별 + **[P]** 고점 분포 + **[D]** 임계 상방 체류(체결 현실성) + `--regime` 시 **[R]** KOSPI 레짐 분할. 문서 **4번** 근거.
+
+**Δ는 BASE가 아니라 `LIVE모델` 대비로 읽어라.** LIVE모델(현행 파라미터 리플레이)이 BASE보다 좋게 나오는 몫(2026-08-03 기준 +4.19%p)은 파라미터 효과가 아니라 리플레이가 미모델 청산(vwap_exit·post_partial)을 대체해 생긴 이득이다. BASE 대비 Δ를 쓰면 모든 제안이 그만큼 부풀려진다. 또 **[S]의 "상위2제외 Δ"에서 부호가 뒤집히거나, 홀드아웃 전·후반의 부호가 다른 변형은 채택하지 않는다** — 이 표본에서 청산 레버 다수가 소수 거래로 만들어진다(실제: trail 1.5/1.0은 전반부 -3.92%p / 후반부 +8.48%p).
+
+**한계**: ①STOP −2.2% 고정(라이브 ATR-wider보다 타이트=보수). ②vwap_exit/post_partial 미모델 — 미트리거 시 실제청산가로 폴백. ③time 정책은 컷오프 이전 진입에만 적용. ④실제청산 이후 경로 미관찰(보수). ⑤임계 터치=체결 가정 — [D] 체류로 현실성 판정(daytrading 청산은 `price=0` 시장가·1초 평가라 대체로 안전). ⑥gross%(왕복비용 0.21% 별도) — **비용 차감 전 net합이 양수여도 흑자가 아니다.** ⑦동일 데이터 다중 변형 탐색 = 과적합, forward 검증 전 운영 금지. ⑧**mock은 유령체결로 무효(real 전용)**.
 
 ### 일봉 전략 카운터팩추얼 (`counterfactual_daily.py`)
 
