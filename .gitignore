@@ -21,7 +21,7 @@ CLAUDE.local.md
 .claude/scheduled_tasks.lock
 .claude/worktrees/
 .serena/
-analysis/
+/analysis/
 session-report-*.html
 docs/superpowers
 
