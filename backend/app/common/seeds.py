@@ -461,15 +461,18 @@ SEED_CONFIGS = [
             "exit_rules": {
                 "stop_loss": {"is_enabled": True, "mode": "fixed", "pct": -0.022, "atr_multiplier": 2.0},
                 "take_profit": {"is_enabled": True, "mode": "fixed", "pct": 0.045},
+                # 2026-08-03 익절 사다리 인하(1차 0.025→0.015): real 47RT 고점 분포에서 +2.5%
+                # 도달이 12.8%뿐이라 사다리가 8건 중 7건에서 무장조차 안 됐다(strategy-tuning.md
+                # §4-0e). cf Δ+13.12%p(vs LIVE모델)·홀드아웃 전/후반 양수. forward 30RT 후 재평가.
                 "partial_take_profit": {
                     "is_enabled": True,
-                    "levels": [{"pct": 0.025, "sell_ratio": 0.4}],
+                    "levels": [{"pct": 0.015, "sell_ratio": 0.4}],
                 },
-                # 트레일링 익절(되밀림 보호, 2026-06-01 백테스트): 진입 후 고점 +2.5% 도달 후
-                # 1.5% 되밀리면 잔량 청산. 분할(+2.5%/40%) 직후 잔량에 작용해, 익절선(+4.5%)
-                # 도달 전 되밀려 손실로 가던 중간 승자(357230·396300)를 구제. drop 1.0%는 큰
-                # 승자 클리핑(092200)이라 1.5% 채택. activation_pct/drop_pct 만 사용(mode 무관).
-                "trailing_stop": {"is_enabled": True, "activation_pct": 0.025, "drop_pct": 0.015},
+                # 트레일링 익절(되밀림 보호): 발동 후 되밀리면 잔량 청산. 분할 직후 잔량에 작용.
+                # 2026-08-03 발동 0.025→0.010·되밀림 0.015→0.010(위 사다리 인하와 한 세트 —
+                # tp1 1.5와 묶어야 홀드아웃 양쪽 양수. 발동선 단독 1.5 인하는 06-11 Δ-4.02%p
+                # 반증 유지). activation_pct/drop_pct 만 사용(mode 무관).
+                "trailing_stop": {"is_enabled": True, "activation_pct": 0.010, "drop_pct": 0.010},
                 # 시간 익절 마감(give-back 방어, 2026-06-01 분석): 14:00(KST) 이후 수익 포지션을
                 # 전량 청산. 오전~정오 고점을 오후에 반납하던 패턴 차단(real cf time14:00 +3.94%p,
                 # 승자 무손상). 진입 차단(blackout 14:00)과 대칭. 손절·전량익절(+4.5%) 우선.
